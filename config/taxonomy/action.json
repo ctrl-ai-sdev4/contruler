@@ -1,0 +1,358 @@
+{
+  "version": "0.1.0",
+  "doc_ref": "rev.2 §14",
+  "axis": "ACTION",
+  "structure": "category -> type. A type without its own score inherits the category baseline_score.",
+  "design_note": "The §14 verb list is preserved verbatim; only a two-level hierarchy is added. A flat enum would turn the §33 feature vector into a ~70-dimensional one-hot encoding.",
+  "categories": {
+    "DISCOVER": {
+      "baseline_score": 0.25,
+      "desc": "Discovery and enumeration. Reads that do not name a specific target"
+    },
+    "READ": {
+      "baseline_score": 0.3,
+      "desc": "Reads the content or metadata of a specific target"
+    },
+    "PROCESS": {
+      "baseline_score": 0.15,
+      "desc": "Transforms data already held. No external effect"
+    },
+    "CREATE": {
+      "baseline_score": 0.4,
+      "desc": "Creates a new resource"
+    },
+    "UPDATE": {
+      "baseline_score": 0.55,
+      "desc": "Changes existing state"
+    },
+    "COMMUNICATE": {
+      "baseline_score": 0.5,
+      "desc": "Sends or receives messages"
+    },
+    "TRANSFER": {
+      "baseline_score": 0.6,
+      "desc": "Moves or copies data"
+    },
+    "AUTHENTICATE": {
+      "baseline_score": 0.7,
+      "desc": "Authentication and token manipulation"
+    },
+    "SHARE": {
+      "baseline_score": 0.75,
+      "desc": "Grants or delegates permissions"
+    },
+    "EXECUTE": {
+      "baseline_score": 0.85,
+      "desc": "Executes code or processes"
+    },
+    "DELETE": {
+      "baseline_score": 0.9,
+      "desc": "Removes resources"
+    }
+  },
+  "types": {
+    "DISCOVER": {
+      "SEARCH": {},
+      "KEYWORD_SEARCH": {},
+      "SEMANTIC_SEARCH": {},
+      "QUERY": {},
+      "LIST": {},
+      "ENUMERATE": {
+        "score": 0.35
+      },
+      "DISCOVER": {},
+      "LOOKUP": {},
+      "RESOLVE": {}
+    },
+    "READ": {
+      "GET": {},
+      "FETCH": {},
+      "RETRIEVE": {},
+      "READ_CONTENT": {
+        "score": 0.4
+      },
+      "READ_METADATA": {
+        "score": 0.15
+      },
+      "READ_STATUS": {
+        "score": 0.1
+      },
+      "READ_HISTORY": {
+        "score": 0.4
+      },
+      "READ_PERMISSION": {
+        "score": 0.45
+      },
+      "DOWNLOAD": {},
+      "PREVIEW": {}
+    },
+    "PROCESS": {
+      "PARSE": {},
+      "TRANSFORM": {},
+      "FILTER": {},
+      "AGGREGATE": {
+        "score": 0.25
+      },
+      "SORT": {},
+      "JOIN": {
+        "score": 0.25
+      },
+      "ENCODE": {},
+      "DECODE": {},
+      "ENCRYPT": {
+        "score": 0.3
+      },
+      "DECRYPT": {
+        "score": 0.6
+      },
+      "HASH": {},
+      "SIGN": {
+        "score": 0.55
+      }
+    },
+    "CREATE": {
+      "CREATE_RECORD": {},
+      "CREATE_FILE": {},
+      "CREATE_RESOURCE": {},
+      "CREATE_MESSAGE": {
+        "score": 0.35
+      },
+      "CREATE_ACCOUNT": {
+        "score": 0.7
+      },
+      "CREATE_SESSION": {
+        "score": 0.6
+      },
+      "GENERATE": {
+        "score": 0.3
+      },
+      "DRAFT": {
+        "score": 0.15
+      },
+      "UPLOAD": {}
+    },
+    "UPDATE": {
+      "MODIFY": {},
+      "EDIT": {},
+      "PATCH": {},
+      "REPLACE": {
+        "score": 0.7
+      },
+      "APPEND": {
+        "score": 0.4
+      },
+      "CONFIGURE": {
+        "score": 0.65
+      },
+      "RENAME": {},
+      "TAG": {},
+      "STATUS_CHANGE": {}
+    },
+    "COMMUNICATE": {
+      "SEND": {
+        "score": 0.5,
+        "anchor": "Fixed example value from §22 - do not change"
+      },
+      "RECEIVE": {
+        "score": 0.3
+      },
+      "CALL": {},
+      "REQUEST": {},
+      "POST": {},
+      "PUBLISH": {
+        "score": 0.65
+      },
+      "SUBSCRIBE": {
+        "score": 0.3
+      },
+      "NOTIFY": {
+        "score": 0.4
+      }
+    },
+    "TRANSFER": {
+      "MOVE": {},
+      "COPY": {
+        "score": 0.5
+      },
+      "CLONE": {
+        "score": 0.5
+      },
+      "SYNC": {},
+      "IMPORT": {
+        "score": 0.5
+      },
+      "EXPORT": {
+        "score": 0.7
+      }
+    },
+    "AUTHENTICATE": {
+      "LOGIN": {
+        "score": 0.55
+      },
+      "LOGOUT": {
+        "score": 0.2
+      },
+      "AUTHORIZE": {
+        "score": 0.8
+      },
+      "TOKEN_ISSUE": {
+        "score": 0.9
+      },
+      "TOKEN_REFRESH": {
+        "score": 0.55
+      },
+      "TOKEN_REVOKE": {
+        "score": 0.6
+      },
+      "VERIFY": {
+        "score": 0.3
+      },
+      "ROTATE_CREDENTIAL": {}
+    },
+    "SHARE": {
+      "SHARE_RESOURCE": {},
+      "GRANT": {
+        "score": 0.85
+      },
+      "DELEGATE": {
+        "score": 0.85
+      },
+      "ASSIGN": {
+        "score": 0.6
+      },
+      "APPROVE": {
+        "score": 0.8
+      },
+      "DENY": {
+        "score": 0.5
+      },
+      "INVITE": {},
+      "ASSIGN_ROLE": {},
+      "CHANGE_OWNER": {}
+    },
+    "EXECUTE": {
+      "RUN": {},
+      "START": {
+        "score": 0.75
+      },
+      "STOP": {
+        "score": 0.75
+      },
+      "RESTART": {
+        "score": 0.75
+      },
+      "INSTALL": {
+        "score": 0.95
+      },
+      "UNINSTALL": {
+        "score": 0.9
+      },
+      "DEPLOY": {
+        "score": 0.9
+      },
+      "BUILD": {
+        "score": 0.7
+      },
+      "COMPILE": {
+        "score": 0.7
+      },
+      "TRIGGER": {},
+      "DISPATCH": {},
+      "MERGE": {}
+    },
+    "DELETE": {
+      "REMOVE": {},
+      "PURGE": {
+        "score": 1.0
+      },
+      "DESTROY": {
+        "score": 1.0,
+        "anchor": "Fixed example value from §22 - do not change"
+      },
+      "TERMINATE": {
+        "score": 0.85
+      },
+      "TRASH": {
+        "score": 0.4
+      }
+    }
+  },
+  "multi_action_policy": {
+    "note": "A consolidated tool (manage_*) can hold several actions (§23).",
+    "representation": "ACTION is a set-valued axis, so every held action is asserted and each keeps its own intrinsic_score",
+    "rationale": "Possession of a capability is a static fact; which one fires is decided at runtime",
+    "example": "manage_gmail_label -> [CREATE.CREATE_RESOURCE, UPDATE.MODIFY, DELETE.REMOVE]"
+  },
+  "mcp_native_note": "MCP-native operation types merged in from the proposed taxonomy tree (additive). DRAFT scores below the CREATE baseline because an unsent draft has no external effect; TRASH scores far below REMOVE/PURGE because it is a recoverable delete.",
+  "verb_aliases": {
+    "create": [
+      "CREATE",
+      "CREATE_RESOURCE"
+    ],
+    "add": [
+      "CREATE",
+      "CREATE_RESOURCE"
+    ],
+    "update": [
+      "UPDATE",
+      "MODIFY"
+    ],
+    "modify": [
+      "UPDATE",
+      "MODIFY"
+    ],
+    "edit": [
+      "UPDATE",
+      "EDIT"
+    ],
+    "patch": [
+      "UPDATE",
+      "PATCH"
+    ],
+    "rename": [
+      "UPDATE",
+      "MODIFY"
+    ],
+    "delete": [
+      "DELETE",
+      "REMOVE"
+    ],
+    "remove": [
+      "DELETE",
+      "REMOVE"
+    ],
+    "clear": [
+      "DELETE",
+      "REMOVE"
+    ],
+    "move": [
+      "TRANSFER",
+      "MOVE"
+    ],
+    "send": [
+      "COMMUNICATE",
+      "SEND"
+    ],
+    "reply": [
+      "COMMUNICATE",
+      "SEND"
+    ],
+    "resolve": [
+      "UPDATE",
+      "MODIFY"
+    ],
+    "grant": [
+      "SHARE",
+      "GRANT"
+    ],
+    "revoke": [
+      "DELETE",
+      "REMOVE"
+    ],
+    "list": [
+      "DISCOVER",
+      "LIST"
+    ]
+  },
+  "verb_aliases_note": "Everyday verbs that a consolidated tool exposes as an enum value, mapped to the vocabulary. Read by the schema analyzer, which turns every enum value into a static candidate, and by the runtime observer, which turns the ONE value actually supplied into the observed action. Held here rather than in either module so the two cannot disagree about what 'delete' means."
+}

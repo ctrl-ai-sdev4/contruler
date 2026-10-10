@@ -1,0 +1,6 @@
+# ARSF Evaluation Core 실행에 필요한 전부.
+# Core 자체는 표준 라이브러리로 동작하며, 외부 의존성은 아래 하나뿐이다.
+jsonschema>=4.0
+
+# 테스트 실행용
+pytest>=7.0

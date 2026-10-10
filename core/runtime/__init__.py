@@ -1,0 +1,31 @@
+"""Runtime state, the trace it is built from, and the loop that walks it.
+
+In dependency order:
+
+    trace.py      the recorded exchange, as events with arguments and results
+    state.py      what the gateway knows after N calls
+    gateway.py    the loop: observe, evaluate, decide, advance
+    session.py    one trajectory advanced call by call -- the replay loop and the
+                  live gate share it, so neither can drift from the other
+
+THE PRIVATE TREE HAS TWO MORE MODULES HERE, `precomputed.py` and
+`precomputed_cache.py`. They turn an already-classified artifact set into the
+list `Gateway(classified=...)` accepts, and cache whole prepared catalogues in
+memory. Neither is on the evaluation path -- they belong to the Capability
+Service, which this repository does not publish -- so they are absent rather
+than shipped unused. `Gateway(classified=...)` still exists and still accepts a
+precomputed classification from any source.
+
+Two modules left this package on 2026-10-03, each because it was something both
+this package and another one read rather than something this package owns:
+
+    evidence.py   -> evidence/field.py      removed the policy <-> runtime cycle
+    candidate.py  -> reach/evaluator.py     removed a runtime <-> reach cycle
+                                            before it could be created
+
+The list above now names every module here. Until this edit it named two of
+four, which is what a list maintained only when something is added looks like.
+
+None of them decides anything. `policy/decision.py` is the only module that
+produces a verdict, and it produces one only from `policy/policies.json`.
+"""

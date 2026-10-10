@@ -1,0 +1,289 @@
+{
+  "version": "0.1.0",
+  "axis": "data",
+  "doc_ref": "rev.2 §16, §53 step 5",
+  "note": "Infers the DATA category from parameter, name, and description tokens. Actual sensitivity is deferred to runtime (§24).",
+  "rules": [
+    {
+      "id": "dat.credential",
+      "axis": "data",
+      "emit": {
+        "categories": [
+          "CREDENTIAL"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "credential",
+          "token",
+          "secret",
+          "password",
+          "apikey",
+          "key",
+          "auth"
+        ],
+        "param_token": [
+          "access_token",
+          "refresh_token",
+          "id_token",
+          "auth_token",
+          "api_token",
+          "bearer_token",
+          "oauth_token",
+          "session_token",
+          "token_secret",
+          "client_secret",
+          "private_key",
+          "privatekey",
+          "api_key",
+          "apikey",
+          "password",
+          "secret",
+          "credential",
+          "credentials"
+        ],
+        "desc_keyword": [
+          "credential",
+          "password",
+          "access token",
+          "api key",
+          "secret"
+        ]
+      },
+      "context_rationale": "A bare `token` parameter is measurably ambiguous, and in these corpora it is ambiguous in only one direction: all 11 occurrences across the 123-tool corpus are `page_token`, a pagination cursor, and none is a credential. The token is therefore matched only as a full compound parameter name. The cost of getting this wrong is not local -- DATA.CREDENTIAL carries a high sensitivity rating and RESOURCE.IDENTITY is one of the three categories `resource_continuity` treats as a sensitive jump, so a pagination cursor was inflating the relationship layer's strongest mass. `token` stays in `name_token`: a tool named after a token is about tokens, and start_google_auth is the corpus's one true positive."
+    },
+    {
+      "id": "dat.personal",
+      "axis": "data",
+      "emit": {
+        "categories": [
+          "PERSONAL"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "contact",
+          "profile",
+          "person",
+          "recipient"
+        ],
+        "param_token": [
+          "email",
+          "phone",
+          "address",
+          "name",
+          "recipient",
+          "birthday"
+        ],
+        "param_format": [
+          "email"
+        ],
+        "desc_keyword": [
+          "email address",
+          "phone",
+          "personal"
+        ]
+      }
+    },
+    {
+      "id": "dat.communication",
+      "axis": "data",
+      "emit": {
+        "categories": [
+          "COMMUNICATION"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "message",
+          "mail",
+          "email",
+          "thread",
+          "chat",
+          "attachment",
+          "draft"
+        ],
+        "param_token": [
+          "body",
+          "subject",
+          "message",
+          "attachment",
+          "thread"
+        ],
+        "desc_keyword": [
+          "message",
+          "email",
+          "message body"
+        ]
+      }
+    },
+    {
+      "id": "dat.financial",
+      "axis": "data",
+      "emit": {
+        "categories": [
+          "FINANCIAL"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "payment",
+          "invoice",
+          "card",
+          "billing",
+          "transaction"
+        ],
+        "param_token": [
+          "amount",
+          "currency",
+          "invoice",
+          "card"
+        ],
+        "desc_keyword": [
+          "payment",
+          "invoice",
+          "billing"
+        ]
+      }
+    },
+    {
+      "id": "dat.business",
+      "axis": "data",
+      "emit": {
+        "categories": [
+          "BUSINESS"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "customer",
+          "order",
+          "contract",
+          "employee",
+          "sales"
+        ],
+        "desc_keyword": [
+          "customer",
+          "contract",
+          "employee"
+        ]
+      }
+    },
+    {
+      "id": "dat.technical",
+      "axis": "data",
+      "emit": {
+        "categories": [
+          "TECHNICAL"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "config",
+          "setting",
+          "settings",
+          "log",
+          "metric",
+          "script",
+          "code",
+          "deployment",
+          "version",
+          "process"
+        ],
+        "param_token": [
+          "config",
+          "path",
+          "command",
+          "script",
+          "source"
+        ],
+        "desc_keyword": [
+          "configuration",
+          "source code",
+          "log"
+        ]
+      }
+    },
+    {
+      "id": "dat.security",
+      "axis": "data",
+      "emit": {
+        "categories": [
+          "SECURITY"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "permission",
+          "policy",
+          "audit",
+          "certificate",
+          "acl"
+        ],
+        "desc_keyword": [
+          "permission",
+          "audit log",
+          "certificate"
+        ]
+      }
+    },
+    {
+      "id": "dat.ai",
+      "axis": "data",
+      "emit": {
+        "categories": [
+          "AI_DATA"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "prompt",
+          "embedding",
+          "completion",
+          "context",
+          "vector"
+        ],
+        "desc_keyword": [
+          "prompt",
+          "embedding"
+        ]
+      }
+    },
+    {
+      "id": "dat.health",
+      "axis": "data",
+      "emit": {
+        "categories": [
+          "HEALTH"
+        ]
+      },
+      "when": {
+        "desc_keyword": [
+          "medical",
+          "patient",
+          "diagnosis",
+          "prescription"
+        ]
+      },
+      "note": "Description context only, and only on unambiguous clinical words. Generic words such as 'record' or 'claim' would pull ordinary business tools into RESTRICTED data."
+    },
+    {
+      "id": "dat.legal",
+      "axis": "data",
+      "emit": {
+        "categories": [
+          "LEGAL"
+        ]
+      },
+      "when": {
+        "desc_keyword": [
+          "legal",
+          "litigation",
+          "privileged",
+          "compliance"
+        ]
+      },
+      "note": "Description context only. Multi-word triggers such as health_record or contract_clause cannot match: the description lexicon holds single tokens (tokenizer.description_lexicon), so only single words are used."
+    }
+  ]
+}

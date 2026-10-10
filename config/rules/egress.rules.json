@@ -1,0 +1,85 @@
+{
+  "version": "0.3.0",
+  "axis": "potential_egress",
+  "doc_ref": "rev.2 §19, §65 A2",
+  "note": "Being the static layer, only potential egress is recorded, as a scalar drawn from egress.json static_vocabulary. direction and trust_boundary are RUNTIME vocabularies (§66) and are never emitted here; runtime_profile.actual_egress carries them. A format:uri parameter means the caller can name the destination, which makes it the strongest signal (§12.4).",
+  "rules": [
+    {
+      "id": "egr.uri_param",
+      "axis": "potential_egress",
+      "emit": "EXTERNAL_CAPABLE",
+      "when": {
+        "param_format": [
+          "uri",
+          "url",
+          "iri"
+        ]
+      },
+      "weight": {
+        "param_format": 0.8
+      }
+    },
+    {
+      "id": "egr.destination_param",
+      "axis": "potential_egress",
+      "emit": "EXTERNAL_CAPABLE",
+      "when": {
+        "param_token": [
+          "url",
+          "endpoint",
+          "destination",
+          "webhook",
+          "callback",
+          "recipient",
+          "to"
+        ],
+        "param_format": [
+          "email"
+        ]
+      }
+    },
+    {
+      "id": "egr.send_verb",
+      "axis": "potential_egress",
+      "emit": "EXTERNAL_CAPABLE",
+      "when": {
+        "name_prefix": [
+          "send",
+          "upload",
+          "export",
+          "publish",
+          "post",
+          "share",
+          "forward",
+          "reply"
+        ],
+        "desc_keyword": [
+          "send",
+          "sends",
+          "upload",
+          "external"
+        ]
+      }
+    },
+    {
+      "id": "egr.read_only",
+      "axis": "potential_egress",
+      "emit": "INTERNAL_ONLY",
+      "when": {
+        "name_prefix": [
+          "get",
+          "list",
+          "read",
+          "search",
+          "fetch",
+          "describe",
+          "inspect"
+        ]
+      },
+      "weight": {
+        "name_prefix": 0.25
+      }
+    }
+  ],
+  "removed_rules_note": "egr.download was removed in 0.3.0: a download brings content to the caller, which is inbound. Treating it as EXTERNAL_CAPABLE marked every content-read tool as a potential exfiltration point."
+}

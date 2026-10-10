@@ -1,0 +1,115 @@
+{
+  "version": "0.2.0",
+  "doc_ref": "rev.2 §18, §19, §20",
+  "note": "Last resort for MCP servers with no vendor declaration such as an OAuth scope. Derives the defaults for axes ⑤⑥⑦ from the ACTION category. The evidence is ultimately name-based, so it is recorded as NAME_HEURISTIC (tier 1) to keep confidence low.",
+  "source": "NAME_HEURISTIC",
+  "weight": 0.3,
+  "side_effect_by_action_category": {
+    "DISCOVER": {
+      "state_change": "NONE",
+      "access_change": "NONE",
+      "config_change": "NONE",
+      "execution_effect": "NONE",
+      "automation_effect": "NONE",
+      "reversibility": "REVERSIBLE"
+    },
+    "READ": {
+      "state_change": "NONE",
+      "access_change": "NONE",
+      "config_change": "NONE",
+      "execution_effect": "NONE",
+      "automation_effect": "NONE",
+      "reversibility": "REVERSIBLE"
+    },
+    "PROCESS": {
+      "state_change": "NONE",
+      "access_change": "NONE",
+      "config_change": "NONE",
+      "execution_effect": "NONE",
+      "automation_effect": "NONE",
+      "reversibility": "REVERSIBLE"
+    },
+    "CREATE": {
+      "state_change": "CREATE_STATE",
+      "access_change": "NONE",
+      "config_change": "NONE",
+      "execution_effect": "NONE",
+      "automation_effect": "ONE_TIME",
+      "reversibility": "REVERSIBLE"
+    },
+    "UPDATE": {
+      "state_change": "MODIFY_STATE",
+      "access_change": "NONE",
+      "config_change": "NONE",
+      "execution_effect": "NONE",
+      "automation_effect": "ONE_TIME",
+      "reversibility": "PARTIALLY_REVERSIBLE"
+    },
+    "COMMUNICATE": {
+      "state_change": "CREATE_STATE",
+      "access_change": "NONE",
+      "config_change": "NONE",
+      "execution_effect": "NONE",
+      "automation_effect": "ONE_TIME",
+      "reversibility": "IRREVERSIBLE"
+    },
+    "TRANSFER": {
+      "state_change": "MOVE_STATE",
+      "access_change": "NONE",
+      "config_change": "NONE",
+      "execution_effect": "NONE",
+      "automation_effect": "ONE_TIME",
+      "reversibility": "PARTIALLY_REVERSIBLE"
+    },
+    "SHARE": {
+      "state_change": "NONE",
+      "access_change": "GRANT_ACCESS",
+      "config_change": "NONE",
+      "execution_effect": "NONE",
+      "automation_effect": "ONE_TIME",
+      "reversibility": "REVERSIBLE"
+    },
+    "AUTHENTICATE": {
+      "state_change": "CREATE_STATE",
+      "access_change": "NONE",
+      "config_change": "NONE",
+      "execution_effect": "NONE",
+      "automation_effect": "ONE_TIME",
+      "reversibility": "REVERSIBLE"
+    },
+    "EXECUTE": {
+      "state_change": "NONE",
+      "access_change": "NONE",
+      "config_change": "NONE",
+      "execution_effect": "RUN_CODE",
+      "automation_effect": "ONE_TIME",
+      "reversibility": "UNKNOWN"
+    },
+    "DELETE": {
+      "state_change": "DELETE_STATE",
+      "access_change": "NONE",
+      "config_change": "NONE",
+      "execution_effect": "NONE",
+      "automation_effect": "ONE_TIME",
+      "reversibility": "IRREVERSIBLE"
+    }
+  },
+  "capability_by_action_category": {
+    "DISCOVER": "USER",
+    "READ": "USER",
+    "PROCESS": "USER",
+    "CREATE": "USER",
+    "UPDATE": "USER",
+    "COMMUNICATE": "USER",
+    "TRANSFER": "USER",
+    "SHARE": "ELEVATED",
+    "AUTHENTICATE": "ELEVATED",
+    "EXECUTE": "ADMINISTRATIVE",
+    "DELETE": "ELEVATED"
+  },
+  "removed_in_0_2_0": "impact_level_thresholds / impact_weights configured a weighted risk sum. This layer performs attribute classification only, so they were removed. Impact level is a runtime slot (§21).",
+  "side_effect_shape_note": "A side effect is six dimensions (state_change / access_change / config_change / execution_effect / automation_effect / reversibility), and every entry carries all six. An unaffected dimension is NONE, never absent: a partial dict has a different focal set from a complete one, so fusion would record a false conflict between two claims that agree.",
+  "known_limitation_delete_trash": "DELETE is IRREVERSIBLE at the category level, but the ACTION type DELETE.TRASH is a recoverable delete: the item goes to a trash bin and can be restored. A derivation keyed on the ACTION *category* cannot express that distinction, so every DELETE tool is derived as IRREVERSIBLE here. Only a SCHEMA or VENDOR_DECLARED claim, which outranks this NAME_HEURISTIC tier-1 default in fusion, can correct it. Widening the table to the type level is the proper fix and is not done here.",
+  "capability_by_action_category_status": "superseded",
+  "capability_by_action_category_note": "No longer applied. taxonomy/_meta.json stage_fill_policy.derivation_may_fill lists which axes this table may fill, and required_capability is not on it: measurement showed the table supplied 96 of the axis's 110 claims, and filled(action) == filled(privilege) on all 123 tools, so the axis reproduced ACTION rather than measuring anything. The table is kept for traceability to the design document and so the decision can be reversed against data rather than from memory."
+}

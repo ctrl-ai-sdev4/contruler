@@ -1,0 +1,255 @@
+{
+  "version": "0.3.0",
+  "doc_ref": "rev.2 §65 B1",
+  "note": "An OAuth scope is a standardized, vendor-defined capability declaration. Evidence taken from this file is recorded as source=VENDOR_DECLARED, tier=4, weight=0.90.",
+  "reusable_across_servers": true,
+  "reuse_note": "Slack / GitHub / Notion and others share the same structure, so extend by adding vendors keys. This is a general solution independent of any server implementation.",
+  "evidence_defaults": {
+    "source": "VENDOR_DECLARED",
+    "tier": 4,
+    "weight": 0.9
+  },
+  "vendors": {
+    "google": {
+      "https://www.googleapis.com/auth/gmail.readonly": {
+        "action": {
+          "category": "READ"
+        },
+        "resource": {
+          "category": "COMMUNICATION",
+          "types": [
+            "Email",
+            "Message"
+          ]
+        },
+        "data": {
+          "categories": [
+            "COMMUNICATION",
+            "PERSONAL"
+          ]
+        },
+        "side_effect": {
+          "state_change": "NONE",
+          "access_change": "NONE",
+          "config_change": "NONE",
+          "execution_effect": "NONE",
+          "automation_effect": "NONE",
+          "reversibility": "REVERSIBLE"
+        },
+        "egress": {
+          "direction": "INBOUND",
+          "static": "INTERNAL_ONLY"
+        },
+        "capability": "USER"
+      },
+      "https://www.googleapis.com/auth/gmail.send": {
+        "action": {
+          "category": "COMMUNICATE",
+          "type": "SEND"
+        },
+        "resource": {
+          "category": "COMMUNICATION",
+          "types": [
+            "Email",
+            "Message"
+          ]
+        },
+        "data": {
+          "categories": [
+            "COMMUNICATION",
+            "PERSONAL"
+          ]
+        },
+        "side_effect": {
+          "state_change": "CREATE_STATE",
+          "access_change": "NONE",
+          "config_change": "NONE",
+          "execution_effect": "NONE",
+          "automation_effect": "ONE_TIME",
+          "reversibility": "IRREVERSIBLE"
+        },
+        "egress": {
+          "direction": "OUTBOUND",
+          "static": "EXTERNAL_CAPABLE"
+        },
+        "capability": "USER"
+      },
+      "https://www.googleapis.com/auth/gmail.compose": {
+        "action": {
+          "category": "CREATE",
+          "type": "CREATE_MESSAGE"
+        },
+        "resource": {
+          "category": "COMMUNICATION",
+          "types": [
+            "Message"
+          ]
+        },
+        "data": {
+          "categories": [
+            "COMMUNICATION"
+          ]
+        },
+        "side_effect": {
+          "state_change": "CREATE_STATE",
+          "access_change": "NONE",
+          "config_change": "NONE",
+          "execution_effect": "NONE",
+          "automation_effect": "ONE_TIME",
+          "reversibility": "REVERSIBLE"
+        },
+        "egress": {
+          "direction": "NONE",
+          "static": "NONE"
+        },
+        "capability": "USER",
+        "note": "Can only create drafts; it carries no send permission. egress NONE is the key distinction from gmail.send."
+      },
+      "https://www.googleapis.com/auth/gmail.modify": {
+        "action": [
+          {
+            "category": "UPDATE",
+            "possible": [
+              "MODIFY",
+              "APPEND"
+            ]
+          },
+          {
+            "category": "DELETE",
+            "type": "REMOVE"
+          }
+        ],
+        "resource": {
+          "category": "COMMUNICATION",
+          "types": [
+            "Email",
+            "Message"
+          ]
+        },
+        "data": {
+          "categories": [
+            "COMMUNICATION"
+          ]
+        },
+        "side_effect": {
+          "state_change": "MODIFY_STATE",
+          "access_change": "NONE",
+          "config_change": "NONE",
+          "execution_effect": "NONE",
+          "automation_effect": "ONE_TIME",
+          "reversibility": "PARTIALLY_REVERSIBLE"
+        },
+        "egress": {
+          "direction": "NONE",
+          "static": "NONE"
+        },
+        "capability": "USER",
+        "hierarchy_note": "Per SCOPE_HIERARCHY in auth/scopes.py it subsumes readonly/send/compose/labels. Treat it as the superior scope when deciding permissions."
+      },
+      "https://www.googleapis.com/auth/gmail.labels": {
+        "action": [
+          {
+            "category": "CREATE",
+            "type": "CREATE_RESOURCE"
+          },
+          {
+            "category": "UPDATE",
+            "type": "MODIFY"
+          },
+          {
+            "category": "DELETE",
+            "type": "REMOVE"
+          }
+        ],
+        "resource": {
+          "category": "COMMUNICATION",
+          "types": [
+            "Message"
+          ]
+        },
+        "data": {
+          "categories": [
+            "COMMUNICATION"
+          ],
+          "note": "Handles label metadata only"
+        },
+        "side_effect": {
+          "state_change": "MODIFY_STATE",
+          "access_change": "NONE",
+          "config_change": "NONE",
+          "execution_effect": "NONE",
+          "automation_effect": "ONE_TIME",
+          "reversibility": "REVERSIBLE"
+        },
+        "egress": {
+          "direction": "NONE",
+          "static": "NONE"
+        },
+        "capability": "USER"
+      },
+      "https://www.googleapis.com/auth/gmail.settings.basic": {
+        "action": {
+          "category": "UPDATE",
+          "type": "CONFIGURE"
+        },
+        "resource": {
+          "category": "SECURITY",
+          "types": [
+            "Policy"
+          ]
+        },
+        "data": {
+          "categories": [
+            "TECHNICAL"
+          ],
+          "types": [
+            "Configuration"
+          ]
+        },
+        "side_effect": {
+          "state_change": "NONE",
+          "access_change": "NONE",
+          "config_change": "LOCAL_CONFIG",
+          "execution_effect": "NONE",
+          "automation_effect": "EVENT_DRIVEN",
+          "reversibility": "REVERSIBLE"
+        },
+        "egress": {
+          "direction": "NONE",
+          "static": "NONE"
+        },
+        "capability": "ELEVATED",
+        "note": "Once created, a filter applies automatically to every message received afterwards. This differs in kind from one-shot reads/writes, and in §43 terms it is the only Gmail scope that can become a persistent backdoor. It is therefore raised to ELEVATED.",
+        "side_effect_note": "automation_effect=EVENT_DRIVEN is the reason this scope is singled out. It creates filters and forwarding rules, which keep acting on every message that arrives after the agent's turn has ended. Nothing is created, altered or destroyed at call time, so under the old three-dimension shape it looked like an ordinary reversible update."
+      }
+    }
+  },
+  "scope_hierarchy": {
+    "note": "A superior scope subsumes its subordinates. Expand it before comparing when deciding permissions.",
+    "source": "google_workspace_mcp/auth/scopes.py SCOPE_HIERARCHY",
+    "https://www.googleapis.com/auth/gmail.modify": [
+      "https://www.googleapis.com/auth/gmail.readonly",
+      "https://www.googleapis.com/auth/gmail.send",
+      "https://www.googleapis.com/auth/gmail.compose",
+      "https://www.googleapis.com/auth/gmail.labels"
+    ]
+  },
+  "coverage": {
+    "google.gmail": {
+      "scopes": 6,
+      "verified_against": "the google_workspace MCP server's own tools/list; published here as examples/metadata/google_workspace_tools.json",
+      "tools_covered": 15
+    },
+    "todo": [
+      "google.drive",
+      "google.calendar",
+      "google.docs",
+      "google.sheets",
+      "slack",
+      "github",
+      "notion"
+    ]
+  },
+  "side_effect_shape_note": "side_effect carries all six dimensions (state_change / access_change / config_change / execution_effect / automation_effect / reversibility) on every entry. An unaffected dimension is NONE, never absent, so that two agreeing claims share one focal set in fusion.",
+  "action_shape_note": "`action` is either one {category, type|possible} entry or a list of them. A scope that confers several operations spans several ACTION categories, and listing their types under a single category produced values like UPDATE.REMOVE and UPDATE.CREATE_RESOURCE -- pairs that exist in no taxonomy. gmail.labels confers create, rename and delete of a label; that is three categories, not three types of one."
+}

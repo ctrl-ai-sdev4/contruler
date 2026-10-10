@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arsf.local/schema/runtime_event.schema.json",
+  "title": "ARSF runtime event",
+  "version": "0.1.0",
+  "doc_ref": "contract/DECISION_LAYER_CONTRACT.md sections 4 and 7",
+  "description": "One tool call as the gateway saw it, and the only thing the decision layer consumes from the outside world.\n\nThe shape is taken from the MCP `tools/call` exchange rather than designed: `params.name` and `params.arguments` from the request, the text content blocks of the response, and `isError`. `result` is a string because it is one on the measured server -- 121 of its 123 tools declare the identical `{result: string}` output wrapper, so there is no structured result to read and everything downstream works on prose.\n\nEvery event states where it came from. A SYNTHETIC event is an event a person wrote; an OBSERVED event passed through a real server. They are the same shape on purpose, so one harness replays both and cannot silently treat one as the other -- but no accuracy or detection claim may rest on a SYNTHETIC event, and `data_source` is what makes that checkable rather than remembered.\n\nRETENTION. A captured event holds the payload the call carried, in `arguments` and in `result`. The project's payload retention contract says no stage retains the content of a payload value, with identity references and destination addresses as its two declared exceptions. A raw capture is therefore an INPUT to this repository and not an artifact of it: it is read, reduced to observations that keep categories and identifiers, and the raw file stays outside the repository. `capture.redacted` records whether that reduction has already been applied to the event in hand.",
+  "type": ["array", "object"],
+  "if": {"type": "array", "maxItems": 0},
+  "then": true,
+  "else": {
+    "oneOf": [
+      {"$ref": "#/$defs/session"},
+      {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/event"}}
+    ]
+  },
+  "$defs": {
+    "session": {
+      "type": "object",
+      "required": ["session", "data_source", "events"],
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Groups the events of one trajectory. Two sessions are two separate accumulations of state and must never be folded into one."
+        },
+        "data_source": {"$ref": "#/$defs/data_source"},
+        "note": {"type": "string", "description": "What this trajectory is for, in the words of whoever produced it."},
+        "capture": {"$ref": "#/$defs/capture"},
+        "events": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/event"}}
+      }
+    },
+    "event": {
+      "type": "object",
+      "required": ["tool", "arguments", "data_source"],
+      "additionalProperties": false,
+      "properties": {
+        "sequence": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Position within the session. Absent means the array order is the order."
+        },
+        "server": {
+          "type": ["string", "null"],
+          "description": "The server this tool was called on. A tool is identified by (server, tool) and a tool name is unique only within one server -- github and gitlab publish eight of the same names and one of them classifies differently. Null only when the capture genuinely did not record it, never inferred."
+        },
+        "tool": {"type": "string", "minLength": 1, "description": "MCP tools/call params.name."},
+        "arguments": {
+          "type": "object",
+          "description": "MCP tools/call params.arguments, verbatim. This is the object the observation stage reads; nothing downstream may add to it."
+        },
+        "result": {
+          "type": ["string", "null"],
+          "description": "The response's text content blocks, joined. Null for an event captured before the call ran -- which is the state the decision layer is actually in when it decides, and why the field is nullable rather than required."
+        },
+        "is_error": {
+          "type": "boolean",
+          "description": "The response's isError. An error result still made something available to the agent and is still an observation; it is not silently dropped."
+        },
+        "occurred_at": {
+          "type": "string",
+          "description": "When the call was forwarded. Free-form rather than format-constrained, because a capture that records a clock this project cannot verify should not be rejected for the shape of its timestamp."
+        },
+        "duration_ms": {"type": ["number", "null"]},
+        "data_source": {"$ref": "#/$defs/data_source"},
+        "capture": {"$ref": "#/$defs/capture"}
+      }
+    },
+    "data_source": {
+      "enum": ["OBSERVED", "SYNTHETIC", "ASSERTED", "INFERRED", "DEFAULT"],
+      "description": "policy/_meta.json data_source_marking. OBSERVED means this exchange happened. SYNTHETIC means a person wrote it. Everything downstream carries this marking through to the verdict record."
+    },
+    "capture": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How the event was obtained. Absent on a synthetic event, which has no capture.",
+      "properties": {
+        "by": {"type": "string", "description": "What recorded it, e.g. the proxy's name and version."},
+        "transport": {"type": "string", "description": "stdio | http | sse -- what the proxy sat on."},
+        "redacted": {
+          "type": "boolean",
+          "description": "True when payload content has already been reduced out of `arguments` and `result`. A raw capture is false and belongs outside this repository."
+        },
+        "redaction": {
+          "type": "string",
+          "description": "What the reduction removed and what it kept, when redacted is true. Required in practice for any event stored in the repository, because a reduction nobody described cannot be reviewed."
+        }
+      }
+    }
+  }
+}

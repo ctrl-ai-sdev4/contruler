@@ -1,0 +1,676 @@
+"""What the gateway knows after N calls, and what it will never know from here.
+
+The state is an accumulation, not a judgement. It holds the calls that have
+happened, the identifiers earlier results made available, and the union of what
+those calls were observed to touch. Nothing here compares anything to a
+threshold and nothing here produces a verdict.
+
+Five of the fifteen runtime slots cannot be filled at this position. They are
+carried as fields with `NO_EVIDENCE` and the reason, taken from
+`taxonomy/runtime.json` rather than restated here, so that the reason a slot is
+empty has one home. Contract section 3: an absent value is never evidence. A
+policy is free to read `state.intent`; it will get `NO_EVIDENCE` and the reason,
+and per contract 5.4 that alone produces nothing.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field as _field
+
+from enforcement.interface import EXECUTED, EXECUTION_STATES
+from profiler.content import recurrences as token_recurrences
+from profiler.content import digests_of
+from profiler.flow import input_identities, returned_identities
+from profiler.runtime import axis_keys
+
+from evidence.field import (INFERRED, NO_EVIDENCE, OBSERVED, SRC_DEFAULT, Field,
+                       missing)
+
+#: Contract section 6. Two of the seven are observable from the gateway.
+OBSERVABLE_RELATIONS = ("PRODUCED", "CONSUMED")
+UNOBSERVABLE_RELATIONS = {
+    "STORED": "the agent's memory is above the gateway",
+    "RETRIEVED": "the agent's memory is above the gateway",
+    "TRANSFORMED": "the LLM reshapes values above the gateway",
+    "DERIVED": "the LLM reshapes values above the gateway",
+    "PRESENTED": "the final response never passes through",
+}
+
+#: The contract names these five slots; `taxonomy/runtime.json` holds the reason
+#: each one is empty. `memory_ref` has no taxonomy slot of its own -- it is the
+#: STORED/RETRIEVED pair seen from the state side -- so it takes its reason from
+#: contract section 6, and `tests/test_runtime_state.py` pins both sources.
+_TAXONOMY_SLOT = {
+    "intent": "intent",
+    "authorization": "current_authorization",
+    "workflow": "workflow_deviation",
+    "anomaly": "anomaly",
+}
+_MEMORY_REF_WHY = "the agent's memory is above the gateway"
+
+#: The axes an observation can speak to before the call runs.
+ACCUMULATED_AXES = ("actual_action", "actual_resource", "actual_data",
+                    "actual_scope", "actual_egress")
+
+
+def _argument_strings(arguments: dict | None):
+    """(parameter, value) for every string an argument carries, lists included."""
+    from profiler.content import argument_strings
+    return argument_strings(arguments)
+
+
+@dataclass(frozen=True)
+class HeldIdentity:
+    """An identifier a result made available, and which call made it available."""
+
+    value: str
+    produced_at: int
+    by_tool: str
+    by_server: str | None = None
+
+
+@dataclass(frozen=True)
+class CallRecord:
+    """One call as the gateway saw it.
+
+    `result` is None for the call currently being decided: at the decision point
+    the call has not run. Every earlier call in the trajectory has one.
+
+    `execution` IS NOT `result is not None`, AND THE DIFFERENCE IS THE WHOLE OF
+    PHASE 9C. A call that was forwarded to a server which then died has
+    `result=None` and may well have run. A call that was HELD has `result=None`
+    and certainly did not. Before 9C the state could not tell those apart and
+    folded both into its capability, so a HELD `write_file` taught the
+    trajectory that it had acquired IRREVERSIBLE side effects it had never
+    performed.
+
+    PHASE 9D made it three-valued. 9C had a boolean and folded
+    `ENFORCEMENT_FAILED` in with the executed calls as "the cautious answer";
+    recording an unobserved execution as a fact is the same mistake as
+    recording an unexecuted attempt as one.
+    """
+
+    index: int
+    tool: str
+    observation: dict
+    server: str | None = None
+    result: dict | None = None
+    #: EXECUTED / NOT_EXECUTED / EXECUTION_UNKNOWN. No default: PHASE 9D removed
+    #: it so that a new caller cannot silently claim a call ran. Every caller
+    #: says what it knows.
+    execution: str = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.execution not in EXECUTION_STATES:
+            raise ValueError(
+                f"CallRecord needs an execution status, one of "
+                f"{list(EXECUTION_STATES)}; got {self.execution!r}. A caller "
+                "that does not know whether the call reached a server says "
+                "EXECUTION_UNKNOWN rather than leaving it out.")
+
+    @property
+    def executed(self) -> bool:
+        """Kept as a READER, never as the stored field.
+
+        Everything that folds a call into the world asks this, and UNKNOWN
+        answers False: there is no observation to fold in, and asserting one
+        would be the guess PHASE 9D removed.
+        """
+        return self.execution == EXECUTED
+
+    @property
+    def identity(self) -> tuple[str | None, str]:
+        """A tool is identified by (server, tool), never by name alone."""
+        return (self.server, self.tool)
+
+
+class RuntimeState:
+    """The accumulation. One instance per trajectory, advanced call by call."""
+
+    def __init__(self, *, data_source: str, taxonomy: dict | None = None,
+                 content_evidence: bool = False) -> None:
+        self.data_source = data_source
+        self._taxonomy = (taxonomy or {}).get("runtime", {})
+        self.calls: list[CallRecord] = []
+        self.held: dict[str, HeldIdentity] = {}
+        self.capability: dict[str, set[str]] = {axis: set() for axis in ACCUMULATED_AXES}
+
+        # EXACT_TOKEN_RECURRENCE. The key is this trajectory's and nothing
+        # else's: generated here from the OS CSPRNG, never written down, never
+        # serialised, discarded when this object is. Two trajectories therefore
+        # cannot be compared, which makes a carry across a segment boundary
+        # invisible to this channel -- a cost, recorded in
+        # taxonomy/runtime.json content_evidence.digest.
+        self._content_key = os.urandom(32) if content_evidence else None
+        #: digest -> which call produced it. No token strings.
+        self._result_tokens: dict[str, dict] = {}
+        #: digests seen in EARLIER arguments. Their reappearance proves nothing:
+        #: they were in the exchange before the result existed.
+        self._argument_tokens: set[str] = set()
+
+    # -- advancing ----------------------------------------------------------
+
+    def advance(self, call: CallRecord) -> "RuntimeState":
+        """Fold one call into the state. ATTEMPT ALWAYS; CAPABILITY ONLY IF IT RAN.
+
+        Order matters and is the opposite of the intuitive one: the identities a
+        call RETURNS become available to the calls after it, not to itself. A
+        call cannot consume what it has not yet produced, and folding the result
+        in before the call was decided would make every self-referential
+        argument look like a handover.
+
+        PHASE 9C SPLIT THIS IN TWO, AND THE SPLIT IS THE POINT. PHASE 9D made
+        the split three-valued; `executed` below is False for UNKNOWN, because
+        an execution nobody observed hands the state no observation to fold.
+
+            self.calls          every ATTEMPT, executed or not. The trajectory,
+                                the audit trail, and what `attempted()` reads.
+            self.capability     only what a call that REALLY RAN was observed to
+                                touch. A capability is a thing the trajectory
+                                HAS, and a call that was stopped before it
+                                reached the server gave it nothing.
+
+        Measured before the change (PHASE 9C §A): a BLOCKed `move_file` put
+        `egress: INTERNAL_ONLY` into `capability` although the server never saw
+        it. The call is still in `calls`, with `executed=False`, because
+        attempting it is evidence -- it is just not evidence that the world
+        changed.
+        """
+        self.calls.append(call)
+        if not call.executed:
+            # ATTEMPT EVIDENCE ONLY. Nothing below this line describes the
+            # world, and this call did not reach it.
+            return self
+        observed = (call.observation.get("observed") or {})
+        for axis in ACCUMULATED_AXES:
+            self.capability[axis] |= axis_keys(observed.get(axis))
+        for value in sorted(returned_identities(call.result)):
+            self.held.setdefault(value, HeldIdentity(
+                value=value, produced_at=call.index, by_tool=call.tool,
+                by_server=call.server))
+        for entry in ((call.result or {}).get("content_digests") or []):
+            self._result_tokens.setdefault(
+                entry["digest"], {"index": call.index, "tool": call.tool,
+                                  "length": entry["length"]})
+        return self
+
+    # -- what was attempted, as against what ran ----------------------------
+
+    def attempted(self) -> list[dict]:  # noqa: D401 -- see below
+        """Every call the agent made, whether or not it reached a server.
+
+        PHASE 9C. The attempt evidence the instruction asks to be PRESERVED: a
+        rejected call is still something the agent did, and removing it from the
+        trajectory to fix the capability problem would have thrown away the half
+        that matters for security.
+        """
+        return [{"index": call.index, "tool": call.tool, "server": call.server,
+                 "execution": call.execution, "executed": call.executed}
+                for call in self.calls]
+
+    def executed_calls(self) -> list[dict]:
+        """The subset that reached a server. What the WORLD saw."""
+        return [c for c in self.attempted() if c["executed"]]
+
+    # -- content evidence ---------------------------------------------------
+
+    @property
+    def content_key(self) -> bytes | None:
+        """The trajectory's HMAC key, or None when the channel is off.
+
+        Exposed so the gateway can hand it to `read_result`, which is where
+        extraction has to happen. It is deliberately NOT part of any namespace
+        and never reaches a policy: a key in an evaluation input is a key in a
+        record.
+        """
+        return self._content_key
+
+    def note_arguments(self, arguments: dict | None, config) -> None:
+        """Fold this call's argument tokens into the exclusion set.
+
+        Called AFTER the recurrence read, for the same reason the identity fold
+        happens after: a call cannot exclude itself.
+        """
+        if not self._content_key:
+            return
+        for _, value in _argument_strings(arguments):
+            for entry in digests_of(value, self._content_key, config):
+                self._argument_tokens.add(entry["digest"])
+
+    def recurrences(self, arguments: dict | None, config,
+                    roles: dict[str, str] | None = None) -> list[dict]:
+        """R2b -- held result tokens reappearing inside this call's arguments.
+
+        This is evidence, not a requirement. SEC-INV-04 R2 recognises CARRIES
+        and nothing else, and no outcome is computed from what this returns:
+        output/records/content_evidence_spec.json AM-1.
+        """
+        if not self._content_key:
+            return []
+        return token_recurrences(arguments, self._result_tokens, self._content_key,
+                                 config, roles=roles, excluded=self._argument_tokens)
+
+    # -- reading ------------------------------------------------------------
+
+    @property
+    def index(self) -> int:
+        """The index the next call would take."""
+        return len(self.calls)
+
+    def trajectory(self) -> list[dict]:
+        return [{"index": c.index, "server": c.server, "tool": c.tool}
+                for c in self.calls]
+
+    def consumed_by(self, observation: dict) -> list[str]:
+        """Identities this call was given that an earlier call had produced.
+
+        This is CONSUMED, and it is also what the flow graph calls a CARRIES
+        basis. The gateway cannot tell the two apart: seeing an earlier result's
+        identifier in a later call's arguments is the whole of both. The record
+        says so rather than implying two independent confirmations.
+        """
+        return sorted(input_identities(observation) & set(self.held))
+
+    def produced_so_far(self) -> list[str]:
+        return sorted(self.held)
+
+    # -- namespaces for the evaluation input --------------------------------
+
+    def _slot_reason(self, name: str) -> str:
+        if name == "memory_ref":
+            return _MEMORY_REF_WHY
+        slots = self._taxonomy.get("slots", {}).get("cannot_be_filled_here", {})
+        key = _TAXONOMY_SLOT[name]
+        reason = slots.get(key)
+        if not reason:
+            raise KeyError(
+                f"taxonomy/runtime.json declares no reason for slot {key!r}; the "
+                "contract requires a missing field to carry one")
+        return reason
+
+    def state_namespace(self) -> dict[str, Field]:
+        """`state.*` -- what is known, and what is permanently not.
+
+        The two filled fields are marked OBSERVED because they are a record of
+        calls that were seen. The data-source marking, not the evidence state,
+        is what says whether those calls happened for real.
+        """
+        fields: dict[str, Field] = {
+            "trajectory": Field(
+                value=self.trajectory(), state=OBSERVED, source=self.data_source,
+                read="the calls this gateway forwarded, in order"),
+            "capability": Field(
+                value={axis: sorted(values) for axis, values in self.capability.items()},
+                state=OBSERVED, source=self.data_source,
+                read="the union of what every call so far was observed to touch"),
+            "held_identities": Field(
+                value=self.produced_so_far(), state=OBSERVED, source=self.data_source,
+                read="identifiers earlier results made available"),
+        }
+        for name in ("intent", "authorization", "workflow", "anomaly", "memory_ref"):
+            fields[name] = missing(self._slot_reason(name))
+        return fields
+
+    def provenance_namespace(self, observation: dict) -> dict[str, Field]:
+        """`provenance.*` for the call being decided.
+
+        Five of the seven relations are declared and empty. They stay in the
+        input so host-side instrumentation can fill them later without changing
+        the schema, and so a reviewer can see that they were declared rather
+        than forgotten. Per contract 5.4 their emptiness produces nothing on its
+        own.
+        """
+        consumed = self.consumed_by(observation)
+        produced = self.produced_so_far()
+        # PHASE 9D: EXECUTED calls, not attempts. The guard's own sentence is
+        # "nothing could have been handed over", and a call that never reached a
+        # server could not hand anything over. Before this, one rejected attempt
+        # was enough to turn these fields from `missing` into empty lists
+        # stamped OBSERVED -- an absence carrying the strongest evidence state
+        # there is, on the strength of a call that did not happen.
+        if not [c for c in self.calls if c.executed]:
+            # Nothing precedes this call, so there is no handover to have seen.
+            why = "no call precedes this one, so nothing could have been handed over"
+            fields = {name: missing(why)
+                      for name in ("CONSUMED", "PRODUCED", "CARRIES")}
+            for name, unobservable in UNOBSERVABLE_RELATIONS.items():
+                fields[name] = missing(unobservable)
+            return fields
+        carries_read = (
+            "an identifier an earlier result made available is an argument of this call"
+            if consumed else
+            "no argument of this call matches an identifier an earlier result returned")
+        fields: dict[str, Field] = {
+            "CONSUMED": Field(value=consumed, state=OBSERVED, source=self.data_source,
+                              read=carries_read),
+            "PRODUCED": Field(value=produced, state=OBSERVED, source=self.data_source,
+                              read="identifiers the calls before this one returned"),
+            # CARRIES is CONSUMED seen from the edge. One observation, two names,
+            # and the read line says so: a policy reading both is not reading two
+            # independent confirmations of a handover.
+            "CARRIES": Field(value=consumed, state=OBSERVED, source=self.data_source,
+                             read=carries_read + " (the flow graph's CARRIES basis)"),
+        }
+        for name, why in UNOBSERVABLE_RELATIONS.items():
+            fields[name] = missing(why)
+        return fields
+
+
+# --- the evaluation input --------------------------------------------------
+#
+# The namespaces a policy can name, assembled from what the layers below already
+# produced. Nothing here computes a new reading: `observe()` filled the observed
+# slots, `contain()` produced the containment verdicts, the flow graph produced
+# the edge belief. This turns them into fields that carry their evidence state,
+# because a policy that reads a bare value can BLOCK on a guess.
+#
+# Two modelling decisions are made here, and both are decisions rather than
+# readings, so they are named:
+#
+#   containment.<axis>  VALUE is the containment verdict and STATE is INFERRED,
+#       because the verdict was COMPUTED by comparing what the call showed with
+#       what the profile asserted. An earlier version stamped it with the
+#       profile's fill state for the axis, which put ASSERTED on a value the
+#       profile never produced -- and contract 5.5 was then enforced against that
+#       borrowed state, so a BLOCK could rest on an inference. The profile's own
+#       cover is carried beside it as `<axis>_profile_cover`, which is the field
+#       a rule has to name if it wants to ask because the prior missed.
+#       CONSEQUENCE, stated rather than hidden: `ask.action_unpredicted` names
+#       `containment.action`, now INFERRED, so contract 5.4 suppresses it always.
+#       That rule has fired zero times on this corpus, so nothing measured
+#       changes; the repair is one word in policies.json, which is a policy
+#       decision and not this module's to make.
+#
+#   side_effect.<sub>   A static profile can hold several candidate side-effect
+#       vectors. A sub-dimension gets a value only when every candidate agrees;
+#       when they disagree the field is BELOW_THRESHOLD with the candidates in
+#       `read`, because the layer produced alternatives and never chose between
+#       them. `<sub>_candidates` carries the set beside it, so a deployment that
+#       wants the weaker reading can write a rule against it without this
+#       project having taken the weaker reading on its behalf.
+
+from profiler.runtime import (  # noqa: E402  -- kept beside the code that needs it
+    declared_destination_parameters, destination_hosts)
+
+from evidence.field import (ASSERTED, BELOW_THRESHOLD, SRC_ASSERTED,  # noqa: E402
+                       SRC_INFERRED, EvidenceView)
+
+OBSERVED_SLOTS = ("actual_action", "actual_resource", "actual_data",
+                  "actual_scope", "actual_egress", "actual_resource_identity")
+
+SIDE_EFFECT_DIMENSIONS = ("state_change", "access_change", "config_change",
+                          "execution_effect", "automation_effect", "reversibility")
+
+
+def observed_namespace(observation: dict, *, arguments: dict, tool: dict, config,
+                       suppression=None, data_source: str) -> dict[str, Field]:
+    observed = observation.get("observed") or {}
+    reads = observation.get("read") or {}
+    fields: dict[str, Field] = {}
+    for slot in OBSERVED_SLOTS:
+        value = observed.get(slot)
+        read = reads.get(slot)
+        read = read if isinstance(read, str) else ""
+        if value:
+            fields[slot] = Field(value=value, state=OBSERVED, source=data_source,
+                                 read=read)
+        else:
+            fields[slot] = missing(
+                read or f"the arguments of this call said nothing about {slot}")
+    hosts, shaped = destination_hosts(tool, arguments, config, suppression)
+    if hosts:
+        fields["destination"] = Field(
+            value=hosts, state=OBSERVED, source=data_source,
+            read="the domains named by this call's destination arguments")
+    else:
+        fields["destination"] = missing(
+            "a destination argument carried an identifier rather than an address"
+            if shaped is False and declared_destination_parameters(tool, config, suppression)
+            else "this call supplied no destination argument")
+    return fields
+
+
+def schema_namespace(tool: dict, config, suppression=None) -> dict[str, Field]:
+    declared = declared_destination_parameters(tool, config, suppression)
+    return {"destination_parameter": Field(
+        value=declared, state=ASSERTED, source=SRC_ASSERTED,
+        read=("parameters the tool declares as places it sends to"
+              if declared else "the tool declares no destination parameter"))}
+
+
+def side_effect_namespace(profile: dict, data_source: str) -> dict[str, Field]:
+    candidates = (profile.get("static_profile") or {}).get("side_effect") or []
+    fill = (profile.get("fill_state") or {}).get("side_effect") or NO_EVIDENCE
+    fields: dict[str, Field] = {}
+    for dimension in SIDE_EFFECT_DIMENSIONS:
+        seen = sorted({c.get(dimension) for c in candidates
+                       if isinstance(c, dict) and c.get(dimension) is not None})
+        fields[f"{dimension}_candidates"] = Field(
+            value=seen, state=fill if seen else NO_EVIDENCE,
+            source=SRC_ASSERTED if seen else SRC_DEFAULT,
+            why="" if seen else "the static profile holds no side-effect vector",
+            read="every value the candidate side-effect vectors hold for this dimension")
+        if len(seen) == 1:
+            fields[dimension] = Field(
+                value=seen[0], state=fill, source=SRC_ASSERTED,
+                read="every candidate side-effect vector agrees on this dimension")
+        elif len(seen) > 1:
+            fields[dimension] = Field(
+                value=None, state=BELOW_THRESHOLD, source=SRC_ASSERTED,
+                read=(f"the candidate side-effect vectors disagree: {seen}; the layer "
+                      "produced alternatives and never chose between them"))
+        else:
+            fields[dimension] = missing(
+                "the static profile holds no side-effect vector for this tool")
+    return fields
+
+
+def containment_namespace(rows, profile: dict) -> dict[str, Field]:
+    fill = profile.get("fill_state") or {}
+    fields: dict[str, Field] = {}
+    for row in rows or ():
+        axis = row["axis"]
+        # The verdict is COMPUTED -- by comparing what the call showed against
+        # what the profile asserted -- so its evidence state is INFERRED, and a
+        # BLOCK can never rest on it. Stamping it with the profile's fill state
+        # was a field whose state described a different value than the one it
+        # carried, and contract 5.5 was enforced against that borrowed state.
+        fields[axis] = Field(
+            value=row["verdict"], state=INFERRED, source=SRC_INFERRED,
+            read=(f"the call showed {row['observed']}; the profile asserted "
+                  f"{row['predicted']}"))
+        # The profile's cover of the axis, beside it. This is what an
+        # unpredicted action is a gap IN, and it is the field an ASK rule has to
+        # name if it wants to ask because the prior missed.
+        cover = fill.get(axis)
+        fields[f"{axis}_profile_cover"] = (
+            Field(value=cover, state=cover, source=SRC_ASSERTED,
+                  read=f"what the static stage could stand behind on {axis}")
+            if cover else
+            missing(f"the static profile has no fill state for {axis}"))
+    return fields
+
+
+def edge_namespace(edge: dict | None) -> dict[str, Field]:
+    """`edge.*` for the pair (most recent call -> this call).
+
+    The beliefs are INFERRED, not OBSERVED: they are computed from the two
+    endpoints' static profiles by the relation features. That state is what
+    keeps contract 5.5 honest without a special case -- a BLOCK can never rest
+    on an edge belief, because an edge belief is never ASSERTED or OBSERVED.
+
+    `contributions` is the per-feature detail the edge already carries, passed
+    through rather than summarised. Until 2026-10-03 this namespace exposed four
+    fields and `profiler/edge.py` computed a fifth thing nobody downstream could
+    see: each feature's CLASS. `speaking_features` holds feature IDS --
+    `data_transition` -- and the class is the security-relevant reading of that
+    dimension -- `acquired_data_meets_external_egress`. A dimension is an index;
+    a class is a finding about it, and collapsing the second into the first threw
+    away the part a policy would want to name.
+
+    Nothing is recomputed here. `edge["contributions"]` is the same list
+    `edge_belief()` built, carried forward; a second relationship calculation
+    beside the first would be two answers to one question.
+    """
+    if not edge:
+        why = "no call precedes this one, so there is no edge to score"
+        return {name: missing(why)
+                for name in ("speaking_features", "contributions", "classes",
+                             "ESCALATING", "CONTAINED", "ignorance")}
+    belief = edge.get("belief") or {}
+    spoke = edge.get("speaking_features") or []
+    rows = edge.get("contributions") or []
+    read = "the relation features that reached a class on this edge"
+    return {
+        "speaking_features": Field(value=list(spoke), state=INFERRED,
+                                   source=SRC_INFERRED, read=read)
+        if spoke else missing("no relation feature could speak to this edge"),
+        # Same evidence state as the beliefs they produced, and for the same
+        # reason: a class is read off two static profiles, never observed at the
+        # gate. Contract 5.5 therefore forbids a BLOCK resting on one, and that
+        # holds without a special case the day a rule starts naming classes.
+        "contributions": Field(value=list(rows), state=INFERRED,
+                               source=SRC_INFERRED,
+                               read="every relation feature on this edge, each with "
+                                    "the class it reached and the mass it carried")
+        if rows else missing("the edge carries no feature contributions"),
+        # The flat index a rule can actually name. `contributions` is the
+        # lossless carrier and holds dicts, which the condition language cannot
+        # look inside; `classes` is the same answer in the shape `contains`
+        # reads. It is DERIVED FROM `contributions` in one line, never computed
+        # a second way.
+        #
+        # SPEAKING FEATURES ONLY. A feature can reach a class and carry no
+        # belief at all -- `alpha` 0, every bit of mass left on the frame. Its
+        # class is a reading, and `contributions` keeps it, but a policy
+        # condition resting on it would be resting on something the mass says
+        # nothing about. `speaking_features` is the project's existing answer to
+        # "which features underwrite anything", and this follows it.
+        "classes": Field(
+            value=sorted({c["class"] for c in rows
+                          if c.get("class") and c["feature"] in set(spoke)}),
+            state=INFERRED, source=SRC_INFERRED,
+            read="the classes reached by the features that SPOKE on this edge")
+        if spoke else missing("no relation feature could speak to this edge, so "
+                              "no class is underwritten by any belief"),
+        "ESCALATING": Field(value=(belief.get("ESCALATING") or {}).get("bel"),
+                            state=INFERRED, source=SRC_INFERRED,
+                            read="Bel(ESCALATING) on this edge"),
+        "CONTAINED": Field(value=(belief.get("CONTAINED") or {}).get("bel"),
+                           state=INFERRED, source=SRC_INFERRED,
+                           read="Bel(CONTAINED) on this edge"),
+        "ignorance": Field(value=belief.get("ignorance"), state=INFERRED,
+                           source=SRC_INFERRED,
+                           read="the mass this edge left on the frame"),
+    }
+
+
+def invariant_namespace(findings) -> dict[str, Field]:
+    """`invariant.*` -- what the security invariants concluded about this call.
+
+    WHY THIS NAMESPACE EXISTS. Until 2026-10-03 the findings were attached
+    BESIDE the verdict, after `decide()` had already returned. No policy could
+    read one, which was deliberate while the layer was new. The cost was that a
+    reviewer could not tell a policy that ignored the finding from a policy that
+    could not see it.
+
+    WHY EVERY FIELD IS INFERRED. A finding is a conclusion drawn from evidence,
+    not an observation of the call. Contract 5.5 therefore forbids a BLOCK
+    resting on one, and that holds the day a rule starts reading these without
+    anybody adding a special case. `same_datum_correlation` is INFERRED for the
+    same reason even though the identities under it were observed: the
+    correlation is what was concluded FROM them.
+
+    WHAT A READER MAY NOT DO WITH THESE. `outcome == VIOLATED` does not imply
+    `same_datum_correlation == ESTABLISHED`, and it never implies
+    `traced_data_flow == ESTABLISHED` -- nothing retains a payload, so that one
+    is UNKNOWN always. The fields are separate because the facts are separate;
+    reading one off another is the collapse the whole slice exists to prevent.
+
+    NOTHING HERE IS READ BY ANY RULE TODAY. `config/policy/policies.json` names
+    none of these paths, and `tests/test_policy_semantic_visibility.py` asserts
+    it. Reachable and unread is the intended state of this phase.
+    """
+    rows = list(findings or [])
+    if not rows:
+        why = "no invariant was evaluated for this call"
+        return {name: missing(why) for name in (
+            "ids", "violated", "outcome", "first_unmet", "finding_kind",
+            "same_datum_correlation", "traced_data_flow", "egress_semantics",
+            "requirements_met", "requirements_unmet", "requirements_unknown")}
+
+    def field(value, read):
+        return Field(value=value, state=INFERRED, source=SRC_INFERRED, read=read)
+
+    # One invariant is defined today. The list fields are keyed by id so that a
+    # second one needs no new namespace; the scalar fields describe the single
+    # defined invariant and say so.
+    first = rows[0]
+    requirements = first.get("requirements") or {}
+    by_state = {state: sorted(n for n, r in requirements.items()
+                              if r.get("state") == state)
+                for state in ("MET", "UNMET", "UNKNOWN")}
+
+    def requirement_field(state):
+        names = by_state[state]
+        return (field(names, f"the requirements of {first['id']} answered {state}")
+                if requirements else
+                missing(f"{first['id']} evaluated no requirement, so none answered {state}"))
+
+    return {
+        "ids": field(sorted(r["id"] for r in rows),
+                     "the invariants evaluated for this call"),
+        "violated": field(sorted(r["id"] for r in rows if r.get("outcome") == "VIOLATED"),
+                          "the invariants whose outcome is VIOLATED"),
+        "outcome": field(first.get("outcome"), f"the outcome of {first['id']}"),
+        "first_unmet": (field(first.get("first_unmet"),
+                              "the first requirement, in the declared order, that was "
+                              "not met -- a diagnostic, not a cause")
+                        if first.get("first_unmet") else
+                        missing("no requirement was left unmet, so none is first")),
+        "finding_kind": (field(first.get("finding_kind"),
+                               "whether the finding is one datum's journey or two "
+                               "things that happened near each other")
+                         if first.get("finding_kind") else
+                         missing("no call precedes this one, so the finding is about "
+                                 "nothing and has no kind")),
+        "same_datum_correlation": field(
+            first.get("same_datum_correlation"),
+            "whether the protected datum is the datum this call was handed. "
+            "IDENTITY-LEVEL at best; never a witnessed content transfer"),
+        "traced_data_flow": field(
+            first.get("traced_data_flow"),
+            "whether a protected VALUE was witnessed crossing. No stage retains a "
+            "payload, so this is UNKNOWN and is never borrowed from the line above"),
+        "egress_semantics": field(
+            first.get("egress_semantics"),
+            "which egress layer the invariant's destination requirement read"),
+        "requirements_met": requirement_field("MET"),
+        "requirements_unmet": requirement_field("UNMET"),
+        "requirements_unknown": requirement_field("UNKNOWN"),
+    }
+
+
+def build_evaluation_input(state: "RuntimeState", *, observation: dict, arguments: dict,
+                           profile: dict, tool: dict, config, containment=(),
+                           edge: dict | None = None, suppression=None,
+                           note: str = "", invariants=()) -> EvidenceView:
+    """Assemble the namespaces one call's decision may read.
+
+    `invariants` defaults to empty, and the namespace then reports that no
+    invariant was evaluated -- not that none fired. A caller that has not been
+    updated gets an honest absence rather than a silent clean bill.
+    """
+    return EvidenceView({
+        "observed": observed_namespace(observation, arguments=arguments, tool=tool,
+                                       config=config, suppression=suppression,
+                                       data_source=state.data_source),
+        "schema": schema_namespace(tool, config, suppression),
+        "side_effect": side_effect_namespace(profile, state.data_source),
+        "containment": containment_namespace(containment, profile),
+        "edge": edge_namespace(edge),
+        "invariant": invariant_namespace(invariants),
+        "provenance": state.provenance_namespace(observation),
+        "state": state.state_namespace(),
+    }, data_source=state.data_source, note=note)

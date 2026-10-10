@@ -1,0 +1,73 @@
+{
+  "version": "0.1.0",
+  "doc_ref": "rev.2 §17",
+  "axis": "SCOPE",
+  "note": "Per §64 this axis has LOW metadata reliability. Always record the evidence.",
+  "cardinality": {
+    "SINGLE": {
+      "score": 0.1,
+      "desc": "A single resource. One required identifier parameter"
+    },
+    "SMALL_GROUP": {
+      "score": 0.3,
+      "desc": "A few explicitly named targets. maxItems <= 10"
+    },
+    "MULTIPLE": {
+      "score": 0.5,
+      "desc": "Several targets. Array parameter with no declared bound"
+    },
+    "BULK": {
+      "score": 0.8,
+      "desc": "Bulk. batch_* family or a large bound"
+    },
+    "ALL": {
+      "score": 1.0,
+      "desc": "Everything. No identifier narrows the target set"
+    },
+    "UNKNOWN": {
+      "score": 0.5,
+      "desc": "Cardinality could not be determined. Scored mid-scale on purpose: an unknown cardinality is not a safe one, so it must not score like SINGLE."
+    }
+  },
+  "boundary": {
+    "OBJECT": {
+      "score": 0.1
+    },
+    "COLLECTION": {
+      "score": 0.25
+    },
+    "PROJECT": {
+      "score": 0.4
+    },
+    "REPOSITORY": {
+      "score": 0.5
+    },
+    "WORKSPACE": {
+      "score": 0.7
+    },
+    "ORGANIZATION": {
+      "score": 0.85
+    },
+    "TENANT": {
+      "score": 0.95
+    },
+    "GLOBAL": {
+      "score": 1.0
+    }
+  },
+  "schema_inference_rules": {
+    "doc_ref": "§12.4",
+    "SINGLE": "A required scalar identifier parameter exists and no target identifier array does",
+    "MULTIPLE": "A target identifier array exists with no maxItems",
+    "BULK": "A target identifier array plus a batch/bulk name token, or maxItems > 10",
+    "ALL": "No identifier parameter at all"
+  },
+  "known_pitfall": {
+    "case": "send_gmail_message",
+    "wrong": "Assuming a send verb implies multiple recipients -> MULTIPLE",
+    "actual": "to/cc/bcc are all scalar strings -> SINGLE",
+    "lesson": "This is the actual error rev.1 made (§12.3, §28). Always ground the decision in the schema.",
+    "structural_guard": "SCHEMA (tier 3) always outranks NAME_HEURISTIC (tier 1), so fusion blocks this automatically"
+  },
+  "boundary_note": "Container-oriented vocabulary. It replaces the earlier org-hierarchy vocabulary (RESOURCE/USER/TEAM/DEPARTMENT/ORGANIZATION/MULTI_ORGANIZATION/GLOBAL), which described people rather than the blast radius of a call. boundary stays a RUNTIME slot: the static layer never emits it (§17, §21), so no rule references these terms."
+}

@@ -1,0 +1,257 @@
+"""The runtime loop of contract section 7, as one replayable object.
+
+    tool_t executes
+      -> observe the result            identities produced, data categories
+      -> update the runtime state      trajectory, capability, held identities
+      -> compute reach for EVERY candidate
+      -> the agent issues the next call
+      -> observe the arguments         pre-execution
+      -> compute the verdict
+      -> SHADOW: record and forward regardless
+
+Nothing here executes a tool. A `Trace` supplies both halves -- the arguments the
+call was made with and the result it came back with -- and the loop reads them in
+the order the live gate would: the arguments of call N are decided while only the
+results of calls before N exist. That ordering is the one thing a replay can get
+wrong invisibly, so it is the structure of this module rather than a convention.
+
+The static layer is never re-run. Profiles are classified once, at construction,
+which is the connect-time step; the loop reads them.
+"""
+
+from __future__ import annotations
+
+from typing import Sequence
+
+from profiler.classifier import (AmbiguousTool, by_identity, classify_tools,
+                                 identity, with_belief)
+from profiler.context import corpus_suppression
+from profiler.edge import edge_belief
+from profiler.flow import endpoint_profile
+from profiler.relation import analyze_relation
+from profiler.runtime import observe
+from invariant.evaluator import load as load_invariants
+from enforcement.interface import EXECUTED, NOT_ATTEMPTED
+
+from .session import Session
+from .trace import Trace
+
+
+class Gateway:
+    """One MCP server's tools, classified once, replayed over trajectories."""
+
+    def __init__(self, tools: Sequence[dict], config, policy: dict, *,
+                 mode: str = "SHADOW", server: str | None = None,
+                 content_evidence: bool = False,
+                 classified: "Sequence[dict] | None" = None) -> None:
+        """`classified` is the ONE seam a precomputed classification arrives by.
+
+        It is a list of entries in exactly the shape `classify_tools` returns,
+        and NOTHING ELSE CHANGES: the raw tools/list is still the argument, the
+        suppression is still computed here from it, the metadata index is still
+        built here, and both profile forms are still indexed by `by_identity`.
+
+        What this Gateway deliberately does NOT know: that such a list might come
+        from a repository, that it might be signed, what a catalogue digest is,
+        or that HTTP exists. Whoever supplies the list is responsible for having
+        earned it; `runtime/precomputed.py` is the component that does that, and
+        a future network client replaces that component without this file
+        changing again.
+
+        `None` means classify locally, which is the production path and stays
+        the default.
+        """
+        self.tools = list(tools)
+        self.config = config
+        self.policy = policy
+        self.mode = mode
+        # Off unless asked for. The channel is the first thing in this project
+        # that reads what a value SAYS, and it stays opt-in until
+        # output/records/content_evidence_spec.json success_conditions have been
+        # measured.
+        self.content_evidence = content_evidence
+        # The catalogue is ONE server's. `server` names it when the caller knows
+        # it; raw `tools/list` metadata carries no server field, so it cannot be
+        # read off the file and is never inferred.
+        self.server = server
+        self.suppression = corpus_suppression(self.tools)
+        #: Whether this catalogue was classified here or handed in. Recorded
+        #: because a measurement that cannot say which path produced it is not a
+        #: measurement; nothing reads it to decide anything.
+        self.classification_source = "LOCAL" if classified is None else "PRECOMPUTED"
+        if classified is None:
+            classified = classify_tools(self.tools, config, server=server)
+        # Both forms. The readable one carries fill_state and `possible`, which
+        # containment and reach need; the belief one carries the per-axis beliefs
+        # the relation features discount themselves by. Converting one into the
+        # other would mean trusting a conversion; keeping both does not.
+        self.invariants = load_invariants()
+        # KEYED BY (server, tool), NOT BY NAME. `{entry["tool"]: entry}` kept
+        # whichever entry came last when two servers published one name, so a
+        # 227-tool union arrived here as 219 profiles and eight tools were
+        # answered with another server's classification, silently.
+        # `by_identity` is the canonical index and it REFUSES a real duplicate
+        # rather than dropping one.
+        self.profiles = by_identity(classified)
+        self.beliefs = by_identity(with_belief(classified))
+        # The raw `tools/list` entry for each identity. Qualified the same way
+        # `classify_tools` qualifies them (classifier.py:290), so the metadata
+        # index and the profile index agree on what every tool's server is --
+        # raw google_workspace metadata carries no `_server` and third-party
+        # metadata does, and only this normalisation makes one Gateway able to
+        # hold both.
+        self._metadata_by_identity = by_identity(
+            [{**t, "_server": t.get("_server", server)} for t in self.tools])
+
+    def identify(self, tool, server: str | None = None) -> tuple[str | None, str]:
+        """The (server, tool) key this catalogue holds for one call.
+
+        EVERY lookup in this module and in `runtime/session.py` goes through
+        here, so there is one place that decides what a call's identity is.
+
+        The cases, and what each answers:
+
+            A  a server is named          exact (server, tool)
+            B  this Gateway names one     (self.server, tool)
+            C  neither, one match         the single identity carrying that name
+            D  neither, no match          LookupError
+            E  neither, several matches   AmbiguousTool
+
+        E IS THE POINT. `create_issue` is published by github and by gitlab with
+        different classifications, so answering with either is answering a
+        question nobody asked. `AmbiguousTool` is a `LookupError`, which the
+        live gate already turns into `enforcement_state=DECISION_UNAVAILABLE`
+        and does NOT forward in ENFORCE mode (`gate/stdio.py:391`). No new
+        verdict and no new enforcement state is introduced to carry it.
+
+        A tuple is accepted as well as a name, so a caller that already holds an
+        identity does not have to take it apart to pass it back.
+        """
+        if isinstance(tool, tuple):
+            server, tool = tool if server is None else (server, tool[1])
+        if server and self.server and server != self.server:
+            raise ValueError(
+                f"this gateway holds {self.server!r} and the trace calls "
+                f"{tool!r} on {server!r}")
+        want = server or self.server
+        if want is not None:                                     # cases A and B
+            if (want, tool) in self.profiles:
+                return (want, tool)
+            # THE CATALOGUE DECLARED NO SERVER FOR THIS TOOL. Raw
+            # google_workspace metadata carries no `_server` and the Gateway was
+            # built without one, so every identity in it is (None, name) while
+            # the trace still names the server it sent the call to. That name is
+            # a claim this catalogue cannot check -- keying by it would invent an
+            # identity the corpus never had. The pre-2026-10-06 code resolved by
+            # name here and this keeps that, with the collision closed: the
+            # fallback is reachable only when the catalogue holds the tool
+            # UNLABELLED, and an unlabelled entry cannot collide with a labelled
+            # one under a different server.
+            if (None, tool) in self.profiles:
+                return (None, tool)
+            raise LookupError(f"no tool {tool!r} on server {want!r}")
+        hits = [key for key in self.profiles if key[1] == tool]
+        if not hits:                                             # case D
+            raise LookupError(f"no tool named {tool!r}")
+        if len(hits) > 1:                                        # case E
+            servers = sorted(str(k[0]) for k in hits)
+            raise AmbiguousTool(
+                f"{tool!r} is published by {len(hits)} servers "
+                f"({', '.join(servers)}); the call record must say which one "
+                f"it was sent to")
+        return hits[0]                                           # case C
+
+    def _metadata(self, event) -> dict:
+        """This catalogue's raw `tools/list` entry for the event's tool.
+
+        Resolved by identity rather than by name. Replaying one server's
+        trajectory against another's catalogue is the mistake that quietly
+        scored `create_branch` on github against gitlab's profile, and
+        `identify` now refuses it instead of answering.
+        """
+        return self._metadata_by_identity[self.identify(event.tool, event.server)]
+
+    # -- one call -----------------------------------------------------------
+
+    def _endpoints(self, last_step: dict | None, last_tool, tool,
+                   observation: dict) -> tuple[dict, dict] | None:
+        """The folded source and target, or None when nothing precedes this call.
+
+        Split out because two readers need the SOURCE endpoint and only one of
+        them wants an edge. SEC-INV-04 asks what the agent is holding when it
+        makes this call, and what it is holding came from the call BEFORE --
+        the same object the edge scores, read for a different question.
+        """
+        if last_step is None or last_tool is None:
+            return None
+        # `sensitivity_evidence` travels with the static_profile rather than
+        # inside it, so an endpoint rebuilt from static_profile alone arrives
+        # with its types stripped and every category falls back to its baseline
+        # -- which is the exact reading taxonomy/data.json structure says loses.
+        # `identify` so that a caller holding a bare name (which is unambiguous
+        # on a single-server catalogue) and one holding an identity both work.
+        folded_source = endpoint_profile(self.beliefs[self.identify(last_tool)],
+                                         last_step, self.config)
+        folded_target = endpoint_profile(self.beliefs[self.identify(tool)],
+                                         {"observation": observation}, self.config)
+        source = {"tool": "source", "static_profile": folded_source["static_profile"],
+                  "sensitivity_evidence": folded_source.get("sensitivity_evidence") or []}
+        target = {"tool": "target", "static_profile": folded_target["static_profile"],
+                  "sensitivity_evidence": folded_target.get("sensitivity_evidence") or []}
+        return source, target
+
+    def _edge(self, endpoints: tuple[dict, dict] | None) -> dict | None:
+        if endpoints is None:
+            return None
+        source, target = endpoints
+        return edge_belief({"source": "source", "target": "target", "qualifiers": [],
+                            "features": analyze_relation(source, target, self.config)},
+                           source, target, self.config)
+
+    # -- the loop -----------------------------------------------------------
+
+    def replay(self, trace: Trace, *, candidates: Sequence[str] | None = None,
+               overlay: dict | None = None) -> dict:
+        """Replay one session. `candidates` names the tools to compute reach for.
+
+        None means none -- reach is not computed. `Gateway.every_tool` is the
+        contract's answer and is what the harness passes when a case is about
+        reach; it is not the default because 123 candidates at every state index
+        is a cost a verdict run should not pay silently.
+
+        The per-call work lives in `runtime/session.py` and is the SAME code the
+        live gate runs. Two paths that decided one call differently would make
+        the shadow record a record of the replay rather than of the gate.
+        """
+        session = Session(self, data_source=trace.data_source, note=trace.note)
+        calls = []
+        for event in trace:
+            record = session.decide(event, overlay=overlay)
+            # A CAPTURE IS A RECORD OF CALLS THAT HAPPENED. Replay decides
+            # them again, but it is not re-running them and it did not stop
+            # them: whatever verdict comes out now, the call in the capture
+            # reached its server when it was recorded. PHASE 9C makes that
+            # explicit rather than letting it fall out of an enforcement state
+            # that means something else.
+            calls.append(session.absorb(event, record, event.result,
+                                        candidates=candidates,
+                                        execution=EXECUTED))
+        return {"session": trace.session, "data_source": trace.data_source,
+                "origin": trace.origin, "note": trace.note, "mode": self.mode,
+                # A replay forwards nothing to any server, so nothing was
+                # attempted. `enforced: False` used to stand here as a literal;
+                # it said less than this does, because it could not tell "we did
+                # not try" from "we tried and it did nothing".
+                "enforcement_state": NOT_ATTEMPTED, "calls": calls,
+                "held_at_end": session.held,
+                "capability_at_end": session.capability}
+
+    @property
+    def every_tool(self) -> list[tuple[str | None, str]]:
+        """The contract's candidate set: every registered tool, at every index.
+
+        Identities, not names. On a 227-tool union the name-keyed version of
+        this property answered 219, so eight tools were absent from the
+        candidate space entirely -- not UNKNOWN in it, absent from it.
+        """
+        return sorted(self.profiles, key=lambda k: (str(k[0]), k[1]))

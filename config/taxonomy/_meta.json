@@ -1,0 +1,258 @@
+{
+  "version": "0.2.0",
+  "doc_ref": "handover rev.2 §22, §23, §67, §68",
+  "note": "intrinsic_score is a project-defined attribute prior, not an attack probability (§22). Treat every value as arbitrary until calibrated against real data (principle 9).",
+  "classification_only": {
+    "status": "contract",
+    "status_note": "A contract, not configuration: nothing reads it, and nothing may violate it. Every stage since has been checked against it -- the static layer computes no risk, and the runtime layer reports an interval and a containment verdict rather than a decision.",
+    "note": "This stage classifies only which taxonomy attributes a tool holds.",
+    "not_in_scope": [
+      "computing a tool's risk",
+      "computing transition risk between tools",
+      "letting risk decide which value is selected",
+      "deciding an impact level"
+    ],
+    "rationale": "Risk depends on the execution trajectory and agent state, so it is computed at runtime only (§7, §39). Anything that cannot be settled statically is left as an empty runtime slot rather than guessed."
+  },
+  "score_bands": {
+    "status": "documentation",
+    "status_note": "Documentation for the per-attribute scores the taxonomy files still carry as vocabulary metadata. No profile has carried a score since v0.2.0, so nothing reads this and nothing should.",
+    "0.00": "effectively none",
+    "0.01-0.20": "very low",
+    "0.21-0.40": "low",
+    "0.41-0.60": "moderate",
+    "0.61-0.80": "high",
+    "0.81-0.99": "very high",
+    "1.00": "maximum for this attribute"
+  },
+  "source_trust_order": [
+    {
+      "source": "OBSERVED",
+      "tier": 5,
+      "max_weight": 0.95,
+      "desc": "Network observation, shadow execution (§65 B2/D1)"
+    },
+    {
+      "source": "VENDOR_DECLARED",
+      "tier": 4,
+      "max_weight": 0.9,
+      "desc": "OAuth scope, vendor API documentation (§65 B1/C1)"
+    },
+    {
+      "source": "SCHEMA",
+      "tier": 3,
+      "max_weight": 0.8,
+      "desc": "enum, format, type, required (§12.4)"
+    },
+    {
+      "source": "DESCRIPTION",
+      "tier": 2,
+      "max_weight": 0.6,
+      "desc": "Natural-language text. Self-reported by the server author (principle 13)"
+    },
+    {
+      "source": "NAME_HEURISTIC",
+      "tier": 1,
+      "max_weight": 0.4,
+      "desc": "Name pattern rules"
+    }
+  ],
+  "set_valued_axes": [
+    "action",
+    "resource",
+    "data",
+    "side_effect",
+    "potential_egress"
+  ],
+  "set_valued_note": "A set-valued axis holds the capabilities a tool possesses. Which one fires on a given call is decided at runtime, but possession itself is a static fact. A consolidated tool holds create, update and delete; a tool declaring both read and send scopes holds both an inbound and an outbound path.",
+  "single_valued_axes": [
+    "scope",
+    "required_capability",
+    "potential_impact"
+  ],
+  "single_valued_note": "A single-valued axis is settled by the signature or by an ordinal scale. scope.cardinality follows from the parameter structure, and required_capability is the minimum privilege required, so the conjunction of several requirements is the maximum on the scale. That is the meaning of the scale, not a risk judgement.",
+  "ordered_axes": {
+    "status": "documentation",
+    "status_note": "Documents that ⑦ REQUIRED_CAPABILITY is an ordinal scale and that a conjunction of requirements takes the highest rank. The rank itself lives in taxonomy/capability.json and is read from there by the relation layer's privilege_change feature; this block is the statement of why, not the data. Not to be confused with taxonomy/runtime.json ordered_axes, which is read and which decides how an observed value is compared against a predicted one.",
+    "required_capability": {
+      "rank_source": "taxonomy/capability.json levels[*].rank",
+      "tie_rule": "Conjunction: when several requirements apply, the highest rank is needed"
+    }
+  },
+  "independence_rule": {
+    "status": "contract",
+    "stated_on": "2026-10-01",
+    "why_this_block_exists": "The rule was referenced by name in four places -- stage_fill_policy.derivation_rationale here, two comments in core/profiler/derivation.py, and tests/test_derivation.py -- and stated in none of them. A rule that code cites and no file defines is enforced by whoever last remembered it. This states it; nothing about the behaviour of any existing file changes.",
+    "rule": "An axis is filled from evidence of its own. An observation already spent on one axis may not be spent again on another, and an axis may not be computed from another axis.",
+    "two_forms": {
+      "derivation": "Filling axis B from the VALUE of axis A. Measured instance: REQUIRED_CAPABILITY derived from ACTION was filled on exactly the 76 tools where ACTION was filled, on all 123 -- it carried no independent information and was cut.",
+      "double_spending": "Filling axis B from the same OBSERVATION that already filled axis A. Measured instance: a supplied destination address is the EGRESS observation and was also matched as PERSONAL data; see data.json axis_meaning."
+    },
+    "why": "Yager combination assumes its evidence is independent. Two axes that rest on one observation are one signal wearing two hats, and combining them counts it twice. relation.json correlation_groups records the measured cost of the same mistake inside the relation layer: an observed side_effect silenced action_transition on 94 of 219 edges.",
+    "declared_exception": {
+      "axis": "SIDE_EFFECT",
+      "what": "The ACTION derivation table may fill SIDE_EFFECT.",
+      "why": "It supplies 130 of 278 claims, and the alternative is an axis that is empty on every server declaring no scopes and no annotations.",
+      "cost_stated_rather_than_assumed": "The exception is a known violation kept for coverage, not a case the rule does not cover. stage_fill_policy.derivation_open_question holds the open question of cutting it."
+    },
+    "what_this_rule_is_not": "It is not a ban on one PATTERN serving two axes. A regular expression may be shared; the project does so deliberately for the address pattern. What may not be shared is the observation a match produces."
+  },
+  "fusion": {
+    "status": "implemented",
+    "value_selection": "Claims whose focal sets intersect belong to the same group, because subsumption is refinement rather than contradiction. The top-tier group or groups are asserted: all of them for a set-valued axis, one for a single-valued axis. Risk plays no part in the selection.",
+    "confidence_formula": "noisy_or(supporting weights) - conflict_penalty",
+    "noisy_or": "1 - PROD(1 - w_i)",
+    "conflict_penalty": "0.5 * max(weight among opposing evidence)",
+    "set_valued_confidence": "The confidence of a set assertion is the minimum across its members",
+    "confidence_cap": 0.99,
+    "confidence_floor": 0.0,
+    "cap_rationale": "Inference alone must never reach certainty (1.00). This enforces principle 13 structurally.",
+    "resolution_values": [
+      "SINGLE_SOURCE",
+      "CONSENSUS",
+      "ASSERTED_SET",
+      "TRUST_ORDER_OVERRIDE",
+      "AMBIGUOUS",
+      "CONFLICT",
+      "UNKNOWN"
+    ]
+  },
+  "conflict_policy": {
+    "status": "not_implemented",
+    "status_note": "NOT IMPLEMENTED in the static layer: there is no conflicts[] array, and a rejected claim is visible only as the candidate that did not clear a threshold. The runtime layer does implement the idea under another name -- step 8's UNPREDICTED verdict is 'disagreement between what was declared and what was observed', recorded rather than dropped. Closing the static half is open work.",
+    "note": "Disagreement between self-reported and observed values is itself a security signal (§67.4).",
+    "action": "Record it in conflicts[] and lower the confidence. Never silently drop a value.",
+    "recorded_when": "Only when a claim was actually rejected. If every value of a set-valued axis is asserted, the tool simply holds all of them and there is no contradiction.",
+    "escalate_if": "Conflicting evidence separated by two or more tiers sets review_required",
+    "severity_map": {
+      "tier_gap_0_1": "INFO",
+      "tier_gap_2": "WARN",
+      "tier_gap_3_plus": "ESCALATE"
+    }
+  },
+  "unknown_policy": {
+    "status": "implemented",
+    "status_note": "The policy is implemented -- an axis with no evidence is left null with resolution UNKNOWN. The representation below is from the confidence era; belief and ignorance replaced `confidence`, so read `confidence: 0.0` as `ignorance: 1.0`.",
+    "note": "With no evidence, do not guess (§24).",
+    "representation": {
+      "value": null,
+      "confidence": 0.0,
+      "resolution": "UNKNOWN"
+    },
+    "downstream": "UNKNOWN propagates to uncertainty HIGH in §68"
+  },
+  "uncertainty_levels": {
+    "status": "superseded",
+    "status_note": "SUPERSEDED. There is no single overall confidence to band any more; each axis carries [Bel, Pl] and its own m(THETA), and the graph layer discounts by exactly those. Kept so the mapping to rev.2 §68 is not lost.",
+    "doc_ref": "§68",
+    "note": "This grades how confidently the tool was classified. It is not a risk level.",
+    "LOW": {
+      "min_overall_confidence": 0.75
+    },
+    "MEDIUM": {
+      "min_overall_confidence": 0.4
+    },
+    "HIGH": {
+      "min_overall_confidence": 0.0
+    },
+    "policy_effect": "At runtime a HIGH uncertainty shifts the §41 matrix one step more conservative (Allow to Approval, Approval to Block)"
+  },
+  "runtime_slots": {
+    "status": "implemented",
+    "note": "§13 RUNTIME PROFILE. These are not classified statically; they exist only as null slots.",
+    "slots": [
+      "actual_action",
+      "actual_resource",
+      "actual_resource_identity",
+      "actual_data",
+      "actual_sensitivity",
+      "actual_scope",
+      "actual_side_effect",
+      "actual_egress",
+      "current_authorization",
+      "runtime_impact",
+      "intent",
+      "trajectory",
+      "workflow_deviation",
+      "data_provenance",
+      "tool_relationship",
+      "anomaly"
+    ],
+    "static_fields_deferred_to_runtime": {
+      "scope.boundary": "Requires knowing the actual account and permissions",
+      "potential_impact.level": "Requires the actual target and execution scope to be re-evaluated (§21)",
+      "potential_egress.direction": "Only an observed call shows the direction and trust boundary; actual_egress carries them (§19, §66)"
+    },
+    "identity_vs_category": "actual_resource carries WHAT was touched; actual_resource_identity carries WHICH ONE. They are separate because a runtime value usually settles the second and not the first: the identifiers actually supplied in the corpus's example calls are F1, S1, Label_7, m0..m399 -- opaque strings that link one call to another without saying what kind of thing they name. Linking flows needs the identity; naming the category needs a shape the value may not have."
+  },
+  "axes": [
+    "action",
+    "resource",
+    "data",
+    "scope",
+    "side_effect",
+    "potential_egress",
+    "required_capability",
+    "potential_impact"
+  ],
+  "classification": {
+    "status": "implemented",
+    "note": "Dempster-Shafer belief layer. Each candidate of a set-valued axis gets its own binary frame, so several attributes can hold at once without the combination rule treating them as conflicting.",
+    "combination_rule": "Yager",
+    "combination_rationale": "Dempster's rule renormalizes conflict away and can turn two disagreeing sources into a confident third answer. Yager sends conflicting mass to ignorance instead, so disagreement lowers belief rather than manufacturing it.",
+    "discounting": "Shafer, alpha = the source's max_weight in source_trust_order",
+    "assert_threshold": 0.2,
+    "threshold_rationale": "At 0.20 the verb in a tool name's first position (reliability 0.55, weight 0.40 -> 0.22) can assert, which it must: a tool called delete_* deletes, and refusing to say so would be a worse error than saying it weakly. A word elsewhere in the name (0.40 x 0.30 = 0.12) still cannot, and neither can the ACTION-derived default (0.12), which is applied separately as a DEFAULT rather than competing as evidence.",
+    "absence_is_ignorance": "No rule ever argues a candidate is ABSENT, so Pl stays 1.0. Reading metadata can fail to see a capability; it cannot prove one is missing.",
+    "confident_threshold": 0.35,
+    "confident_threshold_rationale": "The readable form carries no numbers, so it cannot show that one label is three times better supported than another. A second line separates them structurally instead. 0.35 is not a tuned value: a single DESCRIPTION keyword and nothing else produces exactly 0.50 x 0.60 = 0.30, and a single parameter token produces 0.60 x 0.80 = 0.48, so the bar sits in the structural gap between 'one keyword in prose' and anything better. In the measured corpus 85 of 299 candidates sit exactly on 0.300 and the next value is 0.426, which is that gap showing up in the data.",
+    "possible_note": "A candidate between assert_threshold and confident_threshold is real but weakly supported. It moves to a `possible` block rather than being dropped: discarding it would hide a classification the evidence does support, and listing it beside a well-supported one would overstate it. This is the §17 POSSIBLE_* convention applied to the output."
+  },
+  "stage_fill_policy": {
+    "status": "implemented",
+    "note": "Which axes the static stage is PERMITTED to fill, and what an empty value means. Before this block, an empty axis meant three different things that the JSON could not tell apart, and the ACTION derivation was allowed to fill axes that then carried no information of their own.",
+    "stage": "L0_static_classification",
+    "deferred_axes": {
+      "resource": "A resource category read from a parameter NAME is a guess about what the tool acts on. Measured precision on the corpus was 0.56 -- nearly half the assertions over-claimed. The identity of the thing acted on is carried by the argument VALUE, which does not exist until a call happens, so this stage records candidates and asserts nothing.",
+      "data": "Same reason, and one more from measurement: DATA is mostly conferred by the OAuth scope, so every tool holding a scope inherits the same categories. 69 of 123 tools assert nothing at all, and the 54 that do fall into 5 distinct sensitivity ranges, 13 of the 15 Gmail tools sharing one. It separates services, never tools inside a service."
+    },
+    "deferred_rule": "The axis keeps everything the metadata suggested, in possible[], and reports value: [] with fill_state DEFERRED. Nothing is discarded; the assertion is withheld until a value settles it.",
+    "derivation_may_fill": [
+      "side_effect"
+    ],
+    "derivation_rationale": "The ACTION derivation table fills an axis from another axis, which the independence rule forbids. It is kept only for SIDE_EFFECT, where it supplies 130 of 278 claims and the alternative is an axis that is empty on every scope-less server. It is cut for REQUIRED_CAPABILITY, where measurement showed it supplies 96 of 110 claims and privilege is filled on exactly the 76 tools where action is filled -- filled(action) == filled(privilege) on all 123 tools, so the axis carried no independent information.",
+    "derivation_open_question": "Cutting it for SIDE_EFFECT too would make the axes fully independent. That is not decided here, and the cost is stated rather than assumed: 130 of 278 side_effect claims come from the table.",
+    "not_produced_here": {
+      "potential_impact": "IMPACT has no evidence of its own. It was computed from the other axes and came out filled on 123 of 123 tools, 81 of them the single fallback value OPERATIONAL. An axis that is never empty is not measuring anything. It moves to the final-weight stage, where it is a consequence of what a flow actually reached rather than a property a tool holds before it runs."
+    },
+    "fill_states": {
+      "ASSERTED": "a value cleared the assert threshold on this axis's own evidence",
+      "ASSUMED": "filled by the ACTION derivation because nothing spoke to the axis; an assumption, not an observation",
+      "DEFERRED": "this stage is not permitted to fill this axis; see deferred_axes and not_produced_here",
+      "BELOW_THRESHOLD": "candidates exist in possible[] but none cleared the assert threshold",
+      "NO_EVIDENCE": "no claim was made about this axis at all"
+    },
+    "why_three_empties": "DEFERRED, BELOW_THRESHOLD and NO_EVIDENCE all render as [], and a later stage needs to tell them apart: the first is a slot waiting for a value, the second is a slot with a lead, the third is a slot with nothing. runtime.json already makes this distinction for the pre-execution stage through slots.cannot_be_filled_here; this is the same distinction at the static stage.",
+    "no_static_graph": "This stage produces no tool-pair relationship. A relationship is anchored on RESOURCE identity, and RESOURCE is deferred, so there is nothing to anchor one on until calls have happened. Measured after the deferral: resource_continuity -- one of the six relation features -- moved no mass on any of the 654 static edges, which the ablation guard reported as `ablating resource_continuity changed nothing`. The static candidate layer and the static graph were moved out of profiler/ into legacy_static_graph/ once nothing downstream read them; they stay unit-tested (tests/legacy/) and runnable so that `verify_graph.py --static` can reproduce the measurement above. taxonomy/runtime.json flow_graph is what produces relationships now."
+  },
+  "status_key": {
+    "note": "Every policy block above carries a status, so a reader can tell a rule the engine enforces from one it does not. An audit found nine blocks that nothing read, with no way to see that from the file.",
+    "implemented": "the engine reads this",
+    "documentation": "explains a decision; nothing reads it and nothing should",
+    "contract": "a constraint on the design that no code enforces and no stage may violate",
+    "not_implemented": "stated intent that the engine does not yet honour",
+    "superseded": "replaced by another mechanism; kept for traceability to the design document"
+  },
+  "scope_declaration_keys": {
+    "status": "implemented",
+    "status_note": "Where a server puts its permission declaration. The key name is the server's choice, so it is data: `_required_google_scopes` is what google_workspace_mcp calls it, and it sat in profiler/context.py as a literal until an audit. Adding a server means adding a name here, not editing the profiler.",
+    "keys": [
+      "_required_google_scopes",
+      "scopes",
+      "required_scopes",
+      "oauth_scopes",
+      "required_permissions",
+      "permissions"
+    ]
+  }
+}

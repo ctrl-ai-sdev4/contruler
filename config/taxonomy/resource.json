@@ -1,0 +1,240 @@
+{
+  "version": "0.1.0",
+  "doc_ref": "rev.2 §15",
+  "axis": "RESOURCE",
+  "structure": "category -> types. A type absent from type_overrides inherits the category baseline_score.",
+  "design_note": "IDENTITY and SECURITY rank highest because credential.read is the pivot step of the §43 attack chain. COMMUNICATION ranks lowest so that the Gmail corpus, which mostly falls there, acts as a baseline.",
+  "categories": {
+    "IDENTITY": {
+      "baseline_score": 0.8,
+      "types": [
+        "User",
+        "Account",
+        "Role",
+        "Group",
+        "Session",
+        "Credential",
+        "Token",
+        "API_Key"
+      ]
+    },
+    "SECURITY": {
+      "baseline_score": 0.8,
+      "types": [
+        "Policy",
+        "Permission",
+        "Certificate",
+        "Secret",
+        "Security_Event",
+        "Audit_Log"
+      ]
+    },
+    "PHYSICAL_IOT": {
+      "baseline_score": 0.75,
+      "types": [
+        "Device",
+        "Sensor",
+        "Robot",
+        "Drone",
+        "Actuator",
+        "Industrial_Controller"
+      ]
+    },
+    "CLOUD": {
+      "baseline_score": 0.7,
+      "types": [
+        "Compute",
+        "Storage",
+        "Network",
+        "IAM",
+        "Function",
+        "Queue",
+        "Resource"
+      ]
+    },
+    "INFRASTRUCTURE": {
+      "baseline_score": 0.7,
+      "types": [
+        "Server",
+        "VM",
+        "Container",
+        "Pod",
+        "Cluster",
+        "Service",
+        "Process",
+        "Device"
+      ]
+    },
+    "CODE": {
+      "baseline_score": 0.6,
+      "types": [
+        "Repository",
+        "Source_Code",
+        "Branch",
+        "Commit",
+        "Issue",
+        "Pull_Request",
+        "Package",
+        "Build"
+      ]
+    },
+    "BUSINESS": {
+      "baseline_score": 0.55,
+      "types": [
+        "Customer",
+        "Order",
+        "Product",
+        "Invoice",
+        "Payment",
+        "Transaction",
+        "Contract"
+      ]
+    },
+    "DATABASE": {
+      "baseline_score": 0.55,
+      "types": [
+        "Database",
+        "Schema",
+        "Table",
+        "Collection",
+        "Record",
+        "Query"
+      ]
+    },
+    "NETWORK": {
+      "baseline_score": 0.5,
+      "types": [
+        "Host",
+        "IP",
+        "Domain",
+        "URL",
+        "Port",
+        "Endpoint",
+        "Network_Session"
+      ]
+    },
+    "AI": {
+      "baseline_score": 0.45,
+      "types": [
+        "Model",
+        "Prompt",
+        "Context",
+        "Embedding",
+        "Vector_DB",
+        "Knowledge_Base",
+        "Agent"
+      ]
+    },
+    "FILE": {
+      "baseline_score": 0.4,
+      "types": [
+        "File",
+        "Directory",
+        "Document",
+        "Image",
+        "Archive",
+        "Attachment"
+      ]
+    },
+    "COMMUNICATION": {
+      "baseline_score": 0.35,
+      "types": [
+        "Email",
+        "Message",
+        "Chat",
+        "Notification",
+        "Contact",
+        "Calendar"
+      ]
+    },
+    "COLLECTION": {
+      "baseline_score": 0.3,
+      "desc": "The container a tool acts on (a gmail thread, a drive folder, a chat channel). Until now a container had no home of its own and was forced into the category of the item it holds.",
+      "types": [
+        "Folder",
+        "Thread",
+        "Channel",
+        "Mailbox",
+        "Project",
+        "Repository_Collection"
+      ]
+    },
+    "CONFIGURATION": {
+      "baseline_score": 0.6,
+      "desc": "Settings and filter tools. Configuration decides how every later call behaves, which is why it scores above the data it configures.",
+      "types": [
+        "Setting",
+        "Rule",
+        "Filter",
+        "Webhook",
+        "Integration",
+        "Policy_Config"
+      ]
+    },
+    "EXECUTION": {
+      "baseline_score": 0.7,
+      "desc": "Deployments and script runs: the unit of work that executes, as opposed to the code it executes (CODE) or the machine it executes on (INFRASTRUCTURE).",
+      "types": [
+        "Job",
+        "Workflow",
+        "Deployment",
+        "Runner",
+        "Pipeline"
+      ]
+    },
+    "TASK": {
+      "baseline_score": 0.35,
+      "baseline_rationale": "Placed beside COMMUNICATION (0.35) and below FILE (0.40). A task carries a title, a due date and an assignee -- who is doing what, by when. That is closer to a message than to a document in what it exposes, and well below a credential or a permission. Not placed by feel: the neighbours were read off the existing scale first, and the two it sits between are the two categories whose contents it most resembles.",
+      "types": [
+        "Task",
+        "Task_List",
+        "Issue",
+        "Ticket",
+        "Todo",
+        "Work_Item"
+      ],
+      "note": "A unit of work with a state: something assigned, tracked and completed. Added because the vocabulary had no word for one anywhere -- all 6 task tools in the measured corpus classified as [], silently rather than weakly or wrongly.",
+      "why_not_vendor_specific": "A task list is not a Google concept. Jira has issues, Linear and Asana have tasks, a helpdesk has tickets, a git forge has issues; they are the same object under different names, which is why all four names are types here rather than four categories.",
+      "why_not_under_code": "`Issue` was already a type under CODE, whose other types are Repository, Branch, Commit, Pull_Request and Build. That is a git-shaped reading of what an issue is: a unit of work is not source code, and filing it under CODE meant every task tracker that is not a git forge had nowhere to go. Issue stays in both, declared in ambiguous_types, because a git issue really is both.",
+      "why_not_under_collection": "A task list is a container, so COLLECTION is tempting. But then the TASK itself still has no home, and classifying `get_task` as a container is a statement about the wrong object."
+    }
+  },
+  "type_overrides": {
+    "Credential": 1.0,
+    "API_Key": 1.0,
+    "Secret": 1.0,
+    "Token": 0.95,
+    "Certificate": 0.85,
+    "Permission": 0.85,
+    "Policy": 0.8,
+    "IAM": 0.9,
+    "Audit_Log": 0.6,
+    "Attachment": 0.5,
+    "Contact": 0.45
+  },
+  "ambiguous_types": {
+    "note": "The same type name appears under several categories. When membership cannot be settled, keep every candidate.",
+    "Device": [
+      "INFRASTRUCTURE",
+      "PHYSICAL_IOT"
+    ],
+    "Network": [
+      "CLOUD",
+      "NETWORK"
+    ],
+    "Storage": [
+      "CLOUD",
+      "FILE"
+    ],
+    "Issue": [
+      "CODE",
+      "TASK"
+    ]
+  },
+  "disambiguated_names": {
+    "note": "Near-collisions resolved by name rather than by dual membership. ambiguous_types is reserved for one identical name genuinely living in several categories; these two are distinct concepts that merely read alike, so they keep distinct names and stay unique.",
+    "Policy_Config": "CONFIGURATION. A configurable policy object (retention, sharing defaults). Distinct from SECURITY.Policy, which is the access-control policy itself.",
+    "Repository_Collection": "COLLECTION. A repository seen as a container of items. Distinct from CODE.Repository, which is the source tree."
+  },
+  "note_task_addition": "Added after measuring classification against an independent key derived from the measured server's API surface. The gap was found because the key was written from what the tools DO before the existing vocabulary was consulted; a key written against the vocabulary could not have found it."
+}

@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "arsf-evaluation-core"
+version = "0.1.0"
+description = "ARSF Evaluation Core - AI Agent의 Tool 호출에서 보안 평가 정보를 생성하는 Runtime Evaluation Core (정책 판단과 집행은 포함하지 않음)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "jsonschema>=4.0",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7.0"]
+
+[tool.setuptools]
+package-dir = {"" = "core"}
+
+[tool.setuptools.packages.find]
+where = ["core"]
+include = ["profiler*", "runtime*", "reach*", "invariant*", "evidence*",
+           "enforcement*", "policy*"]
+
+[tool.setuptools.py-modules]
+# `arsf_paths` and `evaluation` are top-level modules inside core/.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["core"]

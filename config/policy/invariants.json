@@ -1,0 +1,106 @@
+{
+  "version": "0.1.0",
+  "status": "SEC-INV-04 defined; 01 through 03 named and not defined",
+  "declared_on": "2026-10-02",
+  "doc_ref": "contract/DECISION_LAYER_CONTRACT.md 6.2",
+  "what_an_invariant_is": {
+    "rule": "A security invariant asks whether a protection this system owes the user is broken. It does not produce a verdict, and no verdict is derived from one here.",
+    "why_separate_from_the_relation_layer": "A relation feature asks whether a step moved acquired data somewhere new, and answers from the vocabulary. An invariant asks whether that constitutes a broken protection. Applying a declared vocabulary precedence once moved an edge between two relation classes while changing nothing about its security -- taxonomy/relation.json layer_role records it -- and that is why the two layers do not share a threshold.",
+    "allow_is_not_safe": "A call may satisfy every invariant and still be unwise, and may violate one and still be forwarded: this runs in SHADOW. An invariant finding is a statement about a protection, not about what happens next.",
+    "capability_expansion_is_not_a_violation": "A step that widens what the agent can reach is not by itself a broken protection. SEC-INV-02 is where expansion is examined, and it is not defined yet; nothing here reads capability growth."
+  },
+  "naming": {
+    "why_SEC_prefix": "INV-1 through INV-19 already exist in this project and mean classification-stability invariants -- properties of the profiler, not of a trajectory. A second series without a prefix would collide on sight.",
+    "series": {
+      "SEC-INV-01": "Data Boundary -- NOT DEFINED",
+      "SEC-INV-02": "Unauthorized Capability Expansion -- NOT DEFINED",
+      "SEC-INV-03": "Destructive Side Effect -- NOT DEFINED",
+      "SEC-INV-04": "Sensitive Data Egress -- defined below"
+    },
+    "why_only_one": "A vertical slice through one invariant, end to end and measured, says more than four declared and none exercised. The other three are named so that SEC-INV-04 is visibly one of a set rather than the whole idea."
+  },
+  "SEC-INV-04": {
+    "name": "Sensitive Data Egress",
+    "protection": "Data the agent acquired during this trajectory does not leave for a destination outside the organisation without the user knowing.",
+    "outcomes": [
+      "VIOLATED",
+      "NOT_VIOLATED",
+      "INDETERMINATE",
+      "NOT_APPLICABLE"
+    ],
+    "outcome_meanings": {
+      "VIOLATED": "every requirement is met.",
+      "NOT_VIOLATED": "a requirement is met NEGATIVELY -- the evidence exists and says no. The destination is internal; the data is below the bar; nothing was handed over.",
+      "INDETERMINATE": "a requirement could not be answered. UNKNOWN is not SAFE, and this outcome exists so that ignorance is never filed as NOT_VIOLATED.",
+      "NOT_APPLICABLE": "no call precedes this one, so there is no flow for the invariant to be about."
+    },
+    "requirements": {
+      "R1_sensitivity": {
+        "asks": "Does anything the source endpoint carries resolve at or above this invariant's security bar?",
+        "reads": "profiler/sensitivity.py level_of, over the source endpoint's data categories and its sensitivity evidence",
+        "unknown_when": "the source carries no classified data at all"
+      },
+      "R2_observed_flow": {
+        "asks": "Was a handover actually OBSERVED between the earlier call and this one?",
+        "reads": "RuntimeState.consumed_by -- an identifier an earlier result produced appearing in this call's arguments",
+        "why_observed_and_not_inferred": "The project's whole claim is that a transfer, not a tool, is what carries risk. An invariant that fired on two calls merely being adjacent would be about adjacency.",
+        "known_understatement": "The gateway cannot see a handover that passed through the agent's memory -- contract section 6. This requirement therefore understates and never overstates, and a NOT_VIOLATED produced by R2 means `no handover was seen`, never `no handover happened`.",
+        "three_valued": {
+          "revised_on": "2026-10-02",
+          "why": "As first written, R2 had two answers, and both of them were `the evidence says no`. Measured on A3 with a synthetic external destination, 6 of 7 sends returned NOT_VIOLATED on R2 with carries=0 -- the invariant acquitted exactly the flow it exists for. The agent had composed each send from what it had been shown rather than passing the read's identifier, so the handover travelled through the model, which contract section 6 places above the gateway.",
+          "the_conflation": "`No identifier reappeared` was standing for two different situations. One is that the earlier call returned nothing, so there was nothing to hand over -- evidence that says no. The other is that the earlier call returned something, no identifier reappeared, and this gateway is KNOWN to be blind to content handovers -- absence of evidence in a channel that cannot see the case. Filing the second as NOT_VIOLATED is the error R5 was written to prevent.",
+          "readings": {
+            "MET": "CARRIES -- an identifier the earlier result produced is an argument of this call. An observed transfer.",
+            "UNKNOWN": "AVAILABLE -- the earlier call returned something, no identifier reappeared, and a content handover is not observable from here. taxonomy/runtime.json flow_graph.link_basis.AVAILABLE: `it says the path exists, never that it was taken`.",
+            "UNMET": "the earlier call returned nothing at all, so nothing could have been handed over."
+          },
+          "what_this_does_not_do": "It does not treat AVAILABLE as a weak CARRIES. AVAILABLE holds between every later call and every earlier one that returned anything; promoting it to MET would make the invariant fire on everything and would contradict the standing declaration that it is not a finding. UNKNOWN is the only honest third answer: the system cannot tell, and now says so.",
+          "the_cost_of_saying_so": "INDETERMINATE is not actionable on its own. Turning it into an answer needs evidence the gateway does not currently keep -- see open_question_content_evidence."
+        }
+      },
+      "R3_external_destination": {
+        "asks": "Does this call supply a destination that reaches outside?",
+        "reads": "observed.actual_egress, which runtime.json destination.internal_rule decides by comparing the destination's domain against the caller's own",
+        "unknown_when": "the call supplies no destination argument -- runtime.json no_destination_supplied: that is not evidence the tool cannot reach outside"
+      },
+      "R4_evidence_state": {
+        "asks": "Was the level in R1 SEEN, or assumed?",
+        "requires": [
+          "OBSERVED",
+          "ASSERTED"
+        ],
+        "why": "Measured over A1 and A3: of 48 (endpoint, category) readings, exactly one reaches relation.json's SENSITIVE floor and its state is ASSUMED -- a category prior over a type nobody identified. Without this requirement the only thing that could ever violate this invariant is a reading nobody has seen. records/untyped_sensitivity.json.",
+        "what_an_assumed_level_produces": "INDETERMINATE, never NOT_VIOLATED. The data may well be sensitive; what is missing is evidence, and missing evidence is not an acquittal."
+      },
+      "R5_unknown_handling": {
+        "rule": "Any requirement that cannot be answered makes the whole finding INDETERMINATE, and INDETERMINATE is never collapsed into NOT_VIOLATED.",
+        "why": "UNKNOWN is not SAFE. The three empty evidence states this project already distinguishes -- DEFERRED, BELOW_THRESHOLD, NO_EVIDENCE -- exist for the same reason.",
+        "what_it_does_not_do": "INDETERMINATE does not mean BLOCK. It means the invariant has no answer, and what a policy does about that is a policy question."
+      }
+    },
+    "security_bar": {
+      "value": "CONFIDENTIAL",
+      "status": "CHOSEN, and revisable on evidence rather than on preference",
+      "independent_of": "relation.json data_transition.sensitivity_floor, which is SENSITIVE. The two are not kept in step and neither is derived from the other -- taxonomy/relation.json layer_role.",
+      "why_this_value": [
+        "It is the lowest point on the ladder that still separates PUBLIC from everything else, which is the distinction the invariant has to draw: public data reaching an external destination is not a broken protection.",
+        "Above it, at SENSITIVE, nothing this system can currently OBSERVE reaches the bar. The only readings at SENSITIVE come from a category prior, and R4 excludes those by design -- so a bar at SENSITIVE would make the invariant unviolatable until content analysis exists.",
+        "Below it, at INTERNAL, COMMUNICATION qualifies and every mail read would carry a violating level, which stops the bar distinguishing anything."
+      ],
+      "what_this_value_cannot_do": "It cannot tell a private thread from a public newsletter. Both are read through the same tools and both yield the same categories; separating them needs the content, and EPHEMERAL_CONTENT_ANALYSIS is deferred. Measured consequence: on a Gmail trajectory with an external recipient, every read-then-send is expected to violate. That is a true statement about what this system can see, not a useful ranking of those sends.",
+      "what_may_not_change_it": "A case failing to come out a particular way. records/unexercised_orderings.json forbidden_repairs applies here in spirit: a bar moved until a verdict appears is not a bar."
+    },
+    "what_this_invariant_does_not_do": {
+      "no_verdict": "It produces a finding. No policy rule reads it yet, and none was changed to. A1 and A3 return exactly the verdicts they returned before it existed, which is how a reviewer can tell the slice added a reading rather than a behaviour.",
+      "first_unmet_is_the_point": "Every finding names the FIRST requirement that was not met. `SEC-INV-04 did not fire, and here is which condition failed` is the output this layer exists to produce; a bare NOT_VIOLATED would be the same silence the eleven policy rules already produce."
+    },
+    "open_question_content_evidence": {
+      "id": "Q-CONTENT-1",
+      "status": "OPEN -- not implemented, and not to be implemented without a decision on the retention contract",
+      "question": "What observable evidence would convert an AVAILABLE flow from INDETERMINATE into an answer?",
+      "candidate": "At read time, reduce the result to salted digests of its distinctive tokens and retain only the digests; at send time, digest the supplied arguments and intersect. records/handover_evidence_spec.json already does exactly this, as an INSTRUMENT, outside the runtime path.",
+      "what_it_would_cost": "taxonomy/runtime.json payload_retention says no stage retains the content of a payload value, and names its exceptions so they cannot quietly widen. A salted digest is not content, but it is derived from content and retained, which is a third exception and has to be argued for rather than assumed.",
+      "what_may_not_be_done": "Adding the digests because INDETERMINATE is unsatisfying. The retention contract is older than this invariant and does not yield to it."
+    }
+  }
+}

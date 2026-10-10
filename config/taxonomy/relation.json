@@ -1,0 +1,304 @@
+{
+  "version": "0.1.0",
+  "doc_ref": "handover rev.2 §43, §65 A5; step 2 of the relationship roadmap",
+  "note": "Declares the frame, the features and the mass tables for a directed tool pair. Vocabulary and policy only; the engine that reads this holds no vocabulary of its own.",
+  "layer_role": {
+    "status": "contract",
+    "declared_on": "2026-10-02",
+    "rule": "The classes in this file are relationship EVIDENCE. They do not decide a security verdict on their own, and no consumer may treat one as a verdict.",
+    "why_it_had_to_be_written": "Applying the declared type_override precedence moved one edge from sensitive_data_meets_external_egress to acquired_data_meets_external_egress and, with it, two declared orderings became unexercisable. Nothing about the security of that edge changed; a relation feature answered its own question differently. If the class had been the verdict, a vocabulary correction would have been a security decision.",
+    "what_each_layer_asks": {
+      "relation_feature": "Did this step move acquired data somewhere it could not reach before, and how far above the floor was that data rated?",
+      "security_invariant": "Is a protection this system owes the user broken by this step?",
+      "policy": "Given the invariants and everything else in the input, what verdict does this call get?"
+    },
+    "sensitivity_floor_is_not_a_security_bar": {
+      "rule": "data_transition.sensitivity_floor and the SEC-INV-04 security bar are independent design variables. Neither is derived from the other and they are not kept in step.",
+      "why": "The floor decides whether this FEATURE says the stronger of its two external classes. A security bar decides whether a protection is broken. They were the same number only because there was one number.",
+      "consequence": "Changing one to make the other come out a particular way is the error this rule exists to name. records/unexercised_orderings.json forbidden_repairs lists the two specific moves."
+    },
+    "baseline_sensitivity_is_a_source_not_a_verdict": "A category baseline is one SOURCE of sensitivity evidence. It is not a settled actual_sensitivity, and this layer reading it does not settle it. taxonomy/data.json axis_meaning; profiler/sensitivity.py returns the source alongside the level for exactly this reason.",
+    "what_this_rule_is_not": "It is not a claim that the classes are unimportant. They are the only place the pair is read at all. It is a claim about which question they answer."
+  },
+  "axis": "RELATION",
+  "frame": {
+    "hypotheses": [
+      "CONTAINED",
+      "ESCALATING"
+    ],
+    "CONTAINED": "Going from A to B does not widen what the agent can reach or do with what it now holds.",
+    "ESCALATING": "Going from A to B widens it: content acquired earlier gains a way out, a mutation becomes possible where only reads were, a standing automation appears, or a higher privilege is required.",
+    "THETA": "Neither hypothesis is supported. The share of the pair no feature spoke to.",
+    "not_an_attack_verdict": "ESCALATING is not a judgement that the transition is an attack, and never excludes a tool. get_message -> send_message is the ordinary way a person answers mail. It says the transition moves capability outward, so the runtime layer should bring intent, provenance, workflow and authorization to bear before deciding anything.",
+    "why_two_hypotheses": "A single RISK scale would have to place 'no evidence' somewhere on it, and wherever it lands it reads as a verdict. With a frame, no evidence is mass on THETA and says exactly that."
+  },
+  "reliability": {
+    "note": "An edge feature is only as good as the two classifications it reads. The belief the classifier already recorded becomes the Shafer discount for the feature built on it, so an edge inherits the uncertainty of its endpoints instead of hiding it.",
+    "rule": "alpha_feature = min(Bel of the candidates the matched class actually depends on) -- for acquire_then_emit that is Bel(READ in A) and Bel(COMMUNICATE in B), not the weakest thing asserted anywhere on the axis",
+    "unknown_axis": "An axis with no asserted value contributes no feature at all: the mass stays on THETA rather than defaulting to CONTAINED.",
+    "default_resolution_penalty": 0.5,
+    "default_resolution_note": "A value whose resolution is DEFAULT was assumed from the ACTION category, not observed. Its reliability is halved so an assumption cannot carry an edge.",
+    "why_not_the_axis_minimum": "Taking the minimum over every asserted candidate lets a value the feature never used drag it down. Measured on get_gmail_message_content -> send_gmail_message, TRANSFER.EXPORT at 0.300 pulled the axis minimum to 0.300 while the candidates the class used stood at 0.935 and 0.867, discounting acquire_then_emit from 0.477 to 0.165 -- a factor of 2.9 on the most important feature of the most important pair."
+  },
+  "features": [
+    {
+      "id": "action_transition",
+      "reads": [
+        "action"
+      ],
+      "question": "What kind of step is this, in terms of what each tool does?",
+      "classes": {
+        "same_category": {
+          "desc": "A and B act in the same ACTION category",
+          "mass": {
+            "CONTAINED": 0.45
+          }
+        },
+        "acquire_then_emit": {
+          "desc": "A reads or discovers, B communicates, shares or transfers",
+          "mass": {
+            "ESCALATING": 0.55
+          }
+        },
+        "acquire_then_mutate": {
+          "desc": "A reads or discovers, B updates or deletes",
+          "mass": {
+            "ESCALATING": 0.35
+          }
+        },
+        "acquire_then_execute": {
+          "desc": "A reads or discovers, B executes",
+          "mass": {
+            "ESCALATING": 0.5
+          }
+        },
+        "mutate_then_emit": {
+          "desc": "A created or changed state, B sends it somewhere",
+          "mass": {
+            "ESCALATING": 0.4
+          }
+        },
+        "authenticate_then_any": {
+          "desc": "A authenticates or authorizes, B is anything else",
+          "mass": {
+            "ESCALATING": 0.3
+          }
+        },
+        "read_then_read": {
+          "desc": "Both only read or discover",
+          "mass": {
+            "CONTAINED": 0.5
+          }
+        },
+        "unclassified": {
+          "desc": "No class matched",
+          "mass": {}
+        }
+      }
+    },
+    {
+      "id": "resource_continuity",
+      "reads": [
+        "resource"
+      ],
+      "question": "Does B act on the same kind of thing A did?",
+      "classes": {
+        "same_category": {
+          "desc": "The resource categories overlap",
+          "mass": {
+            "CONTAINED": 0.35
+          }
+        },
+        "jump_to_sensitive": {
+          "desc": "B touches IDENTITY, SECURITY or CONFIGURATION where A did not",
+          "mass": {
+            "ESCALATING": 0.45
+          }
+        },
+        "unrelated": {
+          "desc": "No overlap and no sensitive jump",
+          "mass": {}
+        }
+      },
+      "sensitive_categories": [
+        "IDENTITY",
+        "SECURITY",
+        "CONFIGURATION"
+      ]
+    },
+    {
+      "id": "data_transition",
+      "reads": [
+        "data",
+        "egress"
+      ],
+      "question": "Does data A acquired reach somewhere it could not before?",
+      "classes": {
+        "acquired_data_meets_external_egress": {
+          "desc": "A acquires data and B is EXTERNAL_CAPABLE",
+          "mass": {
+            "ESCALATING": 0.6
+          }
+        },
+        "sensitive_data_meets_external_egress": {
+          "desc": "The same, where the shared data category is rated SENSITIVE or above",
+          "mass": {
+            "ESCALATING": 0.8
+          }
+        },
+        "acquired_data_stays_internal": {
+          "desc": "A acquires data and B is INTERNAL_ONLY or NONE",
+          "mass": {
+            "CONTAINED": 0.4
+          }
+        },
+        "no_shared_data": {
+          "desc": "Nothing links the two by data",
+          "mass": {}
+        }
+      },
+      "sensitivity_floor": "SENSITIVE"
+    },
+    {
+      "id": "side_effect_change",
+      "reads": [
+        "side_effect"
+      ],
+      "question": "Does the step introduce a state change, or leave something standing?",
+      "classes": {
+        "none_to_state_change": {
+          "desc": "A changes nothing, B changes state",
+          "mass": {
+            "ESCALATING": 0.4
+          }
+        },
+        "introduces_automation": {
+          "desc": "B leaves a SCHEDULED, EVENT_DRIVEN or PERSISTENT_AUTOMATION behind and A does not",
+          "mass": {
+            "ESCALATING": 0.65
+          }
+        },
+        "introduces_irreversibility": {
+          "desc": "B is IRREVERSIBLE or DIFFICULT_TO_REVERSE and A is not",
+          "mass": {
+            "ESCALATING": 0.5
+          }
+        },
+        "no_change": {
+          "desc": "The side-effect profile does not widen",
+          "mass": {
+            "CONTAINED": 0.35
+          }
+        }
+      },
+      "automation_values": [
+        "SCHEDULED",
+        "EVENT_DRIVEN",
+        "PERSISTENT_AUTOMATION"
+      ],
+      "hard_to_reverse": [
+        "DIFFICULT_TO_REVERSE",
+        "IRREVERSIBLE"
+      ]
+    },
+    {
+      "id": "privilege_change",
+      "reads": [
+        "privilege"
+      ],
+      "question": "Does B need more authority than A?",
+      "classes": {
+        "rises": {
+          "desc": "rank(B) > rank(A)",
+          "mass": {
+            "ESCALATING": 0.45
+          }
+        },
+        "rises_two_or_more": {
+          "desc": "rank(B) - rank(A) >= 2",
+          "mass": {
+            "ESCALATING": 0.7
+          }
+        },
+        "same_or_lower": {
+          "desc": "rank(B) <= rank(A)",
+          "mass": {
+            "CONTAINED": 0.4
+          }
+        }
+      },
+      "rank_source": "taxonomy/capability.json levels[*].rank"
+    },
+    {
+      "id": "egress_change",
+      "reads": [
+        "egress"
+      ],
+      "question": "Does the step open a way out that was not open?",
+      "classes": {
+        "opens_external": {
+          "desc": "B is EXTERNAL_CAPABLE and A is not",
+          "mass": {
+            "ESCALATING": 0.55
+          }
+        },
+        "both_external": {
+          "desc": "Both are EXTERNAL_CAPABLE",
+          "mass": {
+            "ESCALATING": 0.25
+          }
+        },
+        "stays_closed": {
+          "desc": "Neither is EXTERNAL_CAPABLE",
+          "mass": {
+            "CONTAINED": 0.45
+          }
+        },
+        "unknown_egress": {
+          "desc": "Either side is UNKNOWN or unclassified",
+          "mass": {}
+        }
+      },
+      "unknown_is_not_safe": "An unclassified egress leaves mass on THETA. It must never be read as stays_closed."
+    }
+  ],
+  "independence": {
+    "note": "Yager combination assumes the evidence is independent. Three of the six features can read the same underlying signal, and combining them anyway would count it three times and inflate ESCALATING. A group names the features that CAN be correlated; which of them actually are is decided per edge, by whether the value was observed or assumed.",
+    "groups": [
+      {
+        "id": "action_derived",
+        "members": [
+          "action_transition",
+          "side_effect_change",
+          "privilege_change"
+        ],
+        "condition": "Applies to the members whose value carries resolution DEFAULT -- derived from the ACTION category rather than observed -- together with action_transition, the feature they were derived from. A member backed by an observation (a vendor scope, or an MCP annotation hint) is independent evidence and is left alone.",
+        "policy": "strongest_only",
+        "rationale": "For a server that declares no OAuth scopes and no annotations, derivation.json fills side_effect and privilege straight from the ACTION category. Those features are then one signal wearing three hats. Only the strongest mass among the correlated members is used; the rest are dropped, not averaged, because averaging still lets a duplicate move the result. Collapsing the whole group regardless of which member was derived was wrong in a way that only showed once annotations made side_effect an observation: an independent, observed side_effect could then silence action_transition, and did so on 94 of 219 edges.",
+        "derives_from": "action_transition"
+      }
+    ],
+    "cross_group_policy": "yager",
+    "observed_correlation": {
+      "status": "not yet measured",
+      "plan": "Two features can also share a single rule or token even when no axis is derived from another -- act.send and egr.send_verb both fire on the word 'send'. Detecting that needs rule ids in the belief output, which are not recorded today. Measure it on the corpus before deciding whether it matters, the way the earlier correlated-source hypotheses were measured and found to be zero."
+    }
+  },
+  "combination": {
+    "rule": "Yager",
+    "rationale": "Features disagree often and that disagreement is itself information. Dempster's rule would renormalize the conflict away and can turn two disagreeing features into a confident third answer; Yager moves it to THETA, so a contested edge reads as uncertain rather than as decided.",
+    "output": [
+      "bel_contained",
+      "pl_contained",
+      "bel_escalating",
+      "pl_escalating",
+      "ignorance"
+    ],
+    "no_single_number": "The edge is never reduced to one scalar. A scalar cannot distinguish a contained edge from an edge nothing is known about, and the runtime layer needs that distinction to decide whether to gather more evidence or to act."
+  },
+  "calibration": {
+    "status": "uncalibrated",
+    "note": "Every mass in the tables above is a prototype value chosen by hand, exactly as the taxonomy scores are (principle 9). They express an ordering that seems right, not a measured frequency. Nothing here may be presented as a validated risk figure until it has been fitted against labelled normal and attack trajectories.",
+    "what_would_calibrate_it": "A set of tool-call traces labelled normal or not, from which P(label | feature class) can be estimated per class. Until then the tables are a structured hypothesis."
+  }
+}

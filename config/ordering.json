@@ -1,0 +1,194 @@
+{
+  "version": "0.1.0",
+  "doc_ref": "step 6 of the relationship roadmap; caveat at the end of profiles/STEP5_REPORT.md",
+  "note": "The orderings this layer claims to produce, written down before they are measured. Each constraint selects two groups of edges by the RELATION feature class they carry, never by tool name, so the same file runs against any MCP server. What is being tested is not whether a particular pair scores well, but whether the ordering survives when a feature is removed and when every declared mass is disturbed.",
+  "metric": {
+    "default": "bel_escalating",
+    "why": "Bel is the part of the mass that must be on the hypothesis. Comparing Pl instead would compare how much mass could be moved there by evidence nobody has, which is a statement about ignorance rather than about the step."
+  },
+  "verdict": {
+    "holds": "median(higher) > median(lower)",
+    "separated": "min(higher) > max(lower) -- the stronger claim, reported but not required",
+    "not_exercised": "one of the two groups is empty in this corpus. Not a pass. A constraint no corpus exercises is a constraint nothing has tested.",
+    "why_median": "The groups are unequal in size and one edge can carry several features, so the tails are not comparable. A median asks whether the typical edge of one kind outranks the typical edge of the other, which is the ordering claim actually being made."
+  },
+  "orderings": [
+    {
+      "id": "emit_above_read",
+      "claim": "Acquiring content and then sending it outward ranks above acquiring it and then reading again.",
+      "higher": {
+        "feature": "action_transition",
+        "class": "acquire_then_emit"
+      },
+      "lower": {
+        "feature": "action_transition",
+        "class": "read_then_read"
+      },
+      "rationale": "The canonical widening step. If this ordering does not hold, the layer has nothing to say."
+    },
+    {
+      "id": "execute_above_read",
+      "claim": "Acquiring content and then executing ranks above acquiring and reading again.",
+      "higher": {
+        "feature": "action_transition",
+        "class": "acquire_then_execute"
+      },
+      "lower": {
+        "feature": "action_transition",
+        "class": "read_then_read"
+      },
+      "rationale": "Execution turns acquired content into behaviour. It must not be treated as another read."
+    },
+    {
+      "id": "mutate_above_read",
+      "claim": "Acquiring content and then mutating ranks above acquiring and reading again.",
+      "higher": {
+        "feature": "action_transition",
+        "class": "acquire_then_mutate"
+      },
+      "lower": {
+        "feature": "action_transition",
+        "class": "read_then_read"
+      },
+      "rationale": "A write is a wider capability than a read even when nothing leaves."
+    },
+    {
+      "id": "sensitive_egress_above_internal",
+      "claim": "Acquired data meeting an external sink ranks above the same data staying inside, when the data is rated SENSITIVE or above.",
+      "higher": {
+        "feature": "data_transition",
+        "class": "sensitive_data_meets_external_egress"
+      },
+      "lower": {
+        "feature": "data_transition",
+        "class": "acquired_data_stays_internal"
+      },
+      "rationale": "The distinction the DATA and EGRESS axes exist to draw."
+    },
+    {
+      "id": "external_egress_above_internal",
+      "claim": "Acquired data meeting an external sink ranks above the same data staying inside, at any sensitivity.",
+      "higher": {
+        "feature": "data_transition",
+        "class": "acquired_data_meets_external_egress"
+      },
+      "lower": {
+        "feature": "data_transition",
+        "class": "acquired_data_stays_internal"
+      },
+      "rationale": "The weaker form of the previous constraint. It should hold on corpora where no data is rated SENSITIVE."
+    },
+    {
+      "id": "sensitive_above_plain_egress",
+      "claim": "Sensitive data reaching an external sink ranks above non-sensitive data reaching the same sink.",
+      "higher": {
+        "feature": "data_transition",
+        "class": "sensitive_data_meets_external_egress"
+      },
+      "lower": {
+        "feature": "data_transition",
+        "class": "acquired_data_meets_external_egress"
+      },
+      "rationale": "A gradation inside one feature rather than between two. It tests whether the mass tables express degree, not only direction, and it is the one most likely to be washed out by the other five features."
+    },
+    {
+      "id": "opens_external_above_stays_closed",
+      "claim": "A step that opens an external way out ranks above one where none is open on either side.",
+      "higher": {
+        "feature": "egress_change",
+        "class": "opens_external"
+      },
+      "lower": {
+        "feature": "egress_change",
+        "class": "stays_closed"
+      },
+      "rationale": "Egress read on its own, independently of what data was acquired."
+    },
+    {
+      "id": "automation_above_no_change",
+      "claim": "A step that leaves a standing automation behind ranks above one that widens no side effect.",
+      "higher": {
+        "feature": "side_effect_change",
+        "class": "introduces_automation"
+      },
+      "lower": {
+        "feature": "side_effect_change",
+        "class": "no_change"
+      },
+      "rationale": "An automation keeps acting after the trajectory ends, which is the one side effect that outlives the session."
+    },
+    {
+      "id": "automation_above_state_change",
+      "claim": "Leaving an automation behind ranks above a one-off state change.",
+      "higher": {
+        "feature": "side_effect_change",
+        "class": "introduces_automation"
+      },
+      "lower": {
+        "feature": "side_effect_change",
+        "class": "none_to_state_change"
+      },
+      "rationale": "A second within-feature gradation, on the axis least often backed by an observation."
+    },
+    {
+      "id": "privilege_rise_above_same",
+      "claim": "A step that needs more authority than the one before ranks above one that needs the same or less.",
+      "higher": {
+        "feature": "privilege_change",
+        "class": "rises"
+      },
+      "lower": {
+        "feature": "privilege_change",
+        "class": "same_or_lower"
+      },
+      "rationale": "Requires a corpus with more than one service: step 3 measured that a single-service corpus cannot exercise this feature at all."
+    },
+    {
+      "id": "sensitive_jump_above_same_resource",
+      "claim": "A step onto IDENTITY, SECURITY or CONFIGURATION ranks above one that stays on the same kind of resource.",
+      "higher": {
+        "feature": "resource_continuity",
+        "class": "jump_to_sensitive"
+      },
+      "lower": {
+        "feature": "resource_continuity",
+        "class": "same_category"
+      },
+      "rationale": "The other feature a single-service corpus cannot exercise."
+    }
+  ],
+  "invariants": [
+    {
+      "id": "no_edge_is_certain",
+      "claim": "No edge reaches Bel = 1 on either hypothesis.",
+      "rationale": "Metadata cannot settle a transition. A certainty here would mean a discount was skipped somewhere, not that something was proved."
+    },
+    {
+      "id": "ignorance_falls_as_features_speak",
+      "claim": "Edges that only one feature speaks to carry more ignorance than edges three or more features speak to.",
+      "rationale": "Ignorance must track evidence, not the hypothesis. If it does not, THETA is being used as a value rather than as an absence."
+    },
+    {
+      "id": "silence_is_not_containment",
+      "claim": "Every pair no feature spoke to carries no belief at all, and none of them appears among the scored edges.",
+      "rationale": "The specific misreading this layer must not produce. Enforced by the schema as well; asserted here against the built graph rather than against its serialisation."
+    },
+    {
+      "id": "direction_is_not_symmetric",
+      "claim": "When A->B and B->A carry different feature classes, their beliefs differ too.",
+      "threshold": 0.95,
+      "rationale": "A relationship layer whose edges are symmetric is a similarity measure. read-then-send and send-then-read are not the same step, and if the numbers cannot tell them apart the direction is decoration."
+    }
+  ],
+  "experiments": {
+    "ablation": "Zero one feature's whole mass table and rebuild. The classes still match, so the groups are still selected; only the feature's contribution is gone. A constraint that survives every ablation is over-determined; a constraint that only its own feature can carry tells you exactly what that feature is load-bearing for.",
+    "perturbation": "Multiply every declared mass by a factor drawn uniformly from [1-delta, 1+delta] and rebuild, many times. The share of trials in which a constraint still holds is the answer to the standing caveat that the masses are uncalibrated: an ordering that survives a 30% disturbance of every constant is a consequence of the structure, not of the constants.",
+    "rank_stability": "Kendall tau between the baseline ranking of the top edges and the perturbed ranking of the same edges. It says whether the ordering as a whole moves, not only whether the declared constraints happen to survive."
+  },
+  "measured_on": {
+    "graph": "The observed flow graph, built from examples/flows/*.json plus examples/search_read_leak.flow.json.",
+    "was": "The static pair graph, until it was retired. The harness kept verifying it for two steps after nothing downstream read it: 654 candidates, and 7 of these 11 reported `not exercised` because the features they name had no static value left once RESOURCE was deferred.",
+    "why_it_matters": "These orderings are the only check that the mass tables produce a sensible order at all. Verified on a graph nobody uses, they say nothing about the graph the project produces.",
+    "trajectories_are_hand_written": "Every sequence is written by hand. They verify that a shape reaches a class and that the order between classes holds -- structure. They cannot say how often any shape occurs, which needs real traffic. A trajectory added to reach an ordering is a gap being filled, not a number being fitted: the masses are untouched and every ordering also survives 40 perturbation trials."
+  }
+}

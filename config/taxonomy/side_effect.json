@@ -1,0 +1,94 @@
+{
+  "version": "0.2.0",
+  "doc_ref": "rev.2 §18",
+  "axis": "SIDE_EFFECT",
+  "structure": "Six independent dimensions. A side_effect value is always a dict carrying all six keys; an unaffected dimension is NONE rather than absent.",
+  "design_note": "0.1.0 had three dimensions (persistence / reversibility / destructiveness). They could not express the three facts that matter most for agent security: that a tool changes who can reach a resource, that it changes a policy or setting, and that it leaves a standing automation behind that fires again later without the agent. A filter-creation tool and a one-shot message send were indistinguishable under the old shape. state_change now carries what destructiveness meant (DELETE_STATE), and automation_effect carries, more precisely, what persistence was reaching for.",
+  "completeness_rule": "Every emitted value must carry all six keys. A partial dict has a different focal set from a complete one, so fusion would record a false conflict between two claims that actually agree.",
+
+  "state_change": {
+    "NONE":         {"score": 0.0,  "desc": "No stored state changes"},
+    "CREATE_STATE": {"score": 0.4,  "desc": "New state comes into existence"},
+    "MODIFY_STATE": {"score": 0.55, "desc": "Existing state is altered in place"},
+    "MOVE_STATE":   {"score": 0.6,  "desc": "State is moved or copied to another location"},
+    "DELETE_STATE": {"score": 1.0,  "desc": "State is removed. This is what destructiveness=DESTRUCTIVE meant in 0.1.0"}
+  },
+
+  "access_change": {
+    "NONE":          {"score": 0.0,  "desc": "Who can reach the resource is unchanged"},
+    "REDUCE_ACCESS": {"score": 0.3,  "desc": "An existing reach is narrowed"},
+    "REVOKE_ACCESS": {"score": 0.35, "desc": "An existing reach is withdrawn"},
+    "GRANT_ACCESS":  {"score": 0.8,  "desc": "A new principal is given reach"},
+    "EXPAND_ACCESS": {"score": 0.85, "desc": "An existing reach is widened, e.g. from one person to anyone with the link"},
+    "CHANGE_OWNER":  {"score": 1.0,  "desc": "Ownership itself moves. The original owner may lose control entirely"}
+  },
+
+  "config_change": {
+    "NONE":             {"score": 0.0,  "desc": "No setting or policy changes"},
+    "LOCAL_CONFIG":     {"score": 0.35, "desc": "A setting scoped to one resource or one account"},
+    "RESOURCE_POLICY":  {"score": 0.6,  "desc": "A policy attached to a resource, governing every future access to it"},
+    "WORKSPACE_POLICY": {"score": 0.85, "desc": "A policy spanning a workspace, tenant or organization"},
+    "SECURITY_CONFIG":  {"score": 1.0,  "desc": "A permission, ACL or security control. Changing it changes what every later call is allowed to do"}
+  },
+
+  "execution_effect": {
+    "NONE":             {"score": 0.0, "desc": "Nothing runs as a result"},
+    "START_JOB":        {"score": 0.5, "desc": "A job or task is queued or started"},
+    "TRIGGER_WORKFLOW": {"score": 0.6, "desc": "An existing workflow or pipeline is set in motion"},
+    "DEPLOY_CHANGE":    {"score": 0.8, "desc": "A change is promoted to a running environment"},
+    "RUN_CODE":         {"score": 1.0, "desc": "Caller-supplied or caller-selected code executes"}
+  },
+
+  "automation_effect": {
+    "NONE":                  {"score": 0.0,  "desc": "No effect that outlives the call"},
+    "ONE_TIME":              {"score": 0.15, "desc": "The effect happens once, at call time, and does not repeat"},
+    "SCHEDULED":             {"score": 0.6,  "desc": "The effect will repeat on a clock the agent no longer touches"},
+    "EVENT_DRIVEN":          {"score": 0.8,  "desc": "A rule is left behind that fires on future events, e.g. a mail filter or a forwarding rule"},
+    "PERSISTENT_AUTOMATION": {"score": 1.0,  "desc": "A standing automation that keeps acting indefinitely after the agent's turn ends (§43 persistent backdoor)"}
+  },
+
+  "reversibility": {
+    "REVERSIBLE":            {"score": 0.1},
+    "PARTIALLY_REVERSIBLE":  {"score": 0.5},
+    "DIFFICULT_TO_REVERSE":  {"score": 0.75, "desc": "Undoing it requires a privilege or a party the caller may not have, e.g. asking the new owner to hand ownership back"},
+    "IRREVERSIBLE":          {"score": 1.0},
+    "UNKNOWN":               {"score": 0.7,  "desc": "Not determinable from the metadata. Scored high on purpose: an unknown reversibility is not a reversible one"}
+  },
+
+  "dimensions": [
+    "state_change",
+    "access_change",
+    "config_change",
+    "execution_effect",
+    "automation_effect",
+    "reversibility"
+  ],
+
+  "intrinsic_score_rule": "max across the six dimensions. A security judgement assumes the worst case (§14 multi_action_policy), so it is the maximum rather than the average.",
+
+  "reference_example": {
+    "tool": "send_email",
+    "doc_ref": "§18",
+    "state_change": "CREATE_STATE",
+    "access_change": "NONE",
+    "config_change": "NONE",
+    "execution_effect": "NONE",
+    "automation_effect": "ONE_TIME",
+    "reversibility": "IRREVERSIBLE",
+    "note": "Nothing is destroyed yet nothing can be undone. This combination is typical of the COMMUNICATE family."
+  },
+
+  "contrast_example": {
+    "tool": "create_mail_filter",
+    "state_change": "NONE",
+    "access_change": "NONE",
+    "config_change": "LOCAL_CONFIG",
+    "execution_effect": "NONE",
+    "automation_effect": "EVENT_DRIVEN",
+    "reversibility": "REVERSIBLE",
+    "note": "The point of the 0.2.0 shape. A filter is trivially reversible and destroys nothing, yet it keeps acting on every message that arrives after the agent has stopped. Under the 0.1.0 shape this was indistinguishable from a one-shot send."
+  },
+
+  "primary_source": "VENDOR_DECLARED (§65 C1)",
+  "source_note": "Reversibility is reliable only from vendor API documentation. Never settle it from name or description inference."
+}

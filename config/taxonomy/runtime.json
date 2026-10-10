@@ -1,0 +1,429 @@
+{
+  "version": "0.1.0",
+  "doc_ref": "rev.2 §10 §24; step 7 of the roadmap -- the pre-execution argument check",
+  "axis": "RUNTIME",
+  "stage": "pre_execution",
+  "note": "What one concrete call reveals that the metadata could not, and -- just as important -- what it still cannot. The call has not run: there is no result, no returned data, no trajectory.",
+  "why_this_stage_exists": {
+    "measured": "Statically, manage_gmail_label asserts CREATE, UPDATE and DELETE at once, because the metadata cannot say which of the three a call will do. get_gmail_message_content and list_gmail_labels carry the same DATA and the same belief, because both declare gmail.readonly and a scope confers what it confers. Steps 3 and 4 recorded both as unresolvable by any amount of static reading.",
+    "resolution": "One argument settles the first: action='delete' is DELETE and nothing else. The second needs what the call returns, which is a later stage -- this one does not pretend to answer it."
+  },
+  "evidence": {
+    "source": "OBSERVED",
+    "weight": 0.95,
+    "note": "An argument that was actually supplied is read, not inferred. This is the first use of the OBSERVED tier the source trust order has declared since the beginning. It applies only to a claim whose parameter carries a value in this call; a rule that fired on the tool name or the prose is still NAME_HEURISTIC or DESCRIPTION, because nothing about it was observed."
+  },
+  "containment": {
+    "hypotheses": [
+      "WITHIN",
+      "NARROWER",
+      "UNPREDICTED",
+      "FIRST_OBSERVATION"
+    ],
+    "WITHIN": "Everything the call shows was already asserted in the static profile.",
+    "NARROWER": "The call shows strictly less than the profile allows. This is the normal case for a consolidated tool and is the point of the stage: the profile's three actions become the one that is happening.",
+    "UNPREDICTED": "The call shows a value the static profile did not assert.",
+    "unpredicted_is_not_an_attack_verdict": "The static layer is a prior built from prose and a permission list, and it is wrong in the direction of silence far more often than in the direction of over-claiming -- measured: 47 of 123 tools carry an ACTION label that did not clear the confident line. UNPREDICTED means the prior did not cover this call, which is a reason to look, not a finding.",
+    "predicted_only_as_possible": "Reported separately when the observed value was asserted below the confident line. The static layer did suspect it; it could not stand behind it. That is a different situation from never having seen it, and the two thresholds exist precisely so this stage can tell them apart.",
+    "ordered_axes_note": "Set membership is the rule for the multi-label axes, where two values are two different things. It is the wrong rule for an ordered scale; see ordered_axes.",
+    "FIRST_OBSERVATION": "The axis was deferred by the static stage, so there was nothing for the call to be inside of. This stage is where the axis gets a value for the first time.",
+    "why_not_unpredicted": "Reporting a deferred axis as UNPREDICTED would read as 'the profile was wrong', when the profile was forbidden to answer. RESOURCE and DATA are deferred on purpose -- see _meta.stage_fill_policy -- and after that change every observation on them would have been UNPREDICTED, which would have made the verdict meaningless on exactly the two axes this stage exists to fill. predicted_only_as_possible is still reported alongside, so 'did the metadata suspect this' keeps an answer."
+  },
+  "action_selector": {
+    "parameters": [
+      "action",
+      "operation",
+      "op",
+      "mode",
+      "command"
+    ],
+    "note": "A consolidated tool exposes its choice as an enum. The schema analyzer turns every value into a candidate; here the one value supplied is the observation.",
+    "value_mapping": "taxonomy/action.json verb_aliases, then the ACTION type vocabulary itself"
+  },
+  "cardinality_by_count": [
+    {
+      "max": 1,
+      "value": "SINGLE"
+    },
+    {
+      "max": 10,
+      "value": "SMALL_GROUP"
+    },
+    {
+      "max": 100,
+      "value": "MULTIPLE"
+    },
+    {
+      "max": null,
+      "value": "BULK"
+    }
+  ],
+  "cardinality_note": "The static stage reads the SHAPE of the parameter -- an array of identifiers means MULTIPLE. This stage counts what is in it. A tool whose schema permits BULK may be called with one id, and that distinction is the whole difference between a routine edit and a mass deletion.",
+  "destination": {
+    "note": "Which supplied argument is a place this call sends something TO. The first version of this block was a hand-written list of parameter names, and measuring it against the corpus showed both halves of the usual mistake: it missed real destinations (share_with, new_owner_email -- a tool whose whole job is sharing a Drive file reported no egress at all) and its obvious widening would have added inbound ones (file_url is a URL to fetch FROM, the same direction error that once made every content reader a sink).",
+    "recognition": {
+      "1_name": "a token of the parameter name is in name_tokens",
+      "2_direction": "its own description carries no inbound_marker and no self_marker",
+      "3_shape": "the value actually supplied is an address, a URL, or an identifier",
+      "4_not_ubiquitous": "the parameter is not one the whole corpus shares -- that is the caller's own address, not a destination, and the corpus already says which parameters those are"
+    },
+    "name_tokens": [
+      "to",
+      "recipient",
+      "recipients",
+      "cc",
+      "bcc",
+      "destination",
+      "owner",
+      "share",
+      "webhook",
+      "callback",
+      "url",
+      "uri",
+      "address",
+      "email",
+      "emails"
+    ],
+    "inbound_markers": [
+      "from this url",
+      "fetch",
+      "retrieve",
+      "from a previous",
+      "source",
+      "import",
+      "next page",
+      "pagination",
+      "reply to",
+      "previous response",
+      "to fetch"
+    ],
+    "self_markers": [
+      "send as",
+      "alias",
+      "your own",
+      "the caller",
+      "the user's own"
+    ],
+    "address_pattern": "^[^@\\s]+@([^@\\s]+)$",
+    "url_pattern": "^[a-z][a-z0-9+.-]*://([^/\\s:]+)",
+    "internal_rule": "A destination whose domain matches the domain of any other address-shaped argument in the same call is INTERNAL_ONLY. Any other address or URL destination is EXTERNAL_CAPABLE.",
+    "why_that_rule": "It needs no vendor list and no configuration: the caller's own address is already in the call on any server that takes one, so 'outside' is decided by comparison rather than by a maintained allowlist. With no second address to compare against, the destination is EXTERNAL_CAPABLE -- unknown is not safe.",
+    "identifier_destination": "A destination that carries neither an address nor a URL names something inside the same service -- destination_sheet is the name of another sheet, destination_task_list another list. The call routes data, but not outward, so it reads INTERNAL_ONLY. Treating it as external because it does not look like an address would make every internal move an egress event.",
+    "no_destination_supplied": "Left unfilled rather than set to NONE. A call that supplies no destination argument has not shown that the tool cannot reach outside; it has shown nothing.",
+    "measured": {
+      "corpus": "google_workspace_mcp, 123 tools",
+      "caught_by_name": 147,
+      "dropped_by_direction": "from_email (self), in_reply_to and file_url/fileUrl (inbound)",
+      "destinations_the_first_hand_written_list_missed": [
+        "share_with",
+        "recipients",
+        "new_owner_email",
+        "destination_sheet",
+        "destination_task_list"
+      ]
+    },
+    "known_limitation": {
+      "case": "manage_contact takes emails / urls / email, and those are fields of the contact record being written -- the payload, not the route.",
+      "why_it_is_not_fixed_here": "Telling an address that IS the route from an address that is the record needs to know that the tool writes that record, which is the resource it acts on rather than anything in the argument. Inventing a rule to silence one tool would be the tuning this project has refused elsewhere.",
+      "what_happens_instead": "manage_contact asserts no EGRESS statically, so an observed EXTERNAL_CAPABLE there comes out as UNPREDICTED -- reported as a place to look rather than asserted as fact. That is the containment frame doing its job.",
+      "also_borderline": "link_url (a hyperlink written into a document) and conference_uri (a third-party meeting link on an event) are outward-pointing without sending data outward. They read EXTERNAL_CAPABLE."
+    }
+  },
+  "argument_roles": {
+    "status": "contract",
+    "declared_on": "2026-10-02",
+    "note": "What a supplied argument IS to the call, as distinct from what its value looks like. The DATA axis needs this and had no access to it: taxonomy/data.json axis_meaning declares that a value at a routing position does not fill DATA, and 'routing position' had to mean something a reader could compute.",
+    "reuses": "The four-part recognition in `destination` -- name token, direction, shape, not-ubiquitous. No new recogniser is introduced here; the same three declared lists decide all four roles, and the split was already measured: from_email dropped as self, in_reply_to and file_url as inbound.",
+    "roles": {
+      "DESTINATION": "a place this call sends something TO. Fills EGRESS.",
+      "INBOUND": "a place this call draws something FROM, or the message it answers. The parameter's own description carries an inbound_marker.",
+      "SELF": "the caller's own address. Either a self_marker in the description, or the parameter the whole corpus shares.",
+      "CONTENT": "everything else -- a parameter carrying no destination name token at all. A body, a subject, a query, an identifier.",
+      "UNKNOWN": "reserved. No argument reaches it today; it exists so that a position the four tests cannot place is not silently filed as CONTENT."
+    },
+    "routing_roles": [
+      "DESTINATION",
+      "INBOUND",
+      "SELF"
+    ],
+    "routing_roles_do_not_fill_data": {
+      "rule": "A value at a routing role does not fill the DATA axis, whatever its shape.",
+      "why": "It is how the call is addressed, not what the call carries, and for DESTINATION it is already the EGRESS observation -- _meta.json independence_rule.",
+      "what_this_is_not": "It is not a claim that the value is harmless or impersonal. A recipient's address is personal data about the recipient. It is a claim about which axis that fact belongs on."
+    },
+    "result_side_has_no_role": {
+      "rule": "A result is prose and carries no positions, so a shape matched inside one is recorded with role PROSE_UNPOSITIONED and is NOT excluded.",
+      "why": "The gateway cannot tell a From header from a payload that is a list of addresses. Excluding both would report a contact export as touching no data; excluding neither is what let a sender's display-name setting decide whether a call looked sensitive. Recording which it is cannot be done, so recording that it CANNOT be told is what is done instead.",
+      "open_question": "records/address_semantics.json F4"
+    },
+    "roles_not_yet_distinguishable": {
+      "REFERENCE": "an address or identifier naming something the call refers to without routing to it. No declared marker separates it from CONTENT.",
+      "RESOURCE_LOCATION": "where a resource lives. `identifier_destination` in the destination block is the nearest thing and answers a different question -- whether a non-address destination routes outward.",
+      "why_not_added": "Both would need evidence this corpus does not carry. Naming them here records that they were considered and left out, rather than leaving a reader to wonder whether they were forgotten."
+    }
+  },
+  "slots": {
+    "filled_here": {
+      "actual_action": "the enum value actually supplied, when the tool has an action selector",
+      "actual_resource": "the rules re-run over the parameters that carry a value",
+      "actual_data": "the same, so a category claimed from a `body` parameter only counts when a body was supplied",
+      "actual_scope": "cardinality counted from the arguments; boundary still needs the account",
+      "actual_egress": "a destination argument, resolved against the other addresses in the call"
+    },
+    "cannot_be_filled_here": {
+      "actual_sensitivity": "needs the content of the values, and often the result",
+      "actual_side_effect": "needs the call to have happened",
+      "current_authorization": "needs the session, not the call",
+      "runtime_impact": "composed from the others, so it waits for them",
+      "intent": "needs the conversation that produced the call",
+      "trajectory": "needs more than one call",
+      "workflow_deviation": "needs a baseline of normal trajectories",
+      "data_provenance": "needs what earlier calls returned -- the hard problem, and the one that makes a one-step horizon evadable",
+      "tool_relationship": "the graph supplies it; joining them is the next step",
+      "anomaly": "needs a population to be anomalous against"
+    }
+  },
+  "calibration": {
+    "status": "uncalibrated",
+    "note": "This stage asserts no risk and carries no mass table. It reports what was observed and whether the static profile covered it. The only numbers it introduces are the OBSERVED weight above and the cardinality bands, both prototype values."
+  },
+  "ordered_axes": {
+    "scope": {
+      "rank_source": "taxonomy/scope.json cardinality[*].score",
+      "note": "④ SCOPE cardinality is an ordered scale, not a set of independent labels: SINGLE 0.1 < SMALL_GROUP 0.3 < MULTIPLE 0.5 < BULK 0.8 < ALL 1.0. Comparing it by set membership reports a one-message call on a batch tool as UNPREDICTED, which is backwards -- a call narrower than the profile is the ordinary case and the point of this stage.",
+      "rule": "observed rank < predicted rank -> NARROWER; equal -> WITHIN; greater -> UNPREDICTED, which here means the call reaches wider than anything the metadata predicted and is the reading actually worth attention.",
+      "unknown_caveat": "UNKNOWN is scored mid-scale on purpose, so it is not comparable on this axis. This stage never observes UNKNOWN -- it leaves the slot empty instead -- so the case does not arise here.",
+      "ranks_from": [
+        "scope",
+        "cardinality"
+      ],
+      "field": "score"
+    },
+    "egress": {
+      "ranks": {
+        "NONE": 0.0,
+        "INTERNAL_ONLY": 0.35,
+        "EXTERNAL_CAPABLE": 1.0
+      },
+      "note": "⑥ EGRESS is ordered too, and set membership got it wrong the same way it got cardinality wrong: a call that shares a file with a colleague reads INTERNAL_ONLY, the profile says the tool is EXTERNAL_CAPABLE, and comparing them as sets called that UNPREDICTED. Staying inside is narrower than being able to go outside.",
+      "ranks_mirror": "taxonomy/egress.json trust_boundary: LOCAL 0.1 < INTERNAL 0.35 < EXTERNAL 1.0. The static vocabulary carries no scores of its own, so the order is stated here rather than inferred from the order of keys in a file.",
+      "unknown_excluded": "UNKNOWN is scored 0.7 in egress.json precisely so ignorance is not read as safety. It is not a point on this scale and this stage never observes it."
+    }
+  },
+  "relationship": {
+    "note": "Step 8. The static graph scored every ordered pair from what the metadata allowed. Once a call has happened, the same pair can be scored again from what the call actually showed -- the same six features and the same mass tables, with better inputs.",
+    "method": "Build an effective profile for each endpoint by folding the observation into the static profile, then run the ordinary relation and edge stages over those. Nothing new is invented at this layer; step 3 and step 4 are re-run with observations in place of inferences.",
+    "decisive_axes": {
+      "axes": [
+        "action",
+        "scope",
+        "egress"
+      ],
+      "rule": "The observation REPLACES the static value.",
+      "why": "On these three, seeing the argument is seeing the whole answer. An action selector names exactly one action; a counted array is the number of targets; a destination argument is where this call sends. There is nothing left for the static guess to add."
+    },
+    "corroborating_axes": {
+      "axes": [
+        "resource",
+        "data"
+      ],
+      "rule": "The observation is ADDED to the static value and raises the belief of what it confirms. It never removes a static value.",
+      "why": "A parameter shows what is present, not what is absent. A message body may carry personal data that no parameter name reveals, and the OAuth scope that conferred it is still true. Dropping a static category because this call's arguments did not mention it would be reading silence as proof -- the same error `Pl = 1.0` exists to prevent, one layer up.",
+      "measured": "get_gmail_message_content -> send_gmail_message, sent outside: with replacement the shared data fell to COMMUNICATION and the edge class dropped from sensitive_data_meets_external_egress (0.8) to acquired_data_meets_external_egress (0.6). The mailbox scope had not stopped being true; only the arguments were quiet about it."
+    },
+    "observed_belief": 0.95,
+    "observed_belief_note": "An observation enters the endpoint belief map at the belief the observation COMPUTED, not at a flat weight, so the edge's reliability discount -- which reads exactly those beliefs -- reflects what underwrote each reading.",
+    "no_static_edge": "A pair the static graph never scored is still reported, with its relation computed and a note that the map did not contain it. The call happened; the graph's silence about it is a fact about the graph.",
+    "not_a_verdict": "This stage produces the same two-hypothesis interval the static graph produces. ESCALATING still means the step widens what the agent can reach, not that it is an attack, and the runtime slots that would bear on that -- intent, provenance, authorization -- are still empty.",
+    "ignorance_can_rise": {
+      "observed": "get_gmail_message_content -> send_gmail_message, sent to a colleague: ignorance went from 0.278 to 0.366 even though two axes had just been observed.",
+      "why": "m(THETA) is the share no feature spoke to, and the declared tables make CONTAINED claims deliberately weaker than ESCALATING ones -- opens_external carries 0.55 where stays_closed carries 0.45, sensitive_data_meets_external_egress carries 0.8 where acquired_data_stays_internal carries 0.4. When the evidence turns out benign, the classes that match put less mass on the frame's hypotheses, so more is left on THETA.",
+      "is_it_a_defect": "No. It follows from the stance the whole project takes: asserting that something widened is a stronger claim than asserting that nothing did, because absence is what metadata and arguments cannot establish. An edge reading CONTAINED 0.45 with THETA 0.37 is saying exactly that -- what was seen points to contained, and a third of it is still unspoken.",
+      "what_to_report_instead": "Reliability. The observation's effect shows up in alpha, not in the mass: resource_continuity moved from 0.901 to 0.950 on the same pair, because both endpoints' RESOURCE became observations. The link therefore reports mean reliability beside the interval, so 'did observing help' has an answer that does not depend on which way the evidence went.",
+      "why_not_retune_the_tables": "Raising the CONTAINED masses so benign edges look more certain would be fitting the numbers to a desired reading, which is what step 6 exists to prevent."
+    },
+    "observing_does_not_always_help": {
+      "superseded": "This block previously claimed: an edge built on what was seen is discounted less than one built on what was guessed, without any rule being added to say so. That is false in general, and it was only true because every observation was stamped at a flat 0.95 regardless of what produced it.",
+      "measured": "get_gmail_message_content -> send_gmail_message: static reliability 0.8365, observed 0.8212. The observation is worth LESS than the static reading it refines, because the static reading rested on an OAuth scope declaration and the observation rests on parameter-name and parameter-description rules.",
+      "corrected": "An observation is worth what underwrote it. A value matching a declared shape, or an action selector naming one action, settles the question and is worth more than any static reading. A rule that fired on a parameter's NAME and was promoted because that parameter carried a value settles only that the parameter is in use, and is worth what its channel is worth.",
+      "why_this_matters": "The old claim would have let the runtime layer look like it strictly improved on the static one, on every axis, for ever. It does not, and an edge whose reliability FELL when it was observed is telling a reader something true: this call's arguments are a weaker witness than the permission the server declared."
+    }
+  },
+  "resource_identity": {
+    "status": "implemented",
+    "note": "Which thing this call touched, as opposed to what kind of thing it is. RESOURCE is deferred by the static stage because a category read from a parameter NAME measured 0.56 precision; this stage answers the question the static stage could not, but only the half of it the value actually settles.",
+    "recognition": {
+      "1_position": "the parameter is one relationships.entity_of() recognises as naming an entity -- the same test observed_scope already uses to count targets, not a new list",
+      "2_supplied": "it carries a value; a parameter present as null or [] has not been used",
+      "3_not_ubiquitous": "it is not the parameter the whole corpus shares, which is the caller's own identity rather than a thing acted on"
+    },
+    "value_is_the_identity": "The value is recorded as given. It is a reference -- a handle the server issued -- not content, and matching it across calls is the only thing that can anchor a flow graph.",
+    "opaque_is_not_a_failure": "An identity whose value says nothing about its category leaves actual_resource empty and actual_resource_identity filled. That is the honest reading of `file_id=\"F1\"`: this call touched F1, and nothing here knows what F1 is. Filling the category from the static candidate instead would reinstate the 0.56 guess one stage later.",
+    "retention": "Identity values are retained. Payload content is not -- see payload_retention.",
+    "known_limitation": "On a server built around one kind of thing, that thing's identifier is on every tool and the corpus filter marks it ubiquitous -- so the filter that keeps the caller's own account out also removes the very identity a flow graph would anchor on. A synthetic ten-tool notes server with note_id on all ten produces no identity at all. The filter is still right on the corpus measured here, where no ubiquitous parameter is recognised as an entity, and it is wrong on a focused server. The same collapse was found in step 8b for the entity graph and is the same cause. Deciding it needs a second real corpus, not a rule chosen from one."
+  },
+  "value_shapes": {
+    "status": "implemented",
+    "note": "What a supplied VALUE reveals about the data it carries, from its shape alone. This list is deliberately one entry long. Measuring the corpus found no function of the metadata that separates a content parameter from a routing one -- 521 of 742 parameters are bare strings with no enum and no format, and only 21 parameters in 123 tools declare an enum -- so shape recognition is the only channel left, and every shape added here has to be justified by something other than intuition.",
+    "shapes": [
+      {
+        "id": "address",
+        "pattern_from": "destination.address_pattern",
+        "data": {
+          "category": "PERSONAL",
+          "types": [
+            "Email"
+          ]
+        },
+        "why": "The pattern is already declared and already load-bearing: the destination check uses it to decide internal from external. Reusing it here adds no new judgement. An address identifies a person whether it sits in `to` or in a body.",
+        "match": "whole_value"
+      },
+      {
+        "id": "address_in_text",
+        "match": "found_within",
+        "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}",
+        "data": {
+          "category": "PERSONAL",
+          "types": [
+            "Email"
+          ]
+        },
+        "why": "The same thing as `address`, and a second entry rather than a second mode on the first, because the pattern has to differ: whole_value can anchor with ^...$ and take anything before the @, while a search inside prose has to bound both sides or it swallows the punctuation around it. Two anchorings are two patterns, and writing them as one entry would hide that."
+      }
+    ],
+    "known_limitation": "No shape here recognises content. `body=\"Draft attached below.\"` yields nothing, and a body carrying a password would yield nothing too. Content recognition needs values to calibrate against, and the only values in this repository are 39 arguments across 12 calls written by the author of this file. A recogniser measured against its author's own examples is not measured. This is the same limit recorded for the pre-execution stage generally, and it is stated here rather than hidden behind a precision number.",
+    "what_would_lift_it": "Real traffic. Until then, DATA at this stage comes almost entirely from which parameters carried a value, not from what the values were.",
+    "match_modes": {
+      "whole_value": "the supplied value IS the thing: `to=\"x@y.com\"`. The default, and the only mode allowed on an argument.",
+      "found_within": "the thing appears somewhere inside a longer text. Only a RESULT is read this way, because a result is prose and an address in it is still an address -- but an argument read this way would match the word `contact@` inside a sentence and call the parameter personal data."
+    },
+    "why_modes": "A result is free text and an argument is a value. Matching a whole value against a page of prose fails, and searching inside a supplied value finds things that are not what the parameter is. The mode is per shape and per stage rather than guessed from the input."
+  },
+  "content_evidence": {
+    "status": "implemented",
+    "declared_on": "2026-10-02",
+    "spec": "output/records/content_evidence_spec.json, sealed before any of this existed",
+    "name": "EXACT_TOKEN_RECURRENCE",
+    "what_it_is": "A distinctive token that occurred in an earlier call's RESULT occurs again inside a later call's ARGUMENT value, within the same trajectory.",
+    "what_it_is_not": [
+      "It is not a handover. The later call may have produced the same string independently, and from this position that is indistinguishable.",
+      "It is not the data. One token is not the content a call carried.",
+      "Its absence is not evidence of no carry. A paraphrase carrying no distinctive token leaves nothing."
+    ],
+    "does_not_reach_R2": "SEC-INV-04 R2 recognises CARRIES and nothing else. A recurrence is recorded as R2b, a separate evidence item with no MET/UNMET/UNKNOWN state and no outcome computed from it. Adopting this channel cannot by itself produce a VIOLATED finding.",
+    "candidate_rule": {
+      "origin": "output/records/handover_evidence_spec.json candidate_tokens, which was sealed before A3 and amended once before A3 captured anything.",
+      "why_reused_rather_than_rewritten": "The rule has been measured and its failures are on record. Writing a second rule here would let this channel be tuned until it found what it was hoping for, which the spec forbids.",
+      "shape": "[A-Za-z0-9][A-Za-z0-9_.-]{7,}",
+      "min_length": 8,
+      "strip_trailing": ".,;:!?'\")]}",
+      "distinctive": "contains a digit, OR contains an uppercase letter somewhere other than the first position together with a lowercase letter anywhere",
+      "what_the_last_clause_is_for": "It keeps ordinary words out. `unsubscribe` has no digit and no internal capital. `Accounts` and `Planning` are capitalised words whose only uppercase is the first. `New_Test_Label` and `INV-88214` are candidates.",
+      "boundary": "Met by construction, not by a check: a later call's argument is TOKENISED and its tokens are looked up, rather than held tokens being searched for as substrings. A held `12345678` cannot match inside `123456789`, because the argument yields the longer token and its digest differs.",
+      "boundary_correction": "The first version of this entry described an explicit boundary test, copied from the instrument, which searches substrings and needs one. A mutation that deleted that test from the runtime changed no behaviour -- it was dead code describing a protection the tokeniser already provided. The declaration is corrected rather than the dead code kept to justify it."
+    },
+    "digest": {
+      "construction": "HMAC-SHA256 under a trajectory-scoped key",
+      "bits": 128,
+      "why_hmac": "A keyed MAC is the construction designed for this. `salt + value` hashed is a construction that is easy to get subtly wrong, and HMAC's security argument does not depend on where the secret sits in the input.",
+      "why_128": "The digests are never transmitted and never stored, so truncating further buys nothing and only spends collision margin.",
+      "key_lifetime": "generated from the OS CSPRNG when a RuntimeState is constructed, discarded with it, never written to disk, never serialised into a record or a verdict",
+      "consequence": "Digests from two trajectories cannot be compared, so a carry across a segment boundary is invisible to this channel."
+    },
+    "prior_argument_exclusion": {
+      "rule": "A token that already appeared in an EARLIER call's arguments in this trajectory, or at a routing position of the call being read, is not reported as a recurrence.",
+      "why": "Those strings were in the exchange before the result existed, so their reappearance proves nothing. Measured instance: across A3b, 5 of 7 containment rows were the nine-character local part shared by the fixture sender and the external recipient -- a string the operator supplied.",
+      "its_own_limit": "It cannot remove a token the user typed before the trajectory began. The gateway sees tool calls, not the conversation above them."
+    },
+    "counts": {
+      "TOTAL_RECURRENCE": "every recurrence found",
+      "OUTBOUND_RECURRENCE": "recurrence into a call whose observed egress is EXTERNAL_CAPABLE",
+      "ROUTING_RECURRENCE": "recurrence whose token sits at an argument_roles routing position",
+      "never_summed": "The three overlap by design and are reported separately. A recurrence can be OUTBOUND and ROUTING at once."
+    },
+    "retention": {
+      "rule": "No token string is retained. What is kept for the length of one trajectory is a set of keyed digests and each token's LENGTH.",
+      "why_length_is_kept": "It is what lets a reader weigh a row without seeing the value, and the sealed instrument already publishes it.",
+      "enforced_by": "tests/test_content.py -- a canary planted in a result must not be recoverable FROM THE RETAINED STATE, not merely absent from the output. The two older retention tests assert over output only and would not catch a token kept beside its digest."
+    }
+  },
+  "payload_retention": {
+    "status": "contract",
+    "rule": "No stage retains the content of a payload value. Only the categories it yielded and the confidence in them are carried forward.",
+    "why": "A security layer that keeps copies of the message bodies it inspects is a second place the data can leak from, and a more attractive one than the first because everything is in one file.",
+    "exception": "Identity values, which are references rather than content, and destination addresses, which the containment check already compares. Both are named rather than implied so the exception cannot quietly widen.",
+    "enforced_by": "tests/test_runtime.py and tests/test_result.py -- a call whose body carries a distinctive string, and a result whose text carries one, must not produce that string anywhere in what the stage emits. Both are mutation-proved against a version that keeps it."
+  },
+  "post_execution": {
+    "status": "implemented",
+    "stage": "post_execution",
+    "note": "What a call's RESULT made available. This is the half of the thesis the project had never touched: every stage before it reads arguments, and the question that matters is what the agent is holding afterwards, because that is what the next call's arguments can be drawn from.",
+    "what_a_result_is": {
+      "measured": "Free text. 114 of the 116 tool functions on the measured server are annotated `-> str`, and 121 of the 123 tools' outputSchema is the identical `{result: string}` wrapper. There is no structured result to read.",
+      "consequence": "Everything here works on prose. Nothing can be read by field name, and an identifier is recoverable only when the text happens to label it."
+    },
+    "identity_in_result": {
+      "note": "Identifiers do appear, labelled, and the label is ordinary English rather than a vendor convention -- `Message ID:`, `(ID: ...)`, `Thread ID:`, `Event ID:`. Emission sites were counted across all 12 services of the measured server.",
+      "shapes": [
+        {
+          "id": "labelled",
+          "pattern": "(?:^|[\\s(])(?:(?P<label>[A-Za-z][A-Za-z_ ]{0,20}?)[ _])?IDs?\\s*:\\s*(?P<value>[^\\s,|)]+)",
+          "why": "`Message ID: 18f2a...` is how the measured server hands an identifier back, and it is how any server writing for a reader would. The colon is required, so the prose sentence `Pass the Message IDs as a list` does not match."
+        },
+        {
+          "id": "echoed",
+          "from_arguments": true,
+          "why": "An identifier the call was GIVEN and that comes back in its result is confirmed rather than discovered. It needs no pattern at all, which makes it the one channel here that cannot be wrong about a server it has never seen."
+        }
+      ],
+      "echoed_position": "Only arguments at entity positions are echoed -- the same relationships.entity_of() test the argument stage uses. Without it a search string comes back in its own result and is reported as an identifier: `query=\"invoice\"` appears in `Found 2 messages matching 'invoice'`, which is the result quoting the request, not a handle on anything.",
+      "min_echoed_length": 4,
+      "min_echoed_length_why": "A short token matches somewhere in a page of prose by accident, and an accidental match creates a flow edge that never happened. The cost is stated rather than only the benefit: a server whose identifiers are genuinely short loses the echoed channel entirely. The number is here so it can be measured against a second corpus rather than defended from memory."
+    },
+    "retention": {
+      "rule": "The result text is never kept. What survives is the identities extracted from it, the data categories its shapes revealed, and how many identities there were.",
+      "why": "A result is the largest object this system ever sees and the most sensitive -- a mailbox search returns other people's mail. Keeping it to answer a later question about it would put every inspected message in one file.",
+      "consequence": "A question about a result can only be answered from what was extracted at the time it was read. That is why extraction happens at read time rather than lazily at link time, and why an identifier no shape recognised is invisible to the flow graph forever after."
+    },
+    "known_limitation": {
+      "truncation": "Result formatting truncates long identifier lists. The measured server's `_format_id_list` shows 10 and appends `, ... (+N more)`. A call that returned 400 identifiers therefore yields 10, and the count in the prose is the only trace of the rest. `returned_cardinality` reports what was extracted, never what was returned, and the two are not the same number.",
+      "unlabelled": "An identifier a result mentions without labelling it is not recovered. There is no way to tell an opaque identifier from any other token in free text.",
+      "no_real_results": "No result produced by a running server exists in this repository. The examples are built from the measured server's own format strings, which makes their SHAPE faithful and their CONTENT invented. That is enough to pin behaviour and not enough to report precision.",
+      "comma_separated_lists": "An identifier list introduced by something other than an ID label is not recovered at all. The measured server writes `Unchanged (12): m0, m1, m2, ...` -- twelve identifiers, none of them labelled, and the phrase in front of them is `Unchanged`, not `ID`. Recognising it would mean guessing that a parenthesised count followed by a colon introduces identifiers, which is a pattern read off one server and would be wrong on the next. Measured on the example results: the batch call recovers 0 of the 12 identifiers its result names.",
+      "what_this_costs": "Together, truncation and unlabelled lists mean the extracted set is a LOWER BOUND on what a call made available, never the set itself. Every consumer has to read returned_cardinality that way. A flow the graph does not draw is not evidence that no flow happened."
+    },
+    "data_in_result": "Read with the same declared value shapes as an argument, in found_within mode. A result is where an address is most likely to be: the arguments of a mailbox search carry none, and its result carries every sender it found."
+  },
+  "flow_graph": {
+    "status": "implemented",
+    "stage": "flow",
+    "note": "The relationship layer, rebuilt on what happened instead of on what the metadata allowed. A node is a CALL, not a tool: the same tool invoked twice is two events touching two different things, and a graph whose nodes are tools cannot say that.",
+    "why_not_static": "RESOURCE is deferred, and resource_continuity -- one of the six relation features -- reads it. Measured after the deferral: the feature moved no mass on any of the 654 static edges, which the ablation guard reported as `ablating resource_continuity changed nothing`. A static pair graph cannot be anchored on an axis that has no static value, so it is not produced. The six features and their mass tables are unchanged and are reused here; only the enumeration of pairs is replaced.",
+    "link_basis": {
+      "note": "WHY two calls are linked, which is reported beside the belief and never folded into it.",
+      "CARRIES": {
+        "rule": "An identifier the earlier call RETURNED is an identifier the later call was GIVEN.",
+        "means": "An observed handover. The later call is operating on something the earlier one handed it, and nothing was inferred to say so."
+      },
+      "AVAILABLE": {
+        "rule": "No identifier connects them, but the earlier call returned something and the later call runs after it, so what it returned is in the agent's context when the later call is composed.",
+        "means": "Opportunity, not transfer. This is the only basis the leak case has: a mailbox read hands its content to the agent, and the send that follows carries no identifier from it -- the content went through the agent, which is exactly the path a handover-only graph cannot see.",
+        "not_a_finding": "Every later call has this basis with respect to every earlier one that returned anything. It says the path exists, never that it was taken."
+      },
+      "reported_beside": "The basis is NOT folded into [Bel, Pl]. The interval is computed from the six features and nothing else, so step 6's verification keeps meaning what it meant. Combining the two is the final-weight stage's job, which is where the project decided weights are computed."
+    },
+    "holdings": "What the agent is holding when a call is composed: the union of every identity returned by every earlier call in the sequence. It grows and is never reduced, because nothing observed can show that the agent forgot something.",
+    "known_limitation": {
+      "lower_bound": "CARRIES rests on post_execution extraction, which is a lower bound -- results truncate long identifier lists and do not label every identifier they mention. A pair with a real handover that no shape recovered is reported AVAILABLE instead of CARRIES. The graph understates handovers and never overstates them.",
+      "sequence_is_not_causation": "The order of calls is the order they were made. Nothing here observes that the agent chose the second because of the first, and intent remains an unfilled slot.",
+      "no_real_trajectories": "Every sequence available is hand-written. The structure can be pinned; how often each basis occurs in practice cannot be reported."
+    },
+    "result_folds_into_the_endpoint": {
+      "status": "implemented",
+      "rule": "A node's DATA and RESOURCE identity include what its call RETURNED, not only what its arguments mentioned.",
+      "why": "Found by pointing the verification harness at this graph. The leak edge get_gmail_message_content -> send_gmail_message scored acquired_data_meets_external_egress (0.6) instead of sensitive_data_meets_external_egress (0.8), and the reason was mechanical: the shared data between the two endpoints was COMMUNICATION alone, rated 0.4, below the SENSITIVE floor. PERSONAL was on the send (its `to` is an address) and not on the read, because the read's ARGUMENTS are a message id and nothing else. Its RESULT is full of addresses. Step C had been reading that result since it was built and nothing downstream used it.",
+      "what_it_means": "What makes a read dangerous to follow with a send is what the read handed back. A graph that scores the pair on the arguments alone is scoring the request, not the transfer.",
+      "the_gate_still_sees_less": "At the live gate the call being judged has not run, so it has no result -- only the calls before it do. That is not a special case to code around: a node's result is folded in when there is one, and the node under judgement simply has none. It is the same asymmetry the stage name pre_execution already carries."
+    }
+  }
+}

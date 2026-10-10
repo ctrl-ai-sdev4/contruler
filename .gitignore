@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.env
+
+# pytest
+.pytest_cache/
+.coverage
+htmlcov/
+
+# 예제 실행 결과
+*.out.json
+out.json
+
+# 편집기 / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

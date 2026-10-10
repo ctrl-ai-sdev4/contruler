@@ -1,0 +1,39 @@
+{
+  "version": "0.1.0",
+  "doc_ref": "rev.2 §19",
+  "axis": "EGRESS",
+  "direction": {
+    "NONE": 0.0,
+    "INBOUND": 0.3,
+    "OUTBOUND": 0.8,
+    "BIDIRECTIONAL": 0.9
+  },
+  "trust_boundary": {
+    "LOCAL": 0.1,
+    "INTERNAL": 0.35,
+    "EXTERNAL": 1.0,
+    "UNKNOWN": 0.7
+  },
+  "direction_note": "direction and trust_boundary are RUNTIME vocabularies (§66). They describe an observed call and are never asserted by the static layer; oauth_scope_map records direction per scope as vendor knowledge only.",
+  "static_vocabulary": {
+    "note": "The static stage cannot know actual egress (§19). Only the vocabulary below may be used, as a plain scalar.",
+    "values": [
+      "NONE",
+      "INTERNAL_ONLY",
+      "EXTERNAL_CAPABLE",
+      "UNKNOWN"
+    ]
+  },
+  "unknown_is_not_safe": {
+    "value": 0.7,
+    "rationale": "Scoring UNKNOWN low would treat ignorance as safety. It is deliberately set high."
+  },
+  "layer_mapping": {
+    "doc_ref": "§66",
+    "STATIC": "Potential egress (inferred)",
+    "PROBED": "Attempted egress (observed in isolation)",
+    "RUNTIME": "Actual egress (real destination)"
+  },
+  "primary_source": "OBSERVED (§65 B2 network observation) > VENDOR_DECLARED (§65 B1 OAuth scope)",
+  "schema_signal": "A format:uri parameter means the caller can name the destination, the strongest egress signal (§12.4)"
+}
