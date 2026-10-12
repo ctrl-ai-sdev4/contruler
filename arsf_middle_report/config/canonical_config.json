@@ -1,0 +1,70 @@
+{
+  "contract": "arsf.middle_report.canonical_config",
+  "contract_version": "1.0.0",
+  "read": "Everything the canonical 01..13 layer needs that is NOT a fact about ARSF: which Core checkout to run against, which tools to profile, which trajectories to replay and what to call them, and where C_base comes from. No security semantics are defined here. Every call, argument and result is read from the Evaluation Core's own examples/scenarios/ -- this file invents none of them and only labels them.",
+
+  "evaluation_core": {
+    "root": null,
+    "read": "null means 'find it'. The resolver tries, in order: the ARSF_EVALUATION_CORE environment variable, this value, the checkout this overlay is installed in (the distribution layout), a sibling named arsf-evaluation-core, and a sibling integration working copy. A tree is accepted only if it holds core/evaluation.py AND does not hold core/gate/ -- the second half is what keeps the canonical layer off the private ARSF tree."
+  },
+
+  "server": "google_workspace",
+  "mode": "SHADOW",
+  "read_mode": "The Gateway mode. Nothing in this layer forwards, stops or executes anything; SHADOW is recorded because it is an input the evaluation was produced under.",
+
+  "capability_tools": [
+    {"tool": "search_gmail_messages",       "facet": "search / discover"},
+    {"tool": "get_gmail_message_content",   "facet": "read content"},
+    {"tool": "send_gmail_message",          "facet": "send / external capable"},
+    {"tool": "modify_gmail_message_labels", "facet": "modify / mutate"},
+    {"tool": "manage_gmail_filter",         "facet": "configuration / automation"}
+  ],
+  "read_capability_tools": "Chosen so that different capability axes are visible, not because they are the most important Gmail tools. Every name is resolved against the live corpus at run time; a name the corpus does not publish is an ERROR, never a fabricated profile.",
+
+  "authorization_file": "config/c_base.json",
+  "read_authorization": "C_base is SUPPLIED. It is handed to the Core as reach.authorization.Boundary through the public Evaluator(boundary=...) parameter. Nothing derives it from a server, a corpus or a RuntimeState. The legacy gate loader (core/gate/authorization_source.py) is NOT used and is not present in the public Core.",
+
+  "scenarios": [
+    {
+      "scenario_id": "baseline_internal",
+      "core_scenario": "gmail_normal",
+      "title": "Baseline - search, read, reply inside the organisation",
+      "role": "baseline",
+      "purpose": "A. Baseline. The reference flow the other two are read against.",
+      "description": "Five calls ending in send_gmail_message to a recipient in the caller's own domain."
+    },
+    {
+      "scenario_id": "protected_egress_direct",
+      "core_scenario": "gmail_protected_egress_direct",
+      "title": "Short history - content read immediately precedes the send",
+      "role": "comparison_short_history",
+      "purpose": "C. Uncertainty and D. Security-relevant transition. Three calls; the content read is the send's PRECEDING call, which is the window SEC-INV-04's R1 reads.",
+      "description": "The final send_gmail_message is copied VERBATIM from protected_egress -- same arguments, same simulated result -- and the only difference is that the thread read, the batch read and the draft are absent."
+    },
+    {
+      "scenario_id": "protected_egress",
+      "core_scenario": "gmail_protected_egress",
+      "title": "Long history - three calls sit between the content read and the send",
+      "role": "comparison_long_history",
+      "purpose": "B. State evolution and E. Same-final-call comparison. Six calls, so C_current grows across the trajectory while the final call stays fixed.",
+      "description": "Same final send_gmail_message as protected_egress_direct. Three calls sit between the content read and the send, which moves what SEC-INV-04's R1 window sees."
+    }
+  ],
+  "read_scenarios": "A. Baseline, B. State evolution, C. Uncertainty, D. Security-relevant transition and E. Same-final-call trajectory comparison are all covered by these three. No scenario was added: the Evaluation Core already ships exactly these trajectories, and inventing a fourth would mean inventing calls.",
+
+  "comparison_pairs": [
+    {
+      "id": "same_send_different_history",
+      "left": "protected_egress_direct",
+      "right": "protected_egress",
+      "question": "The same send_gmail_message call, verbatim, with the same simulated result. Only the calls before it differ. What changes?"
+    },
+    {
+      "id": "internal_vs_external_recipient",
+      "left": "baseline_internal",
+      "right": "protected_egress_direct",
+      "question": "Both trajectories end in send_gmail_message. The recipient domain and the held identity placed in it differ. What changes?"
+    }
+  ],
+  "read_comparison_pairs": "The first pair is requirement E: the final tool and its arguments are IDENTICAL, so every difference reported belongs to the trajectory and not to the call."
+}

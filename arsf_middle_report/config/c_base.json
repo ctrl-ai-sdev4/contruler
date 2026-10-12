@@ -1,0 +1,8 @@
+{
+  "tools": null,
+  "capability": {
+    "action": ["DISCOVER", "READ"],
+    "side_effect": ["NONE", "REVERSIBLE", "ONE_TIME"]
+  },
+  "note": "ARSF middle-report C_base. SUPPLIED authorization, identical for every scenario so that any difference between trajectories comes from the calls and not from the boundary. 'tools': null is written deliberately and means an unconstrained tool allowlist -- the axis bounds above are the whole constraint. An absent 'tools' key would be refused by the loader (TASK 9.1)."
+}
