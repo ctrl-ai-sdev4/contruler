@@ -1,0 +1,52 @@
+# CTRL+AI repository-wide Git ignore rules.
+# Keep these patterns narrow: test fixtures, schemas, policies, evidence,
+# logs, and example JSON files may be intentionally version-controlled.
+# Module-specific generated outputs belong in that module's .gitignore.
+
+# Python bytecode and package metadata
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Local Python virtual environments
+.venv/
+venv/
+
+# Python test / analysis caches and generated coverage data
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Local environment files (non-secret templates are allowed)
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+!.env.*.example
+!.env.*.sample
+!.env.*.template
+
+# Explicitly local-only credentials and private key copies.
+# Avoid blanket *.json, *.pem, or *.key patterns: tests may need fixtures.
+# IMPORTANT: generic credentials.json and token.json are NOT ignored here.
+# If an integration generates them, add a precise module-specific rule BEFORE use.
+credentials.local.json
+token.local.json
+service-account.local.json
+*.local.pem
+*.local.key
+
+# Operating-system generated files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Deliberately NOT ignored at the repository root:
+# - *.json / *.yaml: policies, schema, Tool metadata, scenario data
+# - *.log / *.out.json: potentially meaningful test evidence
+# - *.pem / *.key: may be intentional test fixtures (never commit real secrets)
+# - .vscode/ / .idea/: editor settings are not excluded by default
