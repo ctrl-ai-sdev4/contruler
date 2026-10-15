@@ -63,17 +63,27 @@ guard/
 ├── README.md
 ├── CONTRIBUTING.md
 ├── .gitignore
-└── execution-evaluation/
-    ├── README.md
-    ├── .gitignore
-    ├── core/
-    ├── config/
-    ├── examples/
-    ├── tests/
-    └── ...
+├── adapter/
+│   └── .gitkeep
+├── execution-evaluation/
+│   ├── README.md
+│   ├── .gitignore
+│   ├── core/
+│   ├── config/
+│   ├── examples/
+│   ├── tests/
+│   └── ...
+├── profile-management/
+│   └── .gitkeep
+├── policy-decision/
+│   └── .gitkeep
+├── enforcement/
+│   └── .gitkeep
+└── admin-console/
+    └── .gitkeep
 ```
 
-`execution-evaluation/`에는 기존 **ARSF Evaluation Core** 코드와 설정, 예제, 테스트가 이전되어 있습니다. 기존 Git 이력과 ARSF 자체 문서는 유지합니다. **이 코드가 CTRL+AI 전체 시스템 또는 최종 통합된 Execution Evaluation Module의 구현 완료를 의미하지는 않습니다.** 다른 모듈의 디렉터리는 실제 코드가 준비되면 추가합니다.
+`execution-evaluation/`에는 기존 **ARSF Evaluation Core** 코드와 설정, 예제, 테스트가 이전되어 있습니다. 기존 Git 이력과 ARSF 자체 문서는 유지합니다. **이 코드가 CTRL+AI 전체 시스템 또는 최종 통합된 Execution Evaluation Module의 구현 완료를 의미하지는 않습니다.** 나머지 5개 모듈의 디렉터리는 현재 기본 구조만 마련한 상태이며, 각 디렉터리에는 `.gitkeep` 파일만 있습니다. 실제 코드는 모듈별 개발 과정에서 추가합니다.
 
 ### 기존 ARSF 코드 테스트 예시
 
@@ -91,9 +101,9 @@ PYTHONUTF8=1 python -m pytest tests -q
 
 ## 개발 및 협업
 
-- `main`: 통합용 기본 브랜치
-- 개발: **모듈별 장기 브랜치** `dev/adapter`, `dev/evaluation`, `dev/profile`, `dev/policy`, `dev/enforcement`, `dev/admin`를 사용합니다. 이름은 정했으며 실제 브랜치는 필요에 따라 생성합니다. 통합 가능한 변경은 Pull Request(PR)로 반영합니다.
-- 저장소 설정: **Merge Commit 사용**, **Squash/Rebase Merge 비활성화**, **병합 후 브랜치 자동 삭제 비활성화**
+- `main`: 팀원이 함께 사용하는 기본 개발 브랜치입니다. 필요한 경우 각자 작업 브랜치를 생성하여 Pull Request(PR)로 통합할 수 있습니다. 고정된 모듈별 장기 브랜치는 운영하지 않습니다.
+- 개발: `main` 직접 Commit/Push를 허용합니다. 작업 전 최신 변경을 확인하고, 공통 Interface 변경 등 다른 모듈에 영향을 주는 작업은 관련 담당자와 공유합니다.
+- 저장소 설정: PR을 사용할 때 **Merge Commit 사용**, **Squash/Rebase Merge 비활성화**, **병합 후 브랜치 자동 삭제 비활성화**
 - Commit Type 6종 및 Scope, 영어 Commit/PR 작성, Jira 이슈 키 표기, PR 설명·자율 리뷰, 테스트 원칙: **[CONTRIBUTING.md](CONTRIBUTING.md)** 참고
 
 이 문서는 프로젝트와 저장소의 진입점입니다. 미확정 세부 설계를 확정사항으로 해석하지 않으며, 설계 기준은 팀의 최신 상태·설계 문서를 따릅니다.
