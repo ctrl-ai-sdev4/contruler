@@ -15,10 +15,12 @@ and per contract 5.4 that alone produces nothing.
 
 from __future__ import annotations
 
+import copy
 import os
 from dataclasses import dataclass, field as _field
 
-from enforcement.interface import EXECUTED, EXECUTION_STATES
+from enforcement.interface import EXECUTED, EXECUTION_STATES, NOT_EXECUTED
+from profiler.sensitivity import level_of
 from profiler.content import recurrences as token_recurrences
 from profiler.content import digests_of
 from profiler.flow import input_identities, returned_identities
@@ -132,6 +134,12 @@ class RuntimeState:
                  content_evidence: bool = False) -> None:
         self.data_source = data_source
         self._taxonomy = (taxonomy or {}).get("runtime", {})
+        #: The whole taxonomy, kept beside the runtime block because
+        #: `trajectory()` resolves a returned data CATEGORY to a sensitivity
+        #: LEVEL through `profiler.sensitivity.level_of`, which reads
+        #: `taxonomy["data"]`. `_taxonomy` keeps its old meaning exactly -- the
+        #: runtime block -- so nothing that reads it changes.
+        self._taxonomy_full = taxonomy or {}
         self.calls: list[CallRecord] = []
         self.held: dict[str, HeldIdentity] = {}
         self.capability: dict[str, set[str]] = {axis: set() for axis in ACCUMULATED_AXES}
@@ -258,9 +266,140 @@ class RuntimeState:
         """The index the next call would take."""
         return len(self.calls)
 
+    #: Why a per-call field could not be filled. Each is a DIFFERENT fact and
+    #: the Decision Engine must be able to tell them apart, so the reason is
+    #: carried rather than collapsed into a null.
+    _NOT_EXECUTED_WHY = (
+        "this call did not run, so it returned nothing; absence of a return is "
+        "not a return of nothing")
+    _EXECUTION_UNKNOWN_WHY = (
+        "this gateway could not confirm whether this call reached a server, so "
+        "whether it returned anything is unknown; this is not NOT_EXECUTED")
+    _NO_RESULT_WHY = (
+        "this call is recorded as EXECUTED but no result was handed back to "
+        "this gateway to read")
+    _NO_CATEGORY_WHY = (
+        "the result was read and no declared data shape matched it; no "
+        "category means no reading, never PUBLIC")
+    _EMPTY_RESULT_WHY = (
+        "the result was read and carried no text at all; zero categories is a "
+        "confirmed reading of an empty result, not an unknown")
+
+    def _result_of(self, call: "CallRecord") -> tuple[dict | None, str]:
+        """One executed call's result, or the reason there is none to read.
+
+        The three absences are kept apart on purpose. NOT_EXECUTED is a fact
+        about the world, EXECUTION_UNKNOWN is a fact about this gateway's
+        visibility, and an executed call with no result is a fact about the
+        hand-back. Folding any pair of them would be the PHASE 9D mistake in a
+        new place.
+        """
+        if call.execution == NOT_EXECUTED:
+            return None, self._NOT_EXECUTED_WHY
+        if call.execution != EXECUTED:
+            return None, self._EXECUTION_UNKNOWN_WHY
+        if not call.result:
+            return None, self._NO_RESULT_WHY
+        return call.result, ""
+
+    def _returned_sensitivity(self, call: "CallRecord") -> tuple[list[dict] | None, str]:
+        """The sensitivity of the CATEGORIES one executed call returned.
+
+        A CATEGORY IS NOT A LEVEL. `PERSONAL` is a category, `SENSITIVE` is a
+        point on the ladder, and the resolution between them is
+        `profiler.sensitivity.level_of` -- the taxonomy's own precedence, not a
+        reading invented here. Each entry carries the `state` and `source` that
+        function returns, so a level reached by a type override (OBSERVED) is
+        never mistaken for one reached by a category prior (ASSUMED).
+
+        THIS IS A PROPERTY OF THE CALL, NOT OF AN IDENTITY. It says the call
+        returned text in which these categories were recognised. It does not
+        say which returned identifier carries which category, and nothing here
+        may be read as saying so: ARSF's provenance is identity-level, and the
+        payload is discarded by `read_result` before this runs.
+
+        None AND [] ARE DIFFERENT ANSWERS. None: there was no result to read
+        (NOT_EXECUTED, EXECUTION_UNKNOWN, or EXECUTED with nothing handed
+        back), or no data taxonomy to resolve against -- the reading is
+        unknown. []: the result WAS read and zero data categories were
+        recognised -- a confirmed zero, including the empty-response case.
+        Neither is PUBLIC, and a consumer must not fold one into the other.
+        """
+        result, why = self._result_of(call)
+        if result is None:
+            return None, why
+        categories = result.get("returned_data") or []
+        if not categories:
+            # THE RESULT WAS READ, AND ZERO CATEGORIES IS A READING. The value
+            # is therefore [] -- distinct from the None returned above for
+            # NOT_EXECUTED, EXECUTION_UNKNOWN and executed-with-no-result,
+            # where there was nothing to read. "Unknown" and "confirmed zero"
+            # must not share a spelling (PEI serialization contract 2.3), and
+            # [] is still never PUBLIC: it says no declared data shape matched,
+            # not that the data is harmless. An empty response body is the same
+            # confirmed zero, carrying its own why.
+            if not result.get("returned_anything"):
+                return [], self._EMPTY_RESULT_WHY
+            return [], self._NO_CATEGORY_WHY
+        evidence = result.get("sensitivity_evidence") or []
+        data_taxonomy = self._taxonomy_full
+        if "data" not in data_taxonomy:
+            return None, ("no data taxonomy was supplied to this state, so a "
+                          "returned category cannot be resolved to a level")
+        out: list[dict] = []
+        for category in categories:
+            resolved = level_of(category, evidence, data_taxonomy)
+            out.append({
+                "category": resolved["category"],
+                "level": resolved["level"],
+                "state": resolved["state"],
+                "source": resolved["source"],
+            })
+        return out, ""
+
+    def _returned_cardinality(self, call: "CallRecord") -> tuple[int | None, str]:
+        """How many DISTINCT identifiers were EXTRACTED from one result.
+
+        A LOWER BOUND, and the name of the thing is
+        `extracted_unique_identity_count_lower_bound`. Results truncate long
+        identifier lists and do not label every identifier they mention, so 0
+        means "nothing was extracted", never "nothing was returned". A caller
+        enforcing a volume limit on this number is enforcing it on what this
+        gateway could see.
+        """
+        result, why = self._result_of(call)
+        if result is None:
+            return None, why
+        value = result.get("returned_cardinality")
+        return (value if isinstance(value, int) else None,
+                "" if isinstance(value, int) else
+                "the result was read but produced no cardinality reading")
+
     def trajectory(self) -> list[dict]:
-        return [{"index": c.index, "server": c.server, "tool": c.tool}
-                for c in self.calls]
+        """The calls this gateway forwarded, in order, with what each one did.
+
+        `execution` is `CallRecord.execution` VERBATIM. Nothing here infers it,
+        and the three states stay three: EXECUTED, NOT_EXECUTED and
+        EXECUTION_UNKNOWN answer different questions and none of them is a
+        default for another.
+        """
+        out = []
+        for c in self.calls:
+            sensitivity, sens_why = self._returned_sensitivity(c)
+            cardinality, card_why = self._returned_cardinality(c)
+            out.append({
+                "index": c.index,
+                "server": c.server,
+                "tool": c.tool,
+                "execution": c.execution,
+                "returned_cardinality": cardinality,
+                "returned_cardinality_why": card_why,
+                "returned_cardinality_read":
+                    "extracted_unique_identity_count_lower_bound",
+                "returned_sensitivity": sensitivity,
+                "returned_sensitivity_why": sens_why,
+            })
+        return out
 
     def consumed_by(self, observation: dict) -> list[str]:
         """Identities this call was given that an earlier call had produced.
@@ -299,7 +438,12 @@ class RuntimeState:
         fields: dict[str, Field] = {
             "trajectory": Field(
                 value=self.trajectory(), state=OBSERVED, source=self.data_source,
-                read="the calls this gateway forwarded, in order"),
+                read="the calls this gateway forwarded, in order, each with the "
+                     "execution status it was recorded with and -- for an "
+                     "EXECUTED call only -- what its result was read to carry. "
+                     "OBSERVED is the state of the RECORD: that these calls were "
+                     "seen. Each per-call reading carries its own state, and a "
+                     "null carries the reason beside it"),
             "capability": Field(
                 value={axis: sorted(values) for axis, values in self.capability.items()},
                 state=OBSERVED, source=self.data_source,
@@ -393,8 +537,8 @@ class RuntimeState:
 from profiler.runtime import (  # noqa: E402  -- kept beside the code that needs it
     declared_destination_parameters, destination_hosts)
 
-from evidence.field import (ASSERTED, BELOW_THRESHOLD, SRC_ASSERTED,  # noqa: E402
-                       SRC_INFERRED, EvidenceView)
+from evidence.field import (ASSERTED, BELOW_THRESHOLD, EVIDENCE_STATES,  # noqa: E402
+                       SRC_ASSERTED, SRC_INFERRED, EvidenceView)
 
 OBSERVED_SLOTS = ("actual_action", "actual_resource", "actual_data",
                   "actual_scope", "actual_egress", "actual_resource_identity")
@@ -431,12 +575,83 @@ def observed_namespace(observation: dict, *, arguments: dict, tool: dict, config
     return fields
 
 
-def schema_namespace(tool: dict, config, suppression=None) -> dict[str, Field]:
+#: The static profile's fill state IS the evidence state. The five fill states
+#: (ASSERTED / ASSUMED / BELOW_THRESHOLD / DEFERRED / NO_EVIDENCE) are all
+#: members of evidence/field.py EVIDENCE_STATES, so the classifier's own answer
+#: travels unchanged rather than being re-graded here. Anything outside that
+#: vocabulary is refused rather than coerced.
+def _static_state(profile: dict, axis: str) -> str:
+    fill = (profile.get("fill_state") or {}).get(axis)
+    return fill if fill in EVIDENCE_STATES else NO_EVIDENCE
+
+
+def _static_field(profile: dict | None, axis: str, value, *, read: str,
+                  absent_why: str) -> Field:
+    """One static-capability reading, carried into the input unchanged.
+
+    A COPY of the value, always. `profile` belongs to the Gateway's
+    `lru_cache`d catalogue and is shared by every evaluation of that tool; a
+    consumer that mutated what it was handed would rewrite the classification
+    for every later call. `classifier._apply_default` learned this the same way.
+
+    THE STATE IS NEVER PROMOTED. A DEFERRED axis arrives DEFERRED and an
+    ASSUMED one arrives ASSUMED. Nothing here turns a static reading into an
+    observation: the source is SRC_ASSERTED because the classifier asserted it
+    from metadata, and `observed.*` is where a reading of this call lives.
+    """
+    if profile is None:
+        return missing(absent_why)
+    state = _static_state(profile, axis)
+    if value in (None, [], {}) or state == NO_EVIDENCE:
+        return missing(
+            f"the static profile asserts nothing on {axis}; its fill state is "
+            f"{state}", state=state if state != NO_EVIDENCE else NO_EVIDENCE)
+    return Field(value=copy.deepcopy(value), state=state, source=SRC_ASSERTED,
+                 read=read)
+
+
+def schema_namespace(tool: dict, config, suppression=None, *,
+                     profile: dict | None = None) -> dict[str, Field]:
+    """`schema.*` -- what the tool DECLARES, before this call is looked at.
+
+    Everything in this namespace is a property of the tool, not of the call.
+    `observed.*` is the other half, and the two must not be read as one: a tool
+    that CAN communicate is not a tool that DID.
+
+    `profile` is the classifier's output for this tool. It is keyword-only and
+    defaults to None so that a caller written before the static fields existed
+    gets an honest `missing` rather than a KeyError -- and so that the absence
+    of a profile is visible in the input instead of silently producing an empty
+    capability.
+    """
     declared = declared_destination_parameters(tool, config, suppression)
-    return {"destination_parameter": Field(
-        value=declared, state=ASSERTED, source=SRC_ASSERTED,
-        read=("parameters the tool declares as places it sends to"
-              if declared else "the tool declares no destination parameter"))}
+    static = (profile or {}).get("static_profile") or {}
+    scope = static.get("scope") or {}
+    no_profile = ("no static profile was supplied to this evaluation, so the "
+                  "tool's declared capability could not be read")
+
+    return {
+        "destination_parameter": Field(
+            value=declared, state=ASSERTED, source=SRC_ASSERTED,
+            read=("parameters the tool declares as places it sends to"
+                  if declared else "the tool declares no destination parameter")),
+        # P0-2. POTENTIAL action, never observed action.
+        "static_action": _static_field(
+            profile, "action", static.get("action"),
+            read="every ACTION category the classifier found this tool CAPABLE "
+                 "of, from its metadata. A tool may hold several. This is not "
+                 "what this call did -- observed.actual_action is that, and it "
+                 "is empty far more often than this field is",
+            absent_why=no_profile),
+        # P0-4. A static CLASS of target reach, never a count.
+        "static_cardinality": _static_field(
+            profile, "scope", scope.get("cardinality"),
+            read="the class of target reach the tool's parameter structure "
+                 "declares. It is a classification, not a count: SINGLE does "
+                 "not assert that this call touched exactly one thing, and "
+                 "MULTIPLE does not assert a number",
+            absent_why=no_profile),
+    }
 
 
 def side_effect_namespace(profile: dict, data_source: str) -> dict[str, Field]:
@@ -446,11 +661,25 @@ def side_effect_namespace(profile: dict, data_source: str) -> dict[str, Field]:
     for dimension in SIDE_EFFECT_DIMENSIONS:
         seen = sorted({c.get(dimension) for c in candidates
                        if isinstance(c, dict) and c.get(dimension) is not None})
-        fields[f"{dimension}_candidates"] = Field(
-            value=seen, state=fill if seen else NO_EVIDENCE,
-            source=SRC_ASSERTED if seen else SRC_DEFAULT,
-            why="" if seen else "the static profile holds no side-effect vector",
-            read="every value the candidate side-effect vectors hold for this dimension")
+        if seen:
+            fields[f"{dimension}_candidates"] = Field(
+                value=seen, state=fill, source=SRC_ASSERTED,
+                read="every value the candidate side-effect vectors hold for this dimension")
+        else:
+            # NOT KNOWN is not KNOWN-EMPTY. `seen` is empty only when the static
+            # profile holds no side-effect vector, or none that speaks to this
+            # dimension -- nothing was checked and found to be zero. So the field
+            # is NO_EVIDENCE with value None, never [] stamped NO_EVIDENCE: a
+            # consumer reading the value alone must not mistake "no evidence"
+            # for "a confirmed empty candidate set". A confirmed empty set does
+            # not occur on this axis: a well-formed vector carries all six
+            # dimensions, with NONE for an unaffected one
+            # (taxonomy/side_effect.json structure), and NONE is a candidate
+            # value, not an absence.
+            fields[f"{dimension}_candidates"] = missing(
+                "the static profile holds no side-effect vector"
+                if not candidates else
+                f"no candidate side-effect vector carries a value for {dimension}")
         if len(seen) == 1:
             fields[dimension] = Field(
                 value=seen[0], state=fill, source=SRC_ASSERTED,
@@ -666,7 +895,7 @@ def build_evaluation_input(state: "RuntimeState", *, observation: dict, argument
         "observed": observed_namespace(observation, arguments=arguments, tool=tool,
                                        config=config, suppression=suppression,
                                        data_source=state.data_source),
-        "schema": schema_namespace(tool, config, suppression),
+        "schema": schema_namespace(tool, config, suppression, profile=profile),
         "side_effect": side_effect_namespace(profile, state.data_source),
         "containment": containment_namespace(containment, profile),
         "edge": edge_namespace(edge),

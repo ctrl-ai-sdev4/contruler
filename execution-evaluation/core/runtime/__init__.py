@@ -7,6 +7,10 @@ In dependency order:
     gateway.py    the loop: observe, evaluate, decide, advance
     session.py    one trajectory advanced call by call -- the replay loop and the
                   live gate share it, so neither can drift from the other
+    pei_d1.py     a pure serialization seam: the fields[] this package already
+                  produced, re-spelled as the Decision Engine's D1 request
+                  shape with caller-supplied identifiers; it computes no
+                  evidence, no digest, and is wired into no execution path
 
 THE PRIVATE TREE HAS TWO MORE MODULES HERE, `precomputed.py` and
 `precomputed_cache.py`. They turn an already-classified artifact set into the
