@@ -1,0 +1,6 @@
+name: ctrlai_adapter
+version: "0.1.0"
+description: "CTRL+AI Adapter pre-tool-call observation only; no security enforcement."
+author: "CTRL+AI"
+provides_hooks:
+  - pre_tool_call
