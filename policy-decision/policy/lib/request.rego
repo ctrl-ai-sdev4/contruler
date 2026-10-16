@@ -14,9 +14,14 @@ tool_in(patterns) if {
 }
 
 # ---------- 행동 (ADR-020 순서) ----------
-#   ① observed.actual_action (OBSERVED, action을 고르는 인자가 있는 Tool)
-#   ② schema.static_action  (ASSERTED, ARSF 요청 중. 형식 미정: 범주 문자열 또는 {category} 목록을 모두 받음)
-#   ③ Tool의 행동 후보 전체: 현재 PEI에 없음 → 사용 불가 (ADR-020 ③은 ARSF 필드가 생기면 구현)
+#   ① observed.actual_action (OBSERVED): 이번 호출이 실제로 하는 행동. action을 고르는 인자가 있는 Tool만
+#   ② schema.static_action 범주가 1개 (ASSERTED): Tool이 그 행동만 할 수 있음 → 확정으로 다룸
+#   ③ schema.static_action 범주가 여러 개 (ASSERTED): Tool이 할 수 있는 행동 "후보". 이번 호출이 무엇인지 모름
+#   static_action 형식: [{"category", "types"}] (PEI v1.1). 문자열 목록도 받음
+#
+# ①② = action_confirmed, ③ = action_candidates.
+# 후보(③)를 쓰는 Rule은 "후보 모두가 같은 결과일 때만" 결론을 낸다. 일부만 걸리면 INDETERMINATE.
+# (원본 AUTH-HB-020: Static Capability에 DELETE가 있다는 이유만으로 실제 READ 요청을 차단하지 않는다)
 
 actual_action := evidence.field("observed", "actual_action")
 
@@ -41,11 +46,28 @@ actions := categories_of(actual_action.value) if {
 
 action_known if count(actions) > 0
 
-# DENY 근거로서의 행동 입력. static_action(ASSERTED)은 "이 Tool은 이 행동을 한다"는 자기 선언이라
-# 금지 행동과 일치하면 위험을 높이는 방향이다 (ADR-015).
-action_decisive := {"path": "pei.evidence_view.observed.actual_action", "state": actual_action.state} if {
+observed_action if {
 	evidence.has_value(actual_action)
 	count(actual_action.value) > 0
+}
+
+action_confirmed if observed_action
+
+action_confirmed if {
+	not observed_action
+	count(actions) == 1
+}
+
+action_candidates if {
+	action_known
+	not action_confirmed
+}
+
+# DENY 근거로서의 행동 입력. static_action(ASSERTED)은 Tool의 자기 선언이라 위험을 높이는 방향(risk UP)일 때만
+# DENY 근거가 된다 (ADR-015). 범주가 1개(②)이거나, 후보(③) 모두가 금지일 때가 그렇다.
+# 후보 일부만 걸리는 경우는 Rule이 INDETERMINATE로 끝내므로 이 값을 DENY 근거로 쓰지 않는다.
+action_decisive := {"path": "pei.evidence_view.observed.actual_action", "state": actual_action.state} if {
+	observed_action
 } else := {"path": "pei.evidence_view.schema.static_action", "state": static_action.state, "risk": "UP"}
 
 # ---------- 자원 ----------

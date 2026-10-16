@@ -236,3 +236,121 @@ test_040_static_action_supports_action_specific_deny if {
 	not r.capped
 	{"path": "pei.evidence_view.schema.static_action", "state": "ASSERTED", "risk": "UP"} in r.decisive_inputs
 }
+
+# ---------- 행동 후보 (static_action 여러 개, ADR-020 ③) ----------
+
+# actual_action 없음 + static_action 후보
+static_view(categories, count_value) := object.union(view(null, [], count_value), {"schema": {"static_action": f(
+	[{"category": c, "types": []} | some c in categories],
+	"ASSERTED",
+)}})
+
+test_020_candidates_partially_denied_is_indeterminate if {
+	r := hb_020.result with input as req(static_view(["UPDATE", "DELETE"], 1), {}) with data.policy as no_delete
+	r.status == "INDETERMINATE"
+	r.reason_code == "ACTION_CANDIDATES_PARTIALLY_FORBIDDEN"
+	r.forbidden_candidates == ["DELETE"]
+	r.permitted_candidates == ["UPDATE"]
+}
+
+test_020_candidates_all_denied_is_deny if {
+	p := op_policy({"tools": ["mail/*"], "deny": ["UPDATE", "DELETE"]})
+	r := hb_020.result with input as req(static_view(["UPDATE", "DELETE"], 1), {}) with data.policy as p
+	r.candidate == "DENY"
+	not r.capped
+	r.action_basis == "CANDIDATES"
+	{"path": "pei.evidence_view.schema.static_action", "state": "ASSERTED", "risk": "UP"} in r.decisive_inputs
+}
+
+test_020_candidates_none_denied_not_match if {
+	r := hb_020.result with input as req(static_view(["READ", "UPDATE"], 1), {}) with data.policy as no_delete
+	r.reason_code == "ACTION_PERMITTED"
+}
+
+test_020_candidates_partially_outside_allow_is_indeterminate if {
+	r := hb_020.result with input as req(static_view(["READ", "DELETE"], 1), {}) with data.policy as read_only
+	r.status == "INDETERMINATE"
+	r.forbidden_candidates == ["DELETE"]
+}
+
+test_020_candidates_all_outside_allow_is_deny if {
+	r := hb_020.result with input as req(static_view(["UPDATE", "DELETE"], 1), {}) with data.policy as read_only
+	r.candidate == "DENY"
+	r.reason_code == "ACTION_NOT_ALLOWLISTED"
+}
+
+# 같은 범주에 types만 여러 개면 후보는 1개 (확정으로 다룸)
+test_020_single_category_with_many_types_is_confirmed if {
+	v := object.union(view(null, [], 1), {"schema": {"static_action": f(
+		[{"category": "DELETE", "types": ["REMOVE", "PURGE"]}],
+		"ASSERTED",
+	)}})
+	r := hb_020.result with input as req(v, {}) with data.policy as no_delete
+	r.candidate == "DENY"
+	r.action_basis == "CONFIRMED"
+}
+
+# 관측된 행동이 있으면 static_action 후보는 보지 않는다
+test_020_observed_action_overrides_candidates if {
+	v := object.union(view(["UPDATE"], [], 1), {"schema": {"static_action": f(
+		[{"category": "UPDATE", "types": []}, {"category": "DELETE", "types": []}],
+		"ASSERTED",
+	)}})
+	r := hb_020.result with input as req(v, {}) with data.policy as no_delete
+	r.reason_code == "ACTION_PERMITTED"
+}
+
+limits_of(rows) := {"bundle_version": "t", "limits": {"status": "AVAILABLE", "value": {"per_request": rows}}}
+
+test_040_candidates_limit_on_one_candidate_is_indeterminate if {
+	r := hb_040.result with input as req(static_view(["UPDATE", "DELETE"], 150), {}) with data.policy as limit(["DELETE"], 100, "ABSOLUTE", "NOT_APPLICABLE")
+	r.status == "INDETERMINATE"
+	r.reason_code == "ACTION_CANDIDATES_DIFFER"
+	r.candidate_outcomes == {"UPDATE": "NONE", "DELETE": "DENY"}
+}
+
+test_040_candidates_all_absolute_exceeded_is_deny if {
+	p := limits_of([
+		{"actions": ["UPDATE"], "max_targets": 100, "kind": "ABSOLUTE"},
+		{"actions": ["DELETE"], "max_targets": 50, "kind": "ABSOLUTE"},
+	])
+	r := hb_040.result with input as req(static_view(["UPDATE", "DELETE"], 150), {}) with data.policy as p
+	r.candidate == "DENY"
+	not r.capped
+	r.action_basis == "CANDIDATES"
+	{"path": "pei.evidence_view.schema.static_action", "state": "ASSERTED", "risk": "UP"} in r.decisive_inputs
+}
+
+test_040_candidates_wildcard_deny_needs_no_action_evidence if {
+	r := hb_040.result with input as req(static_view(["UPDATE", "DELETE"], 150), {}) with data.policy as limit(["*"], 100, "ABSOLUTE", "NOT_APPLICABLE")
+	r.candidate == "DENY"
+	count(r.decisive_inputs) == 2
+	r.max_targets == 100
+}
+
+test_040_candidates_all_adjustable_is_transform if {
+	r := hb_040.result with input as req(static_view(["UPDATE", "DELETE"], 150), {}) with data.policy as limit(["UPDATE", "DELETE"], 100, "ADJUSTABLE", "NOT_APPLICABLE")
+	r.candidate == "TRANSFORM"
+	r.transform_spec.constraints[0].value == 100
+}
+
+test_040_candidates_absolute_and_adjustable_mixed_is_indeterminate if {
+	p := limits_of([
+		{"actions": ["UPDATE"], "max_targets": 100, "kind": "ADJUSTABLE"},
+		{"actions": ["DELETE"], "max_targets": 100, "kind": "ABSOLUTE"},
+	])
+	r := hb_040.result with input as req(static_view(["UPDATE", "DELETE"], 150), {}) with data.policy as p
+	r.status == "INDETERMINATE"
+	r.candidate_outcomes == {"UPDATE": "TRANSFORM", "DELETE": "DENY"}
+}
+
+test_040_candidates_within_limits_not_match if {
+	r := hb_040.result with input as req(static_view(["UPDATE", "DELETE"], 10), {}) with data.policy as limit(["DELETE"], 100, "ABSOLUTE", "NOT_APPLICABLE")
+	r.reason_code == "WITHIN_LIMITS"
+}
+
+test_040_candidates_unknown_count_indeterminate_when_configured if {
+	r := hb_040.result with input as req(static_view(["UPDATE", "DELETE"], null), {}) with data.policy as limit(["DELETE"], 100, "ABSOLUTE", "INDETERMINATE")
+	r.status == "INDETERMINATE"
+	r.reason_code == "SCOPE_OR_ACTION_UNKNOWN"
+}

@@ -4,19 +4,18 @@
 #   [{"tools": [Tool 참조 glob], "deny": [행동 범주], "allow": [행동 범주], "allow_enforced": bool}]
 #   행동 범주는 ARSF action taxonomy: DISCOVER, READ, PROCESS, CREATE, UPDATE, COMMUNICATE,
 #   TRANSFER, AUTHENTICATE, SHARE, EXECUTE, DELETE
-# 입력: 행동 (lib/request.rego: actual_action → static_action)
+# 입력: 행동 (lib/request.rego: 확정 = actual_action 또는 static_action 1개, 후보 = static_action 여러 개)
 #
 # 원본: "Static Capability에 DELETE가 있다는 이유만으로 실제 READ 요청을 차단하지 않는다.
 #        Action을 확인하지 못해 비교할 수 없으면 INDETERMINATE."
 #
-# 결과:
-#   이 Tool에 적용되는 규칙 없음               → NOT_MATCH
-#   행동이 금지 목록에 있음 / 강제 허용 밖       → MATCH (DENY)
-#   행동을 모름 (단일 기능 Tool, static_action 미수신) → INDETERMINATE
-#   허용 범위 안                              → NOT_MATCH
-#
-# 한계: 현재 PEI에는 Tool의 행동 후보 목록이 없어 ADR-020 ③(후보가 모두 금지면 DENY)은 쓸 수 없다.
-#       단일 기능 Tool은 static_action이 오기 전까지 이 Rule이 적용되면 INDETERMINATE가 된다.
+# 결과 (금지 = 금지 목록에 있음 또는 강제 허용 밖):
+#   이 Tool에 적용되는 규칙 없음            → NOT_MATCH
+#   행동을 모름 (actual_action, static_action 모두 없음) → INDETERMINATE
+#   확정 행동 중 금지가 있음                → MATCH (DENY)
+#   후보 행동이 모두 금지                   → MATCH (DENY, ADR-020 ③)
+#   후보 행동 일부만 금지                   → INDETERMINATE (실제 행동에 따라 결과가 바뀜)
+#   금지 없음                             → NOT_MATCH
 package ctrlai.rules.auth.hb_020
 
 import data.ctrlai.lib.request
@@ -51,6 +50,19 @@ outside_allow := {a |
 	not a in object.get(r, "allow", [])
 }
 
+forbidden := denied | outside_allow
+
+# 후보 중 금지가 아닌 것이 있으면 이 호출이 그 행동일 수 있다.
+partially_forbidden if {
+	request.action_candidates
+	count(forbidden) > 0
+	count(request.actions - forbidden) > 0
+}
+
+action_basis := "CONFIRMED" if request.action_confirmed
+
+else := "CANDIDATES"
+
 decisive := [request.action_decisive, {"path": "policy.operation_policy", "state": "CONFIGURED"}]
 
 result := res.not_match(rule_id, "NO_OPERATION_RULE_FOR_TOOL") if {
@@ -58,13 +70,21 @@ result := res.not_match(rule_id, "NO_OPERATION_RULE_FOR_TOOL") if {
 } else := res.indeterminate(rule_id, "ACTION_UNKNOWN", ["pei.evidence_view.observed.actual_action", "pei.evidence_view.schema.static_action"]) if {
 	not request.action_known
 } else := object.union(
+	res.indeterminate(rule_id, "ACTION_CANDIDATES_PARTIALLY_FORBIDDEN", ["pei.evidence_view.observed.actual_action"]),
+	{
+		"forbidden_candidates": sort([a | some a in forbidden]),
+		"permitted_candidates": sort([a | some a in request.actions - forbidden]),
+	},
+) if {
+	partially_forbidden
+} else := object.union(
 	res.match(rule_id, "DENY", decisive, "ACTION_DENYLISTED"),
-	{"actions": sort([a | some a in denied])},
+	{"actions": sort([a | some a in denied]), "action_basis": action_basis},
 ) if {
 	count(denied) > 0
 } else := object.union(
 	res.match(rule_id, "DENY", decisive, "ACTION_NOT_ALLOWLISTED"),
-	{"actions": sort([a | some a in outside_allow])},
+	{"actions": sort([a | some a in outside_allow]), "action_basis": action_basis},
 ) if {
 	count(outside_allow) > 0
 } else := res.not_match(rule_id, "ACTION_PERMITTED")

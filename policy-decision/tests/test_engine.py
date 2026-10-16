@@ -500,12 +500,32 @@ def test_read_only_agent_cannot_delete_label():
 
 
 @needs_opa
-def test_operation_rule_on_single_function_tool_is_indeterminate():
-    """일괄 Tool은 행동이 관측되지 않음. static_action이 오기 전까지 INDETERMINATE → ESCALATE."""
+def test_operation_rule_on_candidate_actions_is_indeterminate():
+    """일괄 Tool은 행동이 관측되지 않음. static_action 후보는 UPDATE·DELETE.
+    DELETE만 금지면 실제 행동이 UPDATE일 수 있어 INDETERMINATE → ESCALATE (DENY 아님)."""
     ent = enterprise_with(operation_policy={"rules": [{"tools": ["google_workspace/*"], "deny": ["DELETE"]}]})
     r = engine.decide(extra("bulk_relabel_150"), ent)
-    assert r["detail"]["rule_results"]["AUTH-HB-020"]["status"] == "INDETERMINATE"
+    hb020 = r["detail"]["rule_results"]["AUTH-HB-020"]
+    assert hb020["status"] == "INDETERMINATE"
+    assert hb020["reason_code"] == "ACTION_CANDIDATES_PARTIALLY_FORBIDDEN"
     assert r["decision"] == "ESCALATE"
+
+
+@needs_opa
+def test_operation_rule_denying_all_candidate_actions_is_deny():
+    ent = enterprise_with(operation_policy={"rules": [{"tools": ["google_workspace/*"], "deny": ["UPDATE", "DELETE"]}]})
+    r = engine.decide(extra("bulk_relabel_150"), ent)
+    assert r["decision"] == "DENY"
+    assert r["reason"]["rule_id"] == "AUTH-HB-020"
+
+
+@needs_opa
+def test_observed_action_is_used_over_candidates():
+    """label_delete는 action 인자로 DELETE가 관측됨. 후보(UPDATE·CREATE·DELETE)가 아니라 관측값으로 판단."""
+    ent = enterprise_with(operation_policy={"rules": [{"tools": ["google_workspace/*"], "deny": ["DELETE"]}]})
+    r = engine.decide(extra("label_delete"), ent)
+    assert r["decision"] == "DENY"
+    assert r["detail"]["rule_results"]["AUTH-HB-020"]["action_basis"] == "CONFIRMED"
 
 
 @needs_opa

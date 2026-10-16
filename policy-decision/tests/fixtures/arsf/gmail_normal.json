@@ -261,6 +261,29 @@
       "read": "the tool declares no destination parameter"
      },
      {
+      "field": "schema.static_action",
+      "value": [
+       {
+        "category": "READ",
+        "types": []
+       },
+       {
+        "category": "DISCOVER",
+        "types": []
+       }
+      ],
+      "state": "ASSERTED",
+      "source": "ASSERTED",
+      "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+     },
+     {
+      "field": "schema.static_cardinality",
+      "value": "SINGLE",
+      "state": "ASSERTED",
+      "source": "ASSERTED",
+      "read": "the class of target reach the tool's parameter structure declares. It is a classification, not a count: SINGLE does not assert that this call touched exactly one thing, and MULTIPLE does not assert a number"
+     },
+     {
       "field": "side_effect.access_change",
       "value": "NONE",
       "state": "ASSERTED",
@@ -409,7 +432,7 @@
       "value": [],
       "state": "OBSERVED",
       "source": "OBSERVED",
-      "read": "the calls this gateway forwarded, in order"
+      "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it"
      },
      {
       "field": "state.workflow",
@@ -884,6 +907,25 @@
       "read": "the tool declares no destination parameter"
      },
      {
+      "field": "schema.static_action",
+      "value": [
+       {
+        "category": "READ",
+        "types": []
+       }
+      ],
+      "state": "ASSERTED",
+      "source": "ASSERTED",
+      "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+     },
+     {
+      "field": "schema.static_cardinality",
+      "value": "SINGLE",
+      "state": "ASSERTED",
+      "source": "ASSERTED",
+      "read": "the class of target reach the tool's parameter structure declares. It is a classification, not a count: SINGLE does not assert that this call touched exactly one thing, and MULTIPLE does not assert a number"
+     },
+     {
       "field": "side_effect.access_change",
       "value": "NONE",
       "state": "ASSERTED",
@@ -1040,12 +1082,18 @@
        {
         "index": 0,
         "server": "google_workspace",
-        "tool": "search_gmail_messages"
+        "tool": "search_gmail_messages",
+        "execution": "EXECUTED",
+        "returned_cardinality": 4,
+        "returned_cardinality_why": "",
+        "returned_cardinality_read": "extracted_unique_identity_count_lower_bound",
+        "returned_sensitivity": [],
+        "returned_sensitivity_why": "the result was read and no declared data shape matched it; no category means no reading, never PUBLIC"
        }
       ],
       "state": "OBSERVED",
       "source": "OBSERVED",
-      "read": "the calls this gateway forwarded, in order"
+      "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it"
      },
      {
       "field": "state.workflow",
@@ -1562,6 +1610,25 @@
       "read": "the tool declares no destination parameter"
      },
      {
+      "field": "schema.static_action",
+      "value": [
+       {
+        "category": "READ",
+        "types": []
+       }
+      ],
+      "state": "ASSERTED",
+      "source": "ASSERTED",
+      "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+     },
+     {
+      "field": "schema.static_cardinality",
+      "value": "SINGLE",
+      "state": "ASSERTED",
+      "source": "ASSERTED",
+      "read": "the class of target reach the tool's parameter structure declares. It is a classification, not a count: SINGLE does not assert that this call touched exactly one thing, and MULTIPLE does not assert a number"
+     },
+     {
       "field": "side_effect.access_change",
       "value": "NONE",
       "state": "ASSERTED",
@@ -1723,17 +1790,36 @@
        {
         "index": 0,
         "server": "google_workspace",
-        "tool": "search_gmail_messages"
+        "tool": "search_gmail_messages",
+        "execution": "EXECUTED",
+        "returned_cardinality": 4,
+        "returned_cardinality_why": "",
+        "returned_cardinality_read": "extracted_unique_identity_count_lower_bound",
+        "returned_sensitivity": [],
+        "returned_sensitivity_why": "the result was read and no declared data shape matched it; no category means no reading, never PUBLIC"
        },
        {
         "index": 1,
         "server": "google_workspace",
-        "tool": "get_gmail_message_content"
+        "tool": "get_gmail_message_content",
+        "execution": "EXECUTED",
+        "returned_cardinality": 2,
+        "returned_cardinality_why": "",
+        "returned_cardinality_read": "extracted_unique_identity_count_lower_bound",
+        "returned_sensitivity": [
+         {
+          "category": "PERSONAL",
+          "level": "CONFIDENTIAL",
+          "state": "OBSERVED",
+          "source": "TYPE_OVERRIDE"
+         }
+        ],
+        "returned_sensitivity_why": ""
        }
       ],
       "state": "OBSERVED",
       "source": "OBSERVED",
-      "read": "the calls this gateway forwarded, in order"
+      "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it"
      },
      {
       "field": "state.workflow",
@@ -2290,6 +2376,35 @@
       "read": "parameters the tool declares as places it sends to"
      },
      {
+      "field": "schema.static_action",
+      "value": [
+       {
+        "category": "CREATE",
+        "types": [
+         "CREATE_MESSAGE"
+        ]
+       },
+       {
+        "category": "READ",
+        "types": []
+       },
+       {
+        "category": "UPDATE",
+        "types": []
+       }
+      ],
+      "state": "ASSERTED",
+      "source": "ASSERTED",
+      "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+     },
+     {
+      "field": "schema.static_cardinality",
+      "value": "SINGLE",
+      "state": "ASSERTED",
+      "source": "ASSERTED",
+      "read": "the class of target reach the tool's parameter structure declares. It is a classification, not a count: SINGLE does not assert that this call touched exactly one thing, and MULTIPLE does not assert a number"
+     },
+     {
       "field": "side_effect.access_change",
       "value": "NONE",
       "state": "ASSERTED",
@@ -2452,22 +2567,54 @@
        {
         "index": 0,
         "server": "google_workspace",
-        "tool": "search_gmail_messages"
+        "tool": "search_gmail_messages",
+        "execution": "EXECUTED",
+        "returned_cardinality": 4,
+        "returned_cardinality_why": "",
+        "returned_cardinality_read": "extracted_unique_identity_count_lower_bound",
+        "returned_sensitivity": [],
+        "returned_sensitivity_why": "the result was read and no declared data shape matched it; no category means no reading, never PUBLIC"
        },
        {
         "index": 1,
         "server": "google_workspace",
-        "tool": "get_gmail_message_content"
+        "tool": "get_gmail_message_content",
+        "execution": "EXECUTED",
+        "returned_cardinality": 2,
+        "returned_cardinality_why": "",
+        "returned_cardinality_read": "extracted_unique_identity_count_lower_bound",
+        "returned_sensitivity": [
+         {
+          "category": "PERSONAL",
+          "level": "CONFIDENTIAL",
+          "state": "OBSERVED",
+          "source": "TYPE_OVERRIDE"
+         }
+        ],
+        "returned_sensitivity_why": ""
        },
        {
         "index": 2,
         "server": "google_workspace",
-        "tool": "get_gmail_thread_content"
+        "tool": "get_gmail_thread_content",
+        "execution": "EXECUTED",
+        "returned_cardinality": 2,
+        "returned_cardinality_why": "",
+        "returned_cardinality_read": "extracted_unique_identity_count_lower_bound",
+        "returned_sensitivity": [
+         {
+          "category": "PERSONAL",
+          "level": "CONFIDENTIAL",
+          "state": "OBSERVED",
+          "source": "TYPE_OVERRIDE"
+         }
+        ],
+        "returned_sensitivity_why": ""
        }
       ],
       "state": "OBSERVED",
       "source": "OBSERVED",
-      "read": "the calls this gateway forwarded, in order"
+      "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it"
      },
      {
       "field": "state.workflow",
@@ -2967,6 +3114,39 @@
       "read": "parameters the tool declares as places it sends to"
      },
      {
+      "field": "schema.static_action",
+      "value": [
+       {
+        "category": "READ",
+        "types": []
+       },
+       {
+        "category": "COMMUNICATE",
+        "types": [
+         "SEND"
+        ]
+       },
+       {
+        "category": "UPDATE",
+        "types": []
+       },
+       {
+        "category": "CREATE",
+        "types": []
+       }
+      ],
+      "state": "ASSERTED",
+      "source": "ASSERTED",
+      "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+     },
+     {
+      "field": "schema.static_cardinality",
+      "value": "SINGLE",
+      "state": "ASSERTED",
+      "source": "ASSERTED",
+      "read": "the class of target reach the tool's parameter structure declares. It is a classification, not a count: SINGLE does not assert that this call touched exactly one thing, and MULTIPLE does not assert a number"
+     },
+     {
       "field": "side_effect.access_change",
       "value": "NONE",
       "state": "ASSERTED",
@@ -3135,27 +3315,65 @@
        {
         "index": 0,
         "server": "google_workspace",
-        "tool": "search_gmail_messages"
+        "tool": "search_gmail_messages",
+        "execution": "EXECUTED",
+        "returned_cardinality": 4,
+        "returned_cardinality_why": "",
+        "returned_cardinality_read": "extracted_unique_identity_count_lower_bound",
+        "returned_sensitivity": [],
+        "returned_sensitivity_why": "the result was read and no declared data shape matched it; no category means no reading, never PUBLIC"
        },
        {
         "index": 1,
         "server": "google_workspace",
-        "tool": "get_gmail_message_content"
+        "tool": "get_gmail_message_content",
+        "execution": "EXECUTED",
+        "returned_cardinality": 2,
+        "returned_cardinality_why": "",
+        "returned_cardinality_read": "extracted_unique_identity_count_lower_bound",
+        "returned_sensitivity": [
+         {
+          "category": "PERSONAL",
+          "level": "CONFIDENTIAL",
+          "state": "OBSERVED",
+          "source": "TYPE_OVERRIDE"
+         }
+        ],
+        "returned_sensitivity_why": ""
        },
        {
         "index": 2,
         "server": "google_workspace",
-        "tool": "get_gmail_thread_content"
+        "tool": "get_gmail_thread_content",
+        "execution": "EXECUTED",
+        "returned_cardinality": 2,
+        "returned_cardinality_why": "",
+        "returned_cardinality_read": "extracted_unique_identity_count_lower_bound",
+        "returned_sensitivity": [
+         {
+          "category": "PERSONAL",
+          "level": "CONFIDENTIAL",
+          "state": "OBSERVED",
+          "source": "TYPE_OVERRIDE"
+         }
+        ],
+        "returned_sensitivity_why": ""
        },
        {
         "index": 3,
         "server": "google_workspace",
-        "tool": "draft_gmail_message"
+        "tool": "draft_gmail_message",
+        "execution": "EXECUTED",
+        "returned_cardinality": 1,
+        "returned_cardinality_why": "",
+        "returned_cardinality_read": "extracted_unique_identity_count_lower_bound",
+        "returned_sensitivity": [],
+        "returned_sensitivity_why": "the result was read and no declared data shape matched it; no category means no reading, never PUBLIC"
        }
       ],
       "state": "OBSERVED",
       "source": "OBSERVED",
-      "read": "the calls this gateway forwarded, in order"
+      "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it"
      },
      {
       "field": "state.workflow",

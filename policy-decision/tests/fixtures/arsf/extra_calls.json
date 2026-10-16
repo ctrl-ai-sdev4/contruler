@@ -305,6 +305,40 @@
      "read": "the tool declares no destination parameter"
     },
     {
+     "field": "schema.static_action",
+     "value": [
+      {
+       "category": "UPDATE",
+       "types": [
+        "MODIFY",
+        "TAG"
+       ]
+      },
+      {
+       "category": "CREATE",
+       "types": [
+        "CREATE_RESOURCE"
+       ]
+      },
+      {
+       "category": "DELETE",
+       "types": [
+        "REMOVE"
+       ]
+      }
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+    },
+    {
+     "field": "schema.static_cardinality",
+     "value": "SINGLE",
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "the class of target reach the tool's parameter structure declares. It is a classification, not a count: SINGLE does not assert that this call touched exactly one thing, and MULTIPLE does not assert a number"
+    },
+    {
      "field": "side_effect.access_change",
      "value": "NONE",
      "state": "ASSERTED",
@@ -455,7 +489,7 @@
      "value": [],
      "state": "OBSERVED",
      "source": "SYNTHETIC",
-     "read": "the calls this gateway forwarded, in order"
+     "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it"
     },
     {
      "field": "state.workflow",
@@ -1517,6 +1551,35 @@
      "read": "the tool declares no destination parameter"
     },
     {
+     "field": "schema.static_action",
+     "value": [
+      {
+       "category": "UPDATE",
+       "types": [
+        "APPEND",
+        "MODIFY",
+        "TAG"
+       ]
+      },
+      {
+       "category": "DELETE",
+       "types": [
+        "REMOVE"
+       ]
+      }
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+    },
+    {
+     "field": "schema.static_cardinality",
+     "value": "BULK",
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "the class of target reach the tool's parameter structure declares. It is a classification, not a count: SINGLE does not assert that this call touched exactly one thing, and MULTIPLE does not assert a number"
+    },
+    {
      "field": "side_effect.access_change",
      "value": "NONE",
      "state": "ASSERTED",
@@ -1667,7 +1730,7 @@
      "value": [],
      "state": "OBSERVED",
      "source": "SYNTHETIC",
-     "read": "the calls this gateway forwarded, in order"
+     "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it"
     },
     {
      "field": "state.workflow",

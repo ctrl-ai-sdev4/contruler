@@ -69,7 +69,7 @@ python3 tools/capture_arsf.py --arsf ../execution-evaluation --out tests/fixture
 
 ## 주의
 
-- 행동(`actual_action`)은 행동을 고르는 인자가 있는 Tool에서만 관측됨. 단일 기능 Tool과 일괄 Tool(예: `batch_modify_gmail_message_labels`)은 `static_action`(ARSF 요청 중)이 오기 전까지 AUTH-HB-020이 적용되면 INDETERMINATE, AUTH-HB-040의 행동별 한도는 적용 여부를 몰라 한도를 넘으면 INDETERMINATE. ADR-020 ③(행동 후보가 모두 금지면 DENY)은 PEI에 행동 후보가 없어 구현하지 않음.
+- 행동(`actual_action`)은 행동을 고르는 인자가 있는 Tool에서만 관측됨. 없으면 `schema.static_action`(PEI v1.1)을 씀. 범주가 1개면 확정으로, 여러 개면 "후보"로 다룸 (`lib/request.rego`). 후보일 때 AUTH-HB-020은 후보가 모두 금지일 때만 DENY, 일부만 금지면 INDETERMINATE (ADR-020 ③). AUTH-HB-040은 후보마다 결과를 구해 모두 같을 때만 결론, 다르면 INDETERMINATE. 예: 일괄 라벨 Tool은 후보가 UPDATE·DELETE라 DELETE만 금지하면 INDETERMINATE.
 - AUTH-HB-030: 자원 ID가 관측되지 않으면 금지 목록 비교는 NOT_MATCH (AUTH-HB-050과 같은 기준).
 - AUTH-HB-030은 자원 ID의 실제 근거 등급을 보존하며, INFERRED인 금지 자원 일치는 ESCALATE(FACT_CHECK)로 제한함. AUTH-HB-040은 행동별 한도에 행동 근거도 포함함. 전체 행동(`*`) 한도는 행동 근거 없이 판단하며, 독립적으로 확정 가능한 절대 한도 위반이 있으면 DENY를 유지함.
 
