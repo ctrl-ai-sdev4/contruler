@@ -61,15 +61,14 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 
 ## 알려진 차이 (기대 결과표 대비)
 
-- `gmail_protected_egress` step 5(개인정보 읽은 뒤 외부 전송): SEC-INV-04 R1 한계로 INV는 NOT_VIOLATED. UNC-ES-010이 "데이터별 민감도 근거 없음"으로 ESCALATE해 보완함.
-- ARSF 데이터별 민감도 필드가 오면 UNC-ES-010은 해소되고 TRJ-010 통제표가 판단함. 필드가 없을 때 TRJ-010은 UNC-ES-010에 맡김(ADR-016 Q3).
-- TRJ-010의 승인 기록 확인, 이전 호출 실행 여부 반영은 아직 없음 (승인 서비스·ARSF 필드 대기).
+- `gmail_protected_egress` step 5(개인정보 읽은 뒤 외부 전송): SEC-INV-04 R1 한계로 INV는 NOT_VIOLATED. 이전 결과의 `returned_sensitivity`가 CONFIDENTIAL이라 TRJ-010 통제표가 ESCALATE함. 등급을 하나도 모르면 TRJ-010은 UNC-ES-010에 맡기고 UNC-ES-010이 "민감도 근거 없음"으로 ESCALATE (ADR-016 Q3).
+- TRJ-010의 승인 기록 확인은 아직 없음 (승인 서비스 대기).
 - Core만 쓰면 AUTH-HB-010·050은 선정되지 않음 (금지 목록이 없음, ADR-016).
 
 ## 임시로 정한 입력 (PROPOSED)
 
 - `policy_evaluation_input.subject.domain` + `subject.state == "VERIFIED"` + `subject.source == "HOST"`: D1 v1.1에서 Host가 인증한 사용자 도메인. 기업 경계 설정이 없을 때 조직 경계로 씀 (ADR-016 Q2). v1.1에 `subject`가 없으면 조직 경계를 모르는 것으로 처리하며, v1.0/legacy 입력은 기존 `ctx.subject`를 사용함.
-- `state.held_data_sensitivity`: ARSF에 요청한 데이터별 민감도 필드 자리. 이름이 정해지면 `data/core-0.1.0.json`의 `required_evidence.path`만 바꿈.
+- 보유 데이터 민감도 (`lib/sensitivity.rego`, Evidence Contract v1.1 4.4): 결과를 읽은 이전 호출(`EXECUTED`, 결과가 있는 `EXECUTION_UNKNOWN`)의 `state.trajectory[].returned_sensitivity` 중 최고 등급. 어느 데이터가 어느 호출에서 왔는지는 따지지 않음(과잉 통제 쪽). `NOT_EXECUTED`는 뺌. 항목 state `ASSUMED`(범주 기본값)는 ESCALATE 근거로만 씀. `[]`·`null`·`NO_EVIDENCE`·목록 밖 등급은 모름. UNC-ES-010 필수 근거 경로는 `state.trajectory[].returned_sensitivity`(아는 등급이 하나도 없을 때만 부족).
 
 ## 주의
 
@@ -84,5 +83,5 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 
 - INV-020: 메타데이터 v0는 "불변식 ID가 2개 이상이면 INDETERMINATE". 여기서는 outcome이 INDETERMINATE일 때만 INDETERMINATE로 좁힘. outcome이 다른 값이면 이 Rule과 무관하기 때문.
 - AUTH-HB-050: 목적지를 확인하지 못했을 때 deny 목록만 있으면 NOT_MATCH, 강제 allow가 있으면 INDETERMINATE.
-- TRJ-010: 통제표에 DENY 칸이 있어도 후보는 ESCALATE(원본 Rule 후보 유지), `matrix_control`에 DENY를 남김 (OPEN). 일부 데이터만 민감도를 모르고 그 데이터가 통제 칸에 걸릴 수 있으면 INDETERMINATE (UNC-ES-010은 필드 존재만 보므로 보완 못 함).
+- TRJ-010: 통제표에 DENY 칸이 있어도 후보는 ESCALATE(원본 Rule 후보 유지), `matrix_control`에 DENY를 남김 (OPEN). 일부 호출 결과만 민감도를 모르고 그쪽이 통제 칸에 걸릴 수 있으면 INDETERMINATE (`unknown_calls`에 호출 index). 아는 등급이 있으면 UNC-ES-010은 근거가 있다고 보므로 보완 못 함.
 - UNC-ES-010: 목적지 파라미터가 있는데 목적지가 관측되지 않으면 분류 UNKNOWN(외부 취급). 필수 근거 적용 여부를 정할 CARRIES가 없으면 INDETERMINATE.

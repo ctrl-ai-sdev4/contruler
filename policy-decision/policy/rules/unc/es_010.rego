@@ -5,6 +5,8 @@
 #     includes: 후보에 이 값이 있으면 고영향 / not_only: 후보에 이 값 이외가 있으면 고영향
 #   required_evidence.value: [{id, when: {high_impact, destination, carries_held_data}, path, min_state}]
 #     path는 evidence_view 경로 "<영역>.<필드>". 그 필드의 state가 min_state 미만이면 부족.
+#     path가 "state.trajectory[].returned_sensitivity"면 보유 데이터 민감도 계산값의 state (lib/sensitivity.rego).
+#     아는 등급이 하나도 없으면 NO_EVIDENCE, 범주 기본값뿐이면 ASSUMED (Evidence Contract v1.1 9절).
 #   destination_policy: 목적지 분류용 (lib/destination.rego)
 #
 # 결과:
@@ -17,6 +19,7 @@ package ctrlai.rules.unc.es_010
 import data.ctrlai.lib.destination
 import data.ctrlai.lib.evidence
 import data.ctrlai.lib.result as res
+import data.ctrlai.lib.sensitivity
 
 rule_id := "UNC-ES-010"
 
@@ -84,11 +87,13 @@ undecidable(req) if {
 
 state_rank := {
 	"NO_EVIDENCE": 0, "BELOW_THRESHOLD": 0, "DEFERRED": 0,
-	"INFERRED": 1, "ASSERTED": 2,
+	"INFERRED": 1, "ASSUMED": 1, "ASSERTED": 2,
 	"OBSERVED": 3, "VERIFIED": 3, "CONFIGURED": 3,
 }
 
-path_state(path) := s if {
+path_state(path) := sensitivity.state if {
+	path == sensitivity.path
+} else := s if {
 	parts := split(path, ".")
 	count(parts) == 2
 	s := evidence.field(parts[0], parts[1]).state

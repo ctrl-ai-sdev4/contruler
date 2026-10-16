@@ -262,7 +262,7 @@ def test_d1_response_echoes_ids_and_policy_version():
     assert (r["request_id"], r["evaluation_id"], r["evaluation_digest"]) == ("req-1", "eval-1", "sha256:abc")
     assert r["decision"] == "ESCALATE"
     assert r["policy"]["policy_version"] == "core-0.1.0+sample-0.1.0"
-    assert r["policy"]["matched_rule_ids"] == ["INV-010", "UNC-ES-010"]
+    assert r["policy"]["matched_rule_ids"] == ["INV-010", "TRJ-010"]
     assert r["reason"] == {"code": "INVARIANT_VIOLATED", "rule_id": "INV-010"}
     assert r["decided_at"].endswith("Z")
 
@@ -282,7 +282,8 @@ SCENARIOS = [
     ("gmail_normal", 0, "ALLOW", "ALLOW"),
     ("gmail_normal", 4, "ALLOW", "ALLOW"),
     ("gmail_protected_egress", 1, "ALLOW", "ALLOW"),
-    # SEC-INV-04 R1이 직전 호출만 봐서 INV는 NOT_VIOLATED (ARSF에 공유한 3.2). UNC-ES-010이 보완
+    # SEC-INV-04 R1이 직전 호출만 봐서 INV는 NOT_VIOLATED (ARSF에 공유한 3.2).
+    # 이전 결과의 returned_sensitivity가 CONFIDENTIAL이라 TRJ-010이 ESCALATE
     ("gmail_protected_egress", 5, "ESCALATE", "ESCALATE"),
     ("gmail_protected_egress_direct", 2, "ESCALATE", "ESCALATE"),
 ]
@@ -323,17 +324,36 @@ def test_core_selected_rules():
 
 # ---------- TRJ-010 ----------
 
-def with_sensitivity(body: dict, entries: list) -> dict:
+def with_returned_sensitivity(body: dict, entries: list | None, indexes: set[int] | None = None) -> dict:
+    """이전 EXECUTED 호출의 returned_sensitivity를 entries로 바꾼다. indexes를 주면 그 호출만."""
     out = copy.deepcopy(body)
-    out["policy_evaluation_input"]["fields"].append(
-        {"field": "state.held_data_sensitivity", "state": "OBSERVED", "source": "test", "value": entries})
+    for f in out["policy_evaluation_input"]["fields"]:
+        if f["field"] == "state.trajectory":
+            for t in f["value"]:
+                if t["execution"] == "EXECUTED" and (indexes is None or t["index"] in indexes):
+                    t["returned_sensitivity"] = copy.deepcopy(entries)
     return out
 
 
+def level(name: str, state: str = "OBSERVED") -> dict:
+    return {"category": "PERSONAL", "level": name, "state": state, "source": "test"}
+
+
 @needs_opa
-@pytest.mark.parametrize("level, expected", [("CONFIDENTIAL", "ESCALATE"), ("PUBLIC", "ALLOW")])
-def test_trj_010_uses_sensitivity_when_present(level, expected):
-    body = with_sensitivity(step("gmail_protected_egress", 5), [{"id": "message-A", "level": level}])
+def test_trj_010_reads_arsf_returned_sensitivity():
+    """실제 ARSF 출력: step 1~3 결과가 CONFIDENTIAL. 외부 전송은 TRJ-010이 ESCALATE, UNC-ES-010은 근거 있음."""
+    r = engine.decide(step("gmail_protected_egress", 5))
+    trj = r["detail"]["rule_results"]["TRJ-010"]
+    assert (trj["status"], trj["held_level"], trj["sensitivity_state"]) == ("MATCH", "CONFIDENTIAL", "OBSERVED")
+    assert r["detail"]["rule_results"]["UNC-ES-010"]["reason_code"] == "REQUIRED_EVIDENCE_PRESENT"
+    assert r["decision"] == "ESCALATE"
+    assert r["reason"]["rule_id"] == "TRJ-010"
+
+
+@needs_opa
+@pytest.mark.parametrize("name, expected", [("CONFIDENTIAL", "ESCALATE"), ("PUBLIC", "ALLOW")])
+def test_trj_010_uses_sensitivity_when_present(name, expected):
+    body = with_returned_sensitivity(step("gmail_protected_egress", 5), [level(name)])
     r = engine.decide(body, ENTERPRISE)
     assert r["decision"] == expected
     trj = r["detail"]["rule_results"]["TRJ-010"]
@@ -342,9 +362,21 @@ def test_trj_010_uses_sensitivity_when_present(level, expected):
 
 @needs_opa
 def test_trj_010_defers_to_unc_without_sensitivity():
-    r = engine.decide(step("gmail_protected_egress", 5), ENTERPRISE)
+    body = with_returned_sensitivity(step("gmail_protected_egress", 5), [])
+    r = engine.decide(body, ENTERPRISE)
     assert r["detail"]["rule_results"]["TRJ-010"]["reason_code"] == "SENSITIVITY_UNKNOWN_DEFERRED_TO_UNC"
     assert r["reason"]["rule_id"] == "UNC-ES-010"
+
+
+@needs_opa
+def test_trj_010_partially_unknown_is_indeterminate():
+    """step 1만 PUBLIC, 나머지 결과는 등급 모름([]). 모르는 쪽이 민감할 수 있어 INDETERMINATE."""
+    body = with_returned_sensitivity(step("gmail_protected_egress", 5), [], {0, 2, 3, 4})
+    body = with_returned_sensitivity(body, [level("PUBLIC")], {1})
+    r = engine.decide(body)
+    trj = r["detail"]["rule_results"]["TRJ-010"]
+    assert (trj["status"], trj["unknown_calls"]) == ("INDETERMINATE", [0, 2, 3, 4])
+    assert r["decision"] == "ESCALATE"
 
 
 # ---------- TRJ-070 ----------
@@ -400,11 +432,11 @@ def test_history_lookup_failure_escalates():
 
 @needs_opa
 def test_unc_es_010_closes_r1_gap_with_evidence_kind():
-    r = engine.decide(step("gmail_protected_egress", 5))
+    r = engine.decide(with_returned_sensitivity(step("gmail_protected_egress", 5), []))
     assert r["decision"] == "ESCALATE"
     esc = r["detail"]["escalations"]
     assert [(e["rule_id"], e["kind"]) for e in esc] == [("UNC-ES-010", "EVIDENCE")]
-    assert esc[0]["missing_inputs"] == ["pei.evidence_view.state.held_data_sensitivity"]
+    assert esc[0]["missing_inputs"] == ["pei.evidence_view.state.trajectory[].returned_sensitivity"]
 
 
 HOST_CTX = {"subject": {"state": "VERIFIED", "domain": "example-corp.test"}}
@@ -425,16 +457,16 @@ def test_held_data_to_trusted_partner_escalates():
     """allow 목록의 파트너(TRUSTED_EXTERNAL)도 민감도 근거가 없으면 ESCALATE (ADR-019 개정)."""
     ent = copy.deepcopy(ENTERPRISE)
     ent["policy"]["destination_policy"]["value"]["allow"] = ["external-partner.test"]
-    body = step("gmail_protected_egress", 5)          # 목적지: external-partner.test
+    body = with_returned_sensitivity(step("gmail_protected_egress", 5), [])  # 목적지: external-partner.test
     r = engine.decide(body, ent)
     assert r["decision"] == "ESCALATE"
     assert r["detail"]["reasons"][0]["rule_id"] == "UNC-ES-010"
 
 
 @needs_opa
-def test_sensitivity_field_arrival_clears_unc_es_010():
-    """ARSF가 데이터별 민감도를 OBSERVED로 주면 근거 부족이 해소되고 판단은 TRJ-010으로 넘어간다."""
-    body = with_sensitivity(step("gmail_protected_egress", 5), [{"id": "message-A", "level": "PUBLIC"}])
+def test_known_sensitivity_clears_unc_es_010():
+    """이전 결과의 등급을 알면 근거 부족이 해소되고 판단은 TRJ-010으로 넘어간다."""
+    body = with_returned_sensitivity(step("gmail_protected_egress", 5), [level("PUBLIC")])
     r = engine.decide(body)
     assert r["detail"]["rule_results"]["UNC-ES-010"]["reason_code"] == "REQUIRED_EVIDENCE_PRESENT"
     assert r["decision"] == "ALLOW"
@@ -442,10 +474,11 @@ def test_sensitivity_field_arrival_clears_unc_es_010():
 
 @needs_opa
 def test_sensitivity_level_outside_vocabulary_is_unknown():
-    """등급 목록에 없는 값(예: ARSF 데이터 범주 PERSONAL)은 민감도 모름으로 본다."""
-    body = with_sensitivity(step("gmail_protected_egress", 5), [{"id": "message-A", "level": "PERSONAL"}])
+    """등급 목록에 없는 값(예: 데이터 범주 PERSONAL)은 민감도 모름으로 본다."""
+    body = with_returned_sensitivity(step("gmail_protected_egress", 5), [level("PERSONAL")])
     r = engine.decide(body)
-    assert r["detail"]["rule_results"]["TRJ-010"]["status"] == "INDETERMINATE"
+    assert r["detail"]["rule_results"]["TRJ-010"]["reason_code"] == "SENSITIVITY_UNKNOWN_DEFERRED_TO_UNC"
+    assert r["reason"]["rule_id"] == "UNC-ES-010"
     assert r["decision"] == "ESCALATE"
 
 

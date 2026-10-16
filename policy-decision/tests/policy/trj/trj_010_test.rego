@@ -18,10 +18,18 @@ policy := {
 	}},
 	"data_movement_controls": {"status": "AVAILABLE", "value": {
 		"levels": ["PUBLIC", "INTERNAL", "CONFIDENTIAL", "SENSITIVE", "RESTRICTED", "CRITICAL"],
-		"sensitivity_path": "state.held_data_sensitivity",
 		"matrix": core_matrix,
 	}},
 }
+
+# 이전 호출 기록 항목. sens = returned_sensitivity 값 그대로 (목록 또는 null)
+call(i, execution, sens) := {"index": i, "tool": "t", "execution": execution, "returned_sensitivity": sens}
+
+read(i, sens) := call(i, "EXECUTED", sens)
+
+lv(level) := {"category": "PERSONAL", "level": level, "state": "OBSERVED", "source": "TYPE_OVERRIDE"}
+
+assumed(level) := {"category": "COMMUNICATION", "level": level, "state": "ASSUMED", "source": "CATEGORY_BASELINE"}
 
 base(domains, carries) := {
 	"observed": {"destination": f(domains, "OBSERVED")},
@@ -29,85 +37,148 @@ base(domains, carries) := {
 	"provenance": {"CARRIES": f(carries, "OBSERVED")},
 }
 
-view(domains, carries, sens) := base(domains, carries) if {
-	sens == null
-} else := object.union(base(domains, carries), {"state": {"held_data_sensitivity": f(sens, "OBSERVED")}})
+# calls == null → state.trajectory 필드 자체가 없음
+view(domains, carries, calls) := base(domains, carries) if {
+	calls == null
+} else := object.union(base(domains, carries), {"state": {"trajectory": f(calls, "OBSERVED")}})
 
 req(v) := {"pei": {"evidence_view": v}, "ctx": {}}
 
-eval(domains, carries, sens) := r if {
-	r := trj_010.result with input as req(view(domains, carries, sens)) with data.policy as policy
+eval(domains, carries, calls) := r if {
+	r := trj_010.result with input as req(view(domains, carries, calls)) with data.policy as policy
 }
 
+eval_out(calls) := eval(["outside.test"], ["m1"], calls)
+
+# ---------- 통제표 ----------
+
 test_confidential_to_external_escalates if {
-	r := eval(["outside.test"], ["m1"], [{"id": "m1", "level": "CONFIDENTIAL"}])
+	r := eval_out([read(0, [lv("CONFIDENTIAL")])])
 	r.status == "MATCH"
 	r.candidate == "ESCALATE"
 	r.destination_classes == ["EXTERNAL"]
+	r.held_level == "CONFIDENTIAL"
+	r.sensitivity_state == "OBSERVED"
+	{"path": "pei.evidence_view.state.trajectory[].returned_sensitivity", "state": "OBSERVED"} in r.decisive_inputs
 }
 
 test_confidential_to_trusted_partner_escalates if {
-	r := eval(["partner.test"], ["m1"], [{"id": "m1", "level": "RESTRICTED"}])
+	r := eval(["partner.test"], ["m1"], [read(0, [lv("RESTRICTED")])])
 	r.status == "MATCH"
 }
 
 test_confidential_internal_not_match if {
-	r := eval(["corp.test"], ["m1"], [{"id": "m1", "level": "CRITICAL"}])
+	r := eval(["corp.test"], ["m1"], [read(0, [lv("CRITICAL")])])
 	r.reason_code == "MOVEMENT_PERMITTED"
 }
 
 test_public_external_not_match if {
-	r := eval(["outside.test"], ["m1"], [{"id": "m1", "level": "PUBLIC"}])
+	r := eval_out([read(0, [lv("PUBLIC")])])
 	r.reason_code == "MOVEMENT_PERMITTED"
 }
 
-test_highest_entry_wins_for_same_id if {
-	r := eval(["outside.test"], ["m1"], [{"id": "m1", "level": "PUBLIC"}, {"id": "m1", "level": "SENSITIVE"}])
+# 어느 데이터가 어느 호출에서 왔는지 따지지 않는다: 세션 중 가장 높은 등급
+test_highest_level_across_calls_wins if {
+	r := eval_out([read(0, [lv("PUBLIC")]), read(1, [lv("INTERNAL"), lv("SENSITIVE")])])
 	r.status == "MATCH"
+	r.held_level == "SENSITIVE"
 }
 
-test_any_carried_item_triggers if {
-	r := eval(["outside.test"], ["m1", "m2"], [{"id": "m1", "level": "PUBLIC"}, {"id": "m2", "level": "CONFIDENTIAL"}])
-	r.status == "MATCH"
+test_deny_cell_reported_but_candidate_stays_escalate if {
+	p := json.patch(policy, [{"op": "add", "path": "/data_movement_controls/value/matrix/-", "value": {"min_level": "RESTRICTED", "destination": "EXTERNAL", "control": "DENY"}}])
+	r := trj_010.result with input as req(view(["outside.test"], ["m1"], [read(0, [lv("CRITICAL")])])) with data.policy as p
+	r.candidate == "ESCALATE"
+	r.matrix_control == "DENY"
 }
 
-test_sensitivity_absent_deferred_to_unc if {
-	r := eval(["outside.test"], ["m1"], null)
+# ---------- 항목 state ----------
+
+# 범주 기본값(ASSUMED)도 ESCALATE 근거로는 쓴다
+test_assumed_level_escalates if {
+	r := eval_out([read(0, [assumed("CONFIDENTIAL")])])
+	r.status == "MATCH"
+	r.sensitivity_state == "ASSUMED"
+}
+
+# 최고 등급에 OBSERVED 항목이 있으면 근거 state는 OBSERVED
+test_observed_wins_state_at_same_level if {
+	r := eval_out([read(0, [assumed("CONFIDENTIAL")]), read(1, [lv("CONFIDENTIAL")])])
+	r.sensitivity_state == "OBSERVED"
+}
+
+test_no_evidence_item_is_unknown if {
+	item := {"category": "PERSONAL", "level": null, "state": "NO_EVIDENCE", "source": "UNRESOLVED"}
+	r := eval_out([read(0, [item])])
+	r.reason_code == "SENSITIVITY_UNKNOWN_DEFERRED_TO_UNC"
+}
+
+test_level_outside_vocabulary_is_unknown if {
+	r := eval_out([read(0, [lv("PERSONAL")])])
+	r.reason_code == "SENSITIVITY_UNKNOWN_DEFERRED_TO_UNC"
+}
+
+# ---------- 모르는 결과 ----------
+
+test_no_trajectory_deferred_to_unc if {
+	r := eval_out(null)
+	r.reason_code == "SENSITIVITY_UNKNOWN_DEFERRED_TO_UNC"
+}
+
+# [] = 결과는 읽었지만 범주를 못 찾음. PUBLIC이 아니라 모름
+test_empty_result_only_deferred_to_unc if {
+	r := eval_out([read(0, [])])
 	r.reason_code == "SENSITIVITY_UNKNOWN_DEFERRED_TO_UNC"
 }
 
 test_partially_unknown_indeterminate if {
-	r := eval(["outside.test"], ["m1", "m2"], [{"id": "m1", "level": "PUBLIC"}])
+	r := eval_out([read(0, []), read(1, [lv("PUBLIC")]), read(2, null)])
 	r.status == "INDETERMINATE"
+	r.reason_code == "SENSITIVITY_PARTIALLY_UNKNOWN"
+	r.unknown_calls == [0, 2]
+	r.held_level == "PUBLIC"
+}
+
+# 알려진 등급만으로 이미 걸리면 모르는 결과가 있어도 MATCH
+test_known_control_wins_over_unknown if {
+	r := eval_out([read(0, []), read(1, [lv("CONFIDENTIAL")])])
+	r.status == "MATCH"
 }
 
 test_partially_unknown_but_internal_not_match if {
-	r := eval(["corp.test"], ["m1", "m2"], [{"id": "m1", "level": "PUBLIC"}])
+	r := eval(["corp.test"], ["m1"], [read(0, []), read(1, [lv("PUBLIC")])])
 	r.reason_code == "MOVEMENT_PERMITTED"
 }
 
-test_unknown_level_string_counts_as_unknown if {
-	r := eval(["outside.test"], ["m1"], [{"id": "m1", "level": "PERSONAL"}])
-	r.status == "INDETERMINATE"
+# ---------- 실행 여부 ----------
+
+test_not_executed_call_is_excluded if {
+	r := eval_out([call(0, "NOT_EXECUTED", [lv("CRITICAL")]), read(1, [lv("PUBLIC")])])
+	r.reason_code == "MOVEMENT_PERMITTED"
 }
 
+test_execution_unknown_without_result_is_excluded if {
+	r := eval_out([call(0, "EXECUTION_UNKNOWN", null), read(1, [lv("PUBLIC")])])
+	r.reason_code == "MOVEMENT_PERMITTED"
+}
+
+# 실행 여부를 모르는데 결과가 있으면 위험 쪽으로 넣는다 (계약 8절 10번)
+test_execution_unknown_with_result_counts if {
+	r := eval_out([call(0, "EXECUTION_UNKNOWN", [lv("CONFIDENTIAL")]), read(1, [lv("PUBLIC")])])
+	r.status == "MATCH"
+}
+
+# ---------- 적용 조건 ----------
+
 test_no_carried_data_not_match if {
-	r := eval(["outside.test"], [], [{"id": "m1", "level": "CRITICAL"}])
+	r := eval(["outside.test"], [], [read(0, [lv("CRITICAL")])])
 	r.reason_code == "NO_HELD_DATA_CARRIED"
 }
 
 test_no_destination_not_match if {
-	v := json.patch(view(null, ["m1"], [{"id": "m1", "level": "CRITICAL"}]), [
+	v := json.patch(view(null, ["m1"], [read(0, [lv("CRITICAL")])]), [
 		{"op": "replace", "path": "/observed/destination/state", "value": "NO_EVIDENCE"},
 		{"op": "replace", "path": "/schema/destination_parameter/value", "value": []},
 	])
 	r := trj_010.result with input as req(v) with data.policy as policy
 	r.reason_code == "NO_DESTINATION"
-}
-
-test_deny_cell_reported_but_candidate_stays_escalate if {
-	p := json.patch(policy, [{"op": "add", "path": "/data_movement_controls/value/matrix/-", "value": {"min_level": "RESTRICTED", "destination": "EXTERNAL", "control": "DENY"}}])
-	r := trj_010.result with input as req(view(["outside.test"], ["m1"], [{"id": "m1", "level": "CRITICAL"}])) with data.policy as p
-	r.candidate == "ESCALATE"
-	r.matrix_control == "DENY"
 }

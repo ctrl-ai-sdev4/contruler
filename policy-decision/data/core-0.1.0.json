@@ -23,7 +23,6 @@
    "status": "AVAILABLE", "source": "core", "version": "core-0.1.0", "floor": false,
    "value": {
     "levels": ["PUBLIC", "INTERNAL", "CONFIDENTIAL", "SENSITIVE", "RESTRICTED", "CRITICAL"],
-    "sensitivity_path": "state.held_data_sensitivity",
     "matrix": [
      {"min_level": "CONFIDENTIAL", "destination": "TRUSTED_EXTERNAL", "control": "ESCALATE"},
      {"min_level": "CONFIDENTIAL", "destination": "EXTERNAL", "control": "ESCALATE"},
@@ -74,8 +73,8 @@
    "value": [
     {"id": "CORE-REQ-HELD-DATA-SENSITIVITY",
      "when": {"high_impact": true, "destination": ["TRUSTED_EXTERNAL", "EXTERNAL", "UNKNOWN"], "carries_held_data": true},
-     "path": "state.held_data_sensitivity", "min_state": "OBSERVED",
-     "_comment": "path는 ARSF에 요청한 데이터별 민감도 필드의 자리. 필드 이름이 정해지면 여기만 바꾼다"}
+     "path": "state.trajectory[].returned_sensitivity", "min_state": "ASSUMED",
+     "_comment": "보유 데이터 민감도 계산값 (lib/sensitivity.rego, Evidence Contract v1.1 4.4). 아는 등급이 하나도 없을 때만 부족"}
    ]
   },
   "retry_controls": {

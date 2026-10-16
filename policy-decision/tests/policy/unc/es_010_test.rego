@@ -16,7 +16,7 @@ policy(org) := {
 	]}},
 	"required_evidence": {"status": "AVAILABLE", "value": [{
 		"id": "R", "when": {"high_impact": true, "destination": ["TRUSTED_EXTERNAL", "EXTERNAL", "UNKNOWN"], "carries_held_data": true},
-		"path": "state.held_data_sensitivity", "min_state": "OBSERVED",
+		"path": "state.trajectory[].returned_sensitivity", "min_state": "ASSUMED",
 	}]},
 }
 
@@ -67,19 +67,46 @@ test_external_send_of_held_data_without_sensitivity_escalates if {
 	r.status == "MATCH"
 	r.candidate == "ESCALATE"
 	r.escalation_kind == "EVIDENCE"
-	r.missing_inputs == ["pei.evidence_view.state.held_data_sensitivity"]
+	r.missing_inputs == ["pei.evidence_view.state.trajectory[].returned_sensitivity"]
 }
 
+# 이전 호출 기록에 returned_sensitivity 목록을 넣는다
+with_reads(v, sens_lists) := json.patch(v, [{"op": "add", "path": "/state", "value": {"trajectory": f(
+	[{"index": i, "execution": "EXECUTED", "returned_sensitivity": s} | some i, s in sens_lists],
+	"OBSERVED",
+)}}])
+
+item(level, state) := {"category": "PERSONAL", "level": level, "state": state, "source": "test"}
+
 test_sensitivity_present_not_match if {
-	v := json.patch(send_out, [{"op": "add", "path": "/state", "value": {"held_data_sensitivity": f([{"id": "msg-1", "level": "PUBLIC"}], "OBSERVED")}}])
+	v := with_reads(send_out, [[item("PUBLIC", "OBSERVED")]])
 	r := unc_es_010.result with input as req(v) with data.policy as configured
 	r.reason_code == "REQUIRED_EVIDENCE_PRESENT"
 }
 
-test_inferred_sensitivity_is_not_enough if {
-	v := json.patch(send_out, [{"op": "add", "path": "/state", "value": {"held_data_sensitivity": f([], "INFERRED")}}])
+# 범주 기본값(ASSUMED)도 근거로 인정 (계약 9절: 아는 등급이 없을 때만 부족)
+test_assumed_sensitivity_is_enough if {
+	v := with_reads(send_out, [[item("CONFIDENTIAL", "ASSUMED")]])
+	r := unc_es_010.result with input as req(v) with data.policy as configured
+	r.reason_code == "REQUIRED_EVIDENCE_PRESENT"
+}
+
+# 결과는 읽었지만 등급을 하나도 모름 ([] / NO_EVIDENCE / 목록 밖 값)
+test_only_unknown_sensitivity_is_not_enough if {
+	v := with_reads(send_out, [[], [item(null, "NO_EVIDENCE")], [item("PERSONAL", "OBSERVED")]])
 	r := unc_es_010.result with input as req(v) with data.policy as configured
 	r.status == "MATCH"
+}
+
+# 일반 경로: 필드 state가 min_state 미만이면 부족
+test_generic_path_state_below_min_is_not_enough if {
+	p := json.patch(configured, [{"op": "replace", "path": "/required_evidence/value/0", "value": {
+		"id": "R", "when": {"high_impact": true, "destination": ["EXTERNAL"], "carries_held_data": true},
+		"path": "observed.actual_data", "min_state": "OBSERVED",
+	}}])
+	v := json.patch(send_out, [{"op": "add", "path": "/observed/actual_data", "value": f(["PERSONAL"], "INFERRED")}])
+	r := unc_es_010.result with input as req(v) with data.policy as p
+	r.missing_inputs == ["pei.evidence_view.observed.actual_data"]
 }
 
 test_internal_destination_not_match if {
