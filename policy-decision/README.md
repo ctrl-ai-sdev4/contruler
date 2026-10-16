@@ -38,6 +38,7 @@ ARSF가 D1으로 바뀌면 `allow_legacy=False`로 전환. Rego·Resolver는 D1 
 | `engine.py` | 입력 검증 → 설정 결합 → `opa eval` → Resolver → 응답. 평가 불가는 error 응답 |
 | `data/` | Core 기본값(`core-0.1.0.json`, 입력 명세 6.4), 기업 설정 예시 |
 | `tools/capture_arsf.py` | ARSF 시나리오 실행 결과를 고정 파일로 저장. `--extra tests/fixtures/extra_calls.json`으로 시나리오에 없는 단일 호출도 캡처 |
+| `tools/trace_scenario.py` | Rule 개발용 보기 도구. ARSF 시나리오를 한 호출씩 Engine에 넣고 PEI 값·이전 호출(trajectory)·Rule별 결과·Decision을 출력. 판단은 바꾸지 않음 |
 
 ## 실행
 
@@ -48,6 +49,9 @@ python3 -m pytest -q                  # Resolver·설정 결합·ARSF 시나리�
 
 # ARSF 출력이 바뀌면 고정 파일 다시 만들기 (ARSF는 별도 저장소)
 python3 tools/capture_arsf.py --arsf ../execution-evaluation --out tests/fixtures/arsf --extra tests/fixtures/extra_calls.json
+
+# 시나리오를 호출별로 보기 (이름 또는 .json 경로. --help로 옵션 확인)
+python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise data/enterprise.sample.json --hits
 ```
 
 ## 구현 범위
