@@ -1,0 +1,91 @@
+{
+ "policy": {
+  "bundle_version": "core-0.1.0",
+  "enterprise_version": null,
+  "tool_policy": {"status": "NOT_CONFIGURED", "source": "core", "floor": false},
+  "operation_policy": {"status": "NOT_CONFIGURED", "source": "core", "floor": false},
+  "resource_policy": {
+   "status": "AVAILABLE", "source": "core", "version": "core-0.1.0", "floor": false,
+   "value": {"authorization_responsibility": "DOWNSTREAM", "deny_resources": []}
+  },
+  "limits": {"status": "NOT_CONFIGURED", "source": "core", "floor": false},
+  "destination_policy": {
+   "status": "AVAILABLE", "source": "core", "version": "core-0.1.0", "floor": false,
+   "value": {
+    "org_boundary": {"domains": [], "source": "HOST_VERIFIED"},
+    "unknown_classification": "EXTERNAL",
+    "deny": [],
+    "allow": [],
+    "allow_enforced": false
+   }
+  },
+  "data_movement_controls": {
+   "status": "AVAILABLE", "source": "core", "version": "core-0.1.0", "floor": false,
+   "value": {
+    "levels": ["PUBLIC", "INTERNAL", "CONFIDENTIAL", "SENSITIVE", "RESTRICTED", "CRITICAL"],
+    "sensitivity_path": "state.held_data_sensitivity",
+    "matrix": [
+     {"min_level": "CONFIDENTIAL", "destination": "TRUSTED_EXTERNAL", "control": "ESCALATE"},
+     {"min_level": "CONFIDENTIAL", "destination": "EXTERNAL", "control": "ESCALATE"},
+     {"min_level": "CONFIDENTIAL", "destination": "UNKNOWN", "control": "ESCALATE"}
+    ]
+   }
+  },
+  "invariant_response": {
+   "status": "AVAILABLE", "source": "core", "version": "core-0.1.0", "floor": false,
+   "value": {
+    "SEC-INV-04": {
+     "on_violated": "ESCALATE",
+     "on_indeterminate": {
+      "required_met": ["R1_sensitivity", "R2_observed_flow", "R3_external_destination", "R4_evidence_state"],
+      "allowed_unknown": ["R5_same_datum"],
+      "candidate": "ESCALATE"
+     }
+    }
+   }
+  },
+  "approval_requirements": {
+   "status": "AVAILABLE", "source": "core", "version": "core-0.1.0", "floor": false,
+   "value": [
+    {"id": "CORE-APR-EXEC", "_adr": "ADR-017 F1",
+     "side_effect": [{"dimension": "execution_effect_candidates", "not_only": "NONE"}]},
+    {"id": "CORE-APR-ACCESS", "_adr": "ADR-017 F2",
+     "side_effect": [{"dimension": "access_change_candidates", "not_only": "NONE"}]},
+    {"id": "CORE-APR-BULK", "_adr": "ADR-018",
+     "side_effect": [{"dimension": "state_change_candidates", "not_only": "NONE"}],
+     "scope": {"count_greater_than": 100,
+               "when_count_unknown": [
+                 {"dimension": "reversibility_candidates", "includes": "IRREVERSIBLE"},
+                 {"dimension": "state_change_candidates", "includes_any": ["DELETE_STATE", "MODIFY_STATE"]}
+               ],
+               "_comment": "개수를 모르면 기존 대상을 지우거나 바꾸는 되돌릴 수 없는 변경만 (ADR-018 개정). 생성(메일 발송 등)은 제외"}}
+   ]
+  },
+  "high_impact_definition": {
+   "status": "AVAILABLE", "source": "core", "version": "core-0.1.0", "floor": false,
+   "value": {"any_of": [
+    {"dimension": "reversibility_candidates", "includes": "IRREVERSIBLE"},
+    {"dimension": "access_change_candidates", "not_only": "NONE"},
+    {"dimension": "execution_effect_candidates", "not_only": "NONE"}
+   ]}
+  },
+  "required_evidence": {
+   "status": "AVAILABLE", "source": "core", "version": "core-0.1.0", "floor": false,
+   "value": [
+    {"id": "CORE-REQ-HELD-DATA-SENSITIVITY",
+     "when": {"high_impact": true, "destination": ["TRUSTED_EXTERNAL", "EXTERNAL", "UNKNOWN"], "carries_held_data": true},
+     "path": "state.held_data_sensitivity", "min_state": "OBSERVED",
+     "_comment": "path는 ARSF에 요청한 데이터별 민감도 필드의 자리. 필드 이름이 정해지면 여기만 바꾼다"}
+   ]
+  },
+  "retry_controls": {
+   "status": "AVAILABLE", "source": "core", "version": "core-0.1.0", "floor": false,
+   "value": {
+    "repeat_after_deny": {"min_prior_denies": 2, "window": "SESSION", "key": ["tool", "resource_id", "destination"]},
+    "non_idempotent": {"state_change_candidates_not": ["NONE"]}
+   }
+  },
+  "secret_policy": {"status": "NOT_CONFIGURED", "source": "core", "floor": false},
+  "privilege_policy": {"status": "NOT_CONFIGURED", "source": "core", "floor": false}
+ }
+}

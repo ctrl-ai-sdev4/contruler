@@ -1,0 +1,84 @@
+# Decision Engine 프로토타입
+
+Policy Rule 설계(입력 명세 v0.1, Rule 메타데이터 v0, ADR-015~021)를 실제 ARSF 출력으로 검증하기 위한 프로토타입.
+HTTP 서버는 없음. `engine.decide()`가 API v0.1 D1 요청 하나를 받아 D1 응답(또는 error)을 돌려줌.
+
+## 입력 형식
+
+| 형식 | 판별 | 처리 |
+|---|---|---|
+| D1 (API v0.1 §12.1) | `policy_evaluation_input.evidence_view` 있음 | 필수 필드·schema_version 검증 (`1.0`, `1.1` 지원) |
+| legacy (현재 ARSF 출력) | `policy_evaluation_input.fields[]` 있음 | D1 형식으로 변환, 식별자는 null. `allow_legacy=False`(`--strict`)면 거부 |
+
+ARSF가 D1으로 바뀌면 `allow_legacy=False`로 전환. Rego·Resolver는 D1 형식만 읽으므로 수정 없음.
+`evaluation_digest`는 그대로 돌려주기만 함. 직렬화 규칙 합의 전까지 검증(`verify_digest`)은 꺼 둠 (`adapter/digest.py`).
+
+## 실패 처리
+
+| 구분 | 언제 | 결과 |
+|---|---|---|
+| 평가 불가 | Policy를 요청에 적용하지 못함: 입력 형식 오류, schema_version 불일치, digest 불일치, Core Bundle 없음, Rule이 쓰는 설정의 LOAD_FAILED, OPA 장애·시간 초과 | error 응답 (`decision: null`, API v0.1 §13 코드·HTTP status). 실행 차단은 Guard가 fail-closed로 |
+| 평가 문제 | Policy는 적용했지만 결과를 믿을 수 없음: 선정 0개, Rule ERROR, 결과 누락·형식 오류 | Decision DENY (`detail.fail_closed: true`, 원본 Policy 공통 5절) |
+
+## 구조
+
+| 경로 | 역할 |
+|---|---|
+| `adapter/pei.py` | D1 요청 검증, legacy `fields[]` → D1 변환. 형식 차이는 여기에만 둠 |
+| `adapter/digest.py` | evaluation_digest 임시 계산 (PROPOSED) |
+| `adapter/config.py` | Core Bundle + Enterprise 설정 결합 (입력 명세 6.3) |
+| `policy/lib/` | 근거 읽기·근거 등급 상한(ADR-015)·후보 조건(`evidence`), Rule 결과 형식(`result`), 목적지 분류(`destination`), Tool·행동·자원·대상 수(`request`) |
+| `policy/registry.rego` | 구현된 Rule 목록과 필요한 설정 |
+| `policy/selection.rego` | 평가 대상 선정. NOT_CONFIGURED 비적용, LOAD_FAILED 선정 오류(→ 평가 불가 503) |
+| `policy/rules/<계열>/` | Rule별 평가 (`auth/`, `inv/`, `trj/`, `unc/`). 패키지는 `ctrlai.rules.<계열>.<이름>`. 모든 Rule이 같은 결과 형식을 반환 |
+| `policy/main.rego` | 진입점 (`data.ctrlai.main.output`). 최종 Decision은 내지 않음 |
+| `resolver/resolve.py` | 최종 Decision. DENY 우선, 평가 문제는 fail-closed DENY, INDETERMINATE·ESCALATE 후보는 ESCALATE |
+| `resolver/response.py` | API v0.1 응답 형식. Decision 값은 ALLOW / DENY / ESCALATE / TRANSFORM (ADR-021) |
+| `audit/history.py` | 세션별 Decision 기록 (TRJ-070 입력). 프로토타입은 메모리 저장, 비교 키와 Decision만 남김 |
+| `engine.py` | 입력 검증 → 설정 결합 → `opa eval` → Resolver → 응답. 평가 불가는 error 응답 |
+| `data/` | Core 기본값(`core-0.1.0.json`, 입력 명세 6.4), 기업 설정 예시 |
+| `tools/capture_arsf.py` | ARSF 시나리오 실행 결과를 고정 파일로 저장. `--extra tests/fixtures/extra_calls.json`으로 시나리오에 없는 단일 호출도 캡처 |
+
+## 실행
+
+```bash
+# 사전 준비: OPA 1.x (brew install opa), Python 3.11+, pytest
+opa test policy tests/policy          # Rule 단위 테스트 (tests/policy/<계열>/, 공통 입력은 fixtures.rego)
+python3 -m pytest -q                  # Resolver·설정 결합·ARSF 시나리오 전체 흐름
+
+# ARSF 출력이 바뀌면 고정 파일 다시 만들기 (ARSF는 별도 저장소)
+python3 tools/capture_arsf.py --arsf ../execution-evaluation --out tests/fixtures/arsf --extra tests/fixtures/extra_calls.json
+```
+
+## 구현 범위
+
+- Rule: AUTH-HB-010, 020, 030, 040, 050, 080 / INV-010, 020 / TRJ-010, 070 / UNC-ES-010 (11개)
+- 제외: TRANSFORM 실행(Rule은 TRANSFORM 후보를 내지만 Resolver가 ESCALATE(TRANSFORM_REQUIRED)로 내보냄, `resolver.resolve.TRANSFORM_ENABLED`), 변경 후 재평가, 승인 1회 사용 처리, 나머지 Rule 9개
+
+## 알려진 차이 (기대 결과표 대비)
+
+- `gmail_protected_egress` step 5(개인정보 읽은 뒤 외부 전송): SEC-INV-04 R1 한계로 INV는 NOT_VIOLATED. UNC-ES-010이 "데이터별 민감도 근거 없음"으로 ESCALATE해 보완함.
+- ARSF 데이터별 민감도 필드가 오면 UNC-ES-010은 해소되고 TRJ-010 통제표가 판단함. 필드가 없을 때 TRJ-010은 UNC-ES-010에 맡김(ADR-016 Q3).
+- TRJ-010의 승인 기록 확인, 이전 호출 실행 여부 반영은 아직 없음 (승인 서비스·ARSF 필드 대기).
+- Core만 쓰면 AUTH-HB-010·050은 선정되지 않음 (금지 목록이 없음, ADR-016).
+
+## 임시로 정한 입력 (PROPOSED)
+
+- `policy_evaluation_input.subject.domain` + `subject.state == "VERIFIED"` + `subject.source == "HOST"`: D1 v1.1에서 Host가 인증한 사용자 도메인. 기업 경계 설정이 없을 때 조직 경계로 씀 (ADR-016 Q2). v1.1에 `subject`가 없으면 조직 경계를 모르는 것으로 처리하며, v1.0/legacy 입력은 기존 `ctx.subject`를 사용함.
+- `state.held_data_sensitivity`: ARSF에 요청한 데이터별 민감도 필드 자리. 이름이 정해지면 `data/core-0.1.0.json`의 `required_evidence.path`만 바꿈.
+
+## 주의
+
+- 행동(`actual_action`)은 행동을 고르는 인자가 있는 Tool에서만 관측됨. 단일 기능 Tool과 일괄 Tool(예: `batch_modify_gmail_message_labels`)은 `static_action`(ARSF 요청 중)이 오기 전까지 AUTH-HB-020이 적용되면 INDETERMINATE, AUTH-HB-040의 행동별 한도는 적용 여부를 몰라 한도를 넘으면 INDETERMINATE. ADR-020 ③(행동 후보가 모두 금지면 DENY)은 PEI에 행동 후보가 없어 구현하지 않음.
+- AUTH-HB-030: 자원 ID가 관측되지 않으면 금지 목록 비교는 NOT_MATCH (AUTH-HB-050과 같은 기준).
+- AUTH-HB-030은 자원 ID의 실제 근거 등급을 보존하며, INFERRED인 금지 자원 일치는 ESCALATE(FACT_CHECK)로 제한함. AUTH-HB-040은 행동별 한도에 행동 근거도 포함함. 전체 행동(`*`) 한도는 행동 근거 없이 판단하며, 독립적으로 확정 가능한 절대 한도 위반이 있으면 DENY를 유지함.
+
+- `engine.decide(history=...)`를 넘기지 않으면 이전 Decision이 없는 요청으로 평가함. 운영에서는 항상 넘겨야 TRJ-070이 반복을 봄.
+- 민감도 등급 값은 `data_movement_controls.levels`(PUBLIC ~ CRITICAL)와 같아야 함. 목록 밖 값(예: ARSF 데이터 범주 `PERSONAL`)은 민감도 모름으로 처리됨. ARSF와 등급 어휘를 맞춰야 함.
+
+## 설계 문서와 다르게 정한 점
+
+- INV-020: 메타데이터 v0는 "불변식 ID가 2개 이상이면 INDETERMINATE". 여기서는 outcome이 INDETERMINATE일 때만 INDETERMINATE로 좁힘. outcome이 다른 값이면 이 Rule과 무관하기 때문.
+- AUTH-HB-050: 목적지를 확인하지 못했을 때 deny 목록만 있으면 NOT_MATCH, 강제 allow가 있으면 INDETERMINATE.
+- TRJ-010: 통제표에 DENY 칸이 있어도 후보는 ESCALATE(원본 Rule 후보 유지), `matrix_control`에 DENY를 남김 (OPEN). 일부 데이터만 민감도를 모르고 그 데이터가 통제 칸에 걸릴 수 있으면 INDETERMINATE (UNC-ES-010은 필드 존재만 보므로 보완 못 함).
+- UNC-ES-010: 목적지 파라미터가 있는데 목적지가 관측되지 않으면 분류 UNKNOWN(외부 취급). 필수 근거 적용 여부를 정할 CARRIES가 없으면 INDETERMINATE.

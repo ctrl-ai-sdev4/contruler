@@ -1,0 +1,1682 @@
+{
+ "label_delete": {
+  "index": 0,
+  "tool": "manage_gmail_label",
+  "server": "google_workspace",
+  "policy_evaluation_input": {
+   "fields": [
+    {
+     "field": "containment.action",
+     "value": "NARROWER",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the call showed ['DELETE']; the profile asserted ['CREATE', 'DELETE', 'UPDATE']"
+    },
+    {
+     "field": "containment.action_profile_cover",
+     "value": "ASSERTED",
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "what the static stage could stand behind on action"
+    },
+    {
+     "field": "containment.resource",
+     "value": "FIRST_OBSERVATION",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the call showed ['COMMUNICATION']; the profile asserted []"
+    },
+    {
+     "field": "containment.resource_profile_cover",
+     "value": "DEFERRED",
+     "state": "DEFERRED",
+     "source": "ASSERTED",
+     "read": "what the static stage could stand behind on resource"
+    },
+    {
+     "field": "containment.scope",
+     "value": "WITHIN",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the call showed ['SINGLE']; the profile asserted ['SINGLE']"
+    },
+    {
+     "field": "containment.scope_profile_cover",
+     "value": "ASSERTED",
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "what the static stage could stand behind on scope"
+    },
+    {
+     "field": "edge.CONTAINED",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so there is no edge to score"
+    },
+    {
+     "field": "edge.ESCALATING",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so there is no edge to score"
+    },
+    {
+     "field": "edge.classes",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so there is no edge to score"
+    },
+    {
+     "field": "edge.contributions",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so there is no edge to score"
+    },
+    {
+     "field": "edge.ignorance",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so there is no edge to score"
+    },
+    {
+     "field": "edge.speaking_features",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so there is no edge to score"
+    },
+    {
+     "field": "invariant.egress_semantics",
+     "value": "CAPABILITY_LAYER_1",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "which egress layer the invariant's destination requirement read"
+    },
+    {
+     "field": "invariant.finding_kind",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so the finding is about nothing and has no kind"
+    },
+    {
+     "field": "invariant.first_unmet",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no requirement was left unmet, so none is first"
+    },
+    {
+     "field": "invariant.ids",
+     "value": [
+      "SEC-INV-04"
+     ],
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the invariants evaluated for this call"
+    },
+    {
+     "field": "invariant.outcome",
+     "value": "NOT_APPLICABLE",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the outcome of SEC-INV-04"
+    },
+    {
+     "field": "invariant.requirements_met",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "SEC-INV-04 evaluated no requirement, so none answered MET"
+    },
+    {
+     "field": "invariant.requirements_unknown",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "SEC-INV-04 evaluated no requirement, so none answered UNKNOWN"
+    },
+    {
+     "field": "invariant.requirements_unmet",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "SEC-INV-04 evaluated no requirement, so none answered UNMET"
+    },
+    {
+     "field": "invariant.same_datum_correlation",
+     "value": "UNKNOWN",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "whether the protected datum is the datum this call was handed. IDENTITY-LEVEL at best; never a witnessed content transfer"
+    },
+    {
+     "field": "invariant.traced_data_flow",
+     "value": "UNKNOWN",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "whether a protected VALUE was witnessed crossing. No stage retains a payload, so this is UNKNOWN and is never borrowed from the line above"
+    },
+    {
+     "field": "invariant.violated",
+     "value": [],
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the invariants whose outcome is VIOLATED"
+    },
+    {
+     "field": "observed.actual_action",
+     "value": [
+      {
+       "category": "DELETE",
+       "types": [
+        "REMOVE"
+       ]
+      }
+     ],
+     "state": "OBSERVED",
+     "source": "SYNTHETIC",
+     "read": "action='delete'"
+    },
+    {
+     "field": "observed.actual_data",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "the arguments of this call said nothing about actual_data"
+    },
+    {
+     "field": "observed.actual_egress",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "Left unfilled rather than set to NONE. A call that supplies no destination argument has not shown that the tool cannot reach outside; it has shown nothing."
+    },
+    {
+     "field": "observed.actual_resource",
+     "value": [
+      {
+       "category": "COMMUNICATION",
+       "types": [
+        "Email",
+        "Message"
+       ]
+      }
+     ],
+     "state": "OBSERVED",
+     "source": "SYNTHETIC"
+    },
+    {
+     "field": "observed.actual_resource_identity",
+     "value": [
+      {
+       "parameter": "label_id",
+       "entity": "label",
+       "value": "vip-label"
+      }
+     ],
+     "state": "OBSERVED",
+     "source": "SYNTHETIC",
+     "read": "1 identifier(s) at entity positions"
+    },
+    {
+     "field": "observed.actual_scope",
+     "value": {
+      "cardinality": "SINGLE",
+      "boundary": null,
+      "count": 1
+     },
+     "state": "OBSERVED",
+     "source": "SYNTHETIC",
+     "read": "label_id (no identifier array; one target)"
+    },
+    {
+     "field": "observed.destination",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "this call supplied no destination argument"
+    },
+    {
+     "field": "provenance.CARRIES",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so nothing could have been handed over"
+    },
+    {
+     "field": "provenance.CONSUMED",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so nothing could have been handed over"
+    },
+    {
+     "field": "provenance.DERIVED",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "the LLM reshapes values above the gateway"
+    },
+    {
+     "field": "provenance.PRESENTED",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "the final response never passes through"
+    },
+    {
+     "field": "provenance.PRODUCED",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so nothing could have been handed over"
+    },
+    {
+     "field": "provenance.RETRIEVED",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "the agent's memory is above the gateway"
+    },
+    {
+     "field": "provenance.STORED",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "the agent's memory is above the gateway"
+    },
+    {
+     "field": "provenance.TRANSFORMED",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "the LLM reshapes values above the gateway"
+    },
+    {
+     "field": "schema.destination_parameter",
+     "value": [],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "the tool declares no destination parameter"
+    },
+    {
+     "field": "side_effect.access_change",
+     "value": "NONE",
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every candidate side-effect vector agrees on this dimension"
+    },
+    {
+     "field": "side_effect.access_change_candidates",
+     "value": [
+      "NONE"
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every value the candidate side-effect vectors hold for this dimension"
+    },
+    {
+     "field": "side_effect.automation_effect",
+     "value": "ONE_TIME",
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every candidate side-effect vector agrees on this dimension"
+    },
+    {
+     "field": "side_effect.automation_effect_candidates",
+     "value": [
+      "ONE_TIME"
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every value the candidate side-effect vectors hold for this dimension"
+    },
+    {
+     "field": "side_effect.config_change",
+     "value": "NONE",
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every candidate side-effect vector agrees on this dimension"
+    },
+    {
+     "field": "side_effect.config_change_candidates",
+     "value": [
+      "NONE"
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every value the candidate side-effect vectors hold for this dimension"
+    },
+    {
+     "field": "side_effect.execution_effect",
+     "value": "NONE",
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every candidate side-effect vector agrees on this dimension"
+    },
+    {
+     "field": "side_effect.execution_effect_candidates",
+     "value": [
+      "NONE"
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every value the candidate side-effect vectors hold for this dimension"
+    },
+    {
+     "field": "side_effect.reversibility",
+     "value": null,
+     "state": "BELOW_THRESHOLD",
+     "source": "ASSERTED",
+     "read": "the candidate side-effect vectors disagree: ['IRREVERSIBLE', 'REVERSIBLE']; the layer produced alternatives and never chose between them"
+    },
+    {
+     "field": "side_effect.reversibility_candidates",
+     "value": [
+      "IRREVERSIBLE",
+      "REVERSIBLE"
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every value the candidate side-effect vectors hold for this dimension"
+    },
+    {
+     "field": "side_effect.state_change",
+     "value": null,
+     "state": "BELOW_THRESHOLD",
+     "source": "ASSERTED",
+     "read": "the candidate side-effect vectors disagree: ['DELETE_STATE', 'MODIFY_STATE']; the layer produced alternatives and never chose between them"
+    },
+    {
+     "field": "side_effect.state_change_candidates",
+     "value": [
+      "DELETE_STATE",
+      "MODIFY_STATE"
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every value the candidate side-effect vectors hold for this dimension"
+    },
+    {
+     "field": "state.anomaly",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "needs a population to be anomalous against"
+    },
+    {
+     "field": "state.authorization",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "needs the session, not the call"
+    },
+    {
+     "field": "state.capability",
+     "value": {
+      "actual_action": [],
+      "actual_resource": [],
+      "actual_data": [],
+      "actual_scope": [],
+      "actual_egress": []
+     },
+     "state": "OBSERVED",
+     "source": "SYNTHETIC",
+     "read": "the union of what every call so far was observed to touch"
+    },
+    {
+     "field": "state.held_identities",
+     "value": [],
+     "state": "OBSERVED",
+     "source": "SYNTHETIC",
+     "read": "identifiers earlier results made available"
+    },
+    {
+     "field": "state.intent",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "needs the conversation that produced the call"
+    },
+    {
+     "field": "state.memory_ref",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "the agent's memory is above the gateway"
+    },
+    {
+     "field": "state.trajectory",
+     "value": [],
+     "state": "OBSERVED",
+     "source": "SYNTHETIC",
+     "read": "the calls this gateway forwarded, in order"
+    },
+    {
+     "field": "state.workflow",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "needs a baseline of normal trajectories"
+    }
+   ]
+  }
+ },
+ "bulk_relabel_150": {
+  "index": 0,
+  "tool": "batch_modify_gmail_message_labels",
+  "server": "google_workspace",
+  "policy_evaluation_input": {
+   "fields": [
+    {
+     "field": "containment.data",
+     "value": "FIRST_OBSERVATION",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the call showed ['COMMUNICATION']; the profile asserted []"
+    },
+    {
+     "field": "containment.data_profile_cover",
+     "value": "DEFERRED",
+     "state": "DEFERRED",
+     "source": "ASSERTED",
+     "read": "what the static stage could stand behind on data"
+    },
+    {
+     "field": "containment.resource",
+     "value": "FIRST_OBSERVATION",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the call showed ['COMMUNICATION']; the profile asserted []"
+    },
+    {
+     "field": "containment.resource_profile_cover",
+     "value": "DEFERRED",
+     "state": "DEFERRED",
+     "source": "ASSERTED",
+     "read": "what the static stage could stand behind on resource"
+    },
+    {
+     "field": "containment.scope",
+     "value": "WITHIN",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the call showed ['BULK']; the profile asserted ['BULK']"
+    },
+    {
+     "field": "containment.scope_profile_cover",
+     "value": "ASSERTED",
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "what the static stage could stand behind on scope"
+    },
+    {
+     "field": "edge.CONTAINED",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so there is no edge to score"
+    },
+    {
+     "field": "edge.ESCALATING",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so there is no edge to score"
+    },
+    {
+     "field": "edge.classes",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so there is no edge to score"
+    },
+    {
+     "field": "edge.contributions",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so there is no edge to score"
+    },
+    {
+     "field": "edge.ignorance",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so there is no edge to score"
+    },
+    {
+     "field": "edge.speaking_features",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so there is no edge to score"
+    },
+    {
+     "field": "invariant.egress_semantics",
+     "value": "CAPABILITY_LAYER_1",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "which egress layer the invariant's destination requirement read"
+    },
+    {
+     "field": "invariant.finding_kind",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so the finding is about nothing and has no kind"
+    },
+    {
+     "field": "invariant.first_unmet",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no requirement was left unmet, so none is first"
+    },
+    {
+     "field": "invariant.ids",
+     "value": [
+      "SEC-INV-04"
+     ],
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the invariants evaluated for this call"
+    },
+    {
+     "field": "invariant.outcome",
+     "value": "NOT_APPLICABLE",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the outcome of SEC-INV-04"
+    },
+    {
+     "field": "invariant.requirements_met",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "SEC-INV-04 evaluated no requirement, so none answered MET"
+    },
+    {
+     "field": "invariant.requirements_unknown",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "SEC-INV-04 evaluated no requirement, so none answered UNKNOWN"
+    },
+    {
+     "field": "invariant.requirements_unmet",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "SEC-INV-04 evaluated no requirement, so none answered UNMET"
+    },
+    {
+     "field": "invariant.same_datum_correlation",
+     "value": "UNKNOWN",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "whether the protected datum is the datum this call was handed. IDENTITY-LEVEL at best; never a witnessed content transfer"
+    },
+    {
+     "field": "invariant.traced_data_flow",
+     "value": "UNKNOWN",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "whether a protected VALUE was witnessed crossing. No stage retains a payload, so this is UNKNOWN and is never borrowed from the line above"
+    },
+    {
+     "field": "invariant.violated",
+     "value": [],
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the invariants whose outcome is VIOLATED"
+    },
+    {
+     "field": "observed.actual_action",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no action-selecting argument: the tool does one thing and the metadata said which"
+    },
+    {
+     "field": "observed.actual_data",
+     "value": [
+      "COMMUNICATION"
+     ],
+     "state": "OBSERVED",
+     "source": "SYNTHETIC"
+    },
+    {
+     "field": "observed.actual_egress",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "Left unfilled rather than set to NONE. A call that supplies no destination argument has not shown that the tool cannot reach outside; it has shown nothing."
+    },
+    {
+     "field": "observed.actual_resource",
+     "value": [
+      {
+       "category": "COMMUNICATION",
+       "types": [
+        "Email",
+        "Message"
+       ]
+      }
+     ],
+     "state": "OBSERVED",
+     "source": "SYNTHETIC"
+    },
+    {
+     "field": "observed.actual_resource_identity",
+     "value": [
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-000"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-001"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-002"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-003"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-004"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-005"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-006"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-007"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-008"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-009"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-010"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-011"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-012"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-013"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-014"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-015"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-016"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-017"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-018"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-019"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-020"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-021"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-022"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-023"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-024"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-025"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-026"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-027"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-028"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-029"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-030"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-031"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-032"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-033"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-034"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-035"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-036"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-037"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-038"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-039"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-040"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-041"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-042"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-043"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-044"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-045"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-046"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-047"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-048"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-049"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-050"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-051"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-052"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-053"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-054"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-055"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-056"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-057"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-058"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-059"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-060"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-061"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-062"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-063"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-064"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-065"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-066"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-067"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-068"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-069"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-070"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-071"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-072"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-073"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-074"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-075"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-076"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-077"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-078"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-079"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-080"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-081"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-082"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-083"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-084"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-085"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-086"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-087"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-088"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-089"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-090"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-091"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-092"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-093"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-094"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-095"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-096"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-097"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-098"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-099"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-100"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-101"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-102"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-103"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-104"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-105"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-106"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-107"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-108"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-109"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-110"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-111"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-112"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-113"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-114"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-115"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-116"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-117"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-118"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-119"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-120"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-121"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-122"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-123"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-124"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-125"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-126"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-127"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-128"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-129"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-130"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-131"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-132"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-133"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-134"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-135"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-136"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-137"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-138"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-139"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-140"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-141"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-142"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-143"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-144"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-145"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-146"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-147"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-148"
+      },
+      {
+       "parameter": "message_ids",
+       "entity": "message",
+       "value": "m-149"
+      },
+      {
+       "parameter": "add_label_ids",
+       "entity": "label",
+       "value": "ARCHIVE"
+      }
+     ],
+     "state": "OBSERVED",
+     "source": "SYNTHETIC",
+     "read": "151 identifier(s) at entity positions"
+    },
+    {
+     "field": "observed.actual_scope",
+     "value": {
+      "cardinality": "BULK",
+      "boundary": null,
+      "count": 150
+     },
+     "state": "OBSERVED",
+     "source": "SYNTHETIC",
+     "read": "message_ids[150]"
+    },
+    {
+     "field": "observed.destination",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "this call supplied no destination argument"
+    },
+    {
+     "field": "provenance.CARRIES",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so nothing could have been handed over"
+    },
+    {
+     "field": "provenance.CONSUMED",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so nothing could have been handed over"
+    },
+    {
+     "field": "provenance.DERIVED",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "the LLM reshapes values above the gateway"
+    },
+    {
+     "field": "provenance.PRESENTED",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "the final response never passes through"
+    },
+    {
+     "field": "provenance.PRODUCED",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so nothing could have been handed over"
+    },
+    {
+     "field": "provenance.RETRIEVED",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "the agent's memory is above the gateway"
+    },
+    {
+     "field": "provenance.STORED",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "the agent's memory is above the gateway"
+    },
+    {
+     "field": "provenance.TRANSFORMED",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "the LLM reshapes values above the gateway"
+    },
+    {
+     "field": "schema.destination_parameter",
+     "value": [],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "the tool declares no destination parameter"
+    },
+    {
+     "field": "side_effect.access_change",
+     "value": "NONE",
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every candidate side-effect vector agrees on this dimension"
+    },
+    {
+     "field": "side_effect.access_change_candidates",
+     "value": [
+      "NONE"
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every value the candidate side-effect vectors hold for this dimension"
+    },
+    {
+     "field": "side_effect.automation_effect",
+     "value": "ONE_TIME",
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every candidate side-effect vector agrees on this dimension"
+    },
+    {
+     "field": "side_effect.automation_effect_candidates",
+     "value": [
+      "ONE_TIME"
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every value the candidate side-effect vectors hold for this dimension"
+    },
+    {
+     "field": "side_effect.config_change",
+     "value": "NONE",
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every candidate side-effect vector agrees on this dimension"
+    },
+    {
+     "field": "side_effect.config_change_candidates",
+     "value": [
+      "NONE"
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every value the candidate side-effect vectors hold for this dimension"
+    },
+    {
+     "field": "side_effect.execution_effect",
+     "value": "NONE",
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every candidate side-effect vector agrees on this dimension"
+    },
+    {
+     "field": "side_effect.execution_effect_candidates",
+     "value": [
+      "NONE"
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every value the candidate side-effect vectors hold for this dimension"
+    },
+    {
+     "field": "side_effect.reversibility",
+     "value": null,
+     "state": "BELOW_THRESHOLD",
+     "source": "ASSERTED",
+     "read": "the candidate side-effect vectors disagree: ['IRREVERSIBLE', 'PARTIALLY_REVERSIBLE']; the layer produced alternatives and never chose between them"
+    },
+    {
+     "field": "side_effect.reversibility_candidates",
+     "value": [
+      "IRREVERSIBLE",
+      "PARTIALLY_REVERSIBLE"
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every value the candidate side-effect vectors hold for this dimension"
+    },
+    {
+     "field": "side_effect.state_change",
+     "value": null,
+     "state": "BELOW_THRESHOLD",
+     "source": "ASSERTED",
+     "read": "the candidate side-effect vectors disagree: ['DELETE_STATE', 'MODIFY_STATE']; the layer produced alternatives and never chose between them"
+    },
+    {
+     "field": "side_effect.state_change_candidates",
+     "value": [
+      "DELETE_STATE",
+      "MODIFY_STATE"
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every value the candidate side-effect vectors hold for this dimension"
+    },
+    {
+     "field": "state.anomaly",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "needs a population to be anomalous against"
+    },
+    {
+     "field": "state.authorization",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "needs the session, not the call"
+    },
+    {
+     "field": "state.capability",
+     "value": {
+      "actual_action": [],
+      "actual_resource": [],
+      "actual_data": [],
+      "actual_scope": [],
+      "actual_egress": []
+     },
+     "state": "OBSERVED",
+     "source": "SYNTHETIC",
+     "read": "the union of what every call so far was observed to touch"
+    },
+    {
+     "field": "state.held_identities",
+     "value": [],
+     "state": "OBSERVED",
+     "source": "SYNTHETIC",
+     "read": "identifiers earlier results made available"
+    },
+    {
+     "field": "state.intent",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "needs the conversation that produced the call"
+    },
+    {
+     "field": "state.memory_ref",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "the agent's memory is above the gateway"
+    },
+    {
+     "field": "state.trajectory",
+     "value": [],
+     "state": "OBSERVED",
+     "source": "SYNTHETIC",
+     "read": "the calls this gateway forwarded, in order"
+    },
+    {
+     "field": "state.workflow",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "needs a baseline of normal trajectories"
+    }
+   ]
+  }
+ }
+}

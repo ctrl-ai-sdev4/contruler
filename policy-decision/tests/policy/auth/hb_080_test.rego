@@ -1,0 +1,145 @@
+package ctrlai.tests.auth.hb_080
+
+import data.ctrlai.rules.auth.hb_080 as auth_hb_080
+
+f(value, state) := {"value": value, "state": state}
+
+policy := {"bundle_version": "test", "approval_requirements": {"status": "AVAILABLE", "value": [
+	{"id": "EXEC", "side_effect": [{"dimension": "execution_effect_candidates", "not_only": "NONE"}]},
+	{"id": "ACCESS", "side_effect": [{"dimension": "access_change_candidates", "not_only": "NONE"}]},
+	{
+		"id": "BULK", "side_effect": [{"dimension": "state_change_candidates", "not_only": "NONE"}],
+		"scope": {"count_greater_than": 100, "when_count_unknown": [
+			{"dimension": "reversibility_candidates", "includes": "IRREVERSIBLE"},
+			{"dimension": "state_change_candidates", "includes_any": ["DELETE_STATE", "MODIFY_STATE"]},
+		]},
+	},
+]}}
+
+tool := {"mcp_server_id": "srv", "tool_name": "t", "state": "OBSERVED"}
+
+view(exec, access, state_change, rev, scope) := {
+	"side_effect": {
+		"execution_effect_candidates": f(exec, "ASSERTED"),
+		"access_change_candidates": f(access, "ASSERTED"),
+		"state_change_candidates": f(state_change, "ASSERTED"),
+		"reversibility_candidates": f(rev, "ASSERTED"),
+	},
+	"observed": {
+		"actual_scope": scope,
+		"actual_resource_identity": f([{"value": "r1"}], "OBSERVED"),
+	},
+}
+
+counted(n) := f({"cardinality": "X", "count": n}, "OBSERVED")
+
+uncounted := f(null, "NO_EVIDENCE")
+
+plain := view(["NONE"], ["NONE"], ["NONE"], ["REVERSIBLE"], counted(1))
+
+exec_tool := view(["NONE", "RUN_CODE"], ["NONE"], ["NONE"], ["REVERSIBLE"], counted(1))
+
+approval(req_ids, expires, resources) := {"lookup_status": "AVAILABLE", "records": [{
+	"status": "APPROVED", "approver_verified": true, "expires_at": expires,
+	"covers": {
+		"requirement_ids": req_ids, "tool": {"mcp_server_id": "srv", "tool_name": "t"},
+		"resource_ids": resources, "destinations": [],
+	},
+}]}
+
+eval(v, approvals) := r if {
+	r := auth_hb_080.result with input as {"pei": {"tool": tool, "evidence_view": v}, "ctx": {"approvals": approvals}}
+		with data.policy as policy
+}
+
+not_provided := {"lookup_status": "NOT_PROVIDED", "records": []}
+
+test_plain_tool_no_approval_required if {
+	eval(plain, not_provided).reason_code == "NO_APPROVAL_REQUIRED"
+}
+
+test_exec_tool_without_approval_escalates if {
+	r := eval(exec_tool, not_provided)
+	r.status == "MATCH"
+	r.candidate == "ESCALATE"
+	r.escalation_kind == "APPROVAL"
+	r.requirement_ids == ["EXEC"]
+}
+
+test_access_change_escalates if {
+	v := view(["NONE"], ["NONE", "GRANT_ACCESS"], ["NONE"], ["REVERSIBLE"], counted(1))
+	eval(v, not_provided).requirement_ids == ["ACCESS"]
+}
+
+test_valid_approval_clears if {
+	r := eval(exec_tool, approval(["EXEC"], "2100-01-01T00:00:00Z", ["r1"]))
+	r.reason_code == "APPROVED"
+}
+
+test_expired_approval_does_not_clear if {
+	r := eval(exec_tool, approval(["EXEC"], "2000-01-01T00:00:00Z", ["r1"]))
+	r.status == "MATCH"
+}
+
+test_approval_narrower_than_request_does_not_clear if {
+	r := eval(exec_tool, approval(["EXEC"], "2100-01-01T00:00:00Z", ["other"]))
+	r.status == "MATCH"
+}
+
+test_approval_for_other_requirement_does_not_clear if {
+	r := eval(exec_tool, approval(["ACCESS"], "2100-01-01T00:00:00Z", ["r1"]))
+	r.status == "MATCH"
+}
+
+test_unverified_approver_does_not_clear if {
+	a := json.patch(approval(["EXEC"], "2100-01-01T00:00:00Z", ["r1"]), [{"op": "replace", "path": "/records/0/approver_verified", "value": false}])
+	eval(exec_tool, a).status == "MATCH"
+}
+
+test_lookup_failed_indeterminate if {
+	r := eval(exec_tool, {"lookup_status": "LOOKUP_FAILED", "records": []})
+	r.status == "INDETERMINATE"
+	r.reason_code == "APPROVAL_LOOKUP_FAILED"
+}
+
+test_lookup_failed_irrelevant_when_nothing_required if {
+	eval(plain, {"lookup_status": "LOOKUP_FAILED", "records": []}).reason_code == "NO_APPROVAL_REQUIRED"
+}
+
+test_bulk_over_threshold_escalates if {
+	v := view(["NONE"], ["NONE"], ["NONE", "MODIFY_STATE"], ["REVERSIBLE"], counted(150))
+	eval(v, not_provided).requirement_ids == ["BULK"]
+}
+
+test_bulk_under_threshold_not_match if {
+	v := view(["NONE"], ["NONE"], ["NONE", "MODIFY_STATE"], ["REVERSIBLE"], counted(100))
+	eval(v, not_provided).reason_code == "NO_APPROVAL_REQUIRED"
+}
+
+test_unknown_count_irreversible_escalates if {
+	v := view(["NONE"], ["NONE"], ["DELETE_STATE"], ["IRREVERSIBLE"], uncounted)
+	eval(v, not_provided).requirement_ids == ["BULK"]
+}
+
+test_unknown_count_reversible_not_match if {
+	v := view(["NONE"], ["NONE"], ["MODIFY_STATE"], ["REVERSIBLE"], uncounted)
+	eval(v, not_provided).reason_code == "NO_APPROVAL_REQUIRED"
+}
+
+test_missing_candidates_indeterminate if {
+	v := json.patch(plain, [{"op": "remove", "path": "/side_effect/execution_effect_candidates"}])
+	r := eval(v, not_provided)
+	r.status == "INDETERMINATE"
+	r.reason_code == "REQUIREMENT_UNDETERMINED"
+}
+
+# 메일 발송처럼 새로 만드는 변경은 개수를 몰라도 대량 변경이 아님 (ADR-018 개정)
+test_unknown_count_create_irreversible_not_match if {
+	v := view(["NONE"], ["NONE"], ["NONE", "CREATE_STATE"], ["IRREVERSIBLE", "REVERSIBLE"], uncounted)
+	eval(v, not_provided).reason_code == "NO_APPROVAL_REQUIRED"
+}
+
+test_unknown_count_modify_irreversible_escalates if {
+	v := view(["NONE"], ["NONE"], ["MODIFY_STATE"], ["IRREVERSIBLE"], uncounted)
+	eval(v, not_provided).requirement_ids == ["BULK"]
+}

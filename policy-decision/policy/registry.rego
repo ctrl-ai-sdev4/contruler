@@ -1,0 +1,26 @@
+# 구현된 Rule 목록. Rule을 추가하면 여기에 등록한다.
+#
+# pkg: policy/rules/<pkg[0]>/<pkg[1]>.rego 의 패키지 (ctrlai.rules.<pkg[0]>.<pkg[1]>)
+# settings: Rule이 필요로 하는 data.policy 키. 하나라도 NOT_CONFIGURED면 비적용,
+#           LOAD_FAILED면 선정 오류 (Rule 메타데이터 공통 규칙 1).
+package ctrlai.registry
+
+rules := {
+	"AUTH-HB-010": {"family": "AUTH", "pkg": ["auth", "hb_010"], "settings": ["tool_policy"]},
+	"AUTH-HB-020": {"family": "AUTH", "pkg": ["auth", "hb_020"], "settings": ["operation_policy"]},
+	"AUTH-HB-030": {"family": "AUTH", "pkg": ["auth", "hb_030"], "settings": ["resource_policy"]},
+	"AUTH-HB-040": {"family": "AUTH", "pkg": ["auth", "hb_040"], "settings": ["limits"]},
+	"AUTH-HB-050": {"family": "AUTH", "pkg": ["auth", "hb_050"], "settings": ["destination_policy"]},
+	"AUTH-HB-080": {"family": "AUTH", "pkg": ["auth", "hb_080"], "settings": ["approval_requirements"]},
+	"INV-010": {"family": "INV", "pkg": ["inv", "inv_010"], "settings": ["invariant_response"]},
+	"INV-020": {"family": "INV", "pkg": ["inv", "inv_020"], "settings": ["invariant_response"]},
+	"TRJ-010": {
+		"family": "TRJ", "pkg": ["trj", "trj_010"],
+		"settings": ["data_movement_controls", "destination_policy"],
+	},
+	"TRJ-070": {"family": "TRJ", "pkg": ["trj", "trj_070"], "settings": ["retry_controls"]},
+	"UNC-ES-010": {
+		"family": "UNC", "pkg": ["unc", "es_010"],
+		"settings": ["high_impact_definition", "required_evidence", "destination_policy"],
+	},
+}

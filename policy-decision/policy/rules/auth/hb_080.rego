@@ -1,0 +1,147 @@
+# AUTH-HB-080 승인 필요 (후보: ESCALATE, 실행 승인 목적)
+#
+# 설정: data.policy.approval_requirements.value  (ADR-017 F1·F2, ADR-018)
+#   [{id, side_effect: [조건...], scope?: {count_greater_than, when_count_unknown: 조건}}]
+#   side_effect 조건은 모두 충족해야 함 (lib/evidence.rego 조건 형식)
+#   scope가 있으면 대상 수도 충족해야 함:
+#     count(OBSERVED) > count_greater_than, 또는 개수를 모르면 when_count_unknown 조건 목록을 모두 충족
+# 입력: ctx.approvals (입력 명세 6.1)
+#   {"lookup_status": "AVAILABLE" | "NOT_PROVIDED" | "LOOKUP_FAILED", "records": [
+#     {"status": "APPROVED", "approver_verified": true, "expires_at": "<RFC3339>",
+#      "covers": {"requirement_ids": [...], "tool": {"mcp_server_id", "tool_name"},
+#                 "resource_ids": [...], "destinations": [...]}}]}
+#   NOT_PROVIDED(승인 시스템 없음) = 유효 승인 없음. LOOKUP_FAILED = INDETERMINATE.
+#   승인은 이번 요청의 Tool·자원·목적지를 모두 덮어야 유효하다. 요청 범위가 승인보다 넓으면 무효.
+#
+# 결과:
+#   승인이 필요한 요구사항 없음        → NOT_MATCH
+#   필요한 요구사항이 모두 승인됨      → NOT_MATCH
+#   승인 없는 요구사항이 있음          → MATCH (ESCALATE, escalation_kind APPROVAL)
+#   요구사항 해당 여부를 판단 못 함     → INDETERMINATE (후보 필드 없음)
+#   승인 기록 조회 실패               → INDETERMINATE
+#
+# 알려진 과잉: 후보 기준이라 다기능 Tool의 단순 조회도 걸릴 수 있음 (ADR-017).
+# 미구현: 승인 1회 사용 처리, 승인자 자격 검증 상세.
+package ctrlai.rules.auth.hb_080
+
+import data.ctrlai.lib.evidence
+import data.ctrlai.lib.result as res
+
+rule_id := "AUTH-HB-080"
+
+requirements := data.policy.approval_requirements.value
+
+not_applicable if count(requirements) == 0
+
+# ---------- 요구사항 해당 여부 ----------
+
+scope := evidence.field("observed", "actual_scope")
+
+count_known if {
+	evidence.has_value(scope)
+	is_number(scope.value.count)
+}
+
+side_effect_met(req) if {
+	every c in req.side_effect {
+		evidence.candidate_hit(c)
+	}
+}
+
+side_effect_unknown(req) if {
+	some c in req.side_effect
+	not evidence.candidate_known(c)
+}
+
+scope_met(req) if not req.scope
+
+scope_met(req) if {
+	count_known
+	scope.value.count > req.scope.count_greater_than
+}
+
+scope_met(req) if {
+	not count_known
+	every c in req.scope.when_count_unknown {
+		evidence.candidate_hit(c)
+	}
+}
+
+scope_unknown(req) if {
+	req.scope
+	not count_known
+	some c in req.scope.when_count_unknown
+	not evidence.candidate_known(c)
+}
+
+required(req) if {
+	side_effect_met(req)
+	scope_met(req)
+}
+
+# 해당 여부를 판단할 후보가 없음 (결과가 바뀔 수 있음)
+undetermined(req) if {
+	not required(req)
+	side_effect_unknown(req)
+}
+
+undetermined(req) if {
+	side_effect_met(req)
+	scope_unknown(req)
+}
+
+# ---------- 승인 확인 ----------
+
+approvals := object.get(input.ctx, "approvals", {"lookup_status": "NOT_PROVIDED", "records": []})
+
+tool := object.get(input.pei, "tool", {})
+
+resource_field := evidence.field("observed", "actual_resource_identity")
+
+resource_ids := {r.value | some r in resource_field.value} if evidence.has_value(resource_field)
+
+else := set()
+
+dest_field := evidence.field("observed", "destination")
+
+destinations := {d | some d in dest_field.value} if evidence.has_value(dest_field)
+
+else := set()
+
+valid_record(rec) if {
+	rec.status == "APPROVED"
+	rec.approver_verified == true
+	time.parse_rfc3339_ns(rec.expires_at) > time.now_ns()
+	rec.covers.tool.mcp_server_id == tool.mcp_server_id
+	rec.covers.tool.tool_name == tool.tool_name
+	resource_ids - {x | some x in rec.covers.resource_ids} == set()
+	destinations - {x | some x in rec.covers.destinations} == set()
+}
+
+approved(req) if {
+	approvals.lookup_status == "AVAILABLE"
+	some rec in approvals.records
+	req.id in rec.covers.requirement_ids
+	valid_record(rec)
+}
+
+needed := sort([req.id | some req in requirements; required(req)])
+
+unapproved := sort([req.id | some req in requirements; required(req); not approved(req)])
+
+decisive := [{"path": "pei.evidence_view.side_effect", "state": "ASSERTED"}, {"path": "ctx.approvals", "state": "VERIFIED"}]
+
+result := res.indeterminate(rule_id, "APPROVAL_LOOKUP_FAILED", ["ctx.approvals"]) if {
+	approvals.lookup_status == "LOOKUP_FAILED"
+	count(needed) > 0
+} else := object.union(
+	res.match(rule_id, "ESCALATE", decisive, "APPROVAL_REQUIRED"),
+	{"escalation_kind": "APPROVAL", "requirement_ids": unapproved},
+) if {
+	count(unapproved) > 0
+} else := res.indeterminate(rule_id, "REQUIREMENT_UNDETERMINED", ["pei.evidence_view.side_effect", "pei.evidence_view.observed.actual_scope"]) if {
+	some req in requirements
+	undetermined(req)
+} else := res.not_match(rule_id, "APPROVED") if {
+	count(needed) > 0
+} else := res.not_match(rule_id, "NO_APPROVAL_REQUIRED")
