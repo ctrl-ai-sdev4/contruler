@@ -3,6 +3,19 @@
 Policy Rule 설계(입력 명세 v0.1, Rule 메타데이터 v0, ADR-015~021)를 실제 ARSF 출력으로 검증하기 위한 프로토타입.
 HTTP 서버는 없음. `engine.decide()`가 API v0.1 D1 요청 하나를 받아 D1 응답(또는 error)을 돌려줌.
 
+## 문서
+
+설계 근거는 [`docs/`](docs/README.md)에 있음. 이 README에 나오는 ADR·OQ 번호는 `docs/decisions.md`, `docs/open-questions.md`.
+
+| 폴더 | 내용 |
+|---|---|
+| [`docs/policy/`](docs/policy/) | Rule 원본(20개 정의), Rule 메타데이터(입력 경로·설정·INDETERMINATE 조건), 입력 명세(`data.policy` 형식, Core 기본값), 시나리오 기대 결과표, 보안 요구사항, Core/Enterprise 구조 |
+| [`docs/contract/`](docs/contract/) | ARSF PEI v1.1 계약: 필드 형태·의미, 필드 사전, JSON Schema, 예시 |
+| [`docs/decisions.md`](docs/decisions.md) | Policy·Decision Engine ADR |
+| [`docs/open-questions.md`](docs/open-questions.md) | Policy 관련 미결 질문 |
+
+Rule을 구현할 때: Rule 원본 → 메타데이터 → 필드 사전 → 관련 ADR 순서로 읽음 ([`docs/README.md`](docs/README.md) "읽는 순서").
+
 ## 입력 형식
 
 | 형식 | 판별 | 처리 |
