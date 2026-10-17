@@ -17,7 +17,7 @@
 | 10/24 ~ 10/26 | 구조 설계 + ESCALATE 합의 | Core·Enterprise 설정 구조(개념 단위, floor, 결합 규칙, mode, 스키마), Rule 구조 원칙 (7절). 10/26 ESCALATE 의미·응답 필드 합의 (CTRLAI-100, 3절) |
 | 10/27 ~ 10/29 | 설정 구현 (CTRLAI-86, 10/30) | 스키마 검증, 엄격한 쪽 결합, Core 재작성, 프로필을 새 형식으로 이전 |
 | 10/29 ~ 10/31 | Rule 구조 리팩터링 (CTRLAI-85, 10/31) | 근거 계층, lib 공통화, registry 선언 확장. 기대 결과표로 회귀 확인 |
-| 11월 | Rule 추가, 운영 준비 | UNC-ES-020, 변형 Rule, 전이 Rule (CTRLAI-114, 11/7), ESCALATE 세부 (CTRLAI-94, 11/6), 레드팀, Shadow 모드, OPA 서버 모드 |
+| 11월 | Rule 추가, 운영 준비 | UNC-ES-020·변형 Rule 4개 (CTRLAI-114, 11/4), 권한 확대·전이 Rule (CTRLAI-115, ARSF reach 대기), ESCALATE 세부 (CTRLAI-94, 11/6), 레드팀, Shadow 모드, OPA 서버 모드 |
 
 ---
 
@@ -258,12 +258,13 @@ Rule 하나하나의 로직보다 Rule을 묶는 구조가 기업 관점에서 �
 |---|---|---|
 | 보안 수정, 테스트 프로필, 기대 결과표 (완료) | CTRLAI-82 대표 Rule·Resolver v0 | 10/21 |
 | API 서버 | CTRLAI-81 (Subtask 111 계약, 112 서버, 113 테스트·데모) | 10/19 |
-| Rule 카탈로그, 위협 목록, OQ-24, 숨은 의존 | CTRLAI-83 Runtime Evidence 반영 Rule 수정 | 10/19 (10/21로 조정 필요) |
-| ARSF 요청서 | CTRLAI-98 동적 Evidence 제공 범위 C 검토 | 10/17 (조정 필요) |
+| Rule 카탈로그, 위협 목록, OQ-24, 숨은 의존 | CTRLAI-83 Runtime Evidence 반영 Rule 수정 | 10/21 |
+| ARSF 요청서 | CTRLAI-98 동적 Evidence 제공 범위 C 검토 | 10/21 |
 | 중간보고 대표 Decision 테스트 | CTRLAI-84 | 10/23 |
 | ESCALATE 의미·응답 필드 합의 | CTRLAI-100 (Enforcement CTRLAI-64와 맞춤) | 10/26 |
 | 설정 구조 설계·구현 | CTRLAI-86 | 10/30 |
 | Rule 구조 리팩터링 | CTRLAI-85 | 10/31 |
 | OPEN-4 fail-closed | CTRLAI-103 | 10/31 |
 | ESCALATE 세부 (승인 관리) | CTRLAI-94 | 11/6 |
-| 신규 Rule (UNC-ES-020, 변형, 전이) | CTRLAI-114 | 11/7 |
+| 신규 Rule (UNC-ES-020, 변형 4개: 090a·020a·040a·050a) | CTRLAI-114 | 11/4 |
+| 권한 확대·전이 Rule (AUTH-HB-060a, CTX-REACH·DRIFT·CHAIN) | CTRLAI-115 | ARSF `reach` 도착 후 |
