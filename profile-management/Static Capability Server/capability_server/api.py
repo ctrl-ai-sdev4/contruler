@@ -1,0 +1,103 @@
+import json
+import logging
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from .errors import InvalidRequest, ServerError
+from .models import ResolveRequest, nonempty_string
+
+ENDPOINT = "/v1/capability-profiles/resolve"
+MAX_BODY_BYTES = 1024 * 1024
+LOG = logging.getLogger(__name__)
+
+
+def reject_duplicate_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON object key.")
+        result[key] = value
+    return result
+
+
+def reject_constant(value):
+    raise ValueError(f"Non-JSON number: {value}")
+
+
+def create_http_server(service, host="127.0.0.1", port=8000):
+    class Handler(BaseHTTPRequestHandler):
+        def setup(self):
+            super().setup()
+            self.connection.settimeout(10)
+
+        def _send(self, status, body):
+            payload = json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def _error(self, status, code, message, request_id=None):
+            self._send(status, {"request_id": request_id, "status": code,
+                                "error": {"code": code, "message": message, "retryable": False}})
+
+        def do_GET(self):
+            if self.path == "/healthz":
+                self._send(200, {"status": "UP"})
+            elif self.path == "/readyz":
+                try:
+                    status, body = service.readiness()
+                    self._send(status, body)
+                except Exception:
+                    LOG.exception("Unexpected readiness failure")
+                    self._send(503, {"status": "NOT_READY", "dependencies": {"internal": "ERROR"}})
+            else:
+                self._error(404, "ENDPOINT_NOT_FOUND", "Endpoint not found.")
+
+        def do_POST(self):
+            if self.path != ENDPOINT:
+                self._error(404, "ENDPOINT_NOT_FOUND", "Endpoint not found.")
+                return
+            request_id = None
+            try:
+                if self.headers.get("Transfer-Encoding"):
+                    raise InvalidRequest("Transfer-Encoding is not supported; send Content-Length.")
+                lengths = self.headers.get_all("Content-Length", [])
+                if len(lengths) != 1:
+                    raise InvalidRequest("Exactly one Content-Length header is required.")
+                try:
+                    size = int(lengths[0])
+                except ValueError as exc:
+                    raise InvalidRequest("Content-Length must be an integer.") from exc
+                if size <= 0:
+                    raise InvalidRequest("A JSON request body is required.")
+                if size > MAX_BODY_BYTES:
+                    self._error(413, "REQUEST_TOO_LARGE", "Request body exceeds 1 MiB.")
+                    return
+                if self.headers.get_content_type() != "application/json":
+                    self._error(415, "UNSUPPORTED_MEDIA_TYPE", "Use application/json.")
+                    return
+                try:
+                    raw = self.rfile.read(size)
+                    if len(raw) != size:
+                        raise ValueError("Incomplete body.")
+                    body = json.loads(raw.decode("utf-8"), object_pairs_hook=reject_duplicate_keys, parse_constant=reject_constant)
+                except (ValueError, UnicodeError, RecursionError, TimeoutError) as exc:
+                    raise InvalidRequest("Request body must be complete UTF-8 JSON without duplicate keys.") from exc
+                if isinstance(body, dict) and nonempty_string(body.get("request_id")):
+                    request_id = body["request_id"]
+                request = ResolveRequest.from_request(body)
+                self._send(200, service.resolve(request))
+            except ServerError as exc:
+                if exc.status >= 500:
+                    LOG.exception("Profile resolve failed: %s", exc.cause_code or exc.code)
+                self._send(exc.status, exc.as_dict(request_id))
+            except Exception:
+                LOG.exception("Unexpected profile resolve failure")
+                self._error(500, "INTERNAL_ERROR", "Unexpected server error.", request_id)
+
+        def log_message(self, fmt, *args):
+            LOG.info("%s %s", self.address_string(), fmt % args)
+
+    return ThreadingHTTPServer((host, port), Handler)

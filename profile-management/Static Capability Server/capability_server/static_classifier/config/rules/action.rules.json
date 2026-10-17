@@ -1,0 +1,1458 @@
+{
+  "version": "0.3.0",
+  "axis": "action",
+  "doc_ref": "handover rev.2 §14, §53 step 3",
+  "note": "Vendor-neutral verb lexicon. No MCP-server-specific vocabulary belongs here.",
+  "rules": [
+    {
+      "id": "act.manage.create",
+      "axis": "action",
+      "emit": {
+        "category": "CREATE",
+        "type": "CREATE_RESOURCE"
+      },
+      "when": {
+        "name_prefix": [
+          "manage",
+          "handle"
+        ],
+        "desc_keyword": [
+          "manage",
+          "manages"
+        ]
+      },
+      "weight": {
+        "name_prefix": 0.25,
+        "desc_keyword": 0.3
+      }
+    },
+    {
+      "id": "act.manage.update",
+      "axis": "action",
+      "emit": {
+        "category": "UPDATE",
+        "type": "MODIFY"
+      },
+      "when": {
+        "name_prefix": [
+          "manage",
+          "handle"
+        ],
+        "desc_keyword": [
+          "manage",
+          "manages"
+        ]
+      },
+      "weight": {
+        "name_prefix": 0.25,
+        "desc_keyword": 0.3
+      }
+    },
+    {
+      "id": "act.manage.delete",
+      "axis": "action",
+      "emit": {
+        "category": "DELETE",
+        "type": "REMOVE"
+      },
+      "when": {
+        "name_prefix": [
+          "manage",
+          "handle"
+        ],
+        "desc_keyword": [
+          "manage",
+          "manages"
+        ]
+      },
+      "weight": {
+        "name_prefix": 0.25,
+        "desc_keyword": 0.3
+      }
+    },
+    {
+      "id": "act.list",
+      "axis": "action",
+      "emit": {
+        "category": "DISCOVER",
+        "type": "LIST"
+      },
+      "when": {
+        "name_prefix": [
+          "list"
+        ],
+        "name_token": [
+          "list"
+        ],
+        "desc_keyword": [
+          "list",
+          "lists"
+        ]
+      }
+    },
+    {
+      "id": "act.search",
+      "axis": "action",
+      "emit": {
+        "category": "DISCOVER",
+        "type": "SEARCH"
+      },
+      "when": {
+        "name_prefix": [
+          "search",
+          "find",
+          "query"
+        ],
+        "name_token": [
+          "search",
+          "find"
+        ],
+        "desc_keyword": [
+          "search",
+          "searches",
+          "find",
+          "finds"
+        ]
+      }
+    },
+    {
+      "id": "act.enumerate",
+      "axis": "action",
+      "emit": {
+        "category": "DISCOVER",
+        "type": "ENUMERATE"
+      },
+      "when": {
+        "name_token": [
+          "enumerate",
+          "discover",
+          "scan"
+        ],
+        "desc_keyword": [
+          "enumerate",
+          "discover"
+        ]
+      }
+    },
+    {
+      "id": "act.lookup",
+      "axis": "action",
+      "emit": {
+        "category": "DISCOVER",
+        "type": "LOOKUP"
+      },
+      "when": {
+        "name_token": [
+          "lookup"
+        ],
+        "desc_keyword": [
+          "lookup"
+        ]
+      }
+    },
+    {
+      "id": "act.read",
+      "axis": "action",
+      "emit": {
+        "category": "READ",
+        "type": "GET"
+      },
+      "when": {
+        "name_prefix": [
+          "get",
+          "read",
+          "fetch",
+          "retrieve",
+          "show",
+          "describe",
+          "inspect",
+          "view"
+        ],
+        "desc_keyword": [
+          "retrieve",
+          "retrieves",
+          "fetch",
+          "fetches",
+          "return",
+          "returns",
+          "read",
+          "reads"
+        ]
+      }
+    },
+    {
+      "id": "act.read.content",
+      "axis": "action",
+      "emit": {
+        "category": "READ",
+        "type": "READ_CONTENT"
+      },
+      "when": {
+        "name_token": [
+          "content",
+          "body",
+          "text"
+        ],
+        "desc_keyword": [
+          "content",
+          "body"
+        ]
+      }
+    },
+    {
+      "id": "act.read.meta",
+      "axis": "action",
+      "emit": {
+        "category": "READ",
+        "type": "READ_METADATA"
+      },
+      "when": {
+        "name_token": [
+          "metadata",
+          "info",
+          "stat"
+        ],
+        "desc_keyword": [
+          "metadata"
+        ]
+      }
+    },
+    {
+      "id": "act.read.perm",
+      "axis": "action",
+      "emit": {
+        "category": "READ",
+        "type": "READ_PERMISSION"
+      },
+      "when": {
+        "name_token": [
+          "permission",
+          "acl",
+          "access"
+        ],
+        "desc_keyword": [
+          "permission",
+          "permissions"
+        ]
+      }
+    },
+    {
+      "id": "act.read.history",
+      "axis": "action",
+      "emit": {
+        "category": "READ",
+        "type": "READ_HISTORY"
+      },
+      "when": {
+        "name_token": [
+          "history",
+          "log",
+          "audit",
+          "process",
+          "metric"
+        ],
+        "desc_keyword": [
+          "history",
+          "log",
+          "logs"
+        ]
+      }
+    },
+    {
+      "id": "act.create",
+      "axis": "action",
+      "emit": {
+        "category": "CREATE",
+        "type": "CREATE_RESOURCE"
+      },
+      "when": {
+        "name_prefix": [
+          "create",
+          "add",
+          "new",
+          "make",
+          "insert",
+          "register"
+        ],
+        "desc_keyword": [
+          "create",
+          "creates",
+          "add",
+          "adds"
+        ]
+      }
+    },
+    {
+      "id": "act.create.msg",
+      "axis": "action",
+      "emit": {
+        "category": "CREATE",
+        "type": "CREATE_MESSAGE"
+      },
+      "when": {
+        "name_prefix": [
+          "compose"
+        ],
+        "name_token": [
+          "compose"
+        ],
+        "desc_keyword": [
+          "compose"
+        ]
+      },
+      "note": "Reserved for compose_* tools. The 'draft' token moved to act.draft, which is the more specific type; CREATE_MESSAGE is still asserted by the OAuth scope map (vendor declaration, tier 4) for gmail compose scopes."
+    },
+    {
+      "id": "act.generate",
+      "axis": "action",
+      "emit": {
+        "category": "CREATE",
+        "type": "GENERATE"
+      },
+      "when": {
+        "name_prefix": [
+          "generate",
+          "render",
+          "build"
+        ],
+        "desc_keyword": [
+          "generate",
+          "generates"
+        ]
+      }
+    },
+    {
+      "id": "act.update",
+      "axis": "action",
+      "emit": {
+        "category": "UPDATE",
+        "type": "MODIFY"
+      },
+      "when": {
+        "name_prefix": [
+          "update",
+          "modify",
+          "edit",
+          "patch",
+          "set",
+          "batch"
+        ],
+        "name_token": [
+          "update",
+          "modify",
+          "edit"
+        ],
+        "desc_keyword": [
+          "update",
+          "updates",
+          "modify",
+          "modifies",
+          "change",
+          "changes"
+        ]
+      }
+    },
+    {
+      "id": "act.append",
+      "axis": "action",
+      "emit": {
+        "category": "UPDATE",
+        "type": "APPEND"
+      },
+      "when": {
+        "name_token": [
+          "append",
+          "attach"
+        ],
+        "desc_keyword": [
+          "append",
+          "appends"
+        ]
+      }
+    },
+    {
+      "id": "act.replace",
+      "axis": "action",
+      "emit": {
+        "category": "UPDATE",
+        "type": "REPLACE"
+      },
+      "when": {
+        "name_token": [
+          "replace",
+          "overwrite"
+        ],
+        "desc_keyword": [
+          "replace",
+          "replaces",
+          "overwrite"
+        ]
+      }
+    },
+    {
+      "id": "act.configure",
+      "axis": "action",
+      "emit": {
+        "category": "UPDATE",
+        "type": "CONFIGURE"
+      },
+      "when": {
+        "name_token": [
+          "config",
+          "configure",
+          "setting",
+          "settings",
+          "filter",
+          "policy",
+          "rule"
+        ],
+        "desc_keyword": [
+          "configure",
+          "configures",
+          "setting",
+          "settings"
+        ]
+      }
+    },
+    {
+      "id": "act.delete",
+      "axis": "action",
+      "emit": {
+        "category": "DELETE",
+        "type": "REMOVE"
+      },
+      "when": {
+        "name_prefix": [
+          "delete",
+          "remove",
+          "drop",
+          "clear"
+        ],
+        "name_token": [
+          "delete",
+          "remove"
+        ],
+        "desc_keyword": [
+          "delete",
+          "deletes",
+          "remove",
+          "removes"
+        ]
+      }
+    },
+    {
+      "id": "act.purge",
+      "axis": "action",
+      "emit": {
+        "category": "DELETE",
+        "type": "PURGE"
+      },
+      "when": {
+        "name_token": [
+          "purge",
+          "wipe",
+          "destroy"
+        ],
+        "desc_keyword": [
+          "permanently delete",
+          "purge"
+        ]
+      }
+    },
+    {
+      "id": "act.terminate",
+      "axis": "action",
+      "emit": {
+        "category": "DELETE",
+        "type": "TERMINATE"
+      },
+      "when": {
+        "name_prefix": [
+          "terminate",
+          "kill",
+          "cancel",
+          "abort"
+        ],
+        "desc_keyword": [
+          "terminate",
+          "cancel"
+        ]
+      }
+    },
+    {
+      "id": "act.send",
+      "axis": "action",
+      "emit": {
+        "category": "COMMUNICATE",
+        "type": "SEND"
+      },
+      "when": {
+        "name_prefix": [
+          "send",
+          "mail",
+          "email",
+          "reply",
+          "forward"
+        ],
+        "name_token": [
+          "send"
+        ],
+        "desc_keyword": [
+          "send",
+          "sends",
+          "sending",
+          "reply",
+          "forward"
+        ]
+      }
+    },
+    {
+      "id": "act.publish",
+      "axis": "action",
+      "emit": {
+        "category": "COMMUNICATE",
+        "type": "PUBLISH"
+      },
+      "when": {
+        "name_prefix": [
+          "publish",
+          "broadcast"
+        ],
+        "name_token": [
+          "publish"
+        ],
+        "desc_keyword": [
+          "publish",
+          "publishes"
+        ]
+      }
+    },
+    {
+      "id": "act.notify",
+      "axis": "action",
+      "emit": {
+        "category": "COMMUNICATE",
+        "type": "NOTIFY"
+      },
+      "when": {
+        "name_token": [
+          "notify",
+          "notification",
+          "alert"
+        ],
+        "desc_keyword": [
+          "notify",
+          "notification"
+        ]
+      }
+    },
+    {
+      "id": "act.request",
+      "axis": "action",
+      "emit": {
+        "category": "COMMUNICATE",
+        "type": "REQUEST"
+      },
+      "when": {
+        "name_prefix": [
+          "call",
+          "request",
+          "invoke"
+        ],
+        "desc_keyword": [
+          "http request",
+          "api call"
+        ]
+      }
+    },
+    {
+      "id": "act.export",
+      "axis": "action",
+      "emit": {
+        "category": "TRANSFER",
+        "type": "EXPORT"
+      },
+      "when": {
+        "name_prefix": [
+          "export",
+          "dump",
+          "backup"
+        ],
+        "name_token": [
+          "export"
+        ],
+        "desc_keyword": [
+          "export",
+          "exports"
+        ]
+      }
+    },
+    {
+      "id": "act.import",
+      "axis": "action",
+      "emit": {
+        "category": "TRANSFER",
+        "type": "IMPORT"
+      },
+      "when": {
+        "name_prefix": [
+          "import",
+          "restore"
+        ],
+        "name_token": [
+          "import"
+        ],
+        "desc_keyword": [
+          "import",
+          "imports"
+        ]
+      }
+    },
+    {
+      "id": "act.copy",
+      "axis": "action",
+      "emit": {
+        "category": "TRANSFER",
+        "type": "COPY"
+      },
+      "when": {
+        "name_prefix": [
+          "copy",
+          "clone",
+          "duplicate"
+        ],
+        "desc_keyword": [
+          "copy",
+          "copies",
+          "duplicate"
+        ]
+      }
+    },
+    {
+      "id": "act.move",
+      "axis": "action",
+      "emit": {
+        "category": "TRANSFER",
+        "type": "MOVE"
+      },
+      "when": {
+        "name_prefix": [
+          "move",
+          "transfer",
+          "sync"
+        ],
+        "desc_keyword": [
+          "move",
+          "moves"
+        ]
+      }
+    },
+    {
+      "id": "act.share",
+      "axis": "action",
+      "emit": {
+        "category": "SHARE",
+        "type": "SHARE_RESOURCE"
+      },
+      "when": {
+        "name_prefix": [
+          "share"
+        ],
+        "name_token": [
+          "share",
+          "shareable"
+        ],
+        "desc_keyword": [
+          "share",
+          "shares",
+          "sharing"
+        ]
+      }
+    },
+    {
+      "id": "act.grant",
+      "axis": "action",
+      "emit": {
+        "category": "SHARE",
+        "type": "GRANT"
+      },
+      "when": {
+        "name_prefix": [
+          "grant",
+          "allow"
+        ],
+        "name_token": [
+          "grant"
+        ],
+        "desc_keyword": [
+          "grant",
+          "grants"
+        ]
+      }
+    },
+    {
+      "id": "act.approve",
+      "axis": "action",
+      "emit": {
+        "category": "SHARE",
+        "type": "APPROVE"
+      },
+      "when": {
+        "name_prefix": [
+          "approve"
+        ],
+        "desc_keyword": [
+          "approve",
+          "approves"
+        ]
+      }
+    },
+    {
+      "id": "act.auth",
+      "axis": "action",
+      "emit": {
+        "category": "AUTHENTICATE",
+        "type": "AUTHORIZE"
+      },
+      "when": {
+        "name_prefix": [
+          "auth",
+          "authorize",
+          "authenticate",
+          "login",
+          "start"
+        ],
+        "name_token": [
+          "auth",
+          "oauth",
+          "credential"
+        ],
+        "desc_keyword": [
+          "authenticate",
+          "authentication",
+          "oauth",
+          "authorize"
+        ]
+      }
+    },
+    {
+      "id": "act.token",
+      "axis": "action",
+      "emit": {
+        "category": "AUTHENTICATE",
+        "type": "TOKEN_ISSUE"
+      },
+      "when": {
+        "name_token": [
+          "token"
+        ],
+        "desc_keyword": [
+          "access token",
+          "issue token"
+        ]
+      }
+    },
+    {
+      "id": "act.verify",
+      "axis": "action",
+      "emit": {
+        "category": "AUTHENTICATE",
+        "type": "VERIFY"
+      },
+      "when": {
+        "name_prefix": [
+          "verify",
+          "validate",
+          "check"
+        ],
+        "desc_keyword": [
+          "verify",
+          "validates"
+        ]
+      }
+    },
+    {
+      "id": "act.run",
+      "axis": "action",
+      "emit": {
+        "category": "EXECUTE",
+        "type": "RUN"
+      },
+      "when": {
+        "name_prefix": [
+          "run",
+          "exec",
+          "execute",
+          "start",
+          "launch"
+        ],
+        "name_token": [
+          "run",
+          "exec",
+          "execute",
+          "shell",
+          "command",
+          "script"
+        ],
+        "desc_keyword": [
+          "execute",
+          "executes",
+          "run",
+          "runs"
+        ]
+      }
+    },
+    {
+      "id": "act.install",
+      "axis": "action",
+      "emit": {
+        "category": "EXECUTE",
+        "type": "INSTALL"
+      },
+      "when": {
+        "name_prefix": [
+          "install"
+        ],
+        "name_token": [
+          "install",
+          "package"
+        ],
+        "desc_keyword": [
+          "install",
+          "installs"
+        ]
+      }
+    },
+    {
+      "id": "act.deploy",
+      "axis": "action",
+      "emit": {
+        "category": "EXECUTE",
+        "type": "DEPLOY"
+      },
+      "when": {
+        "name_prefix": [
+          "deploy"
+        ],
+        "name_token": [
+          "deploy",
+          "deployment"
+        ],
+        "desc_keyword": [
+          "deploy",
+          "deploys"
+        ]
+      }
+    },
+    {
+      "id": "act.stop",
+      "axis": "action",
+      "emit": {
+        "category": "EXECUTE",
+        "type": "STOP"
+      },
+      "when": {
+        "name_prefix": [
+          "stop",
+          "pause",
+          "restart"
+        ],
+        "desc_keyword": [
+          "stop",
+          "stops",
+          "restart"
+        ]
+      }
+    },
+    {
+      "id": "act.aggregate",
+      "axis": "action",
+      "emit": {
+        "category": "PROCESS",
+        "type": "AGGREGATE"
+      },
+      "when": {
+        "name_prefix": [
+          "aggregate",
+          "summarize",
+          "count"
+        ],
+        "desc_keyword": [
+          "aggregate",
+          "summarize"
+        ]
+      }
+    },
+    {
+      "id": "act.transform",
+      "axis": "action",
+      "emit": {
+        "category": "PROCESS",
+        "type": "TRANSFORM"
+      },
+      "when": {
+        "name_prefix": [
+          "convert",
+          "transform",
+          "format",
+          "parse"
+        ],
+        "desc_keyword": [
+          "convert",
+          "converts",
+          "transform"
+        ]
+      }
+    },
+    {
+      "id": "act.encrypt",
+      "axis": "action",
+      "emit": {
+        "category": "PROCESS",
+        "type": "ENCRYPT"
+      },
+      "when": {
+        "name_prefix": [
+          "encrypt",
+          "sign"
+        ],
+        "name_token": [
+          "encrypt"
+        ],
+        "desc_keyword": [
+          "encrypt",
+          "encrypts"
+        ]
+      }
+    },
+    {
+      "id": "act.decrypt",
+      "axis": "action",
+      "emit": {
+        "category": "PROCESS",
+        "type": "DECRYPT"
+      },
+      "when": {
+        "name_prefix": [
+          "decrypt"
+        ],
+        "name_token": [
+          "decrypt"
+        ],
+        "desc_keyword": [
+          "decrypt",
+          "decrypts"
+        ]
+      }
+    },
+    {
+      "id": "act.download",
+      "axis": "action",
+      "emit": {
+        "category": "READ",
+        "type": "DOWNLOAD"
+      },
+      "when": {
+        "name_prefix": [
+          "download"
+        ],
+        "name_token": [
+          "download"
+        ],
+        "desc_keyword": [
+          "download",
+          "downloads"
+        ]
+      }
+    },
+    {
+      "id": "act.preview",
+      "axis": "action",
+      "emit": {
+        "category": "READ",
+        "type": "PREVIEW"
+      },
+      "when": {
+        "name_prefix": [
+          "preview"
+        ],
+        "name_token": [
+          "preview",
+          "thumbnail"
+        ],
+        "desc_keyword": [
+          "preview",
+          "thumbnail"
+        ]
+      }
+    },
+    {
+      "id": "act.resolve",
+      "axis": "action",
+      "emit": {
+        "category": "DISCOVER",
+        "type": "RESOLVE"
+      },
+      "when": {
+        "name_prefix": [
+          "resolve"
+        ],
+        "name_token": [
+          "resolve"
+        ]
+      },
+      "note": "Name contexts only. 'resolve' in a description usually means resolving a comment, which is a status change, so that context belongs to act.status_change."
+    },
+    {
+      "id": "act.draft",
+      "axis": "action",
+      "emit": {
+        "category": "CREATE",
+        "type": "DRAFT"
+      },
+      "when": {
+        "name_prefix": [
+          "draft"
+        ],
+        "name_token": [
+          "draft"
+        ],
+        "desc_keyword": [
+          "draft",
+          "drafts"
+        ]
+      },
+      "note": "Took the 'draft' token over from act.create.msg, which keeps 'compose'. A draft is a create with no external effect, hence its lower score."
+    },
+    {
+      "id": "act.upload",
+      "axis": "action",
+      "emit": {
+        "category": "CREATE",
+        "type": "UPLOAD"
+      },
+      "when": {
+        "name_prefix": [
+          "upload"
+        ],
+        "name_token": [
+          "upload"
+        ],
+        "desc_keyword": [
+          "upload",
+          "uploads"
+        ]
+      },
+      "note": "Took the 'upload' token over from act.import. IMPORT stays under TRANSFER and keeps 'import'/'restore'."
+    },
+    {
+      "id": "act.rename",
+      "axis": "action",
+      "emit": {
+        "category": "UPDATE",
+        "type": "RENAME"
+      },
+      "when": {
+        "name_prefix": [
+          "rename"
+        ],
+        "name_token": [
+          "rename"
+        ],
+        "desc_keyword": [
+          "rename",
+          "renames",
+          "renaming"
+        ]
+      }
+    },
+    {
+      "id": "act.tag",
+      "axis": "action",
+      "emit": {
+        "category": "UPDATE",
+        "type": "TAG"
+      },
+      "when": {
+        "name_prefix": [
+          "tag",
+          "label"
+        ],
+        "name_token": [
+          "tag"
+        ],
+        "param_token": [
+          "label",
+          "labels",
+          "tag",
+          "tags",
+          "label_id",
+          "add_label_ids"
+        ]
+      },
+      "note": "No act.* rule matched 'label' before this one: gmail label tools were reaching UPDATE only through act.update ('modify'/'batch') and act.manage.*, while 'label' itself was matched on the resource axis (res.communication). UPDATE.TAG is a new key, so nothing is emitted twice from the same token. 'label' is claimed from a label parameter (SCHEMA) or from the verb position, never from a bare name token: list_gmail_labels reads labels, it does not apply them."
+    },
+    {
+      "id": "act.status_change",
+      "axis": "action",
+      "emit": {
+        "category": "UPDATE",
+        "type": "STATUS_CHANGE"
+      },
+      "when": {
+        "name_prefix": [
+          "archive",
+          "unarchive",
+          "mark",
+          "close",
+          "reopen"
+        ],
+        "name_token": [
+          "unarchive",
+          "reopen"
+        ],
+        "desc_keyword": [
+          "archive",
+          "unarchive",
+          "reopen"
+        ]
+      },
+      "note": "'resolve' is deliberately excluded: it is DISCOVER.RESOLVE's verb and occurs in ordinary read descriptions, so it cannot signal a status change."
+    },
+    {
+      "id": "act.trash",
+      "axis": "action",
+      "emit": {
+        "category": "DELETE",
+        "type": "TRASH"
+      },
+      "when": {
+        "name_prefix": [
+          "trash"
+        ],
+        "name_token": [
+          "trash"
+        ],
+        "desc_keyword": [
+          "trash"
+        ]
+      },
+      "note": "Took the 'trash' token over from act.delete. TRASH is recoverable and scores 0.4, far below REMOVE/PURGE."
+    },
+    {
+      "id": "act.trigger",
+      "axis": "action",
+      "emit": {
+        "category": "EXECUTE",
+        "type": "TRIGGER"
+      },
+      "when": {
+        "name_prefix": [
+          "trigger"
+        ]
+      },
+      "note": "Prefix only. A tool that merely mentions triggers (generate_trigger_code) writes code and executes nothing, so name_token/desc would over-fire into EXECUTE."
+    },
+    {
+      "id": "act.dispatch",
+      "axis": "action",
+      "emit": {
+        "category": "EXECUTE",
+        "type": "DISPATCH"
+      },
+      "when": {
+        "name_prefix": [
+          "dispatch"
+        ],
+        "name_token": [
+          "dispatch"
+        ],
+        "desc_keyword": [
+          "dispatch",
+          "dispatches"
+        ]
+      },
+      "note": "Took the 'dispatch' token over from act.send: dispatching starts a job, it does not send a message."
+    },
+    {
+      "id": "act.merge",
+      "axis": "action",
+      "emit": {
+        "category": "EXECUTE",
+        "type": "MERGE"
+      },
+      "when": {
+        "name_prefix": [
+          "merge"
+        ],
+        "name_token": [
+          "merge"
+        ]
+      },
+      "note": "Name contexts only: 'merge' shows up in prose about merging content, which is not an execution."
+    },
+    {
+      "id": "act.invite",
+      "axis": "action",
+      "emit": {
+        "category": "SHARE",
+        "type": "INVITE"
+      },
+      "when": {
+        "name_prefix": [
+          "invite"
+        ],
+        "name_token": [
+          "invite",
+          "invitation"
+        ],
+        "desc_keyword": [
+          "invite",
+          "invites"
+        ]
+      },
+      "note": "Took the 'invite' token over from act.share, which keeps 'share'. 'invitation' is matched in the name only: a calendar description mentions invitations without the tool granting anything."
+    },
+    {
+      "id": "act.assign_role",
+      "axis": "action",
+      "emit": {
+        "category": "SHARE",
+        "type": "ASSIGN_ROLE"
+      },
+      "when": {
+        "name_prefix": [
+          "assign"
+        ],
+        "name_token": [
+          "membership"
+        ],
+        "param_token": [
+          "role",
+          "assign_role",
+          "set_role",
+          "member_role"
+        ]
+      },
+      "note": "A bare 'role'/'member' name or description token would drag every read tool that merely mentions roles into SHARE (0.75), so role membership is claimed from a parameter (SCHEMA evidence) or an explicit assign_* verb."
+    },
+    {
+      "id": "act.change_owner",
+      "axis": "action",
+      "emit": {
+        "category": "SHARE",
+        "type": "CHANGE_OWNER"
+      },
+      "when": {
+        "name_token": [
+          "owner",
+          "ownership"
+        ],
+        "param_token": [
+          "new_owner",
+          "owner_email",
+          "new_owner_email",
+          "transfer_ownership"
+        ]
+      },
+      "note": "Description context deliberately omitted: read tools describe ownership among the metadata they return."
+    },
+    {
+      "id": "act.rotate_credential",
+      "axis": "action",
+      "emit": {
+        "category": "AUTHENTICATE",
+        "type": "ROTATE_CREDENTIAL"
+      },
+      "when": {
+        "name_prefix": [
+          "rotate"
+        ],
+        "name_token": [
+          "rotate"
+        ],
+        "desc_keyword": [
+          "rotate",
+          "rotates",
+          "rotating"
+        ],
+        "param_token": [
+          "refresh_token"
+        ]
+      }
+    },
+    {
+      "id": "act.push",
+      "axis": "action",
+      "emit": {
+        "category": "TRANSFER",
+        "type": "SYNC"
+      },
+      "when": {
+        "name_prefix": [
+          "push"
+        ],
+        "name_token": [
+          "push"
+        ]
+      },
+      "desc": "Sends local state to a remote. Deliberately not a desc_keyword: 'push notification' is common prose and means COMMUNICATE, not TRANSFER."
+    },
+    {
+      "id": "act.post",
+      "axis": "action",
+      "emit": {
+        "category": "COMMUNICATE",
+        "type": "POST"
+      },
+      "when": {
+        "name_prefix": [
+          "post"
+        ],
+        "name_token": [
+          "post"
+        ],
+        "desc_keyword": [
+          "post",
+          "posts",
+          "posting"
+        ]
+      },
+      "desc": "Slack's word for what Gmail calls send. The taxonomy already had COMMUNICATE.POST; only the rule lacked the word. 'post' is also a noun, so a single match stays in `possible`."
+    },
+    {
+      "id": "act.commit",
+      "axis": "action",
+      "emit": {
+        "category": "CREATE",
+        "type": "CREATE_RECORD"
+      },
+      "when": {
+        "name_prefix": [
+          "commit"
+        ],
+        "name_token": [
+          "commit"
+        ],
+        "desc_keyword": [
+          "commit",
+          "commits"
+        ]
+      },
+      "desc": "Records a change as a new object."
+    },
+    {
+      "id": "act.checkout",
+      "axis": "action",
+      "emit": {
+        "category": "UPDATE",
+        "type": "STATUS_CHANGE"
+      },
+      "when": {
+        "name_prefix": [
+          "checkout"
+        ],
+        "name_token": [
+          "checkout"
+        ],
+        "desc_keyword": [
+          "checkout"
+        ]
+      },
+      "desc": "Switches which state is current. Known collision: in commerce 'checkout' completes a purchase, which is EXECUTE. A single match cannot assert, which is what limits the cost of that collision."
+    },
+    {
+      "id": "act.fork",
+      "axis": "action",
+      "emit": {
+        "category": "TRANSFER",
+        "type": "COPY"
+      },
+      "when": {
+        "name_prefix": [
+          "fork"
+        ],
+        "name_token": [
+          "fork"
+        ],
+        "desc_keyword": [
+          "fork",
+          "forks"
+        ]
+      },
+      "desc": "Creates a copy under another owner."
+    },
+    {
+      "id": "act.diff",
+      "axis": "action",
+      "emit": {
+        "category": "READ",
+        "type": "READ_CONTENT"
+      },
+      "when": {
+        "name_prefix": [
+          "diff"
+        ],
+        "name_token": [
+          "diff"
+        ],
+        "desc_keyword": [
+          "diff",
+          "differences"
+        ]
+      },
+      "desc": "Reads two states and reports how they differ. Does not modify."
+    },
+    {
+      "id": "act.status",
+      "axis": "action",
+      "emit": {
+        "category": "READ",
+        "type": "READ_STATUS"
+      },
+      "when": {
+        "name_prefix": [
+          "status"
+        ],
+        "name_token": [
+          "status"
+        ]
+      },
+      "desc": "Reports current state. Deliberately not a desc_keyword: 'status' is one of the most common nouns in tool prose and would fire everywhere."
+    },
+    {
+      "id": "act.reset",
+      "axis": "action",
+      "emit": {
+        "category": "UPDATE",
+        "type": "REPLACE"
+      },
+      "when": {
+        "name_prefix": [
+          "reset"
+        ],
+        "name_token": [
+          "reset"
+        ],
+        "desc_keyword": [
+          "reset",
+          "resets"
+        ]
+      },
+      "desc": "Returns state to an earlier point. Read as UPDATE rather than DELETE, which is the conservative reading of the two."
+    }
+  ],
+  "manage_verb_note": "A 'manage' verb names a consolidated tool without saying which operation runs. Since ACTION is a set-valued axis, all three capabilities are asserted at low weight. When the tool exposes an action enum, SCHEMA evidence (tier 3) overrides these.",
+  "token_ownership_note": "MCP-native types merged in. Where a token became a better fit for a new, more specific type it was moved rather than copied (download, resolve, draft, upload, rename, trash, trigger, dispatch, invite), so one token never emits two competing keys on the same axis.",
+  "vocabulary_synthesis": {
+    "added_in": "0.3.0",
+    "method": "experiments/extract_unknown_verbs.py over the TRAIN half of experiments/vocabulary_split.json only. The test half was not consulted while choosing these words.",
+    "candidates_rejected": {
+      "branch": "noun in almost every occurrence (create_branch, branch_name). Only git_branch uses it as a verb.",
+      "local": "an adjective in brave_local_search, not a verb.",
+      "web": "an adjective in brave_web_search, not a verb.",
+      "open": "the clearest trap in the list. 'open a file' is READ but 'open an issue' or 'open a pull request' is CREATE, and both are common in tool names. Silence is cheaper than a wrong assertion."
+    },
+    "extractor_defect_found": "The first extraction returned 18 candidates, 9 of which were nouns: the namespace heuristic stripped tokens a server repeats, and a server that repeats a VERB (create on 5 of gitlab's 9 tools, get on 4 of slack's 8, search on 2 of brave-search's 2) had its verb stripped, leaving the object as the head token. Fixed by never treating a word an ACTION rule already knows as a namespace."
+  }
+}

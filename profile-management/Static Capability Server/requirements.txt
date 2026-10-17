@@ -1,0 +1,4 @@
+# PostgreSQL runtime and explicit project-root .env loading.
+# Static classifier code/config remain bundled; no external ARSF Core is required.
+psycopg[binary]>=3.2,<4
+python-dotenv>=1.0,<2

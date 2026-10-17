@@ -1,0 +1,414 @@
+{
+  "request_id": "standalone-create_calendar",
+  "status": "PROFILE_FOUND",
+  "profile": {
+    "profile_schema_version": "1.0",
+    "profile_id": "cap-52e762a9a5cf9de42a98f3156eaeb598ca31ba22ae083bab4a440fe40d230906",
+    "profile_version": "sha256:9e43d68080389af9eff5fe7368c5a29d472ceadd819a5a621e4ae1ea25663fc7",
+    "tool": {
+      "mcp_server_id": "google_workspace",
+      "tool_name": "create_calendar",
+      "tool_schema_hash": "sha256:597009b0a8baa713b512e8dbbce0e7f4591f08f1fbe5187f9e86980a786522ac"
+    },
+    "capability": {
+      "action": {
+        "value": [],
+        "possible": [
+          {
+            "category": "CREATE",
+            "types": [
+              "CREATE_RESOURCE"
+            ]
+          }
+        ],
+        "resolution": "UNKNOWN",
+        "fill_state": "BELOW_THRESHOLD",
+        "ignorance": 0.7,
+        "belief": {
+          "CREATE": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "CREATE.CREATE_RESOURCE": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          }
+        },
+        "state": "BELOW_THRESHOLD",
+        "source": "metadata.classifier"
+      },
+      "resource": {
+        "value": [],
+        "possible": [
+          {
+            "category": "COMMUNICATION",
+            "types": [
+              "Calendar"
+            ]
+          }
+        ],
+        "resolution": "DEFERRED",
+        "fill_state": "DEFERRED",
+        "ignorance": 0.7,
+        "belief": {
+          "COMMUNICATION": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "COMMUNICATION.Calendar": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          }
+        },
+        "note": "A resource category read from a parameter NAME is a guess about what the tool acts on. Measured precision on the corpus was 0.56 -- nearly half the assertions over-claimed. The identity of the thing acted on is carried by the argument VALUE, which does not exist until a call happens, so this stage records candidates and asserts nothing.",
+        "state": "DEFERRED",
+        "source": "metadata.classifier"
+      },
+      "data": {
+        "value": [],
+        "resolution": "DEFERRED",
+        "fill_state": "DEFERRED",
+        "ignorance": 1.0,
+        "belief": {},
+        "note": "Same reason, and one more from measurement: DATA is mostly conferred by the OAuth scope, so every tool holding a scope inherits the same categories. 69 of 123 tools assert nothing at all, and the 54 that do fall into 5 distinct sensitivity ranges, 13 of the 15 Gmail tools sharing one. It separates services, never tools inside a service.",
+        "state": "DEFERRED",
+        "source": "metadata.classifier"
+      },
+      "scope": {
+        "value": {
+          "cardinality": "SINGLE",
+          "boundary": null
+        },
+        "resolution": "SINGLE",
+        "fill_state": "ASSERTED",
+        "ignorance": 0.4,
+        "belief": {
+          "SINGLE": {
+            "bel": 0.6,
+            "pl": 1.0,
+            "ignorance": 0.4,
+            "sources": [
+              "SCHEMA"
+            ]
+          }
+        },
+        "state": "ASSERTED",
+        "source": "metadata.classifier"
+      },
+      "side_effect": {
+        "value": [
+          {
+            "state_change": "CREATE_STATE",
+            "access_change": "NONE",
+            "config_change": "NONE",
+            "execution_effect": "NONE",
+            "automation_effect": "ONE_TIME",
+            "reversibility": "REVERSIBLE"
+          }
+        ],
+        "resolution": "SINGLE",
+        "fill_state": "ASSERTED",
+        "ignorance": 0.55,
+        "belief": {
+          "CREATE_STATE|NONE|NONE|NONE|ONE_TIME|REVERSIBLE": {
+            "bel": 0.45,
+            "pl": 1.0,
+            "ignorance": 0.55,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          }
+        },
+        "state": "ASSERTED",
+        "source": "metadata.classifier"
+      },
+      "egress": {
+        "value": null,
+        "resolution": "UNKNOWN",
+        "fill_state": "NO_EVIDENCE",
+        "ignorance": 1.0,
+        "belief": {},
+        "state": "NO_EVIDENCE",
+        "source": "metadata.classifier"
+      },
+      "privilege": {
+        "value": null,
+        "resolution": "UNKNOWN",
+        "fill_state": "NO_EVIDENCE",
+        "ignorance": 1.0,
+        "belief": {},
+        "state": "NO_EVIDENCE",
+        "source": "metadata.classifier"
+      },
+      "impact": {
+        "value": {
+          "type": [],
+          "level": null
+        },
+        "resolution": "DEFERRED",
+        "fill_state": "DEFERRED",
+        "ignorance": 1.0,
+        "belief": {},
+        "note": "IMPACT has no evidence of its own. It was computed from the other axes and came out filled on 123 of 123 tools, 81 of them the single fallback value OPERATIONAL. An axis that is never empty is not measuring anything. It moves to the final-weight stage, where it is a consequence of what a flow actually reached rather than a property a tool holds before it runs.",
+        "state": "DEFERRED",
+        "source": "metadata.classifier"
+      }
+    },
+    "classifier": {
+      "name": "arsf-static-classifier",
+      "version": "sha256:0af6647e4a17eabd47a954db69d556a5865bdf8460fb6c35d9b43037c627287b"
+    },
+    "metadata_hash": "sha256:2e99b619eedd357835c2643d1c00d1fc67e48f0d67579a55fb8e28ac123b6940",
+    "issued_at": "2026-10-16T15:51:04.236791Z",
+    "expires_at": null,
+    "core_result": {
+      "tool": "create_calendar",
+      "server": "google_workspace",
+      "static_profile": {
+        "action": [],
+        "resource": [],
+        "data": [],
+        "scope": {
+          "cardinality": "SINGLE",
+          "boundary": null
+        },
+        "side_effect": [
+          {
+            "state_change": "CREATE_STATE",
+            "access_change": "NONE",
+            "config_change": "NONE",
+            "execution_effect": "NONE",
+            "automation_effect": "ONE_TIME",
+            "reversibility": "REVERSIBLE"
+          }
+        ],
+        "egress": null,
+        "privilege": null,
+        "impact": {
+          "type": [],
+          "level": null
+        }
+      },
+      "possible": {
+        "action": [
+          {
+            "category": "CREATE",
+            "types": [
+              "CREATE_RESOURCE"
+            ]
+          }
+        ],
+        "resource": [
+          {
+            "category": "COMMUNICATION",
+            "types": [
+              "Calendar"
+            ]
+          }
+        ]
+      },
+      "fill_state": {
+        "action": "BELOW_THRESHOLD",
+        "resource": "DEFERRED",
+        "data": "DEFERRED",
+        "scope": "ASSERTED",
+        "side_effect": "ASSERTED",
+        "egress": "NO_EVIDENCE",
+        "privilege": "NO_EVIDENCE",
+        "impact": "DEFERRED"
+      },
+      "detail": {
+        "action": {
+          "value": [],
+          "possible": [
+            {
+              "category": "CREATE",
+              "types": [
+                "CREATE_RESOURCE"
+              ]
+            }
+          ],
+          "resolution": "UNKNOWN",
+          "fill_state": "BELOW_THRESHOLD",
+          "ignorance": 0.7,
+          "belief": {
+            "CREATE": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "CREATE.CREATE_RESOURCE": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            }
+          }
+        },
+        "resource": {
+          "value": [],
+          "possible": [
+            {
+              "category": "COMMUNICATION",
+              "types": [
+                "Calendar"
+              ]
+            }
+          ],
+          "resolution": "DEFERRED",
+          "fill_state": "DEFERRED",
+          "ignorance": 0.7,
+          "belief": {
+            "COMMUNICATION": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "COMMUNICATION.Calendar": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            }
+          },
+          "note": "A resource category read from a parameter NAME is a guess about what the tool acts on. Measured precision on the corpus was 0.56 -- nearly half the assertions over-claimed. The identity of the thing acted on is carried by the argument VALUE, which does not exist until a call happens, so this stage records candidates and asserts nothing."
+        },
+        "data": {
+          "value": [],
+          "resolution": "DEFERRED",
+          "fill_state": "DEFERRED",
+          "ignorance": 1.0,
+          "belief": {},
+          "note": "Same reason, and one more from measurement: DATA is mostly conferred by the OAuth scope, so every tool holding a scope inherits the same categories. 69 of 123 tools assert nothing at all, and the 54 that do fall into 5 distinct sensitivity ranges, 13 of the 15 Gmail tools sharing one. It separates services, never tools inside a service."
+        },
+        "scope": {
+          "value": {
+            "cardinality": "SINGLE",
+            "boundary": null
+          },
+          "resolution": "SINGLE",
+          "fill_state": "ASSERTED",
+          "ignorance": 0.4,
+          "belief": {
+            "SINGLE": {
+              "bel": 0.6,
+              "pl": 1.0,
+              "ignorance": 0.4,
+              "sources": [
+                "SCHEMA"
+              ]
+            }
+          }
+        },
+        "side_effect": {
+          "value": [
+            {
+              "state_change": "CREATE_STATE",
+              "access_change": "NONE",
+              "config_change": "NONE",
+              "execution_effect": "NONE",
+              "automation_effect": "ONE_TIME",
+              "reversibility": "REVERSIBLE"
+            }
+          ],
+          "resolution": "SINGLE",
+          "fill_state": "ASSERTED",
+          "ignorance": 0.55,
+          "belief": {
+            "CREATE_STATE|NONE|NONE|NONE|ONE_TIME|REVERSIBLE": {
+              "bel": 0.45,
+              "pl": 1.0,
+              "ignorance": 0.55,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            }
+          }
+        },
+        "egress": {
+          "value": null,
+          "resolution": "UNKNOWN",
+          "fill_state": "NO_EVIDENCE",
+          "ignorance": 1.0,
+          "belief": {}
+        },
+        "privilege": {
+          "value": null,
+          "resolution": "UNKNOWN",
+          "fill_state": "NO_EVIDENCE",
+          "ignorance": 1.0,
+          "belief": {}
+        },
+        "impact": {
+          "value": {
+            "type": [],
+            "level": null
+          },
+          "resolution": "DEFERRED",
+          "fill_state": "DEFERRED",
+          "ignorance": 1.0,
+          "belief": {},
+          "note": "IMPACT has no evidence of its own. It was computed from the other axes and came out filled on 123 of 123 tools, 81 of them the single fallback value OPERATIONAL. An axis that is never empty is not measuring anything. It moves to the final-weight stage, where it is a consequence of what a flow actually reached rather than a property a tool holds before it runs."
+        }
+      },
+      "relationships": {
+        "consumes": [],
+        "produces": [],
+        "acquires": []
+      },
+      "runtime_profile": {
+        "actual_action": null,
+        "actual_resource": null,
+        "actual_resource_identity": null,
+        "actual_data": null,
+        "actual_sensitivity": null,
+        "actual_scope": null,
+        "actual_side_effect": null,
+        "actual_egress": null,
+        "current_authorization": null,
+        "runtime_impact": null,
+        "intent": null,
+        "trajectory": null,
+        "workflow_deviation": null,
+        "data_provenance": null,
+        "tool_relationship": null,
+        "anomaly": null
+      },
+      "unmapped_scopes": [
+        "https://www.googleapis.com/auth/calendar"
+      ]
+    }
+  },
+  "integrity": {
+    "digest_algorithm": "SHA-256",
+    "profile_digest": "sha256:db4e1be22388ae4ae3563fc989a4bd8d251768b2a6c4f391a6a34f72b94a3498",
+    "signature_status": "NOT_CONFIGURED"
+  },
+  "source": "generated"
+}

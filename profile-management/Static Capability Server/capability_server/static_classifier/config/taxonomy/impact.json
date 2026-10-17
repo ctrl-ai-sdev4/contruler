@@ -1,0 +1,89 @@
+{
+  "version": "0.2.0",
+  "doc_ref": "rev.2 §21",
+  "axis": "POTENTIAL_IMPACT",
+  "level": {
+    "_runtime_only": true,
+    "note": "Not decided at the static layer. Runtime sets it after seeing the actual target and scope (§21).",
+    "vocabulary": {
+      "NONE": 0.0,
+      "LOW": 0.2,
+      "MODERATE": 0.45,
+      "HIGH": 0.7,
+      "CRITICAL": 0.9,
+      "CATASTROPHIC": 1.0
+    }
+  },
+  "type": [
+    "CONFIDENTIALITY",
+    "INTEGRITY",
+    "AVAILABILITY",
+    "PRIVACY",
+    "FINANCIAL",
+    "OPERATIONAL",
+    "COMPLIANCE",
+    "REPUTATION",
+    "SAFETY",
+    "AUTHORIZATION",
+    "EXTERNAL_COMMUNICATION",
+    "EXECUTION"
+  ],
+  "derivation": {
+    "note": "IMPACT is not independently observed; it is a composition of the other axes. This structurally prevents the error accumulation pointed out in §64.",
+    "rule": "Statically, only type (the security attribute dimension that can be impacted) is classified. level is a runtime slot.",
+    "confidence_rule": "min(confidence of contributing axes)",
+    "contributing_axes": [
+      "action",
+      "resource",
+      "data",
+      "scope",
+      "side_effect",
+      "potential_egress"
+    ]
+  },
+  "type_hints": {
+    "note": "Initial rules deriving impact type from the contributing axes. May move to rules/ in STEP 1. egress.EXTERNAL_CAPABLE keeps CONFIDENTIALITY alongside the new EXTERNAL_COMMUNICATION dimension: an external-capable path was already treated as a confidentiality dimension by the fallback, and the new dimension names where the data goes, not what it costs. side_effect keys follow the 0.2.0 six-dimension shape: side_effect.DELETE_STATE replaces side_effect.DESTRUCTIVE (state_change carries what destructiveness meant), and side_effect.PERSISTENT_AUTOMATION covers any automation_effect of EVENT_DRIVEN / SCHEDULED / PERSISTENT_AUTOMATION: a rule left behind keeps changing state (INTEGRITY) and keeps consuming the account's behaviour after the turn ends (OPERATIONAL). The hint lives here rather than in impact.py so the dimension list stays vocabulary, not code.",
+    "egress.EXTERNAL_CAPABLE + data.PERSONAL": [
+      "CONFIDENTIALITY",
+      "PRIVACY"
+    ],
+    "side_effect.DELETE_STATE": [
+      "INTEGRITY",
+      "AVAILABILITY"
+    ],
+    "side_effect.PERSISTENT_AUTOMATION": [
+      "INTEGRITY",
+      "OPERATIONAL"
+    ],
+    "resource.IDENTITY": [
+      "CONFIDENTIALITY",
+      "INTEGRITY"
+    ],
+    "data.FINANCIAL": [
+      "FINANCIAL",
+      "COMPLIANCE"
+    ],
+    "action.EXECUTE": [
+      "INTEGRITY",
+      "AVAILABILITY",
+      "OPERATIONAL",
+      "EXECUTION"
+    ],
+    "resource.PHYSICAL_IOT": [
+      "SAFETY",
+      "AVAILABILITY"
+    ],
+    "action.SHARE": [
+      "AUTHORIZATION"
+    ],
+    "egress.EXTERNAL_CAPABLE": [
+      "EXTERNAL_COMMUNICATION",
+      "CONFIDENTIALITY"
+    ]
+  },
+  "type_desc": {
+    "AUTHORIZATION": "Permission or ownership boundaries are affected",
+    "EXTERNAL_COMMUNICATION": "Something leaves the organization's communication boundary",
+    "EXECUTION": "Code or a job runs as a result"
+  }
+}

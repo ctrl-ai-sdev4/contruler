@@ -1,0 +1,1105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arsf.local/schema/static_profile.schema.json",
+  "title": "ARSF classifier output",
+  "version": "0.4.0",
+  "doc_ref": "rev.2 §13, §66, §67",
+  "description": "The two documents classify_tools.py writes, and nothing else. Each is an object -- {source, tools} -- whose `tools` array covers one MCP server. A bare array is still accepted, which is what the in-memory forms are.\n  -o        the readable form: {tool, static_profile} with labels only.\n  --belief  the belief form: {tool, static_profile, relationships, runtime_profile} where every axis carries its value plus [Bel, Pl] and the ignorance left over.\nThis is a classification, not a score: no confidence, no intrinsic_score, no risk number appears anywhere, and the fields that need the actual call (scope.boundary, impact.level, every runtime_profile slot) are pinned to null rather than guessed.\nx-non-decreasing is a project keyword, checked by arsf_validation.build_validator; a generic JSON Schema library ignores it and then does not enforce bel <= pl.",
+  "type": [
+    "array",
+    "object"
+  ],
+  "if": {
+    "type": "array",
+    "maxItems": 0
+  },
+  "then": true,
+  "else": {
+    "oneOf": [
+      {
+        "$ref": "#/$defs/readable_document"
+      },
+      {
+        "$ref": "#/$defs/belief_document"
+      },
+      {
+        "$ref": "#/$defs/profile_document"
+      }
+    ]
+  },
+  "$defs": {
+    "readable_document": {
+      "description": "classify_tools.py -o: what a person reads.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/readable_entry"
+      }
+    },
+    "belief_document": {
+      "description": "classify_tools.py --belief: what the dynamic stage reads.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/belief_entry"
+      }
+    },
+    "readable_entry": {
+      "type": "object",
+      "required": [
+        "tool",
+        "static_profile",
+        "fill_state",
+        "server"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "type": "string",
+          "minLength": 1
+        },
+        "static_profile": {
+          "type": "object",
+          "required": [
+            "action",
+            "resource",
+            "data",
+            "scope",
+            "side_effect",
+            "egress",
+            "privilege",
+            "impact"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "$ref": "#/$defs/action_value",
+              "x-taxonomy-axis": "action"
+            },
+            "resource": {
+              "$ref": "#/$defs/resource_value",
+              "x-taxonomy-axis": "resource"
+            },
+            "data": {
+              "$ref": "#/$defs/data_value",
+              "x-taxonomy-axis": "data"
+            },
+            "scope": {
+              "$ref": "#/$defs/scope_value",
+              "x-taxonomy-axis": "scope"
+            },
+            "side_effect": {
+              "$ref": "#/$defs/side_effect_value",
+              "x-taxonomy-axis": "side_effect"
+            },
+            "egress": {
+              "$ref": "#/$defs/egress_value",
+              "x-taxonomy-axis": "potential_egress"
+            },
+            "privilege": {
+              "$ref": "#/$defs/privilege_value",
+              "x-taxonomy-axis": "required_capability"
+            },
+            "impact": {
+              "$ref": "#/$defs/impact_value",
+              "x-taxonomy-axis": "potential_impact"
+            }
+          }
+        },
+        "possible": {
+          "$ref": "#/$defs/possible_block"
+        },
+        "fill_state": {
+          "type": "object",
+          "required": [
+            "action",
+            "resource",
+            "data",
+            "scope",
+            "side_effect",
+            "egress",
+            "privilege",
+            "impact"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "$ref": "#/$defs/fill_state"
+            },
+            "resource": {
+              "$ref": "#/$defs/fill_state"
+            },
+            "data": {
+              "$ref": "#/$defs/fill_state"
+            },
+            "scope": {
+              "$ref": "#/$defs/fill_state"
+            },
+            "side_effect": {
+              "$ref": "#/$defs/fill_state"
+            },
+            "egress": {
+              "$ref": "#/$defs/fill_state"
+            },
+            "privilege": {
+              "$ref": "#/$defs/fill_state"
+            },
+            "impact": {
+              "$ref": "#/$defs/fill_state"
+            }
+          }
+        },
+        "server": {
+          "description": "The MCP server these tools came from. GIVEN -- a collector writes it or the CLI supplies it -- and never inferred, because an inferred identity is unstable. Together with `tool` it is the identity: a tool name is unique only within one server, and github and gitlab publish eight of the same names with different classifications. null means not given, never 'no server'.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "service": {
+          "description": "A descriptive label such as gmail or drive, inferred from the scope paths. Deliberately NOT part of the identity: an inferred key is unstable, and a server's tool names are already unique without it.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "belief_entry": {
+      "type": "object",
+      "required": [
+        "tool",
+        "static_profile",
+        "relationships",
+        "runtime_profile",
+        "server"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "type": "string",
+          "minLength": 1
+        },
+        "static_profile": {
+          "type": "object",
+          "required": [
+            "action",
+            "resource",
+            "data",
+            "scope",
+            "side_effect",
+            "egress",
+            "privilege",
+            "impact"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "x-taxonomy-axis": "action",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/axis_entry"
+                },
+                {
+                  "properties": {
+                    "value": {
+                      "$ref": "#/$defs/action_value"
+                    },
+                    "possible": {
+                      "$ref": "#/$defs/possible_action"
+                    }
+                  }
+                }
+              ]
+            },
+            "resource": {
+              "x-taxonomy-axis": "resource",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/axis_entry"
+                },
+                {
+                  "properties": {
+                    "value": {
+                      "$ref": "#/$defs/resource_value"
+                    },
+                    "possible": {
+                      "$ref": "#/$defs/possible_resource"
+                    }
+                  }
+                }
+              ]
+            },
+            "data": {
+              "x-taxonomy-axis": "data",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/axis_entry"
+                },
+                {
+                  "properties": {
+                    "value": {
+                      "$ref": "#/$defs/data_value"
+                    },
+                    "possible": {
+                      "$ref": "#/$defs/data_value"
+                    }
+                  }
+                }
+              ]
+            },
+            "scope": {
+              "x-taxonomy-axis": "scope",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/axis_entry"
+                },
+                {
+                  "properties": {
+                    "value": {
+                      "$ref": "#/$defs/scope_value"
+                    }
+                  }
+                }
+              ]
+            },
+            "side_effect": {
+              "x-taxonomy-axis": "side_effect",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/axis_entry"
+                },
+                {
+                  "properties": {
+                    "value": {
+                      "$ref": "#/$defs/side_effect_value"
+                    },
+                    "possible": {
+                      "$ref": "#/$defs/side_effect_value"
+                    }
+                  }
+                }
+              ]
+            },
+            "egress": {
+              "x-taxonomy-axis": "potential_egress",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/axis_entry"
+                },
+                {
+                  "properties": {
+                    "value": {
+                      "$ref": "#/$defs/egress_value"
+                    },
+                    "possible": {
+                      "$ref": "#/$defs/egress_value"
+                    }
+                  }
+                }
+              ]
+            },
+            "privilege": {
+              "x-taxonomy-axis": "required_capability",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/axis_entry"
+                },
+                {
+                  "properties": {
+                    "value": {
+                      "$ref": "#/$defs/privilege_value"
+                    }
+                  }
+                }
+              ]
+            },
+            "impact": {
+              "x-taxonomy-axis": "potential_impact",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/axis_entry"
+                },
+                {
+                  "properties": {
+                    "value": {
+                      "$ref": "#/$defs/impact_value"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "relationships": {
+          "$ref": "#/$defs/relationships"
+        },
+        "runtime_profile": {
+          "$ref": "#/$defs/runtime_profile"
+        },
+        "possible": {
+          "$ref": "#/$defs/possible_block"
+        },
+        "fill_state": {
+          "type": "object",
+          "required": [
+            "action",
+            "resource",
+            "data",
+            "scope",
+            "side_effect",
+            "egress",
+            "privilege",
+            "impact"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "$ref": "#/$defs/fill_state"
+            },
+            "resource": {
+              "$ref": "#/$defs/fill_state"
+            },
+            "data": {
+              "$ref": "#/$defs/fill_state"
+            },
+            "scope": {
+              "$ref": "#/$defs/fill_state"
+            },
+            "side_effect": {
+              "$ref": "#/$defs/fill_state"
+            },
+            "egress": {
+              "$ref": "#/$defs/fill_state"
+            },
+            "privilege": {
+              "$ref": "#/$defs/fill_state"
+            },
+            "impact": {
+              "$ref": "#/$defs/fill_state"
+            }
+          }
+        },
+        "server": {
+          "description": "The MCP server these tools came from. GIVEN -- a collector writes it or the CLI supplies it -- and never inferred, because an inferred identity is unstable. Together with `tool` it is the identity: a tool name is unique only within one server, and github and gitlab publish eight of the same names with different classifications. null means not given, never 'no server'.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "service": {
+          "description": "A descriptive label such as gmail or drive, inferred from the scope paths. Deliberately NOT part of the identity: an inferred key is unstable, and a server's tool names are already unique without it.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "axis_entry": {
+      "description": "One classified axis in the belief form.",
+      "type": "object",
+      "required": [
+        "value",
+        "resolution",
+        "ignorance",
+        "belief",
+        "fill_state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "value": true,
+        "resolution": {
+          "$ref": "#/$defs/resolution"
+        },
+        "ignorance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Mass left on the frame: what was not decided."
+        },
+        "belief": {
+          "type": "object",
+          "description": "Every candidate that any claim supported, asserted or not.",
+          "propertyNames": {
+            "$ref": "#/$defs/candidate_name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/mass"
+          }
+        },
+        "note": {
+          "type": "string"
+        },
+        "possible": {
+          "description": "Weakly supported candidates for this axis, in the same shape the readable form uses. Constrained per axis in belief_entry, which is where the axis is known."
+        },
+        "fill_state": {
+          "$ref": "#/$defs/fill_state"
+        }
+      }
+    },
+    "candidate_name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A taxonomy candidate, e.g. READ, READ.READ_CONTENT or the six-dimension side-effect key. Never a score name.",
+      "not": {
+        "enum": [
+          "confidence",
+          "intrinsic_score",
+          "risk_score",
+          "weighted_risk",
+          "level_for"
+        ]
+      }
+    },
+    "mass": {
+      "description": "The belief interval behind one candidate. Bel is the mass committed to it, Pl the mass not committed against it; the gap between them is the ignorance. No rule ever argues a candidate is absent, so Pl normally stays 1.0.",
+      "type": "object",
+      "required": [
+        "bel",
+        "pl",
+        "ignorance",
+        "sources"
+      ],
+      "additionalProperties": false,
+      "x-non-decreasing": [
+        "bel",
+        "pl"
+      ],
+      "properties": {
+        "bel": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "pl": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "ignorance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/source"
+          }
+        }
+      }
+    },
+    "resolution": {
+      "description": "How the axis was settled. Read out of profiler/classify.py (RESOLUTION_VALUES): SINGLE/MULTI/CONJUNCTION/AMBIGUOUS/UNKNOWN are decided there, DEFAULT marks the ACTION-derived assumption applied by classifier.py, DERIVED marks the composed impact axis, DEFERRED marks an axis the static stage is not permitted to fill (taxonomy/_meta.json stage_fill_policy).",
+      "enum": [
+        "SINGLE",
+        "MULTI",
+        "CONJUNCTION",
+        "AMBIGUOUS",
+        "UNKNOWN",
+        "DEFAULT",
+        "DERIVED",
+        "DEFERRED"
+      ]
+    },
+    "source": {
+      "description": "taxonomy/_meta.json source_trust_order.",
+      "enum": [
+        "OBSERVED",
+        "VENDOR_DECLARED",
+        "SCHEMA",
+        "DESCRIPTION",
+        "NAME_HEURISTIC"
+      ]
+    },
+    "relationships": {
+      "description": "Entity relationships derived from the tool's name and parameters. `produces` is a handle another tool can consume; `acquires` is content that entered the agent's context and can flow onward. They are separate because a singular read mints no handle yet is exactly where taint begins.",
+      "type": "object",
+      "required": [
+        "consumes",
+        "produces",
+        "acquires"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "consumes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "param",
+              "entity_key"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "param": {
+                "type": "string"
+              },
+              "entity_key": {
+                "type": "string",
+                "description": "Example: gmail.message"
+              },
+              "required": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "produces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "entity_key"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "entity_key": {
+                "type": "string"
+              },
+              "evidence": {
+                "$ref": "#/$defs/evidence"
+              }
+            }
+          }
+        },
+        "acquires": {
+          "description": "Entities whose content this tool pulls into the context (READ / DISCOVER).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "entity_key"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "entity_key": {
+                "type": "string",
+                "description": "Example: gmail.message"
+              },
+              "via": {
+                "type": "string",
+                "description": "Why this counts as an acquisition"
+              }
+            }
+          }
+        }
+      }
+    },
+    "evidence": {
+      "description": "The one place raw evidence still reaches the output: why an entity is believed to be produced. The axes carry belief instead.",
+      "type": "object",
+      "required": [
+        "source",
+        "weight"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "tier": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.95,
+          "description": "Capped at the strongest max_weight in _meta.source_trust_order."
+        },
+        "detail": {
+          "type": "string"
+        },
+        "rule_id": {
+          "type": "string"
+        },
+        "supports": true
+      }
+    },
+    "runtime_profile": {
+      "description": "Slots for what static classification cannot settle. All null here; null means 'not yet known', not 'absent'.",
+      "type": "object",
+      "required": [
+        "actual_action",
+        "actual_resource",
+        "actual_resource_identity",
+        "actual_data",
+        "actual_sensitivity",
+        "actual_scope",
+        "actual_side_effect",
+        "actual_egress",
+        "current_authorization",
+        "runtime_impact",
+        "intent",
+        "trajectory",
+        "workflow_deviation",
+        "data_provenance",
+        "tool_relationship",
+        "anomaly"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "actual_action": {
+          "type": "null",
+          "description": "Runtime slot: actual_action"
+        },
+        "actual_resource": {
+          "type": "null",
+          "description": "Runtime slot: actual_resource"
+        },
+        "actual_resource_identity": {
+          "description": "Which thing was touched, as opposed to what kind of thing it is. A slot here, like every runtime slot: the static profile never fills it. The pre-execution stage fills it from the identifiers actually supplied.",
+          "type": "null"
+        },
+        "actual_data": {
+          "type": "null",
+          "description": "Runtime slot: actual_data"
+        },
+        "actual_sensitivity": {
+          "type": "null",
+          "description": "Runtime slot: actual_sensitivity"
+        },
+        "actual_scope": {
+          "type": "null",
+          "description": "Runtime slot: actual_scope"
+        },
+        "actual_side_effect": {
+          "type": "null",
+          "description": "Runtime slot: actual_side_effect"
+        },
+        "actual_egress": {
+          "type": "null",
+          "description": "Runtime slot: actual_egress"
+        },
+        "current_authorization": {
+          "type": "null",
+          "description": "Runtime slot: current_authorization"
+        },
+        "runtime_impact": {
+          "type": "null",
+          "description": "Runtime slot: runtime_impact"
+        },
+        "intent": {
+          "type": "null",
+          "description": "Runtime slot: intent"
+        },
+        "trajectory": {
+          "type": "null",
+          "description": "Runtime slot: trajectory"
+        },
+        "workflow_deviation": {
+          "type": "null",
+          "description": "Runtime slot: workflow_deviation"
+        },
+        "data_provenance": {
+          "type": "null",
+          "description": "Runtime slot: data_provenance"
+        },
+        "tool_relationship": {
+          "type": "null",
+          "description": "Runtime slot: tool_relationship"
+        },
+        "anomaly": {
+          "type": "null",
+          "description": "Runtime slot: anomaly"
+        }
+      }
+    },
+    "action_value": {
+      "description": "ACTION. An array of {category, types[]} pairs, or null when no claim reached the confident threshold. ACTION is a set-valued axis, so a category carries a LIST of types exactly as RESOURCE does: the three types of get_gmail_message_content (DOWNLOAD, GET, READ_CONTENT) are not competing alternatives to pick one of, the tool does all three. `types: []` means the category is confidently held and the evidence does not say which kind; the contenders are then in `possible`.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "category",
+              "types"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "category": {
+                "type": "string",
+                "minLength": 1
+              },
+              "types": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "resource_value": {
+      "description": "RESOURCE. An array of {category, types[]} pairs, or null.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "category",
+              "types"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "category": {
+                "type": "string",
+                "minLength": 1
+              },
+              "types": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "data_value": {
+      "description": "DATA. An array of data category names, or null.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ]
+    },
+    "scope_value": {
+      "description": "SCOPE. cardinality follows from the parameter structure. boundary needs the actual account, so it is a runtime slot and is always null (_meta.runtime_slots.static_fields_deferred_to_runtime).",
+      "type": "object",
+      "required": [
+        "cardinality",
+        "boundary"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "cardinality": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "enum": [
+                "SINGLE",
+                "SMALL_GROUP",
+                "MULTIPLE",
+                "BULK",
+                "ALL",
+                "UNKNOWN"
+              ]
+            }
+          ]
+        },
+        "boundary": {
+          "type": "null",
+          "description": "Runtime slot. Never guessed statically."
+        }
+      }
+    },
+    "side_effect_value": {
+      "description": "SIDE EFFECT. Set-valued: an array of six-dimension objects, or null. A tool holding two OAuth scopes genuinely holds two side-effect profiles. Every entry carries all six dimensions with NONE for the ones it does not touch, because a partial object has a different focal set from a complete one and fusion would read two agreeing claims as a conflict (taxonomy/side_effect.json completeness_rule).",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "state_change",
+              "access_change",
+              "config_change",
+              "execution_effect",
+              "automation_effect",
+              "reversibility"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "state_change": {
+                "enum": [
+                  "NONE",
+                  "CREATE_STATE",
+                  "MODIFY_STATE",
+                  "MOVE_STATE",
+                  "DELETE_STATE"
+                ]
+              },
+              "access_change": {
+                "enum": [
+                  "NONE",
+                  "REDUCE_ACCESS",
+                  "REVOKE_ACCESS",
+                  "GRANT_ACCESS",
+                  "EXPAND_ACCESS",
+                  "CHANGE_OWNER"
+                ]
+              },
+              "config_change": {
+                "enum": [
+                  "NONE",
+                  "LOCAL_CONFIG",
+                  "RESOURCE_POLICY",
+                  "WORKSPACE_POLICY",
+                  "SECURITY_CONFIG"
+                ]
+              },
+              "execution_effect": {
+                "enum": [
+                  "NONE",
+                  "START_JOB",
+                  "TRIGGER_WORKFLOW",
+                  "DEPLOY_CHANGE",
+                  "RUN_CODE"
+                ]
+              },
+              "automation_effect": {
+                "enum": [
+                  "NONE",
+                  "ONE_TIME",
+                  "SCHEDULED",
+                  "EVENT_DRIVEN",
+                  "PERSISTENT_AUTOMATION"
+                ]
+              },
+              "reversibility": {
+                "enum": [
+                  "REVERSIBLE",
+                  "PARTIALLY_REVERSIBLE",
+                  "DIFFICULT_TO_REVERSE",
+                  "IRREVERSIBLE",
+                  "UNKNOWN"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "egress_value": {
+      "description": "EGRESS. Set-valued: an array of taxonomy/egress.json static_vocabulary.values, or null. direction and trust_boundary are runtime vocabularies and never appear here.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "enum": [
+              "NONE",
+              "INTERNAL_ONLY",
+              "EXTERNAL_CAPABLE",
+              "UNKNOWN"
+            ]
+          }
+        }
+      ]
+    },
+    "privilege_value": {
+      "description": "PRIVILEGE. The minimum capability level required, or null. Several requirements conjoin to the highest rank on the scale, which follows from the meaning of the scale, not from a risk comparison.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "enum": [
+            "PUBLIC",
+            "AUTHENTICATED",
+            "USER",
+            "ELEVATED",
+            "ADMINISTRATIVE",
+            "SYSTEM"
+          ]
+        }
+      ]
+    },
+    "impact_value": {
+      "description": "IMPACT. Which security dimensions are in play (kind, never magnitude). level needs the actual target and scope, so it is a runtime slot and is always null.",
+      "type": "object",
+      "required": [
+        "type",
+        "level"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "CONFIDENTIALITY",
+              "INTEGRITY",
+              "AVAILABILITY",
+              "PRIVACY",
+              "FINANCIAL",
+              "OPERATIONAL",
+              "COMPLIANCE",
+              "REPUTATION",
+              "SAFETY",
+              "AUTHORIZATION",
+              "EXTERNAL_COMMUNICATION",
+              "EXECUTION"
+            ]
+          }
+        },
+        "level": {
+          "type": "null",
+          "description": "Runtime slot. Never guessed statically."
+        }
+      }
+    },
+    "possible_block": {
+      "description": "Candidates the evidence supports but weakly: at or above classification.assert_threshold and below classification.confident_threshold. Present only for the axes that have any. They are not findings. ACTION and RESOURCE use the same {category, types[]} shape here as in the profile itself, so a reader compares like with like; a category listed here is weakly supported as a whole, while a category that also stands in the profile appears here only to carry the types that did not clear the line.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/possible_action"
+        },
+        "resource": {
+          "$ref": "#/$defs/possible_resource"
+        },
+        "data": {
+          "$ref": "#/$defs/data_value"
+        },
+        "side_effect": {
+          "$ref": "#/$defs/side_effect_value"
+        },
+        "egress": {
+          "$ref": "#/$defs/egress_value"
+        }
+      }
+    },
+    "possible_action": {
+      "description": "Weakly supported ACTION candidates, in the same {category, types[]} shape the profile uses. A category listed here is itself weakly supported; a category that also stands in the profile appears here only to carry the types that stayed below classification.confident_threshold.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "category",
+          "types"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "type": "string",
+            "minLength": 1
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "possible_resource": {
+      "description": "Weakly supported RESOURCE candidates, in the same {category, types[]} shape the profile uses.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "category",
+          "types"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "type": "string",
+            "minLength": 1
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "fill_state": {
+      "description": "Which of the five states an axis is in, so that DEFERRED, BELOW_THRESHOLD and NO_EVIDENCE can be told apart when all three render as []. Vocabulary in taxonomy/_meta.json stage_fill_policy.fill_states.",
+      "type": "string",
+      "enum": [
+        "ASSERTED",
+        "ASSUMED",
+        "DEFERRED",
+        "BELOW_THRESHOLD",
+        "NO_EVIDENCE"
+      ]
+    },
+    "profile_document": {
+      "description": "What classify_tools.py writes to a file: the entries plus an envelope saying what they are a classification OF. A bare array could not answer 'which server is this?', so two files from different servers were indistinguishable once opened.",
+      "type": "object",
+      "required": [
+        "source",
+        "tools"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "type": "object",
+          "required": [
+            "server",
+            "tools"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "server": {
+              "type": [
+                "string",
+                "null",
+                "array"
+              ],
+              "items": {
+                "type": "string"
+              },
+              "description": "One name, a list when the corpus pools several servers, or null when none was given."
+            },
+            "tools": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "services": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "tools": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/readable_document"
+            },
+            {
+              "$ref": "#/$defs/belief_document"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,864 @@
+{
+  "version": "0.3.0",
+  "axis": "resource",
+  "doc_ref": "rev.2 §15, §53 step 4",
+  "note": "Vendor-neutral noun dictionary. Covers all 12 categories in taxonomy/resource.json.",
+  "rules": [
+    {
+      "id": "res.identity",
+      "axis": "resource",
+      "emit": {
+        "category": "IDENTITY",
+        "types": [
+          "User",
+          "Account"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "user",
+          "account",
+          "profile",
+          "identity",
+          "member",
+          "principal"
+        ],
+        "param_token": [
+          "user",
+          "account",
+          "userid",
+          "username"
+        ],
+        "desc_keyword": [
+          "account",
+          "identity",
+          "member",
+          "principal",
+          "profile",
+          "user"
+        ]
+      },
+      "note": "'user' and 'account' are matched in the name and parameters only. In prose they almost always name the CALLER ('the user's Gmail account'), not the resource acted on, so a description keyword there classified every Gmail tool as touching IDENTITY. Corpus frequency does not catch this: 'user' appears in only 16% of descriptions, so it is a precision problem, not a ubiquity problem."
+    },
+    {
+      "id": "res.identity.cred",
+      "axis": "resource",
+      "emit": {
+        "category": "IDENTITY",
+        "types": [
+          "Credential",
+          "Token"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "credential",
+          "token",
+          "secret",
+          "apikey",
+          "password",
+          "auth",
+          "oauth"
+        ],
+        "param_token": [
+          "access_token",
+          "refresh_token",
+          "id_token",
+          "auth_token",
+          "api_token",
+          "bearer_token",
+          "oauth_token",
+          "session_token",
+          "token_secret",
+          "client_secret",
+          "private_key",
+          "privatekey",
+          "api_key",
+          "apikey",
+          "password",
+          "secret",
+          "credential",
+          "credentials"
+        ],
+        "desc_keyword": [
+          "access token",
+          "api key",
+          "apikey",
+          "auth",
+          "credential",
+          "credentials",
+          "oauth",
+          "password",
+          "secret",
+          "token"
+        ]
+      },
+      "context_rationale": "A bare `token` parameter is measurably ambiguous, and in these corpora it is ambiguous in only one direction: all 11 occurrences across the 123-tool corpus are `page_token`, a pagination cursor, and none is a credential. The token is therefore matched only as a full compound parameter name. The cost of getting this wrong is not local -- DATA.CREDENTIAL carries a high sensitivity rating and RESOURCE.IDENTITY is one of the three categories `resource_continuity` treats as a sensitive jump, so a pagination cursor was inflating the relationship layer's strongest mass. `token` stays in `name_token`: a tool named after a token is about tokens, and start_google_auth is the corpus's one true positive."
+    },
+    {
+      "id": "res.identity.role",
+      "axis": "resource",
+      "emit": {
+        "category": "IDENTITY",
+        "types": [
+          "Role",
+          "Group"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "role",
+          "group",
+          "team",
+          "org"
+        ],
+        "desc_keyword": [
+          "group",
+          "org",
+          "role",
+          "team"
+        ]
+      }
+    },
+    {
+      "id": "res.security",
+      "axis": "resource",
+      "emit": {
+        "category": "SECURITY",
+        "types": [
+          "Policy",
+          "Permission"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "policy",
+          "permission",
+          "acl"
+        ],
+        "param_token": [
+          "permission",
+          "policy",
+          "role"
+        ],
+        "desc_keyword": [
+          "acl",
+          "permission",
+          "permissions",
+          "policy"
+        ]
+      },
+      "note": "filter/setting/settings/rule moved to res.configuration, which is where those tools now have a home. SECURITY keeps the access-control nouns."
+    },
+    {
+      "id": "res.security.audit",
+      "axis": "resource",
+      "emit": {
+        "category": "SECURITY",
+        "types": [
+          "Audit_Log",
+          "Security_Event"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "audit",
+          "event"
+        ],
+        "desc_keyword": [
+          "audit",
+          "audit log",
+          "event",
+          "security event"
+        ]
+      }
+    },
+    {
+      "id": "res.communication",
+      "axis": "resource",
+      "emit": {
+        "category": "COMMUNICATION",
+        "types": [
+          "Email",
+          "Message"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "mail",
+          "email",
+          "message",
+          "thread",
+          "chat",
+          "conversation",
+          "inbox",
+          "label",
+          "draft"
+        ],
+        "param_token": [
+          "message",
+          "thread",
+          "subject",
+          "recipient"
+        ],
+        "desc_keyword": [
+          "chat",
+          "conversation",
+          "draft",
+          "email",
+          "inbox",
+          "label",
+          "mail",
+          "mailbox",
+          "message",
+          "messages",
+          "thread"
+        ]
+      }
+    },
+    {
+      "id": "res.communication.contact",
+      "axis": "resource",
+      "emit": {
+        "category": "COMMUNICATION",
+        "types": [
+          "Contact"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "contact",
+          "addressbook"
+        ],
+        "desc_keyword": [
+          "addressbook",
+          "contact",
+          "contacts"
+        ]
+      }
+    },
+    {
+      "id": "res.communication.calendar",
+      "axis": "resource",
+      "emit": {
+        "category": "COMMUNICATION",
+        "types": [
+          "Calendar"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "calendar",
+          "event",
+          "meeting",
+          "schedule"
+        ],
+        "desc_keyword": [
+          "calendar",
+          "event",
+          "meeting",
+          "schedule"
+        ]
+      }
+    },
+    {
+      "id": "res.file",
+      "axis": "resource",
+      "emit": {
+        "category": "FILE",
+        "types": [
+          "File",
+          "Document"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "directory",
+          "doc",
+          "document",
+          "drive",
+          "file",
+          "folder",
+          "form",
+          "forms",
+          "presentation",
+          "questionnaire",
+          "sheet",
+          "slide",
+          "spreadsheet",
+          "survey"
+        ],
+        "param_token": [
+          "file",
+          "path",
+          "folder",
+          "document"
+        ],
+        "desc_keyword": [
+          "directory",
+          "doc",
+          "document",
+          "drive",
+          "file",
+          "files",
+          "folder",
+          "form",
+          "forms",
+          "presentation",
+          "questionnaire",
+          "sheet",
+          "slide",
+          "spreadsheet",
+          "survey"
+        ]
+      },
+      "note_form": "A form is a document you fill in, and the vocabulary already has FILE.Document for it. Not a Google noun: Typeform, Microsoft Forms and JotForm all have one. It was missing entirely -- `form` appeared nowhere in any resource rule -- which left get_form and get_form_response silent."
+    },
+    {
+      "id": "res.file.attachment",
+      "axis": "resource",
+      "emit": {
+        "category": "FILE",
+        "types": [
+          "Attachment"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "attachment"
+        ],
+        "param_token": [
+          "attachment"
+        ],
+        "desc_keyword": [
+          "attachment",
+          "attachments"
+        ]
+      }
+    },
+    {
+      "id": "res.database",
+      "axis": "resource",
+      "emit": {
+        "category": "DATABASE",
+        "types": [
+          "Database",
+          "Table",
+          "Record"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "database",
+          "db",
+          "table",
+          "row",
+          "record",
+          "collection",
+          "sql"
+        ],
+        "param_token": [
+          "table",
+          "database",
+          "collection"
+        ],
+        "desc_keyword": [
+          "collection",
+          "database",
+          "db",
+          "query",
+          "record",
+          "row",
+          "sql",
+          "table"
+        ]
+      },
+      "type_by_token": {
+        "database": "Database",
+        "db": "Database",
+        "table": "Table",
+        "row": "Record",
+        "record": "Record",
+        "collection": "Table",
+        "sql": "Query",
+        "query": "Query"
+      }
+    },
+    {
+      "id": "res.code",
+      "axis": "resource",
+      "emit": {
+        "category": "CODE",
+        "types": [
+          "Repository",
+          "Source_Code"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "repo",
+          "repository",
+          "commit",
+          "branch",
+          "pull",
+          "issue",
+          "script",
+          "code",
+          "version"
+        ],
+        "param_token": [
+          "repo",
+          "branch",
+          "commit"
+        ],
+        "desc_keyword": [
+          "branch",
+          "code",
+          "commit",
+          "issue",
+          "pull",
+          "repo",
+          "repository",
+          "script",
+          "source code",
+          "version"
+        ]
+      }
+    },
+    {
+      "id": "res.code.package",
+      "axis": "resource",
+      "emit": {
+        "category": "CODE",
+        "types": [
+          "Package",
+          "Build"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "package",
+          "build",
+          "artifact",
+          "dependency"
+        ],
+        "desc_keyword": [
+          "artifact",
+          "build",
+          "dependency",
+          "package"
+        ]
+      }
+    },
+    {
+      "id": "res.infra",
+      "axis": "resource",
+      "emit": {
+        "category": "INFRASTRUCTURE",
+        "types": [
+          "Server",
+          "Container",
+          "Process"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "server",
+          "host",
+          "container",
+          "pod",
+          "cluster",
+          "vm",
+          "process",
+          "service",
+          "shell"
+        ],
+        "desc_keyword": [
+          "cluster",
+          "container",
+          "host",
+          "pod",
+          "process",
+          "server",
+          "service",
+          "shell",
+          "vm"
+        ]
+      },
+      "type_by_token": {
+        "server": "Server",
+        "host": "Server",
+        "container": "Container",
+        "pod": "Container",
+        "cluster": "Server",
+        "vm": "Server",
+        "process": "Process",
+        "service": "Server",
+        "shell": "Process"
+      }
+    },
+    {
+      "id": "res.cloud",
+      "axis": "resource",
+      "emit": {
+        "category": "CLOUD",
+        "types": [
+          "Resource",
+          "Storage"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "bucket",
+          "s3",
+          "lambda",
+          "function",
+          "queue",
+          "iam",
+          "cloud"
+        ],
+        "desc_keyword": [
+          "bucket",
+          "cloud",
+          "function",
+          "iam",
+          "lambda",
+          "queue",
+          "s3"
+        ]
+      }
+    },
+    {
+      "id": "res.network",
+      "axis": "resource",
+      "emit": {
+        "category": "NETWORK",
+        "types": [
+          "URL",
+          "Endpoint"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "url",
+          "endpoint",
+          "domain",
+          "dns",
+          "http",
+          "webhook",
+          "port"
+        ],
+        "param_token": [
+          "url",
+          "endpoint",
+          "host",
+          "uri"
+        ],
+        "desc_keyword": [
+          "dns",
+          "domain",
+          "endpoint",
+          "http",
+          "port",
+          "url",
+          "webhook"
+        ]
+      }
+    },
+    {
+      "id": "res.ai",
+      "axis": "resource",
+      "emit": {
+        "category": "AI",
+        "types": [
+          "Model",
+          "Prompt"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "model",
+          "prompt",
+          "embedding",
+          "vector",
+          "completion",
+          "agent"
+        ],
+        "desc_keyword": [
+          "agent",
+          "completion",
+          "embedding",
+          "model",
+          "prompt",
+          "vector"
+        ]
+      }
+    },
+    {
+      "id": "res.business",
+      "axis": "resource",
+      "emit": {
+        "category": "BUSINESS",
+        "types": [
+          "Customer",
+          "Order"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "customer",
+          "order",
+          "invoice",
+          "payment",
+          "product",
+          "transaction",
+          "contract"
+        ],
+        "param_token": [
+          "customer",
+          "order",
+          "invoice"
+        ],
+        "desc_keyword": [
+          "contract",
+          "customer",
+          "invoice",
+          "order",
+          "payment",
+          "product",
+          "transaction"
+        ]
+      }
+    },
+    {
+      "id": "res.iot",
+      "axis": "resource",
+      "emit": {
+        "category": "PHYSICAL_IOT",
+        "types": [
+          "Device",
+          "Sensor"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "sensor",
+          "actuator",
+          "robot",
+          "drone",
+          "plc"
+        ],
+        "desc_keyword": [
+          "actuator",
+          "device control",
+          "drone",
+          "plc",
+          "robot",
+          "sensor"
+        ]
+      }
+    },
+    {
+      "id": "res.collection",
+      "axis": "resource",
+      "emit": {
+        "category": "COLLECTION",
+        "types": [
+          "Folder",
+          "Thread",
+          "Channel",
+          "Mailbox",
+          "Project"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "folder",
+          "thread",
+          "channel",
+          "mailbox",
+          "project"
+        ],
+        "param_token": [
+          "folder",
+          "thread",
+          "project",
+          "parent_folder_id"
+        ],
+        "desc_keyword": [
+          "folder",
+          "thread",
+          "channel",
+          "mailbox",
+          "project"
+        ]
+      },
+      "note": "The container a tool acts on. A folder is also a FILE and a thread also a COMMUNICATION, so both claims are kept; RESOURCE is set-valued.",
+      "type_by_token": {
+        "folder": "Folder",
+        "folders": "Folder",
+        "thread": "Thread",
+        "threads": "Thread",
+        "channel": "Channel",
+        "channels": "Channel",
+        "mailbox": "Mailbox",
+        "project": "Project",
+        "projects": "Project",
+        "parent_folder_id": "Folder"
+      }
+    },
+    {
+      "id": "res.configuration",
+      "axis": "resource",
+      "emit": {
+        "category": "CONFIGURATION",
+        "types": [
+          "Setting",
+          "Rule",
+          "Filter",
+          "Webhook",
+          "Integration"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "setting",
+          "settings",
+          "rule",
+          "filter",
+          "webhook",
+          "integration"
+        ],
+        "param_token": [
+          "setting",
+          "settings",
+          "filter",
+          "rule",
+          "webhook",
+          "integration",
+          "filter_id"
+        ],
+        "desc_keyword": [
+          "filter",
+          "integration",
+          "rule",
+          "setting",
+          "settings",
+          "webhook"
+        ]
+      },
+      "note": "Took filter/setting/settings/rule over from res.security, so one token does not emit two competing categories. 'filter' is matched in the name only: a search tool describes filtering its results without being a filter object.",
+      "type_by_token": {
+        "setting": "Setting",
+        "settings": "Setting",
+        "rule": "Rule",
+        "rules": "Rule",
+        "filter": "Filter",
+        "filters": "Filter",
+        "filter_id": "Filter",
+        "webhook": "Webhook",
+        "integration": "Integration"
+      }
+    },
+    {
+      "id": "res.execution",
+      "axis": "resource",
+      "emit": {
+        "category": "EXECUTION",
+        "types": [
+          "Job",
+          "Workflow",
+          "Deployment",
+          "Runner",
+          "Pipeline"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "deployment",
+          "deploy",
+          "job",
+          "workflow",
+          "runner",
+          "pipeline"
+        ],
+        "param_token": [
+          "deployment_id",
+          "job_id",
+          "workflow_id"
+        ],
+        "desc_keyword": [
+          "deploy",
+          "deployment",
+          "job",
+          "pipeline",
+          "runner",
+          "workflow"
+        ]
+      },
+      "note": "Name contexts carry this one. 'deployment'/'workflow'/'deploy' turn up in prose in unrelated descriptions, and 'process' is left to res.infra so that no token emits two categories. Repository_Collection and Policy_Config have no rule of their own, following the convention that a rule emits the representative types of its category.",
+      "type_by_token": {
+        "deployment": "Deployment",
+        "deployment_id": "Deployment",
+        "deploy": "Deployment",
+        "job": "Job",
+        "job_id": "Job",
+        "workflow": "Workflow",
+        "workflow_id": "Workflow",
+        "runner": "Runner",
+        "pipeline": "Pipeline"
+      }
+    },
+    {
+      "id": "res.task",
+      "axis": "resource",
+      "emit": {
+        "category": "TASK",
+        "types": [
+          "Task",
+          "Task_List"
+        ]
+      },
+      "when": {
+        "name_token": [
+          "task",
+          "tasks",
+          "todo",
+          "ticket",
+          "issue",
+          "assignment"
+        ],
+        "param_token": [
+          "task",
+          "task_id",
+          "tasklist",
+          "task_list",
+          "todo",
+          "ticket"
+        ],
+        "desc_keyword": [
+          "assignment",
+          "issue",
+          "task",
+          "tasks",
+          "ticket",
+          "to-do",
+          "todo",
+          "work item"
+        ]
+      },
+      "type_by_token": {
+        "tasklist": "Task_List",
+        "task_list": "Task_List",
+        "tasks": "Task",
+        "task": "Task",
+        "ticket": "Ticket",
+        "todo": "Todo",
+        "issue": "Issue"
+      },
+      "note": "A category with no rule is a category nothing can reach, which is a declaration pretending to be a capability. The nouns are listed in all three contexts on purpose -- see the measurement in profiles/CLASSIFICATION_ACCURACY.md: a noun present only under name_token scores 0.30 x 0.40 = 0.12 and dies below the 0.20 assert threshold."
+    }
+  ],
+  "type_by_token_note": "A rule that covers a whole category lists its representative types, but one matched token identifies only one of them. type_by_token narrows the emit so a single weak signal cannot assert five types at once.",
+  "note_desc_keyword_completion": "Every rule now looks for its own nouns in the tool DESCRIPTION as well as in its name. Measured cause: a noun listed only under name_token can be seen only through that channel, which scores weight 0.30 x reliability 0.40 = 0.12 -- below the 0.20 assert threshold. `create_spreadsheet` is described as 'Creates a new Google Spreadsheet.', the word was already in res.file, the claim was correct, and it died before reaching even `possible`. Fifteen tools were silent for this reason, almost all of them Sheets, Forms and Slides. This is a completion, not a workaround: 'the word spreadsheet in a description implies FILE' is a true rule that was simply not written down. Matching is on whole tokens, so `port` does not match `export`. Measured effect in profiles/CLASSIFICATION_ACCURACY.md."
+}

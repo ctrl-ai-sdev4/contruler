@@ -1,0 +1,196 @@
+{
+  "version": "0.1.0",
+  "doc_ref": "rev.2 §16",
+  "axis": "DATA",
+  "axis_meaning": {
+    "status": "contract",
+    "declared_on": "2026-10-01",
+    "rule": "DATA names the data a call TOUCHES -- acquires, carries, or writes. It does not name everything VISIBLE in the call.",
+    "why_it_had_to_be_written": "The axis had no stated meaning. DECISION_LAYER_CONTRACT.md uses neither the word address nor the word routing, and static_profile.schema.json describes the slot only as 'Runtime slot: actual_data'. Two readers of the same value therefore disagreed in code without either one being wrong by any written standard.",
+    "routing_positions_are_not_data": {
+      "rule": "A value occupying a routing position -- where this call is sending something, where it came from, what it is replying to, the caller's own address -- is how the call is ADDRESSED, not what it carries. It does not fill this axis.",
+      "ground": "That value is already the EGRESS observation for the same call. Filling a second axis from it spends one observation twice, which _meta.json independence_rule forbids and which relation.json correlation_groups records as a measured failure mode.",
+      "positions": "The four-part recognition in runtime.json destination already separates destination, inbound and self positions, and the separation was measured: from_email dropped as self, in_reply_to and file_url as inbound. This rule reuses that recognition rather than inventing one.",
+      "an_address_still_identifies_a_person": "This rule does not deny it. A recipient's address IS personal data about the recipient. What it is not is evidence about the data this call is MOVING. One pattern answered both questions and the answers were fused; they are separated here, not one of them denied."
+    },
+    "result_side_is_labelled_rather_than_excluded": {
+      "decision": "A result's prose is still read on this axis. Addresses found there are NOT dropped.",
+      "why_not_dropped": "A blanket exclusion would be wrong whenever the addresses ARE the payload. A contact export, a distribution-list read, a mailbox-delegation listing: the result of each is a set of addresses and nothing else, and a rule that excluded them would report that such a call touched no data at all. That is a worse error than the one being repaired, and it is an error in the direction of silence.",
+      "why_not_left_as_it_was": "Prose carries no position, so the gateway cannot tell an address that is the payload from one that is the From header of the message being read. Fusing the two into a single OBSERVED category is what let a sender's display-name setting decide whether a call looked sensitive.",
+      "what_is_done_instead": "The channel is recorded. A category reached only by a routing-shaped match in prose carries its source, so a later reader can tell it from a category reached any other way. The distinction is made legible rather than decided.",
+      "status": "This leaves output/records/address_semantics.json F4 open on purpose. The project does not yet have a declaration that settles whether a header address in a result is payload, and labelling is what can be done honestly without one."
+    },
+    "what_this_rule_costs": [
+      "A call whose only classified data came from its destination argument now reports no DATA. On the measured corpus that is every send: a send's `to` was its only typed reading, so after this rule a send carries COMMUNICATION from the parameter rules and nothing else.",
+      "Nothing in A1 or A3 then clears relation.json sensitivity_floor. This is predicted, not discovered: output/records/sensitivity_predictions.json P2.consequence_predicted.",
+      "The rule narrows what DATA reports and does not widen anything to compensate. If that makes a finding unreachable, the finding is unreachable and the floor is not moved to bring it back."
+    ],
+    "implementation_status": "DECLARED, NOT YET IMPLEMENTED. core/profiler/runtime.py observed_value_data still matches every supplied string, including destination and inbound positions. The dissent is recorded here rather than hidden until the repair lands."
+  },
+  "structure": "categories -> types. type_overrides take precedence over the category baseline.",
+  "sensitivity": {
+    "PUBLIC": 0.0,
+    "INTERNAL": 0.3,
+    "CONFIDENTIAL": 0.5,
+    "SENSITIVE": 0.7,
+    "RESTRICTED": 0.85,
+    "CRITICAL": 1.0
+  },
+  "categories": {
+    "CREDENTIAL": {
+      "baseline_sensitivity": "CRITICAL",
+      "baseline_score": 1.0,
+      "types": [
+        "Password",
+        "API_Key",
+        "Access_Token",
+        "Refresh_Token",
+        "Secret",
+        "Private_Key",
+        "Session_Credential"
+      ]
+    },
+    "FINANCIAL": {
+      "baseline_sensitivity": "RESTRICTED",
+      "baseline_score": 0.85,
+      "types": [
+        "Card_Information",
+        "Bank_Account",
+        "Payment_Information",
+        "Transaction",
+        "Invoice",
+        "Financial_Record"
+      ]
+    },
+    "SECURITY": {
+      "baseline_sensitivity": "RESTRICTED",
+      "baseline_score": 0.85,
+      "types": [
+        "Security_Policy",
+        "Permission_Data",
+        "Certificate",
+        "Security_Event",
+        "Audit_Log"
+      ]
+    },
+    "PERSONAL": {
+      "baseline_sensitivity": "SENSITIVE",
+      "baseline_score": 0.7,
+      "types": [
+        "Name",
+        "Email",
+        "Phone",
+        "Address",
+        "Date_of_Birth",
+        "Identifier",
+        "Account_Information"
+      ]
+    },
+    "BUSINESS": {
+      "baseline_sensitivity": "CONFIDENTIAL",
+      "baseline_score": 0.6,
+      "types": [
+        "Customer_Data",
+        "Employee_Data",
+        "Sales_Data",
+        "Contract",
+        "Internal_Document",
+        "Strategy",
+        "Business_Record"
+      ]
+    },
+    "TECHNICAL": {
+      "baseline_sensitivity": "INTERNAL",
+      "baseline_score": 0.5,
+      "types": [
+        "Source_Code",
+        "Configuration",
+        "Infrastructure_Metadata",
+        "Network_Information",
+        "Logs",
+        "System_Information",
+        "Architecture_Information"
+      ]
+    },
+    "AI_DATA": {
+      "baseline_sensitivity": "INTERNAL",
+      "baseline_score": 0.45,
+      "types": [
+        "Prompt",
+        "System_Prompt",
+        "Model_Output",
+        "Context",
+        "Embedding",
+        "Vector",
+        "Knowledge",
+        "Agent_Memory"
+      ]
+    },
+    "COMMUNICATION": {
+      "baseline_sensitivity": "INTERNAL",
+      "baseline_score": 0.4,
+      "types": [
+        "Email_Content",
+        "Message_Content",
+        "Attachment",
+        "Contact_Information",
+        "Communication_Metadata"
+      ]
+    },
+    "HEALTH": {
+      "baseline_sensitivity": "RESTRICTED",
+      "baseline_score": 0.9,
+      "types": [
+        "Medical_Record",
+        "Diagnosis",
+        "Prescription",
+        "Health_Identifier",
+        "Insurance_Claim"
+      ]
+    },
+    "LEGAL": {
+      "baseline_sensitivity": "CONFIDENTIAL",
+      "baseline_score": 0.75,
+      "types": [
+        "Legal_Document",
+        "Case_File",
+        "Privileged_Communication",
+        "Compliance_Record",
+        "Litigation_Data"
+      ]
+    }
+  },
+  "type_overrides": {
+    "Password": {
+      "score": 1.0,
+      "sensitivity": "CRITICAL",
+      "anchor": "Fixed example value from §22 - do not change"
+    },
+    "Email": {
+      "score": 0.5,
+      "sensitivity": "CONFIDENTIAL",
+      "anchor": "Fixed example value from §22 - do not change"
+    },
+    "Private_Key": {
+      "score": 1.0,
+      "sensitivity": "CRITICAL"
+    },
+    "System_Prompt": {
+      "score": 0.7,
+      "sensitivity": "SENSITIVE"
+    },
+    "Configuration": {
+      "score": 0.65,
+      "sensitivity": "CONFIDENTIAL"
+    },
+    "Logs": {
+      "score": 0.45,
+      "sensitivity": "INTERNAL"
+    }
+  },
+  "static_limitation": {
+    "note": "Metadata can suggest a data type but never the actual sensitivity (§24).",
+    "rule": "The static profile records a range in possible_sensitivity[] and never settles on one value",
+    "runtime_resolution": "Actual sensitivity is settled only in the runtime profile"
+  }
+}

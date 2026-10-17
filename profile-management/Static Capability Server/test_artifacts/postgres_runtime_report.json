@@ -1,0 +1,9 @@
+{
+  "cli_started": true,
+  "readiness": "READY",
+  "resolve_source": "repository",
+  "unicode_project_path": true,
+  "utf8_log_with_cp949_parent": true,
+  "all_123_tools_match_reference": true,
+  "passed": true
+}

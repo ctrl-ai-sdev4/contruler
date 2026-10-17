@@ -1,0 +1,45 @@
+{
+  "smoke": {
+    "driver_import": true,
+    "ssl": true,
+    "select_1": true,
+    "database_match": true,
+    "table_select": true,
+    "row_count": 2,
+    "passed": true
+  },
+  "tools": [
+    {
+      "tool": "send_gmail_message",
+      "initial_source": "repository",
+      "row_verified": true,
+      "hit_source": "repository",
+      "full_record_equal": true,
+      "axes_equal": true,
+      "core_equal": true,
+      "digest_equal": true
+    },
+    {
+      "tool": "search_gmail_messages",
+      "initial_source": "repository",
+      "row_verified": true,
+      "hit_source": "repository",
+      "full_record_equal": true,
+      "axes_equal": true,
+      "core_equal": true,
+      "digest_equal": true
+    }
+  ],
+  "checks": {
+    "readiness": true,
+    "identity_isolation": true,
+    "unknown_tool_404": true,
+    "outage_503_without_classification": true,
+    "restart_hit": true,
+    "only_select_and_insert": true,
+    "metadata_unchanged": true,
+    "json_repository_unchanged": true
+  },
+  "classifier_corpus_sizes": [],
+  "passed": true
+}

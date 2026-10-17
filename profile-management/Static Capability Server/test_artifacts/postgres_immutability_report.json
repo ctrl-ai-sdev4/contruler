@@ -1,0 +1,7 @@
+{
+  "competing_issuance_preserves_original": true,
+  "immutable_conflict_rejected": true,
+  "original_row_unchanged": true,
+  "row_count": 2,
+  "passed": true
+}

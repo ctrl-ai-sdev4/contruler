@@ -1,0 +1,237 @@
+{
+  "copied_on": "2026-10-16",
+  "reference": "ARSF-core reference implementation; development-time provenance only",
+  "files": [
+    {
+      "source": "core/profiler/__init__.py",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "__init__.py",
+      "source_sha256": "b545c77a352893e910955d49679bb65c8de3fe3c7628b8ac3620a6a162b98265",
+      "bundled_sha256": "b545c77a352893e910955d49679bb65c8de3fe3c7628b8ac3620a6a162b98265"
+    },
+    {
+      "source": "core/profiler/classifier.py",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "classifier.py",
+      "source_sha256": "3ae95d0f5ec071d27411d435aa27b14b0ee0e71b951ed55d9e3008c83dd6cc58",
+      "bundled_sha256": "3ae95d0f5ec071d27411d435aa27b14b0ee0e71b951ed55d9e3008c83dd6cc58"
+    },
+    {
+      "source": "core/profiler/classify.py",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "classify.py",
+      "source_sha256": "41ba22dd629720d4b172b0874d5e99df48d00a3fe9971b1bf96f0f7681ad4e51",
+      "bundled_sha256": "41ba22dd629720d4b172b0874d5e99df48d00a3fe9971b1bf96f0f7681ad4e51"
+    },
+    {
+      "source": "core/profiler/context.py",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "context.py",
+      "source_sha256": "7fc4d0ce7d3097015c2bac8cfa9113d8a04ac71aeb8fa579b3fd2d9d09603e9d",
+      "bundled_sha256": "7fc4d0ce7d3097015c2bac8cfa9113d8a04ac71aeb8fa579b3fd2d9d09603e9d"
+    },
+    {
+      "source": "core/profiler/rule_engine.py",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "rule_engine.py",
+      "source_sha256": "c4eaf984c61000dd8516fe7ffd5025177452145092e60e97370d6be27e2d41d3",
+      "bundled_sha256": "c4eaf984c61000dd8516fe7ffd5025177452145092e60e97370d6be27e2d41d3"
+    },
+    {
+      "source": "core/profiler/schema_analyzer.py",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "schema_analyzer.py",
+      "source_sha256": "96260b9caa97c12f6562c1b1fb877596ce5515729014a1e63d3b66c3a192300b",
+      "bundled_sha256": "96260b9caa97c12f6562c1b1fb877596ce5515729014a1e63d3b66c3a192300b"
+    },
+    {
+      "source": "core/profiler/scope_enricher.py",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "scope_enricher.py",
+      "source_sha256": "03a50d790a6a655f475fda12a72af5117a41aed6855f05a94afbdd7982914883",
+      "bundled_sha256": "03a50d790a6a655f475fda12a72af5117a41aed6855f05a94afbdd7982914883"
+    },
+    {
+      "source": "core/profiler/belief.py",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "belief.py",
+      "source_sha256": "f3e1a26dcfc51924248a1759bbda819610f186a9f23f27225ff3b5ea32d509d1",
+      "bundled_sha256": "f3e1a26dcfc51924248a1759bbda819610f186a9f23f27225ff3b5ea32d509d1"
+    },
+    {
+      "source": "core/profiler/derivation.py",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "derivation.py",
+      "source_sha256": "3481bf368d42a42c655be39a0cfe5d77a00fd4e1fe62a52fb38076002880086d",
+      "bundled_sha256": "3481bf368d42a42c655be39a0cfe5d77a00fd4e1fe62a52fb38076002880086d"
+    },
+    {
+      "source": "core/profiler/impact.py",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "impact.py",
+      "source_sha256": "2da181c7a0e81096e21bea2381409e8c95411c737354fd0eb145795848160d7d",
+      "bundled_sha256": "2da181c7a0e81096e21bea2381409e8c95411c737354fd0eb145795848160d7d"
+    },
+    {
+      "source": "core/profiler/relationships.py",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "relationships.py",
+      "source_sha256": "af1cb11a7532284f88c15f4096bb6e7010403f305280b1b7eb08253b8fc8cd99",
+      "bundled_sha256": "af1cb11a7532284f88c15f4096bb6e7010403f305280b1b7eb08253b8fc8cd99"
+    },
+    {
+      "source": "core/profiler/models.py",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "models.py",
+      "source_sha256": "507e86f881fee69c130022cdc724be662aac65e7e3becb0aa4c5ac1d93499e05",
+      "bundled_sha256": "507e86f881fee69c130022cdc724be662aac65e7e3becb0aa4c5ac1d93499e05"
+    },
+    {
+      "source": "core/profiler/tokenizer.py",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "tokenizer.py",
+      "source_sha256": "3132542987c255e19942071606578c821813821c3c4e9f2ef36983ac2d113928",
+      "bundled_sha256": "3132542987c255e19942071606578c821813821c3c4e9f2ef36983ac2d113928"
+    },
+    {
+      "source": "core/profiler/loader.py",
+      "adaptation": "Only arsf_paths import replaced with package-relative .paths import.",
+      "target": "loader.py",
+      "source_sha256": "cfd20ca23c3fb8fbfb5befe78715644e5316f90be611c3ae1e10c8ef32eefd79",
+      "bundled_sha256": "31ff493d7ab49ce5899a933d1238bc406467139f98743d0c729fa5bc37264c17"
+    },
+    {
+      "source": "config/taxonomy/_meta.json",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "config/taxonomy/_meta.json",
+      "source_sha256": "f64f0e109020ea78edd7137f38482e8a318b078c4972716ed2d1fbb2dd02e5a6",
+      "bundled_sha256": "f64f0e109020ea78edd7137f38482e8a318b078c4972716ed2d1fbb2dd02e5a6"
+    },
+    {
+      "source": "config/taxonomy/action.json",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "config/taxonomy/action.json",
+      "source_sha256": "b78407c1b6215933d29b4d21dff7f0d5fc569930a29f789042ec8ba74fe90561",
+      "bundled_sha256": "b78407c1b6215933d29b4d21dff7f0d5fc569930a29f789042ec8ba74fe90561"
+    },
+    {
+      "source": "config/taxonomy/resource.json",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "config/taxonomy/resource.json",
+      "source_sha256": "b9b3b6ffdd31ec1c3057a1d97bab9f4e1f1d0502bd59cdaa0054ef77d26f48f8",
+      "bundled_sha256": "b9b3b6ffdd31ec1c3057a1d97bab9f4e1f1d0502bd59cdaa0054ef77d26f48f8"
+    },
+    {
+      "source": "config/taxonomy/data.json",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "config/taxonomy/data.json",
+      "source_sha256": "5447481a6cbf731c2f7e999364e26b5892762b153eb8e2708d9fe3069e6d5248",
+      "bundled_sha256": "5447481a6cbf731c2f7e999364e26b5892762b153eb8e2708d9fe3069e6d5248"
+    },
+    {
+      "source": "config/taxonomy/scope.json",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "config/taxonomy/scope.json",
+      "source_sha256": "ce9541b78685ba2638eb12af7b0854e63d9a834221753fb12fac9af5e674cec2",
+      "bundled_sha256": "ce9541b78685ba2638eb12af7b0854e63d9a834221753fb12fac9af5e674cec2"
+    },
+    {
+      "source": "config/taxonomy/side_effect.json",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "config/taxonomy/side_effect.json",
+      "source_sha256": "1a8375e08dfc423e205470e41c6eb4db98b7dbd05acfff1a10bfb2ff0d9b33f5",
+      "bundled_sha256": "1a8375e08dfc423e205470e41c6eb4db98b7dbd05acfff1a10bfb2ff0d9b33f5"
+    },
+    {
+      "source": "config/taxonomy/egress.json",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "config/taxonomy/egress.json",
+      "source_sha256": "3b131757902c97d25aed52c16e6005559fa53c073b926da827372375967eba59",
+      "bundled_sha256": "3b131757902c97d25aed52c16e6005559fa53c073b926da827372375967eba59"
+    },
+    {
+      "source": "config/taxonomy/capability.json",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "config/taxonomy/capability.json",
+      "source_sha256": "2372632ba51d5b74f153d93a3ff42daac7872d275580e3adae01e6ba841ba4df",
+      "bundled_sha256": "2372632ba51d5b74f153d93a3ff42daac7872d275580e3adae01e6ba841ba4df"
+    },
+    {
+      "source": "config/taxonomy/impact.json",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "config/taxonomy/impact.json",
+      "source_sha256": "ebd427b58c8481d07d6b202fc49b98e65bce807dbfcaad684be1f22c63e9c7c5",
+      "bundled_sha256": "ebd427b58c8481d07d6b202fc49b98e65bce807dbfcaad684be1f22c63e9c7c5"
+    },
+    {
+      "source": "config/taxonomy/oauth_scope_map.json",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "config/taxonomy/oauth_scope_map.json",
+      "source_sha256": "8e4c08933f417d9c4134f9c1e8077226c705a908019b67e3a5a6e7547f82c06c",
+      "bundled_sha256": "8e4c08933f417d9c4134f9c1e8077226c705a908019b67e3a5a6e7547f82c06c"
+    },
+    {
+      "source": "config/rules/_defaults.json",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "config/rules/_defaults.json",
+      "source_sha256": "de5ee4b3eb5682d3ec848482060fb94eeaa6753b0fb92d73b5e12f8fec821692",
+      "bundled_sha256": "de5ee4b3eb5682d3ec848482060fb94eeaa6753b0fb92d73b5e12f8fec821692"
+    },
+    {
+      "source": "config/rules/action.rules.json",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "config/rules/action.rules.json",
+      "source_sha256": "4634ac844164d74f47f209c50e271d2c18de08c6795dd49f29c050ec125761f3",
+      "bundled_sha256": "4634ac844164d74f47f209c50e271d2c18de08c6795dd49f29c050ec125761f3"
+    },
+    {
+      "source": "config/rules/annotation.rules.json",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "config/rules/annotation.rules.json",
+      "source_sha256": "3aba80a03ab073be4e3bd975e95198c6aaaf6decd7c99e26830b2d000b240eb2",
+      "bundled_sha256": "3aba80a03ab073be4e3bd975e95198c6aaaf6decd7c99e26830b2d000b240eb2"
+    },
+    {
+      "source": "config/rules/data.rules.json",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "config/rules/data.rules.json",
+      "source_sha256": "d9e8188d9ea84cb229710184ddee78cd9cc81a83ba2034fa5352cbe655fb3cfb",
+      "bundled_sha256": "d9e8188d9ea84cb229710184ddee78cd9cc81a83ba2034fa5352cbe655fb3cfb"
+    },
+    {
+      "source": "config/rules/derivation.json",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "config/rules/derivation.json",
+      "source_sha256": "40e3a1ae492c464a348977e9836aa23af60dd4317634b36190d9f5dbaad0b3d2",
+      "bundled_sha256": "40e3a1ae492c464a348977e9836aa23af60dd4317634b36190d9f5dbaad0b3d2"
+    },
+    {
+      "source": "config/rules/egress.rules.json",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "config/rules/egress.rules.json",
+      "source_sha256": "364f0fa06651e6733d68377676ce385a38aa9a95d99113ffcf041048388da552",
+      "bundled_sha256": "364f0fa06651e6733d68377676ce385a38aa9a95d99113ffcf041048388da552"
+    },
+    {
+      "source": "config/rules/resource.rules.json",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "config/rules/resource.rules.json",
+      "source_sha256": "ae8c2367db01a712bc75a9b5b8a60765bb81aed96a1f06c1441f254ab6ac2e41",
+      "bundled_sha256": "ae8c2367db01a712bc75a9b5b8a60765bb81aed96a1f06c1441f254ab6ac2e41"
+    },
+    {
+      "source": "config/rules/side_effect.rules.json",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "config/rules/side_effect.rules.json",
+      "source_sha256": "63168847057fa1db66af6bec6da591ca670c1ae7917091a3fec60fdd3c2da9b3",
+      "bundled_sha256": "63168847057fa1db66af6bec6da591ca670c1ae7917091a3fec60fdd3c2da9b3"
+    },
+    {
+      "source": "config/schema/static_profile.schema.json",
+      "adaptation": "Byte-for-byte copy.",
+      "target": "config/schema/static_profile.schema.json",
+      "source_sha256": "1fddf021c71571e16b5ed139545199b461371c60c1687c6bb3d6a475190b88cf",
+      "bundled_sha256": "1fddf021c71571e16b5ed139545199b461371c60c1687c6bb3d6a475190b88cf"
+    }
+  ]
+}

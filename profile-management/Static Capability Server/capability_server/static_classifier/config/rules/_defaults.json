@@ -1,0 +1,62 @@
+{
+  "version": "0.4.0",
+  "doc_ref": "handover rev.2 §26, §67",
+  "note": "The context a rule matched in determines its evidence source and default weight. Individual rules may override the weight.",
+  "contexts": {
+    "name_prefix": {
+      "source": "NAME_HEURISTIC",
+      "weight": 0.4,
+      "desc": "First token of the tool name, usually the verb",
+      "reliability": 0.55
+    },
+    "name_token": {
+      "source": "NAME_HEURISTIC",
+      "weight": 0.3,
+      "desc": "Any token of the tool name",
+      "reliability": 0.4
+    },
+    "desc_keyword": {
+      "source": "DESCRIPTION",
+      "weight": 0.5,
+      "desc": "Keyword in the leading part of the description",
+      "reliability": 0.6
+    },
+    "param_token": {
+      "source": "SCHEMA",
+      "weight": 0.6,
+      "desc": "Token of a parameter name",
+      "reliability": 0.8
+    },
+    "param_format": {
+      "source": "SCHEMA",
+      "weight": 0.8,
+      "desc": "JSON Schema format keyword",
+      "reliability": 0.85
+    },
+    "schema_shape": {
+      "source": "SCHEMA",
+      "weight": 0.75,
+      "desc": "Structural signal such as array, enum or required",
+      "reliability": 0.8
+    },
+    "annotation": {
+      "source": "DESCRIPTION",
+      "weight": 0.6,
+      "desc": "MCP tool annotation hint, read as key=value (readOnlyHint=true, destructiveHint=true, ...)",
+      "reliability": 0.75
+    },
+    "param_desc": {
+      "source": "DESCRIPTION",
+      "weight": 0.45,
+      "desc": "Word in a parameter's own description -- the prose an agent reads when it decides what to put in that field",
+      "reliability": 0.5
+    }
+  },
+  "rules": [],
+  "reliability_note": "reliability is the Shafer discount factor for this observation channel, separate from the rule's weight. Weight says how strongly this rule's token implies the value; reliability says how much the channel can be trusted at all. name_prefix is rated above name_token because the first token of a tool name is the verb by convention, while a word elsewhere in the name is usually the object. Both are NAME_HEURISTIC, so a source-level discount alone could not tell them apart. The annotation channel is the same argument once more. MCP annotations are declared by the server author and the spec calls them hints a client must not treat as guarantees, so their SOURCE is DESCRIPTION -- the author's own word -- not VENDOR_DECLARED, where an OAuth scope sits because an identity provider enforces it. Their CHANNEL reliability is 0.75 against prose's 0.6, because a typed boolean cannot be misread the way a word in a sentence can: the description keyword 'resolve' had to be removed for meaning two different things, and destructiveHint=true can only mean one. `param_desc` is rated 0.50 against the tool description's 0.60, and carries a weight of 0.45, so a claim resting on parameter prose alone reaches 0.225 -- above assert_threshold and below confident_threshold. That is deliberate and is the same structural position the name channels hold: parameter prose can corroborate a label into the profile and can raise one on its own into `possible`, but cannot put one in the profile by itself. It describes an input, not the tool's purpose, so a verb in it may belong to an option rather than to the call.",
+  "inherits": {
+    "param_desc": "desc_keyword",
+    "note": "A rule that names keywords for the tool description reads the same keywords in the parameter descriptions, unless it declares its own `param_desc` list (an empty list opts out). Written as one policy rather than copied into 88 rules, so the two lists cannot drift apart.",
+    "why_not_one_channel": "The two are kept as separate channels because the same word does not mean the same thing in the two places: the tool description says what the tool does, a parameter description says what one value is. Folding them together would change the reliability and the evidence trail of every rule already written against the tool description."
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "mode": "optional-development-reference-comparison",
+  "tool_count": 123,
+  "all_profiles_equal": true,
+  "mismatches": [],
+  "copied_source_and_config_manifest_valid": true,
+  "reference_source_and_config_unchanged": true,
+  "passed": true
+}
