@@ -26,7 +26,7 @@ import data.ctrlai.lib.result as res
 
 rule_id := "AUTH-HB-040"
 
-limits := data.policy.limits.value.per_request
+limits := object.get(data.policy, ["limits", "value", "per_request"], [])
 
 not_applicable if count(limits) == 0
 

@@ -36,27 +36,34 @@ category_of(v) := v if is_string(v)
 
 category_of(v) := v.category if is_object(v)
 
-actions := categories_of(actual_action.value) if {
-	evidence.has_value(actual_action)
-	count(actual_action.value) > 0
-} else := categories_of(static_action.value) if {
-	evidence.has_value(static_action)
-	count(static_action.value) > 0
+# 행동 판정 규칙. 현재 요청과 세션 기록의 이전 요청(TRJ-060)이 같은 규칙을 쓴다.
+# actual, static: {"value", "state"} 필드 레코드
+observed_in(actual) if {
+	evidence.has_value(actual)
+	count(actual.value) > 0
+}
+
+actions_from(actual, static) := categories_of(actual.value) if {
+	observed_in(actual)
+} else := categories_of(static.value) if {
+	evidence.has_value(static)
+	count(static.value) > 0
 } else := set()
+
+confirmed_from(actual, _) if observed_in(actual)
+
+confirmed_from(actual, static) if {
+	not observed_in(actual)
+	count(actions_from(actual, static)) == 1
+}
+
+actions := actions_from(actual_action, static_action)
 
 action_known if count(actions) > 0
 
-observed_action if {
-	evidence.has_value(actual_action)
-	count(actual_action.value) > 0
-}
+observed_action if observed_in(actual_action)
 
-action_confirmed if observed_action
-
-action_confirmed if {
-	not observed_action
-	count(actions) == 1
-}
+action_confirmed if confirmed_from(actual_action, static_action)
 
 action_candidates if {
 	action_known

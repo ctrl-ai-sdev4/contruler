@@ -56,7 +56,7 @@ def build_body(evaluation: dict, index: int, session_id: str, subject_domain: st
     """legacy fields[] 그대로, 또는 --subject-domain이면 Evaluation 변환기로 D1 v1.1."""
     fields = evaluation["policy_evaluation_input"]["fields"]
     if not subject_domain:
-        return {"session_id": session_id, "tool": evaluation["tool"], "server": evaluation["server"],
+        return {"session_id": session_id, "index": index, "tool": evaluation["tool"], "server": evaluation["server"],
                 "policy_evaluation_input": {"fields": fields}}
     from runtime.pei_d1 import D1Context, to_d1
     context = D1Context(

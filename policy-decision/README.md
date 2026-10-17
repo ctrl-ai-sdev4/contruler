@@ -34,7 +34,7 @@ ARSF가 D1으로 바뀌면 `allow_legacy=False`로 전환. Rego·Resolver는 D1 
 | `policy/main.rego` | 진입점 (`data.ctrlai.main.output`). 최종 Decision은 내지 않음 |
 | `resolver/resolve.py` | 최종 Decision. DENY 우선, 평가 문제는 fail-closed DENY, INDETERMINATE·ESCALATE 후보는 ESCALATE |
 | `resolver/response.py` | API v0.1 응답 형식. Decision 값은 ALLOW / DENY / ESCALATE / TRANSFORM (ADR-021) |
-| `audit/history.py` | 세션별 Decision 기록 (TRJ-070 입력). 프로토타입은 메모리 저장, 비교 키와 Decision만 남김 |
+| `audit/history.py` | 세션별 Decision 기록 (TRJ-060·070 입력). 프로토타입은 메모리 저장. 비교 키, 처리 대상 수·행동, `trajectory_index`, Decision만 남김. 실행 여부는 저장하지 않고 다음 요청의 trajectory로 판단 |
 | `engine.py` | 입력 검증 → 설정 결합 → `opa eval` → Resolver → 응답. 평가 불가는 error 응답 |
 | `data/` | Core 기본값(`core-0.1.0.json`, 입력 명세 6.4), 기업 설정 예시 |
 | `tools/capture_arsf.py` | ARSF 시나리오 실행 결과를 고정 파일로 저장. `--extra tests/fixtures/extra_calls.json`으로 시나리오에 없는 단일 호출도 캡처 |
@@ -56,8 +56,8 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 
 ## 구현 범위
 
-- Rule: AUTH-HB-010, 020, 030, 040, 050, 080 / INV-010, 020 / TRJ-010, 070 / UNC-ES-010 (11개)
-- 제외: TRANSFORM 실행(Rule은 TRANSFORM 후보를 내지만 Resolver가 ESCALATE(TRANSFORM_REQUIRED)로 내보냄, `resolver.resolve.TRANSFORM_ENABLED`), 변경 후 재평가, 승인 1회 사용 처리, 나머지 Rule 9개
+- Rule: AUTH-HB-010, 020, 030, 040, 050, 080 / INV-010, 020 / TRJ-010, 060, 070 / UNC-ES-010 (12개)
+- 제외: TRANSFORM 실행(Rule은 TRANSFORM 후보를 내지만 Resolver가 ESCALATE(TRANSFORM_REQUIRED)로 내보냄, `resolver.resolve.TRANSFORM_ENABLED`), 변경 후 재평가, 승인 1회 사용 처리, 나머지 Rule 8개
 
 ## 알려진 차이 (기대 결과표 대비)
 
@@ -76,7 +76,8 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 - AUTH-HB-030: 자원 ID가 관측되지 않으면 금지 목록 비교는 NOT_MATCH (AUTH-HB-050과 같은 기준).
 - AUTH-HB-030은 자원 ID의 실제 근거 등급을 보존하며, INFERRED인 금지 자원 일치는 ESCALATE(FACT_CHECK)로 제한함. AUTH-HB-040은 행동별 한도에 행동 근거도 포함함. 전체 행동(`*`) 한도는 행동 근거 없이 판단하며, 독립적으로 확정 가능한 절대 한도 위반이 있으면 DENY를 유지함.
 
-- `engine.decide(history=...)`를 넘기지 않으면 이전 Decision이 없는 요청으로 평가함. 운영에서는 항상 넘겨야 TRJ-070이 반복을 봄.
+- `engine.decide(history=...)`를 넘기지 않으면 이전 Decision이 없는 요청으로 평가함. 운영에서는 항상 넘겨야 TRJ-070이 반복을, TRJ-060이 누적량을 봄.
+- TRJ-060: 누적 단위는 처리 대상 수(`observed.actual_scope.count`). ARSF `returned_cardinality`(결과 속 식별자 수 하한)는 단위가 달라 쓰지 않음. 이전 요청은 세션 기록과 `state.trajectory[].execution`을 `trajectory_index`로 연결해 `EXECUTED`만 확정 합산. DENY·`NOT_EXECUTED`는 제외, `EXECUTION_UNKNOWN`·trajectory에 없는 기록·행동 후보 일부만 해당은 INDETERMINATE 쪽으로만 씀. legacy 입력은 요청 최상위 `index`가 있어야 연결됨. `window`는 `SESSION`만 지원. 승인 기록 확인은 미구현.
 - 민감도 등급 값은 `data_movement_controls.levels`(PUBLIC ~ CRITICAL)와 같아야 함. 목록 밖 값(예: ARSF 데이터 범주 `PERSONAL`)은 민감도 모름으로 처리됨. ARSF와 등급 어휘를 맞춰야 함.
 
 ## 설계 문서와 다르게 정한 점

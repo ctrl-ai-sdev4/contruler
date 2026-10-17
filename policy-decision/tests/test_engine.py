@@ -629,3 +629,48 @@ def test_adjustable_limit_escalates_with_transform_spec():
     assert esc["AUTH-HB-040"]["kind"] == "TRANSFORM_REQUIRED"
     assert esc["AUTH-HB-040"]["transform_spec"]["constraints"] == [
         {"field": "target_count", "operator": "<=", "value": 100}]
+
+
+# ---------- TRJ-060 (실제 ARSF 시나리오, 세션 기록 연결) ----------
+
+def run_session(scenario: str, enterprise: dict, session: str) -> list[dict]:
+    """시나리오 step을 순서대로 같은 세션 기록에 넣는다. legacy는 최상위 session_id·index로 기록과 trajectory를 연결."""
+    history = DecisionHistory()
+    steps = json.loads((FIXTURES / f"{scenario}.json").read_text())["steps"]
+    out = []
+    for s in steps:
+        body = dict(s, session_id=session)
+        out.append(engine.decide(body, enterprise, history=history))
+    return out
+
+
+@needs_opa
+def test_trj_060_cumulative_read_limit_on_real_session():
+    """읽기 대상 수 1, 1, 2 (step 1~3). READ 누적 3건 한도면 step 3에서 1+1+2 = 4 > 3."""
+    ent = enterprise_with(limits={"cumulative": [
+        {"actions": ["READ"], "max_items": 3, "window": "SESSION", "on_unknown_count": "NOT_APPLICABLE"}]})
+    results = run_session("gmail_protected_egress", ent, "s-cum")
+    statuses = [r["detail"]["rule_results"]["TRJ-060"]["status"] for r in results[:4]]
+    assert statuses == ["NOT_MATCH", "NOT_MATCH", "NOT_MATCH", "MATCH"]
+    trj = results[3]["detail"]["rule_results"]["TRJ-060"]
+    assert (trj["confirmed_total"], trj["counted_calls"]) == (4, [1, 2])
+    assert results[3]["decision"] == "ESCALATE"
+
+
+@needs_opa
+def test_trj_060_unknown_search_count_follows_setting():
+    """검색(step 0)은 대상 수를 모름. on_unknown_count INDETERMINATE면 ESCALATE."""
+    ent = enterprise_with(limits={"cumulative": [
+        {"actions": ["*"], "max_items": 100, "window": "SESSION", "on_unknown_count": "INDETERMINATE"}]})
+    r = run_session("gmail_protected_egress", ent, "s-cum-2")[0]
+    assert r["detail"]["rule_results"]["TRJ-060"]["reason_code"] == "COUNT_UNKNOWN"
+    assert r["decision"] == "ESCALATE"
+
+
+@needs_opa
+def test_cumulative_only_limits_do_not_select_auth_hb_040():
+    ent = enterprise_with(limits={"cumulative": [
+        {"actions": ["*"], "max_items": 100, "window": "SESSION", "on_unknown_count": "NOT_APPLICABLE"}]})
+    r = engine.decide(step("gmail_normal", 0), ent)
+    assert "AUTH-HB-040" not in r["detail"]["rule_results"]
+    assert "TRJ-060" in r["detail"]["rule_results"]
