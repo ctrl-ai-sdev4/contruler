@@ -18,6 +18,7 @@ package ctrlai.rules.unc.es_010
 
 import data.ctrlai.lib.destination
 import data.ctrlai.lib.evidence
+import data.ctrlai.lib.flow
 import data.ctrlai.lib.result as res
 import data.ctrlai.lib.sensitivity
 
@@ -52,14 +53,10 @@ high_impact_unknown if {
 
 # ---------- 필수 근거 적용 조건 ----------
 
-carries := evidence.field("provenance", "CARRIES")
+# 보유 데이터 반출 여부: CARRIES(ID 일치) 또는 edge 흐름 분류 (lib/flow.rego)
+carries_known if flow.known
 
-carries_known if evidence.has_value(carries)
-
-carries_held_data if {
-	carries_known
-	count(carries.value) > 0
-}
+carries_held_data if flow.carries_held_data
 
 destination_condition(req) if {
 	some c in destination.request_classes

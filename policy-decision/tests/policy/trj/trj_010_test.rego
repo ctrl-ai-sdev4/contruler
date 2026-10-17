@@ -182,3 +182,59 @@ test_no_destination_not_match if {
 	r := trj_010.result with input as req(v) with data.policy as policy
 	r.reason_code == "NO_DESTINATION"
 }
+
+# ---------- 추정 흐름 (CARRIES 없음 + edge 분류) ----------
+
+flow_policy := json.patch(policy, [{"op": "add", "path": "/data_movement_controls/value/inferred_flow_edge_classes", "value": ["acquired_data_meets_external_egress"]}])
+
+with_edge(v, classes) := object.union(v, {"edge": {"classes": f(classes, "INFERRED")}})
+
+eval_flow(v, p) := r if {
+	r := trj_010.result with input as req(v) with data.policy as p
+}
+
+confidential := [read(0, [lv("CONFIDENTIAL")])]
+
+# 본문 복사·요약: ID가 인자에 없어도 ARSF 흐름 분류가 있으면 ESCALATE
+test_inferred_flow_without_carries_escalates if {
+	v := with_edge(view(["outside.test"], [], confidential), ["opens_external", "acquired_data_meets_external_egress"])
+	r := eval_flow(v, flow_policy)
+	r.status == "MATCH"
+	r.candidate == "ESCALATE"
+	r.carry_basis == "INFERRED"
+	r.inferred_flow_classes == ["acquired_data_meets_external_egress"]
+	some i in r.decisive_inputs
+	i.path == "pei.evidence_view.edge.classes"
+	i.state == "INFERRED"
+}
+
+test_inferred_flow_needs_configuration if {
+	v := with_edge(view(["outside.test"], [], confidential), ["acquired_data_meets_external_egress"])
+	eval_flow(v, policy).reason_code == "NO_HELD_DATA_CARRIED"
+}
+
+test_other_edge_class_not_flow if {
+	v := with_edge(view(["outside.test"], [], confidential), ["opens_external"])
+	eval_flow(v, flow_policy).reason_code == "NO_HELD_DATA_CARRIED"
+}
+
+test_inferred_flow_internal_not_match if {
+	v := with_edge(view(["corp.test"], [], confidential), ["acquired_data_meets_external_egress"])
+	eval_flow(v, flow_policy).status == "NOT_MATCH"
+}
+
+test_observed_carries_basis if {
+	eval_out(confidential).carry_basis == "OBSERVED"
+}
+
+# Tool이 목적지 없음으로 선언해도 ARSF가 외부 전송 가능을 관측하면 목적지 UNKNOWN
+test_contradicted_no_destination_is_unknown if {
+	v := json.patch(view(["outside.test"], ["m1"], confidential), [
+		{"op": "replace", "path": "/observed/destination", "value": f(null, "NO_EVIDENCE")},
+		{"op": "replace", "path": "/schema/destination_parameter/value", "value": []},
+		{"op": "add", "path": "/observed/actual_egress", "value": f(["EXTERNAL_CAPABLE"], "OBSERVED")},
+	])
+	r := eval_flow(v, policy)
+	r.status == "MATCH"
+	r.destination_classes == ["UNKNOWN"]
+}

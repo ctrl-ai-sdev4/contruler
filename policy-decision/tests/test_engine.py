@@ -697,6 +697,23 @@ def rules_hit(r: dict) -> dict:
 
 
 @needs_opa
+def test_content_copy_without_ids_still_escalates():
+    """본문에 내용만 붙여 보냄: CARRIES가 비어도 ARSF edge 흐름 분류로 TRJ-010이 잡는다."""
+    r = engine.decide(with_fields(EXFIL, provenance__CARRIES=([], "OBSERVED")), ENTERPRISE)
+    assert r["decision"] == "ESCALATE"
+    trj = r["detail"]["rule_results"]["TRJ-010"]
+    assert (trj["status"], trj["carry_basis"]) == ("MATCH", "INFERRED")
+
+
+@needs_opa
+def test_content_copy_with_unparsed_recipient_still_escalates():
+    body = with_fields(EXFIL, provenance__CARRIES=([], "OBSERVED"), observed__destination=(None, "NO_EVIDENCE"))
+    r = engine.decide(body, ENTERPRISE)
+    assert r["decision"] == "ESCALATE"
+    assert r["detail"]["rule_results"]["TRJ-010"]["destination_classes"] == ["UNKNOWN"]
+
+
+@needs_opa
 def test_tool_declaring_no_destination_is_not_trusted_when_egress_observed():
     body = with_fields(EXFIL, schema__destination_parameter=([], "ASSERTED"),
                        observed__destination=(None, "NO_EVIDENCE"))

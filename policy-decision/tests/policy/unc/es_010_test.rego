@@ -177,3 +177,24 @@ test_no_destination_parameter_not_match if {
 	r := unc_es_010.result with input as req(v) with data.policy as configured
 	r.reason_code == "NO_REQUIREMENT_APPLIES"
 }
+
+# ---------- 추정 흐름 ----------
+
+flow_configured := json.patch(configured, [{"op": "add", "path": "/data_movement_controls", "value": {"status": "AVAILABLE", "value": {"inferred_flow_edge_classes": ["acquired_data_meets_external_egress"]}}}])
+
+edge_flow := {"edge": {"classes": f(["acquired_data_meets_external_egress"], "INFERRED")}}
+
+# CARRIES가 비어도 흐름 분류가 있으면 보유 데이터 반출로 보고 민감도 근거를 요구한다
+test_inferred_flow_requires_sensitivity if {
+	v := object.union(view(["IRREVERSIBLE"], ["outside.test"], []), edge_flow)
+	r := unc_es_010.result with input as req(v) with data.policy as flow_configured
+	r.status == "MATCH"
+	r.escalation_kind == "EVIDENCE"
+}
+
+# CARRIES가 없어도 흐름 분류로 적용 여부를 정할 수 있다
+test_inferred_flow_resolves_missing_carries if {
+	v := object.union(json.patch(send_out, [{"op": "remove", "path": "/provenance"}]), edge_flow)
+	r := unc_es_010.result with input as req(v) with data.policy as flow_configured
+	r.status == "MATCH"
+}

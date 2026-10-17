@@ -40,7 +40,7 @@ ARSF가 D1으로 바뀌면 `allow_legacy=False`로 전환. Rego·Resolver는 D1 
 | `adapter/pei.py` | D1 요청 검증, legacy `fields[]` → D1 변환. 형식 차이는 여기에만 둠 |
 | `adapter/digest.py` | evaluation_digest 임시 계산 (PROPOSED) |
 | `adapter/config.py` | Core Bundle + Enterprise 설정 결합 (입력 명세 6.3) |
-| `policy/lib/` | 근거 읽기·근거 등급 상한(ADR-015)·후보 조건(`evidence`), Rule 결과 형식(`result`), 목적지 정규화·분류(`destination`), Tool·행동·자원·대상 수(`request`) |
+| `policy/lib/` | 근거 읽기·근거 등급 상한(ADR-015)·후보 조건(`evidence`), Rule 결과 형식(`result`), 목적지 정규화·분류(`destination`), 보유 데이터 반출 여부(`flow`), Tool·행동·자원·대상 수(`request`) |
 | `policy/registry.rego` | 구현된 Rule 목록과 필요한 설정 |
 | `policy/selection.rego` | 평가 대상 선정. NOT_CONFIGURED 비적용, LOAD_FAILED 선정 오류(→ 평가 불가 503) |
 | `policy/rules/<계열>/` | Rule별 평가 (`auth/`, `inv/`, `trj/`, `unc/`). 패키지는 `ctrlai.rules.<계열>.<이름>`. 모든 Rule이 같은 결과 형식을 반환 |
@@ -98,10 +98,11 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 - INV-020: 메타데이터 v0는 "불변식 ID가 2개 이상이면 INDETERMINATE". 여기서는 outcome이 INDETERMINATE일 때만 INDETERMINATE로 좁힘. outcome이 다른 값이면 이 Rule과 무관하기 때문.
 - AUTH-HB-050: 목적지를 확인하지 못했을 때 deny 목록만 있으면 NOT_MATCH, 강제 allow가 있으면 INDETERMINATE.
 - TRJ-010: 통제표에 DENY 칸이 있어도 후보는 ESCALATE(원본 Rule 후보 유지), `matrix_control`에 DENY를 남김 (OPEN). 일부 호출 결과만 민감도를 모르고 그쪽이 통제 칸에 걸릴 수 있으면 INDETERMINATE (`unknown_calls`에 호출 index). 아는 등급이 있으면 UNC-ES-010은 근거가 있다고 보므로 보완 못 함.
-- UNC-ES-010: 목적지 파라미터가 있는데 목적지가 관측되지 않으면 분류 UNKNOWN(외부 취급). 필수 근거 적용 여부를 정할 CARRIES가 없으면 INDETERMINATE.
+- UNC-ES-010: 목적지 파라미터가 있는데 목적지가 관측되지 않으면 분류 UNKNOWN(외부 취급). 필수 근거 적용 여부를 정할 CARRIES도 흐름 분류도 없으면 INDETERMINATE.
 
 ## 우회 방지 (보안 검토 반영)
 
+- 보유 데이터 반출(`lib/flow.rego`, TRJ-010·UNC-ES-010): `provenance.CARRIES`는 인자 속 ID 일치만 보므로 ID 없이 내용만 옮기면(본문 복사·요약) 비어 있음. 이때 ARSF `edge.classes`에 `data_movement_controls.value.inferred_flow_edge_classes`(Core: `acquired_data_meets_external_egress`)가 있으면 반출로 추정. 결과에 `carry_basis: INFERRED`. 근거가 INFERRED라 ESCALATE만 냄.
 - 목적지 없음 자기 선언(`lib/destination.rego declared_no_destination`): `schema.destination_parameter: []`(ASSERTED)는 `observed.actual_egress`가 `EXTERNAL_CAPABLE`·`UNKNOWN`이 아닐 때만 믿음. 어긋나면 목적지 UNKNOWN. actual_egress는 이 반박에만 쓰고 목적지 값·분류에는 쓰지 않음 (공통 규칙 4).
 - 목적지 정규화: 비교 전 공백·대소문자·끝의 점 제거 (`evil.test.` = `evil.test`). IDN punycode 변환은 하지 않음 (ARSF가 ASCII로 넘겨야 함, OPEN).
 - TRJ-070: 같은 Tool이고 자원 ID·목적지가 이전 DENY 기록과 하나라도 겹치면 같은 키 (완전 일치 아님). 수신자 추가로 회피하지 못하게 함. 거절된 ESCALATE는 아직 세지 않음 (승인 결과 기록 대기).

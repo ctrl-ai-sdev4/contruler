@@ -27,7 +27,9 @@
      {"min_level": "CONFIDENTIAL", "destination": "TRUSTED_EXTERNAL", "control": "ESCALATE"},
      {"min_level": "CONFIDENTIAL", "destination": "EXTERNAL", "control": "ESCALATE"},
      {"min_level": "CONFIDENTIAL", "destination": "UNKNOWN", "control": "ESCALATE"}
-    ]
+    ],
+    "inferred_flow_edge_classes": ["acquired_data_meets_external_egress"],
+    "_comment": "CARRIES(ID 일치)가 비어도 ARSF edge 흐름 분류가 이 값이면 보유 데이터를 싣고 가는 것으로 추정 (lib/flow.rego, INFERRED → ESCALATE만)"
    }
   },
   "invariant_response": {
