@@ -180,7 +180,7 @@ test_no_destination_parameter_not_match if {
 
 # ---------- 추정 흐름 ----------
 
-flow_configured := json.patch(configured, [{"op": "add", "path": "/data_movement_controls", "value": {"status": "AVAILABLE", "value": {"inferred_flow_edge_classes": ["acquired_data_meets_external_egress"]}}}])
+flow_configured := json.patch(configured, [{"op": "add", "path": "/data_movement_controls", "value": {"status": "AVAILABLE", "value": {"inferred_flow_edge_classes": ["acquired_data_meets_external_egress", "sensitive_data_meets_external_egress"]}}}])
 
 edge_flow := {"edge": {"classes": f(["acquired_data_meets_external_egress"], "INFERRED")}}
 

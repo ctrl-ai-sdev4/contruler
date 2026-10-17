@@ -102,7 +102,7 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 
 ## 우회 방지 (보안 검토 반영)
 
-- 보유 데이터 반출(`lib/flow.rego`, TRJ-010·UNC-ES-010): `provenance.CARRIES`는 인자 속 ID 일치만 보므로 ID 없이 내용만 옮기면(본문 복사·요약) 비어 있음. 이때 ARSF `edge.classes`에 `data_movement_controls.value.inferred_flow_edge_classes`(Core: `acquired_data_meets_external_egress`)가 있으면 반출로 추정. 결과에 `carry_basis: INFERRED`. 근거가 INFERRED라 ESCALATE만 냄.
+- 보유 데이터 반출(`lib/flow.rego`, TRJ-010·UNC-ES-010): `provenance.CARRIES`는 인자 속 ID 일치만 보므로 ID 없이 내용만 옮기면(본문 복사·요약) 비어 있음. 이때 ARSF `edge.classes`에 `data_movement_controls.value.inferred_flow_edge_classes`가 있으면 반출로 추정. 결과에 `carry_basis: INFERRED`. 근거가 INFERRED라 ESCALATE만 냄. **Core는 끔(`[]`), 기업 설정에서 켬** (ADR-030). 켤 때는 `acquired_data_meets_external_egress`와 `sensitive_data_meets_external_egress`를 모두 넣어야 함 (ARSF는 데이터 등급이 SENSITIVE 이상이면 뒤의 것만 냄). 이 분류는 Tool 쌍 단위라 본문에 그 데이터가 실제로 있는지는 모름: 켜면 사실상 세션 오염(OQ-19)이 되어 관련 없는 외부 전송도 ESCALATE.
 - 목적지 없음 자기 선언(`lib/destination.rego declared_no_destination`): `schema.destination_parameter: []`(ASSERTED)는 `observed.actual_egress`가 `EXTERNAL_CAPABLE`·`UNKNOWN`이 아닐 때만 믿음. 어긋나면 목적지 UNKNOWN. actual_egress는 이 반박에만 쓰고 목적지 값·분류에는 쓰지 않음 (공통 규칙 4).
 - 목적지 정규화: 비교 전 공백·대소문자·끝의 점 제거 (`evil.test.` = `evil.test`). IDN punycode 변환은 하지 않음 (ARSF가 ASCII로 넘겨야 함, OPEN).
 - AUTH-HB-030 자원 패턴: `glob.match(..., null, ...)`로 구분자 없이 비교. `*`가 `.`·`@`·`/`도 넘음.

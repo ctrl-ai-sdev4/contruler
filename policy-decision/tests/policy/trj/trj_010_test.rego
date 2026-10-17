@@ -185,7 +185,7 @@ test_no_destination_not_match if {
 
 # ---------- 추정 흐름 (CARRIES 없음 + edge 분류) ----------
 
-flow_policy := json.patch(policy, [{"op": "add", "path": "/data_movement_controls/value/inferred_flow_edge_classes", "value": ["acquired_data_meets_external_egress"]}])
+flow_policy := json.patch(policy, [{"op": "add", "path": "/data_movement_controls/value/inferred_flow_edge_classes", "value": ["acquired_data_meets_external_egress", "sensitive_data_meets_external_egress"]}])
 
 with_edge(v, classes) := object.union(v, {"edge": {"classes": f(classes, "INFERRED")}})
 
@@ -206,6 +206,15 @@ test_inferred_flow_without_carries_escalates if {
 	some i in r.decisive_inputs
 	i.path == "pei.evidence_view.edge.classes"
 	i.state == "INFERRED"
+}
+
+# ARSF는 SENSITIVE 이상이면 분류 이름을 sensitive_로 바꾼다. 더 위험한 쪽을 놓치면 안 된다
+test_inferred_flow_sensitive_class_escalates if {
+	v := with_edge(view(["outside.test"], [], [read(0, [lv("RESTRICTED")])]), ["sensitive_data_meets_external_egress"])
+	r := eval_flow(v, flow_policy)
+	r.status == "MATCH"
+	r.carry_basis == "INFERRED"
+	r.held_level == "RESTRICTED"
 }
 
 test_inferred_flow_needs_configuration if {

@@ -701,19 +701,34 @@ def rules_hit(r: dict) -> dict:
     return {k: v["reason_code"] for k, v in r["detail"]["rule_results"].items() if v["status"] != "NOT_MATCH"}
 
 
+FLOW_CLASSES = ["acquired_data_meets_external_egress", "sensitive_data_meets_external_egress"]
+
+# 흐름 추정을 켠 기업 설정 (ADR-030: Core는 끔, 기업이 선택)
+FLOW_ON = enterprise_with(data_movement_controls={"inferred_flow_edge_classes": FLOW_CLASSES})
+
+
 @needs_opa
 def test_content_copy_without_ids_still_escalates():
     """본문에 내용만 붙여 보냄: CARRIES가 비어도 ARSF edge 흐름 분류로 TRJ-010이 잡는다."""
-    r = decide(with_fields(EXFIL, provenance__CARRIES=([], "OBSERVED")), ENTERPRISE)
+    r = decide(with_fields(EXFIL, provenance__CARRIES=([], "OBSERVED")), FLOW_ON)
     assert r["decision"] == "ESCALATE"
     trj = r["detail"]["rule_results"]["TRJ-010"]
     assert (trj["status"], trj["carry_basis"]) == ("MATCH", "INFERRED")
 
 
 @needs_opa
+def test_flow_inference_is_off_by_default():
+    """ADR-030: Core·샘플 설정에서는 흐름 추정을 하지 않는다 (OQ-19 세션 오염 보류). 알려진 공백."""
+    body = with_fields(EXFIL, provenance__CARRIES=([], "OBSERVED"))
+    for ent in (None, ENTERPRISE):
+        r = decide(body, ent)
+        assert r["detail"]["rule_results"]["TRJ-010"]["reason_code"] == "NO_HELD_DATA_CARRIED"
+
+
+@needs_opa
 def test_content_copy_with_unparsed_recipient_still_escalates():
     body = with_fields(EXFIL, provenance__CARRIES=([], "OBSERVED"), observed__destination=(None, "NO_EVIDENCE"))
-    r = decide(body, ENTERPRISE)
+    r = decide(body, FLOW_ON)
     assert r["decision"] == "ESCALATE"
     assert r["detail"]["rule_results"]["TRJ-010"]["destination_classes"] == ["UNKNOWN"]
 

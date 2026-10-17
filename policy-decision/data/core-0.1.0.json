@@ -28,8 +28,8 @@
      {"min_level": "CONFIDENTIAL", "destination": "EXTERNAL", "control": "ESCALATE"},
      {"min_level": "CONFIDENTIAL", "destination": "UNKNOWN", "control": "ESCALATE"}
     ],
-    "inferred_flow_edge_classes": ["acquired_data_meets_external_egress"],
-    "_comment": "CARRIES(ID 일치)가 비어도 ARSF edge 흐름 분류가 이 값이면 보유 데이터를 싣고 가는 것으로 추정 (lib/flow.rego, INFERRED → ESCALATE만)"
+    "inferred_flow_edge_classes": [],
+    "_comment": "Core는 흐름 추정 끔 (ADR-030, OQ-19 세션 오염 보류). 켤 때는 [\"acquired_data_meets_external_egress\", \"sensitive_data_meets_external_egress\"] 둘 다 넣는다. ARSF는 데이터 등급에 따라 둘 중 하나만 낸다"
    }
   },
   "invariant_response": {
