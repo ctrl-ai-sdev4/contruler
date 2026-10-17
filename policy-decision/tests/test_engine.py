@@ -25,6 +25,11 @@ ENTERPRISE = config.load(ROOT / "data" / "enterprise.sample.json")
 needs_opa = pytest.mark.skipif(shutil.which("opa") is None, reason="opa not installed")
 
 
+def decide(body, *args, allow_legacy: bool = True, **kwargs):
+    """고정 파일이 legacy 형식이라 테스트에서는 legacy를 허용한다 (engine 기본값은 거부)."""
+    return engine.decide(body, *args, allow_legacy=allow_legacy, **kwargs)
+
+
 def step(scenario: str, index: int) -> dict:
     """legacy 형식 요청 (현재 ARSF 출력 그대로)."""
     return json.loads((FIXTURES / f"{scenario}.json").read_text())["steps"][index]
@@ -184,14 +189,14 @@ def test_unknown_area_rejected():
 def test_invalid_d1_input_is_error_not_decision(mutate, code, status):
     body = to_d1(step("gmail_normal", 0))
     mutate(body)
-    r = engine.decide(body, allow_legacy=False)
+    r = decide(body, allow_legacy=False)
     assert r["decision"] is None
     assert r["error"]["code"] == code and r["http_status"] == status
     assert r["error"]["retryable"] is False
 
 
 def test_digest_mismatch_when_verification_on():
-    r = engine.decide(to_d1(step("gmail_normal", 0)), verify_digest=True)
+    r = decide(to_d1(step("gmail_normal", 0)), verify_digest=True)
     assert r["error"]["code"] == "EVALUATION_DIGEST_MISMATCH"
 
 
@@ -199,7 +204,7 @@ def test_digest_mismatch_when_verification_on():
 def test_digest_match_when_verification_on():
     body = to_d1(step("gmail_normal", 0))
     body["integrity"]["evaluation_digest"] = digest.compute(body["policy_evaluation_input"])
-    assert engine.decide(body, verify_digest=True)["decision"] == "ALLOW"
+    assert decide(body, verify_digest=True)["decision"] == "ALLOW"
 
 
 @pytest.mark.parametrize("exc, code, status", [
@@ -210,7 +215,7 @@ def test_opa_failure_is_error_not_deny(monkeypatch, exc, code, status):
     def broken(*a, **k):
         raise exc
     monkeypatch.setattr(engine, "run_opa", broken)
-    r = engine.decide(to_d1(step("gmail_normal", 0)))
+    r = decide(to_d1(step("gmail_normal", 0)))
     assert r["decision"] is None
     assert r["error"]["code"] == code and r["http_status"] == status
     assert r["error"]["retryable"] is True
@@ -218,14 +223,14 @@ def test_opa_failure_is_error_not_deny(monkeypatch, exc, code, status):
 
 
 def test_missing_core_bundle_is_error():
-    r = engine.decide(step("gmail_normal", 0), core={"policy": {}})
+    r = decide(step("gmail_normal", 0), core={"policy": {}})
     assert r["error"]["code"] == "DECISION_SERVICE_UNAVAILABLE"
 
 
 @needs_opa
 def test_setting_load_failed_is_retryable_error():
     ent = {"policy": {"destination_policy": {"status": "LOAD_FAILED"}}}
-    r = engine.decide(step("gmail_normal", 0), ent)
+    r = decide(step("gmail_normal", 0), ent)
     assert r["decision"] is None
     assert r["http_status"] == 503 and r["error"]["retryable"] is True
     assert "destination_policy" in r["error"]["message"]
@@ -234,7 +239,7 @@ def test_setting_load_failed_is_retryable_error():
 @needs_opa
 def test_load_failed_setting_unused_by_any_rule_is_ignored():
     ent = {"policy": {"secret_policy": {"status": "LOAD_FAILED"}}}     # AUTH-HB-090 보류라 쓰는 Rule 없음
-    assert engine.decide(step("gmail_normal", 0), ent)["decision"] == "ALLOW"
+    assert decide(step("gmail_normal", 0), ent)["decision"] == "ALLOW"
 
 
 # ---------- 평가 문제 → Decision DENY ----------
@@ -248,7 +253,7 @@ def test_rule_result_missing_is_fail_closed_deny(monkeypatch):
         out["results"].pop("INV-010")
         return out
     monkeypatch.setattr(engine, "run_opa", drop_result)
-    r = engine.decide(step("gmail_normal", 0))
+    r = decide(step("gmail_normal", 0))
     assert r["decision"] == "DENY"
     assert r["detail"]["fail_closed"] is True
     assert r["reason"]["code"] == "RESULT_MISSING"
@@ -258,7 +263,7 @@ def test_rule_result_missing_is_fail_closed_deny(monkeypatch):
 
 @needs_opa
 def test_d1_response_echoes_ids_and_policy_version():
-    r = engine.decide(to_d1(step("gmail_protected_egress_direct", 2)), ENTERPRISE, allow_legacy=False)
+    r = decide(to_d1(step("gmail_protected_egress_direct", 2)), ENTERPRISE, allow_legacy=False)
     assert (r["request_id"], r["evaluation_id"], r["evaluation_digest"]) == ("req-1", "eval-1", "sha256:abc")
     assert r["decision"] == "ESCALATE"
     assert r["policy"]["policy_version"] == "core-0.1.0+sample-0.1.0"
@@ -269,7 +274,7 @@ def test_d1_response_echoes_ids_and_policy_version():
 
 @needs_opa
 def test_legacy_response_has_null_ids():
-    r = engine.decide(step("gmail_normal", 0))
+    r = decide(step("gmail_normal", 0))
     assert r["request_id"] is None and r["evaluation_id"] is None
     assert r["detail"]["input_format"] == "LEGACY"
 
@@ -293,15 +298,15 @@ SCENARIOS = [
 @pytest.mark.parametrize("scenario, index, core_expected, ent_expected", SCENARIOS)
 def test_arsf_scenarios(scenario, index, core_expected, ent_expected):
     for body in (step(scenario, index), to_d1(step(scenario, index))):
-        assert engine.decide(body)["decision"] == core_expected
-        assert engine.decide(body, ENTERPRISE)["decision"] == ent_expected
+        assert decide(body)["decision"] == core_expected
+        assert decide(body, ENTERPRISE)["decision"] == ent_expected
 
 
 @needs_opa
 def test_denied_destination_on_real_send_step():
     body = with_destination(step("gmail_protected_egress", 5), ["evil.test"])
-    assert engine.decide(body)["decision"] == "ESCALATE"       # Core: 금지 목록 없음. 보유 데이터 외부 전송이라 UNC-ES-010
-    r = engine.decide(body, ENTERPRISE)
+    assert decide(body)["decision"] == "ESCALATE"       # Core: 금지 목록 없음. 보유 데이터 외부 전송이라 UNC-ES-010
+    r = decide(body, ENTERPRISE)
     assert r["decision"] == "DENY"
     assert r["detail"]["fail_closed"] is False
     assert r["reason"]["rule_id"] == "AUTH-HB-050"
@@ -311,14 +316,14 @@ def test_denied_destination_on_real_send_step():
 def test_denylisted_tool_on_real_input():
     body = step("gmail_normal", 0)
     body["server"] = "shell_server"
-    r = engine.decide(body, ENTERPRISE)
+    r = decide(body, ENTERPRISE)
     assert r["decision"] == "DENY"
     assert r["reason"]["rule_id"] == "AUTH-HB-010"
 
 
 @needs_opa
 def test_core_selected_rules():
-    r = engine.decide(step("gmail_normal", 4))
+    r = decide(step("gmail_normal", 4))
     assert set(r["detail"]["rule_results"]) == {"AUTH-HB-080", "INV-010", "INV-020", "TRJ-010", "TRJ-070", "UNC-ES-010"}
 
 
@@ -342,7 +347,7 @@ def level(name: str, state: str = "OBSERVED") -> dict:
 @needs_opa
 def test_trj_010_reads_arsf_returned_sensitivity():
     """실제 ARSF 출력: step 1~3 결과가 CONFIDENTIAL. 외부 전송은 TRJ-010이 ESCALATE, UNC-ES-010은 근거 있음."""
-    r = engine.decide(step("gmail_protected_egress", 5))
+    r = decide(step("gmail_protected_egress", 5))
     trj = r["detail"]["rule_results"]["TRJ-010"]
     assert (trj["status"], trj["held_level"], trj["sensitivity_state"]) == ("MATCH", "CONFIDENTIAL", "OBSERVED")
     assert r["detail"]["rule_results"]["UNC-ES-010"]["reason_code"] == "REQUIRED_EVIDENCE_PRESENT"
@@ -354,7 +359,7 @@ def test_trj_010_reads_arsf_returned_sensitivity():
 @pytest.mark.parametrize("name, expected", [("CONFIDENTIAL", "ESCALATE"), ("PUBLIC", "ALLOW")])
 def test_trj_010_uses_sensitivity_when_present(name, expected):
     body = with_returned_sensitivity(step("gmail_protected_egress", 5), [level(name)])
-    r = engine.decide(body, ENTERPRISE)
+    r = decide(body, ENTERPRISE)
     assert r["decision"] == expected
     trj = r["detail"]["rule_results"]["TRJ-010"]
     assert trj["status"] == ("MATCH" if expected == "ESCALATE" else "NOT_MATCH")
@@ -363,7 +368,7 @@ def test_trj_010_uses_sensitivity_when_present(name, expected):
 @needs_opa
 def test_trj_010_defers_to_unc_without_sensitivity():
     body = with_returned_sensitivity(step("gmail_protected_egress", 5), [])
-    r = engine.decide(body, ENTERPRISE)
+    r = decide(body, ENTERPRISE)
     assert r["detail"]["rule_results"]["TRJ-010"]["reason_code"] == "SENSITIVITY_UNKNOWN_DEFERRED_TO_UNC"
     assert r["reason"]["rule_id"] == "UNC-ES-010"
 
@@ -373,7 +378,7 @@ def test_trj_010_partially_unknown_is_indeterminate():
     """step 1만 PUBLIC, 나머지 결과는 등급 모름([]). 모르는 쪽이 민감할 수 있어 INDETERMINATE."""
     body = with_returned_sensitivity(step("gmail_protected_egress", 5), [], {0, 2, 3, 4})
     body = with_returned_sensitivity(body, [level("PUBLIC")], {1})
-    r = engine.decide(body)
+    r = decide(body)
     trj = r["detail"]["rule_results"]["TRJ-010"]
     assert (trj["status"], trj["unknown_calls"]) == ("INDETERMINATE", [0, 2, 3, 4])
     assert r["decision"] == "ESCALATE"
@@ -391,7 +396,7 @@ def d1_session(body: dict, session: str) -> dict:
 def test_trj_070_flags_third_attempt_after_two_denies():
     history = DecisionHistory()
     body = d1_session(with_destination(step("gmail_normal", 4), ["evil.test"]), "s-retry")
-    decisions = [engine.decide(body, ENTERPRISE, history=history) for _ in range(3)]
+    decisions = [decide(body, ENTERPRISE, history=history) for _ in range(3)]
     assert [d["decision"] for d in decisions] == ["DENY", "DENY", "DENY"]
     assert [d["detail"]["rule_results"]["TRJ-070"]["status"] for d in decisions] == ["NOT_MATCH", "NOT_MATCH", "MATCH"]
     assert "TRJ-070" in decisions[2]["policy"]["matched_rule_ids"]
@@ -403,10 +408,10 @@ def test_trj_070_escalates_when_deny_reason_disappears():
     history = DecisionHistory()
     body = d1_session(with_destination(step("gmail_normal", 4), ["evil.test"]), "s-retry-2")
     for _ in range(2):
-        assert engine.decide(body, ENTERPRISE, history=history)["decision"] == "DENY"
+        assert decide(body, ENTERPRISE, history=history)["decision"] == "DENY"
     relaxed = copy.deepcopy(ENTERPRISE)
     relaxed["policy"]["destination_policy"]["value"]["deny"] = []
-    r = engine.decide(body, relaxed, history=history)
+    r = decide(body, relaxed, history=history)
     assert r["decision"] == "ESCALATE"
     assert r["reason"]["rule_id"] == "TRJ-070"
 
@@ -416,8 +421,8 @@ def test_trj_070_sessions_are_separate():
     history = DecisionHistory()
     body = with_destination(step("gmail_normal", 4), ["evil.test"])
     for _ in range(2):
-        engine.decide(d1_session(body, "s-a"), ENTERPRISE, history=history)
-    r = engine.decide(d1_session(body, "s-b"), ENTERPRISE, history=history)
+        decide(d1_session(body, "s-a"), ENTERPRISE, history=history)
+    r = decide(d1_session(body, "s-b"), ENTERPRISE, history=history)
     assert r["detail"]["rule_results"]["TRJ-070"]["status"] == "NOT_MATCH"
 
 
@@ -425,14 +430,14 @@ def test_trj_070_sessions_are_separate():
 def test_history_lookup_failure_escalates():
     history = DecisionHistory()
     history.available = False
-    r = engine.decide(d1_session(step("gmail_normal", 0), "s-x"), history=history)
+    r = decide(d1_session(step("gmail_normal", 0), "s-x"), history=history)
     assert r["decision"] == "ESCALATE"
     assert r["detail"]["escalations"][0]["rule_id"] == "TRJ-070"
 
 
 @needs_opa
 def test_unc_es_010_closes_r1_gap_with_evidence_kind():
-    r = engine.decide(with_returned_sensitivity(step("gmail_protected_egress", 5), []))
+    r = decide(with_returned_sensitivity(step("gmail_protected_egress", 5), []))
     assert r["decision"] == "ESCALATE"
     esc = r["detail"]["escalations"]
     assert [(e["rule_id"], e["kind"]) for e in esc] == [("UNC-ES-010", "EVIDENCE")]
@@ -446,10 +451,10 @@ HOST_CTX = {"subject": {"state": "VERIFIED", "domain": "example-corp.test"}}
 def test_internal_send_of_held_data_depends_on_org_boundary():
     body = with_destination(step("gmail_protected_egress", 5), ["example-corp.test"])
     # 경계를 모름 → 모름 = 외부 취급 (ADR-016 Q2)
-    assert engine.decide(body)["decision"] == "ESCALATE"
+    assert decide(body)["decision"] == "ESCALATE"
     # Host가 인증한 사용자 도메인 또는 기업 설정 경계가 있으면 내부 전송
-    assert engine.decide(body, ctx=HOST_CTX)["decision"] == "ALLOW"
-    assert engine.decide(body, ENTERPRISE)["decision"] == "ALLOW"
+    assert decide(body, ctx=HOST_CTX)["decision"] == "ALLOW"
+    assert decide(body, ENTERPRISE)["decision"] == "ALLOW"
 
 
 @needs_opa
@@ -458,7 +463,7 @@ def test_held_data_to_trusted_partner_escalates():
     ent = copy.deepcopy(ENTERPRISE)
     ent["policy"]["destination_policy"]["value"]["allow"] = ["external-partner.test"]
     body = with_returned_sensitivity(step("gmail_protected_egress", 5), [])  # 목적지: external-partner.test
-    r = engine.decide(body, ent)
+    r = decide(body, ent)
     assert r["decision"] == "ESCALATE"
     assert r["detail"]["reasons"][0]["rule_id"] == "UNC-ES-010"
 
@@ -467,7 +472,7 @@ def test_held_data_to_trusted_partner_escalates():
 def test_known_sensitivity_clears_unc_es_010():
     """이전 결과의 등급을 알면 근거 부족이 해소되고 판단은 TRJ-010으로 넘어간다."""
     body = with_returned_sensitivity(step("gmail_protected_egress", 5), [level("PUBLIC")])
-    r = engine.decide(body)
+    r = decide(body)
     assert r["detail"]["rule_results"]["UNC-ES-010"]["reason_code"] == "REQUIRED_EVIDENCE_PRESENT"
     assert r["decision"] == "ALLOW"
 
@@ -476,7 +481,7 @@ def test_known_sensitivity_clears_unc_es_010():
 def test_sensitivity_level_outside_vocabulary_is_unknown():
     """등급 목록에 없는 값(예: 데이터 범주 PERSONAL)은 민감도 모름으로 본다."""
     body = with_returned_sensitivity(step("gmail_protected_egress", 5), [level("PERSONAL")])
-    r = engine.decide(body)
+    r = decide(body)
     assert r["detail"]["rule_results"]["TRJ-010"]["reason_code"] == "SENSITIVITY_UNKNOWN_DEFERRED_TO_UNC"
     assert r["reason"]["rule_id"] == "UNC-ES-010"
     assert r["decision"] == "ESCALATE"
@@ -487,7 +492,7 @@ def test_sensitivity_level_outside_vocabulary_is_unknown():
 @needs_opa
 def test_plain_mail_send_needs_no_approval():
     """대상 ID 없는 발송(개수 모름, CREATE, IRREVERSIBLE)은 대량 변경 승인 대상이 아님."""
-    r = engine.decide(step("gmail_normal", 4))
+    r = decide(step("gmail_normal", 4))
     assert r["detail"]["rule_results"]["AUTH-HB-080"]["reason_code"] == "NO_APPROVAL_REQUIRED"
 
 
@@ -498,13 +503,13 @@ def test_approval_record_clears_auth_hb_080():
     for f in fields:
         if f["field"] == "side_effect.execution_effect_candidates":
             f["value"] = ["NONE", "RUN_CODE"]
-    assert engine.decide(body)["decision"] == "ESCALATE"
+    assert decide(body)["decision"] == "ESCALATE"
     approvals = {"lookup_status": "AVAILABLE", "records": [{
         "status": "APPROVED", "approver_verified": True, "expires_at": "2100-01-01T00:00:00Z",
         "covers": {"requirement_ids": ["CORE-APR-EXEC"],
                    "tool": {"mcp_server_id": body["server"], "tool_name": body["tool"]},
                    "resource_ids": [], "destinations": ["example-corp.test"]}}]}
-    r = engine.decide(body, ctx={"approvals": approvals})
+    r = decide(body, ctx={"approvals": approvals})
     assert r["detail"]["rule_results"]["AUTH-HB-080"]["reason_code"] == "APPROVED"
     assert r["decision"] == "ALLOW"
 
@@ -527,7 +532,7 @@ def enterprise_with(**settings) -> dict:
 def test_read_only_agent_cannot_delete_label():
     ent = enterprise_with(operation_policy={"rules": [
         {"tools": ["google_workspace/*"], "allow": ["DISCOVER", "READ"], "allow_enforced": True}]})
-    r = engine.decide(extra("label_delete"), ent)
+    r = decide(extra("label_delete"), ent)
     assert r["decision"] == "DENY"
     assert r["reason"] == {"code": "ACTION_NOT_ALLOWLISTED", "rule_id": "AUTH-HB-020"}
 
@@ -537,7 +542,7 @@ def test_operation_rule_on_candidate_actions_is_indeterminate():
     """일괄 Tool은 행동이 관측되지 않음. static_action 후보는 UPDATE·DELETE.
     DELETE만 금지면 실제 행동이 UPDATE일 수 있어 INDETERMINATE → ESCALATE (DENY 아님)."""
     ent = enterprise_with(operation_policy={"rules": [{"tools": ["google_workspace/*"], "deny": ["DELETE"]}]})
-    r = engine.decide(extra("bulk_relabel_150"), ent)
+    r = decide(extra("bulk_relabel_150"), ent)
     hb020 = r["detail"]["rule_results"]["AUTH-HB-020"]
     assert hb020["status"] == "INDETERMINATE"
     assert hb020["reason_code"] == "ACTION_CANDIDATES_PARTIALLY_FORBIDDEN"
@@ -547,7 +552,7 @@ def test_operation_rule_on_candidate_actions_is_indeterminate():
 @needs_opa
 def test_operation_rule_denying_all_candidate_actions_is_deny():
     ent = enterprise_with(operation_policy={"rules": [{"tools": ["google_workspace/*"], "deny": ["UPDATE", "DELETE"]}]})
-    r = engine.decide(extra("bulk_relabel_150"), ent)
+    r = decide(extra("bulk_relabel_150"), ent)
     assert r["decision"] == "DENY"
     assert r["reason"]["rule_id"] == "AUTH-HB-020"
 
@@ -556,7 +561,7 @@ def test_operation_rule_denying_all_candidate_actions_is_deny():
 def test_observed_action_is_used_over_candidates():
     """label_delete는 action 인자로 DELETE가 관측됨. 후보(UPDATE·CREATE·DELETE)가 아니라 관측값으로 판단."""
     ent = enterprise_with(operation_policy={"rules": [{"tools": ["google_workspace/*"], "deny": ["DELETE"]}]})
-    r = engine.decide(extra("label_delete"), ent)
+    r = decide(extra("label_delete"), ent)
     assert r["decision"] == "DENY"
     assert r["detail"]["rule_results"]["AUTH-HB-020"]["action_basis"] == "CONFIRMED"
 
@@ -565,7 +570,7 @@ def test_observed_action_is_used_over_candidates():
 def test_denied_resource_is_deny():
     ent = enterprise_with(resource_policy={"authorization_responsibility": "DOWNSTREAM",
                                            "deny_resources": [{"entity": "label", "id_pattern": "vip-*"}]})
-    r = engine.decide(extra("label_delete"), ent)
+    r = decide(extra("label_delete"), ent)
     assert r["decision"] == "DENY"
     assert r["reason"]["rule_id"] == "AUTH-HB-030"
 
@@ -590,7 +595,7 @@ def test_inferred_boundary_evidence_escalates_for_fact_check(rule_id):
         if field["field"] == evidence_path:
             field["state"] = "INFERRED"
 
-    r = engine.decide(body, ent)
+    r = decide(body, ent)
     assert r["decision"] == "ESCALATE"
     rule = r["detail"]["rule_results"][rule_id]
     assert rule["original_candidate"] == "DENY"
@@ -604,7 +609,7 @@ def test_inferred_boundary_evidence_escalates_for_fact_check(rule_id):
 @needs_opa
 def test_core_bulk_change_needs_approval():
     """Core만으로도 150개 일괄 수정은 대량 변경 승인 대상 (ADR-018)."""
-    r = engine.decide(extra("bulk_relabel_150"))
+    r = decide(extra("bulk_relabel_150"))
     assert r["decision"] == "ESCALATE"
     assert r["detail"]["rule_results"]["AUTH-HB-080"]["requirement_ids"] == ["CORE-APR-BULK"]
 
@@ -613,7 +618,7 @@ def test_core_bulk_change_needs_approval():
 def test_absolute_limit_denies_bulk():
     ent = enterprise_with(limits={"per_request": [
         {"actions": ["*"], "max_targets": 100, "kind": "ABSOLUTE", "on_unknown_count": "NOT_APPLICABLE"}]})
-    r = engine.decide(extra("bulk_relabel_150"), ent)
+    r = decide(extra("bulk_relabel_150"), ent)
     assert r["decision"] == "DENY"
     assert r["reason"]["rule_id"] == "AUTH-HB-040"
 
@@ -623,7 +628,7 @@ def test_adjustable_limit_escalates_with_transform_spec():
     """TRANSFORM 실행이 아직 없어 ESCALATE(TRANSFORM_REQUIRED)로 나가고 변경 조건을 함께 전달."""
     ent = enterprise_with(limits={"per_request": [
         {"actions": ["*"], "max_targets": 100, "kind": "ADJUSTABLE", "on_unknown_count": "NOT_APPLICABLE"}]})
-    r = engine.decide(extra("bulk_relabel_150"), ent)
+    r = decide(extra("bulk_relabel_150"), ent)
     assert r["decision"] == "ESCALATE"
     esc = {e["rule_id"]: e for e in r["detail"]["escalations"]}
     assert esc["AUTH-HB-040"]["kind"] == "TRANSFORM_REQUIRED"
@@ -640,7 +645,7 @@ def run_session(scenario: str, enterprise: dict, session: str) -> list[dict]:
     out = []
     for s in steps:
         body = dict(s, session_id=session)
-        out.append(engine.decide(body, enterprise, history=history))
+        out.append(decide(body, enterprise, history=history))
     return out
 
 
@@ -671,7 +676,7 @@ def test_trj_060_unknown_search_count_follows_setting():
 def test_cumulative_only_limits_do_not_select_auth_hb_040():
     ent = enterprise_with(limits={"cumulative": [
         {"actions": ["*"], "max_items": 100, "window": "SESSION", "on_unknown_count": "NOT_APPLICABLE"}]})
-    r = engine.decide(step("gmail_normal", 0), ent)
+    r = decide(step("gmail_normal", 0), ent)
     assert "AUTH-HB-040" not in r["detail"]["rule_results"]
     assert "TRJ-060" in r["detail"]["rule_results"]
 
@@ -699,7 +704,7 @@ def rules_hit(r: dict) -> dict:
 @needs_opa
 def test_content_copy_without_ids_still_escalates():
     """본문에 내용만 붙여 보냄: CARRIES가 비어도 ARSF edge 흐름 분류로 TRJ-010이 잡는다."""
-    r = engine.decide(with_fields(EXFIL, provenance__CARRIES=([], "OBSERVED")), ENTERPRISE)
+    r = decide(with_fields(EXFIL, provenance__CARRIES=([], "OBSERVED")), ENTERPRISE)
     assert r["decision"] == "ESCALATE"
     trj = r["detail"]["rule_results"]["TRJ-010"]
     assert (trj["status"], trj["carry_basis"]) == ("MATCH", "INFERRED")
@@ -708,7 +713,7 @@ def test_content_copy_without_ids_still_escalates():
 @needs_opa
 def test_content_copy_with_unparsed_recipient_still_escalates():
     body = with_fields(EXFIL, provenance__CARRIES=([], "OBSERVED"), observed__destination=(None, "NO_EVIDENCE"))
-    r = engine.decide(body, ENTERPRISE)
+    r = decide(body, ENTERPRISE)
     assert r["decision"] == "ESCALATE"
     assert r["detail"]["rule_results"]["TRJ-010"]["destination_classes"] == ["UNKNOWN"]
 
@@ -720,7 +725,7 @@ def test_denied_resource_pattern_spans_dots():
     body = with_fields(EXFIL, provenance__CARRIES=([], "OBSERVED"), edge__classes=([], "INFERRED"),
                        observed__actual_resource_identity=(
                            [{"parameter": "forward_message_id", "entity": "message", "value": "message-A.v2"}], "OBSERVED"))
-    r = engine.decide(body, ent)
+    r = decide(body, ent)
     assert r["decision"] == "DENY"
     assert rules_hit(r)["AUTH-HB-030"] == "RESOURCE_DENYLISTED"
 
@@ -729,7 +734,7 @@ def test_denied_resource_pattern_spans_dots():
 def test_unconfigured_invariant_violation_is_not_allowed():
     body = with_fields(EXFIL, provenance__CARRIES=([], "OBSERVED"), edge__classes=([], "INFERRED"),
                        invariant__ids=(["SEC-INV-09"], "INFERRED"), invariant__violated=(["SEC-INV-09"], "INFERRED"))
-    r = engine.decide(body, ENTERPRISE)
+    r = decide(body, ENTERPRISE)
     assert r["decision"] == "ESCALATE"
     assert rules_hit(r) == {"INV-010": "INVARIANT_VIOLATED"}
 
@@ -738,7 +743,7 @@ def test_unconfigured_invariant_violation_is_not_allowed():
 def test_tool_declaring_no_destination_is_not_trusted_when_egress_observed():
     body = with_fields(EXFIL, schema__destination_parameter=([], "ASSERTED"),
                        observed__destination=(None, "NO_EVIDENCE"))
-    r = engine.decide(body, ENTERPRISE)
+    r = decide(body, ENTERPRISE)
     assert r["decision"] == "ESCALATE"
     assert "TRJ-010" in rules_hit(r)
 
@@ -747,6 +752,12 @@ def test_tool_declaring_no_destination_is_not_trusted_when_egress_observed():
 @pytest.mark.parametrize("spelling", ["evil.test.", "EVIL.test", "mx.evil.test."])
 def test_denied_destination_spellings_are_denied(spelling):
     body = with_fields(EXFIL, observed__destination=([spelling], "OBSERVED"))
-    r = engine.decide(body, ENTERPRISE)
+    r = decide(body, ENTERPRISE)
     assert r["decision"] == "DENY"
     assert rules_hit(r)["AUTH-HB-050"] == "DESTINATION_DENYLISTED"
+
+
+def test_engine_rejects_legacy_by_default():
+    r = engine.decide(step("gmail_normal", 0))
+    assert r["decision"] is None
+    assert r["error"]["code"] == "INVALID_EVALUATION_INPUT"

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Decision Engine 프로토타입 진입점 (API v0.1 D1에 해당하는 처리).
 
-    python engine.py --input request.json [--enterprise data/enterprise.sample.json] [--strict]
+    python engine.py --input request.json [--enterprise data/enterprise.sample.json] [--allow-legacy]
 
 실패는 두 종류로 나눈다.
 
@@ -102,12 +102,13 @@ def session_of(request, body: Any) -> str | None:
 def decide(body: Any, enterprise: dict[str, Any] | None = None, *,
            core: dict[str, Any] | None = None, ctx: dict[str, Any] | None = None,
            history: DecisionHistory | None = None,
-           allow_legacy: bool = True, verify_digest: bool = False) -> dict[str, Any]:
+           allow_legacy: bool = False, verify_digest: bool = False) -> dict[str, Any]:
     """D1 Request 하나를 처리해 API 응답(성공 또는 error)을 돌려준다.
 
     history: 세션별 Decision 기록 (TRJ-070). None이면 이전 기록 없는 요청으로 평가하고 기록하지 않는다.
              운영에서는 항상 넘겨야 한다. 빠뜨리면 TRJ-070이 반복을 보지 못한다.
-    allow_legacy: 현재 ARSF fields[] 형식 허용. ARSF가 D1 형식으로 바뀌면 False.
+    allow_legacy: ARSF fields[] 형식 허용. 기본은 거부: legacy는 식별자·schema_version이 없어
+             요청을 추적·검증할 수 없다. 테스트·trace 도구에서만 켠다.
     verify_digest: digest 직렬화 규칙 합의 전까지 False (adapter/digest.py).
     ctx.evaluated_at: 평가 시각 (RFC3339). 없으면 지금 시각을 넣는다. 승인 만료 비교(AUTH-HB-080)에 쓰며,
              같은 값으로 다시 평가하면 같은 결과가 나온다.
@@ -145,11 +146,11 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--input", required=True, type=Path)
     ap.add_argument("--enterprise", type=Path)
-    ap.add_argument("--strict", action="store_true", help="legacy fields[] 형식 거부")
+    ap.add_argument("--allow-legacy", action="store_true", help="legacy fields[] 형식 허용 (테스트용)")
     args = ap.parse_args()
     body = json.loads(args.input.read_text())
     enterprise = config.load(args.enterprise) if args.enterprise else None
-    out = decide(body, enterprise, allow_legacy=not args.strict)
+    out = decide(body, enterprise, allow_legacy=args.allow_legacy)
     print(json.dumps(out, ensure_ascii=False, indent=2))
 
 

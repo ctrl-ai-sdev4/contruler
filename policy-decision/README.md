@@ -21,9 +21,9 @@ Rule을 구현할 때: Rule 원본 → 메타데이터 → 필드 사전 → 관
 | 형식 | 판별 | 처리 |
 |---|---|---|
 | D1 (API v0.1 §12.1) | `policy_evaluation_input.evidence_view` 있음 | 필수 필드·schema_version 검증 (`1.0`, `1.1` 지원) |
-| legacy (현재 ARSF 출력) | `policy_evaluation_input.fields[]` 있음 | D1 형식으로 변환, 식별자는 null. `allow_legacy=False`(`--strict`)면 거부 |
+| legacy (현재 ARSF 출력) | `policy_evaluation_input.fields[]` 있음 | 기본 거부. `allow_legacy=True`(`--allow-legacy`)일 때만 D1 형식으로 변환, 식별자는 null |
 
-ARSF가 D1으로 바뀌면 `allow_legacy=False`로 전환. Rego·Resolver는 D1 형식만 읽으므로 수정 없음.
+legacy는 식별자·schema_version이 없어 요청을 추적·검증할 수 없으므로 테스트·trace 도구에서만 허용. Rego·Resolver는 D1 형식만 읽음.
 `evaluation_digest`는 그대로 돌려주기만 함. 직렬화 규칙 합의 전까지 검증(`verify_digest`)은 꺼 둠 (`adapter/digest.py`).
 
 ## 실패 처리
