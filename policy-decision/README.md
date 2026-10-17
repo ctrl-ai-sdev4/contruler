@@ -50,6 +50,7 @@ legacy는 식별자·schema_version이 없어 요청을 추적·검증할 수 �
 | `audit/history.py` | 세션별 Decision 기록 (TRJ-060·070 입력). 프로토타입은 메모리 저장. 비교 키, 처리 대상 수·행동, `trajectory_index`, Decision만 남김. 실행 여부는 저장하지 않고 다음 요청의 trajectory로 판단 |
 | `engine.py` | 입력 검증 → 설정 결합 → `opa eval` → Resolver → 응답. 평가 불가는 error 응답 |
 | `data/` | Core 기본값(`core-0.1.0.json`, 입력 명세 6.4), 기업 설정 예시 |
+| `tests/fixtures/profiles/` | 테스트용 기업 설정 프로필 `dev` / `standard` / `strict` (운영 기준값 아님, `_status: TEST`). `tests/test_profiles.py`가 시나리오 × 프로필 기대 결과표를 고정하고, 등록된 Rule이 모두 어느 프로필에선가 선정되는지 확인 |
 | `tools/capture_arsf.py` | ARSF 시나리오 실행 결과를 고정 파일로 저장. `--extra tests/fixtures/extra_calls.json`으로 시나리오에 없는 단일 호출도 캡처 |
 | `tools/trace_scenario.py` | Rule 개발용 보기 도구. ARSF 시나리오를 한 호출씩 Engine에 넣고 PEI 값·이전 호출(trajectory)·Rule별 결과·Decision을 출력. 판단은 바꾸지 않음 |
 
