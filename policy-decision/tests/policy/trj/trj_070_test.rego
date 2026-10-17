@@ -54,3 +54,19 @@ test_no_history_in_ctx_is_first_request if {
 	r := trj_070.result with input as {"pei": {"tool": tool, "evidence_view": view}, "ctx": {}} with data.policy as policy
 	r.status == "NOT_MATCH"
 }
+
+# 수신자를 하나 더하거나 표기를 바꿔도 같은 키로 본다
+test_superset_or_respelled_destination_counted if {
+	v := json.patch(view, [{"op": "replace", "path": "/observed/destination/value", "value": ["EVIL.test.", "other.test"]}])
+	r := trj_070.result
+		with input as {"pei": {"tool": tool, "evidence_view": v}, "ctx": {"decision_history": {"status": "AVAILABLE", "records": [rec("DENY", ["evil.test"]), rec("DENY", ["evil.test", "x.test"])]}}}
+		with data.policy as policy
+	r.status == "MATCH"
+	r.prior_deny_count == 2
+}
+
+test_disjoint_resource_not_counted if {
+	other := object.union(rec("DENY", ["evil.test"]), {"resource_ids": ["m2"]})
+	r := trj_070.result with input as req([other, other]) with data.policy as policy
+	r.status == "NOT_MATCH"
+}

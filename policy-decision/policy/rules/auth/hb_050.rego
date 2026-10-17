@@ -37,11 +37,8 @@ not_applicable if {
 	not allow_enforced
 }
 
-# Tool 메타데이터가 목적지 파라미터가 없다고 선언함
-not_applicable if {
-	dest_param.state == "ASSERTED"
-	dest_param.value == []
-}
+# Tool 메타데이터가 목적지 파라미터가 없다고 선언했고, ARSF 관측(actual_egress)이 반박하지 않음
+not_applicable if destination.declared_no_destination
 
 domains := dest.value if evidence.has_value(dest)
 

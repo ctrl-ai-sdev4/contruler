@@ -3,6 +3,8 @@
 # 설정: data.policy.retry_controls.value.repeat_after_deny (ADR-019)
 #   min_prior_denies: 같은 키의 이전 DENY가 이 수 이상이면 MATCH (Core 2)
 #   key:              비교 항목. 현재 tool + resource_id + destination 고정
+#     같은 Tool이고, 자원 ID·목적지가 각각 이전 기록과 하나라도 겹치면 같은 키로 본다 (둘 다 비었으면 겹침).
+#     완전 일치로 비교하면 수신자 하나만 더해도 반복으로 보지 않는다.
 # 입력: ctx.decision_history (Decision Engine 자체 기록, ARSF 입력 아님)
 #   {"status": "AVAILABLE" | "LOOKUP_FAILED", "records": [
 #     {"tool": {"mcp_server_id", "tool_name"}, "resource_ids": [...], "destinations": [...], "decision": "DENY"}]}
@@ -12,6 +14,7 @@
 # 우회 패턴(같은 데이터를 다른 목적지로)은 OPEN (ARSF recurrences 회신 후).
 package ctrlai.rules.trj.trj_070
 
+import data.ctrlai.lib.destination
 import data.ctrlai.lib.evidence
 import data.ctrlai.lib.result as res
 
@@ -29,17 +32,20 @@ resource_ids := {r.value | some r in resource_field.value} if evidence.has_value
 
 else := set()
 
-dest_field := evidence.field("observed", "destination")
+destinations := destination.observed_domains
 
-destinations := {d | some d in dest_field.value} if evidence.has_value(dest_field)
+overlaps(a, b) if {
+	count(a) == 0
+	count(b) == 0
+}
 
-else := set()
+overlaps(a, b) if count(a & b) > 0
 
 same_key(rec) if {
 	rec.tool.mcp_server_id == tool.mcp_server_id
 	rec.tool.tool_name == tool.tool_name
-	{x | some x in rec.resource_ids} == resource_ids
-	{x | some x in rec.destinations} == destinations
+	overlaps({x | some x in rec.resource_ids}, resource_ids)
+	overlaps({destination.normalize(x) | some x in rec.destinations}, destinations)
 }
 
 prior_denies := [rec |

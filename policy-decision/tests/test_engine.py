@@ -674,3 +674,41 @@ def test_cumulative_only_limits_do_not_select_auth_hb_040():
     r = engine.decide(step("gmail_normal", 0), ent)
     assert "AUTH-HB-040" not in r["detail"]["rule_results"]
     assert "TRJ-060" in r["detail"]["rule_results"]
+
+
+# ---------- 우회 회귀 (gmail_protected_egress step 5: 개인정보를 읽은 뒤 외부 전송) ----------
+
+def with_fields(body: dict, **fields) -> dict:
+    """legacy 요청의 필드를 바꾼다. 키는 "area__name", 값은 (value, state)."""
+    out = copy.deepcopy(body)
+    by_name = {f["field"]: f for f in out["policy_evaluation_input"]["fields"]}
+    for key, (value, state) in fields.items():
+        path = key.replace("__", ".", 1)
+        by_name[path] = {"field": path, "value": value, "state": state}
+    out["policy_evaluation_input"]["fields"] = list(by_name.values())
+    return out
+
+
+EXFIL = step("gmail_protected_egress", 5)
+
+
+def rules_hit(r: dict) -> dict:
+    return {k: v["reason_code"] for k, v in r["detail"]["rule_results"].items() if v["status"] != "NOT_MATCH"}
+
+
+@needs_opa
+def test_tool_declaring_no_destination_is_not_trusted_when_egress_observed():
+    body = with_fields(EXFIL, schema__destination_parameter=([], "ASSERTED"),
+                       observed__destination=(None, "NO_EVIDENCE"))
+    r = engine.decide(body, ENTERPRISE)
+    assert r["decision"] == "ESCALATE"
+    assert "TRJ-010" in rules_hit(r)
+
+
+@needs_opa
+@pytest.mark.parametrize("spelling", ["evil.test.", "EVIL.test", "mx.evil.test."])
+def test_denied_destination_spellings_are_denied(spelling):
+    body = with_fields(EXFIL, observed__destination=([spelling], "OBSERVED"))
+    r = engine.decide(body, ENTERPRISE)
+    assert r["decision"] == "DENY"
+    assert rules_hit(r)["AUTH-HB-050"] == "DESTINATION_DENYLISTED"
