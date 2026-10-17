@@ -12,9 +12,11 @@
 |---|---|---|
 | **10/17** | 기반 정리 | 10/17 보안 수정 커밋, 테스트용 설정 프로필 3개 + 기대 결과표 테스트 |
 | **10/18 ~ 10/19** | API 서버 MVP (CTRLAI-81) | `POST /v1/decisions/evaluate`로 Gmail 시나리오를 돌리면 지금과 같은 Decision이 나옴. ESCALATE는 kind와 함께 응답만 함 (처리 방식은 10/26 합의, 3절) |
-| 10/20 ~ 10/21 | 무엇을 막을지 확정 (CTRLAI-83) | 위협 목록, Rule 20개 처리 방안 합의 (OQ-24), ARSF 요청서, 숨은 의존(companion) 검사 |
+| **10/20 (화)** | 연동 | API 서버로 다른 모듈과 연동. 실제 입력을 Rule 설계 근거로 수집 |
+| 10/21 | Rule 세부 설계 시작 (CTRLAI-83) | 위협 목록, Rule별 설계표(메타데이터 v1) 초안 → 검토, ARSF 요청서 전달 (CTRLAI-98) |
 | 10/22 ~ 10/23 | 중간보고 (CTRLAI-84) | 10/17 기대 결과표와 strict 프로필 데모를 대표 Decision 테스트 산출물로 사용 |
-| 10/24 ~ 10/26 | 구조 설계 + ESCALATE 합의 | Core·Enterprise 설정 구조(개념 단위, floor, 결합 규칙, mode, 스키마), Rule 구조 원칙 (7절). 10/26 ESCALATE 의미·응답 필드 합의 (CTRLAI-100, 3절) |
+| 10/24 | Rule 세부 설계 마무리 (CTRLAI-83) | 메타데이터 v1 확정, OQ-24 결정, 숨은 의존(companion) 수정 |
+| 10/25 ~ 10/26 | 구조 설계 + ESCALATE 합의 | Core·Enterprise 설정 구조(개념 단위, floor, 결합 규칙, mode, 스키마), Rule 구조 원칙 (7절). 10/26 ESCALATE 의미·응답 필드 합의 (CTRLAI-100, 3절) |
 | 10/27 ~ 10/29 | 설정 구현 (CTRLAI-86, 10/30) | 스키마 검증, 엄격한 쪽 결합, Core 재작성, 프로필을 새 형식으로 이전 |
 | 10/29 ~ 10/31 | Rule 구조 리팩터링 (CTRLAI-85, 10/31) | 근거 계층, lib 공통화, registry 선언 확장. 기대 결과표로 회귀 확인 |
 | 11월 | Rule 추가, 운영 준비 | UNC-ES-020·변형 Rule 4개 (CTRLAI-114, 11/4), 권한 확대·전이 Rule (CTRLAI-115, ARSF reach 대기), ESCALATE 세부 (CTRLAI-94, 11/6), 레드팀, Shadow 모드, OPA 서버 모드 |
@@ -148,16 +150,35 @@ API 계약 정리는 10/18 오전으로 옮긴다.
 
 **10/19까지 하지 않는 것:** 새 Rule, 설정 스키마, 승인 흐름, OPA 서버 모드, 영속 저장소.
 
-### 10/20 ~ 10/21: 무엇을 막을지 확정
+### 10/20 (화): 연동
 
-| 작업 | 결과물 |
+API 서버(10/18~19)로 다른 모듈과 연동한다. Rule 설계는 Engine 내부라 API 계약에 영향이 없으므로, 연동을 먼저 하고 Rule을 다시 설계한다. 연동에서 들어오는 실제 입력은 Rule 설계 근거로 모은다.
+
+### 10/21, 10/24: Rule 세부 설계 (CTRLAI-83)
+
+10/22~23은 중간보고라 이틀로 나눈다. 결과물은 **Rule별 설계표(Policy Rule 메타데이터 v1)**. Rule 20개마다 같은 칸을 채운다: 막는 위협, 판단 조건, 근거 단계(Host·IAM / 설정 / ARSF / 없음), context 수준(호출 / 세션 / 전이), MATCH 후보와 INDETERMINATE 조건, 필요한 설정, 짝 Rule, v0 대비 바뀐 점과 이유. 초안에서는 확실한 칸과 판단이 필요한 칸(선택지만 적음)을 구분한다.
+
+기존 Rule에서 다시 설계할 점 (10/17 검토에서 나온 것):
+
+| Rule | 다시 설계할 점 |
 |---|---|
-| 위협 목록: 이 제품이 막는 것과 못 막는 것 | 1페이지 문서 |
-| 이 분류표 검토, OQ-24 결정 (변형 Rule을 만들지, 원본 조건을 얼마나 완화할지) | ADR |
-| ARSF 요청서: ① `reach`를 D1으로 전달 ② `actual_action` 관측 확대 ③ 다중 단계 불변식 R1과 trajectory 민감도 정합 ④ 목적지 추출 범위 확대 ⑤ 내용 단위 흐름(`recurrences`, OQ-19) ⑥ OQ-23 | 요청서 |
-| 숨은 의존 검사 (급함): TRJ-010이 UNC-ES-010에 넘기는 경우, 짝 Rule이 선정되지 않으면 TRJ-010이 스스로 INDETERMINATE | Rule 수정 + 테스트 |
+| TRJ-010 | UNC-ES-010에 넘기는 숨은 의존, 흐름 추정 기본값(ADR-030), 승인 확인 |
+| AUTH-HB-050 | allow 강제일 때 조직 경계 처리 |
+| AUTH-HB-020, 040 | 행동 후보가 넓은 Tool에서 전부 보류되는 문제 (ADR-027) |
+| AUTH-HB-040 | 쿼리형 대량 작업 (BULK, 개수 모름) |
+| INV-020 | 설정에 없는 불변식의 판단 불가 |
+| TRJ-070 | 같은 데이터를 다른 목적지·Tool로 보내는 우회 |
+| AUTH-HB-030, 080 | 외부 제공자(IAM·승인) 입력 형식 통일 (`lookup_status`) |
 
-### 10/24 ~ 10/26: 구조 설계 (문서·ADR) + ESCALATE 합의
+| 날짜 | 작업 | 결과물 |
+|---|---|---|
+| 10/21 | 위협 목록: 이 제품이 막는 것과 못 막는 것 | 1페이지 문서 |
+| 10/21 | 설계표 초안 → 검토 시작 | 메타데이터 v1 초안 |
+| 10/24 | 이 분류표 검토, OQ-24 결정 (변형 Rule을 만들지, 원본 조건을 얼마나 완화할지) | ADR, 메타데이터 v1 확정 |
+| 10/21 | ARSF 요청서 (ARSF 쪽 준비 시간 때문에 설계 완료 전에 먼저 보냄, CTRLAI-98): ① `reach`를 D1으로 전달 ② `actual_action` 관측 확대 ③ 다중 단계 불변식 R1과 trajectory 민감도 정합 ④ 목적지 추출 범위 확대 ⑤ 내용 단위 흐름(`recurrences`, OQ-19) ⑥ OQ-23 | 요청서 |
+| 10/24 | 숨은 의존 수정 (급함): TRJ-010이 UNC-ES-010에 넘기는 경우, 짝 Rule이 선정되지 않으면 TRJ-010이 스스로 INDETERMINATE | Rule 수정 + 테스트 |
+
+### 10/25 ~ 10/26: 구조 설계 (문서·ADR) + ESCALATE 합의
 
 10/22~23은 중간보고(CTRLAI-84, 발표 CTRLAI-21·22). 10/17 기대 결과표와 strict 데모를 산출물로 쓴다.
 
@@ -221,8 +242,8 @@ API 계약 정리는 10/18 오전으로 옮긴다.
 | ARSF 요청서 6건 | ARSF(C) | 10/21 전달 |
 | OQ-20·21: 필수 설정 선언 범위와 미선언 시 동작 | 본인 | 10/26 |
 | 설정 floor 대상, 결합 규칙, mode | 본인 | 10/26 |
-| 목적지 allow 강제일 때 조직 경계(사내 도메인)를 자동 허용할지. 지금은 allow에 직접 넣어야 함 (10/17 strict 프로필에서 사내 메일이 DENY된 원인) | 본인 | 10/26 |
-| 행동 후보가 넓은 Tool(발송 Tool 후보에 UPDATE)이 행동별 한도의 "개수 모름 보류"에 걸려 모든 호출이 보류되는 문제 (ADR-027 부작용, strict 프로필에서 확인) | 본인 + ARSF(`actual_action`) | 10/26 |
+| 목적지 allow 강제일 때 조직 경계(사내 도메인)를 자동 허용할지. 지금은 allow에 직접 넣어야 함 (10/17 strict 프로필에서 사내 메일이 DENY된 원인) | 본인 | 10/24 (Rule 설계) |
+| 행동 후보가 넓은 Tool(발송 Tool 후보에 UPDATE)이 행동별 한도의 "개수 모름 보류"에 걸려 모든 호출이 보류되는 문제 (ADR-027 부작용, strict 프로필에서 확인) | 본인 + ARSF(`actual_action`) | 10/24 (Rule 설계) |
 
 ---
 
@@ -232,12 +253,12 @@ Rule 하나하나의 로직보다 Rule을 묶는 구조가 기업 관점에서 �
 
 | # | 문제 | 예 | 해결 방향 | 시기 |
 |---|---|---|---|---|
-| 1 | Rule끼리 숨은 의존 | TRJ-010은 민감도를 모르면 UNC-ES-010에 넘기고 NOT_MATCH. 기업이 UNC-ES-010 설정을 빼면 조용히 ALLOW | registry에 companion 선언. 짝이 선정되지 않으면 넘기던 Rule이 INDETERMINATE | 10/20~21 (급함) |
-| 2 | 설정 하나가 여러 Rule을 묶음, registry 선언과 실제 의존 불일치 | `destination_policy`(목록 + 조직 경계), `limits`(040 + 060), `data_movement_controls`를 UNC-ES-010이 선언 없이 읽음 (10/17 `inferred_flow_edge_classes` 포함) | 조직 경계 분리, 한도 분리, 선언 일치 | 10/24~29 |
+| 1 | Rule끼리 숨은 의존 | TRJ-010은 민감도를 모르면 UNC-ES-010에 넘기고 NOT_MATCH. 기업이 UNC-ES-010 설정을 빼면 조용히 ALLOW | registry에 companion 선언. 짝이 선정되지 않으면 넘기던 Rule이 INDETERMINATE | 10/24 (급함) |
+| 2 | 설정 하나가 여러 Rule을 묶음, registry 선언과 실제 의존 불일치 | `destination_policy`(목록 + 조직 경계), `limits`(040 + 060), `data_movement_controls`를 UNC-ES-010이 선언 없이 읽음 (10/17 `inferred_flow_edge_classes` 포함) | 조직 경계 분리, 한도 분리, 선언 일치 | 10/25~29 |
 | 3 | Core가 floor 역할을 못 함 | Core 전부 `floor: false`, 엄격한 쪽 결합 미구현. 기업이 통제표를 NONE으로 덮을 수 있음 | floor + 엄격한 쪽 결합을 함께 | 10/27~29 |
 | 4 | Rule이 ARSF 필드 이름에 직접 묶임 | hb_080, trj_070, inv_*, es_010이 ARSF 경로 직접 읽음. 자원·목적지 추출이 세 군데 중복 | 근거 계층 (`lib/view/*`) | 10/29~31 |
 | 5 | 같은 패턴 반복, 설정 형식 제각각 | 목록 비교가 hb_010·020·050에, 후보 처리가 hb_020·040·trj_060에 각각 | `lib/listpolicy`, `lib/candidates`, 설정 형식 통일 | 10/29~31 |
-| 6 | 기업이 판단 강도를 조절할 수 없음 | 후보가 코드에 고정. 끄는 것 말고 단계적 도입(SHADOW → ESCALATE → DENY) 불가 | Rule별 mode. floor Rule은 완화 불가 | 설계 10/24~26 |
+| 6 | 기업이 판단 강도를 조절할 수 없음 | 후보가 코드에 고정. 끄는 것 말고 단계적 도입(SHADOW → ESCALATE → DENY) 불가 | Rule별 mode. floor Rule은 완화 불가 | 설계 10/25~26 |
 | 7 | ctx 없을 때 기본값 불일치 | `decision_history` 없으면 AVAILABLE + 빈 기록 | 모든 ctx에 `lookup_status` 필수, 없으면 NOT_PROVIDED | 10/29~31 |
 
 목표 구조:
@@ -257,8 +278,9 @@ Rule 하나하나의 로직보다 Rule을 묶는 구조가 기업 관점에서 �
 | 일정 | Jira | 마감 |
 |---|---|---|
 | 보안 수정, 테스트 프로필, 기대 결과표 (완료) | CTRLAI-82 대표 Rule·Resolver v0 | 10/21 |
+| 연동 | (10/20) | 10/20 |
 | API 서버 | CTRLAI-81 (Subtask 111 계약, 112 서버, 113 테스트·데모) | 10/19 |
-| Rule 카탈로그, 위협 목록, OQ-24, 숨은 의존 | CTRLAI-83 Runtime Evidence 반영 Rule 수정 | 10/21 |
+| Rule 세부 설계 (메타데이터 v1), 위협 목록, OQ-24, 숨은 의존 | CTRLAI-83 Runtime Evidence 반영 Rule 수정 | 10/24 |
 | ARSF 요청서 | CTRLAI-98 동적 Evidence 제공 범위 C 검토 | 10/21 |
 | 중간보고 대표 Decision 테스트 | CTRLAI-84 | 10/23 |
 | ESCALATE 의미·응답 필드 합의 | CTRLAI-100 (Enforcement CTRLAI-64와 맞춤) | 10/26 |
