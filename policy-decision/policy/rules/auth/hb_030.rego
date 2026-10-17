@@ -35,7 +35,9 @@ not_applicable if {
 matches_deny(r) if {
 	some d in deny_resources
 	object.get(d, "entity", r.entity) == r.entity
-	glob.match(d.id_pattern, [], r.value)
+
+	# 구분자 없음(null): "*"가 "."·"/"·"@"도 넘는다. []는 기본 구분자 "."가 적용돼 "message-*"가 "message-A.v2"를 놓친다.
+	glob.match(d.id_pattern, null, r.value)
 }
 
 denied := sort([r.value | some r in request.resources; matches_deny(r)])

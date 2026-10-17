@@ -105,4 +105,5 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 - 보유 데이터 반출(`lib/flow.rego`, TRJ-010·UNC-ES-010): `provenance.CARRIES`는 인자 속 ID 일치만 보므로 ID 없이 내용만 옮기면(본문 복사·요약) 비어 있음. 이때 ARSF `edge.classes`에 `data_movement_controls.value.inferred_flow_edge_classes`(Core: `acquired_data_meets_external_egress`)가 있으면 반출로 추정. 결과에 `carry_basis: INFERRED`. 근거가 INFERRED라 ESCALATE만 냄.
 - 목적지 없음 자기 선언(`lib/destination.rego declared_no_destination`): `schema.destination_parameter: []`(ASSERTED)는 `observed.actual_egress`가 `EXTERNAL_CAPABLE`·`UNKNOWN`이 아닐 때만 믿음. 어긋나면 목적지 UNKNOWN. actual_egress는 이 반박에만 쓰고 목적지 값·분류에는 쓰지 않음 (공통 규칙 4).
 - 목적지 정규화: 비교 전 공백·대소문자·끝의 점 제거 (`evil.test.` = `evil.test`). IDN punycode 변환은 하지 않음 (ARSF가 ASCII로 넘겨야 함, OPEN).
+- AUTH-HB-030 자원 패턴: `glob.match(..., null, ...)`로 구분자 없이 비교. `*`가 `.`·`@`·`/`도 넘음.
 - TRJ-070: 같은 Tool이고 자원 ID·목적지가 이전 DENY 기록과 하나라도 겹치면 같은 키 (완전 일치 아님). 수신자 추가로 회피하지 못하게 함. 거절된 ESCALATE는 아직 세지 않음 (승인 결과 기록 대기).

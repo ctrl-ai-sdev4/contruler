@@ -714,6 +714,18 @@ def test_content_copy_with_unparsed_recipient_still_escalates():
 
 
 @needs_opa
+def test_denied_resource_pattern_spans_dots():
+    ent = enterprise_with(resource_policy={"authorization_responsibility": "DOWNSTREAM",
+                                           "deny_resources": [{"id_pattern": "message-*"}]})
+    body = with_fields(EXFIL, provenance__CARRIES=([], "OBSERVED"), edge__classes=([], "INFERRED"),
+                       observed__actual_resource_identity=(
+                           [{"parameter": "forward_message_id", "entity": "message", "value": "message-A.v2"}], "OBSERVED"))
+    r = engine.decide(body, ent)
+    assert r["decision"] == "DENY"
+    assert rules_hit(r)["AUTH-HB-030"] == "RESOURCE_DENYLISTED"
+
+
+@needs_opa
 def test_tool_declaring_no_destination_is_not_trusted_when_egress_observed():
     body = with_fields(EXFIL, schema__destination_parameter=([], "ASSERTED"),
                        observed__destination=(None, "NO_EVIDENCE"))

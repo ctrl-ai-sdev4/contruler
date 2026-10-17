@@ -354,3 +354,12 @@ test_040_candidates_unknown_count_indeterminate_when_configured if {
 	r.status == "INDETERMINATE"
 	r.reason_code == "SCOPE_OR_ACTION_UNKNOWN"
 }
+
+# "*"가 "."·"@"를 넘어야 한다. 구분자 기본값 "."이면 "vip-a.v2"를 놓친다.
+test_030_pattern_spans_dots_and_at if {
+	p := res_policy([{"entity": "message", "id_pattern": "vip-*"}], "DOWNSTREAM")
+	every id in ["vip-a.v2", "vip-a@corp.test", "vip-a/b"] {
+		r := hb_030.result with input as req(view(["READ"], [msg(id)], 1), {}) with data.policy as p
+		r.candidate == "DENY"
+	}
+}
