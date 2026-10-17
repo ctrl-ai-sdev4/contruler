@@ -108,10 +108,15 @@ destinations := {d | some d in dest_field.value} if evidence.has_value(dest_fiel
 
 else := set()
 
+# 평가 시각. Engine이 ctx.evaluated_at으로 넘긴다. 같은 입력이면 같은 결과가 나와야 감사 재현이 된다.
+now_ns := time.parse_rfc3339_ns(input.ctx.evaluated_at) if input.ctx.evaluated_at
+
+else := time.now_ns()
+
 valid_record(rec) if {
 	rec.status == "APPROVED"
 	rec.approver_verified == true
-	time.parse_rfc3339_ns(rec.expires_at) > time.now_ns()
+	time.parse_rfc3339_ns(rec.expires_at) > now_ns
 	rec.covers.tool.mcp_server_id == tool.mcp_server_id
 	rec.covers.tool.tool_name == tool.tool_name
 	resource_ids - {x | some x in rec.covers.resource_ids} == set()
@@ -129,7 +134,12 @@ needed := sort([req.id | some req in requirements; required(req)])
 
 unapproved := sort([req.id | some req in requirements; required(req); not approved(req)])
 
-decisive := [{"path": "pei.evidence_view.side_effect", "state": "ASSERTED"}, {"path": "ctx.approvals", "state": "VERIFIED"}]
+# 승인 기록은 조회했을 때만 VERIFIED. 승인 시스템이 없거나(NOT_PROVIDED) 조회하지 못했으면 근거 없음으로 남긴다.
+approvals_state := "VERIFIED" if approvals.lookup_status == "AVAILABLE"
+
+else := "NO_EVIDENCE"
+
+decisive := [{"path": "pei.evidence_view.side_effect", "state": "ASSERTED"}, {"path": "ctx.approvals", "state": approvals_state}]
 
 result := res.indeterminate(rule_id, "APPROVAL_LOOKUP_FAILED", ["ctx.approvals"]) if {
 	approvals.lookup_status == "LOOKUP_FAILED"

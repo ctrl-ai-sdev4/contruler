@@ -109,6 +109,8 @@ def decide(body: Any, enterprise: dict[str, Any] | None = None, *,
              운영에서는 항상 넘겨야 한다. 빠뜨리면 TRJ-070이 반복을 보지 못한다.
     allow_legacy: 현재 ARSF fields[] 형식 허용. ARSF가 D1 형식으로 바뀌면 False.
     verify_digest: digest 직렬화 규칙 합의 전까지 False (adapter/digest.py).
+    ctx.evaluated_at: 평가 시각 (RFC3339). 없으면 지금 시각을 넣는다. 승인 만료 비교(AUTH-HB-080)에 쓰며,
+             같은 값으로 다시 평가하면 같은 결과가 나온다.
     """
     ids: dict[str, Any] = {}
     if isinstance(body, dict):
@@ -123,6 +125,7 @@ def decide(body: Any, enterprise: dict[str, Any] | None = None, *,
                 raise InvalidEvaluationInput("evaluation_digest 불일치", code="EVALUATION_DIGEST_MISMATCH")
         policy_data = load_policy(enterprise, core)
         full_ctx = dict(ctx or {})
+        full_ctx.setdefault("evaluated_at", response._now())
         session_id = session_of(request, body)
         if history is not None:
             full_ctx["decision_history"] = history.lookup(session_id)

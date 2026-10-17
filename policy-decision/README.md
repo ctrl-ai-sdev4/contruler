@@ -108,3 +108,4 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 - AUTH-HB-030 자원 패턴: `glob.match(..., null, ...)`로 구분자 없이 비교. `*`가 `.`·`@`·`/`도 넘음.
 - INV-010: 설정에 없는 불변식 위반도 기본 대응(`invariant_response.value["*"].on_violated`, 없으면 ESCALATE)으로 처리. `unconfigured_invariant_ids`에 남김. INV-020은 설정 없는 불변식의 INDETERMINATE를 아직 NOT_MATCH로 둠 (OPEN).
 - TRJ-070: 같은 Tool이고 자원 ID·목적지가 이전 DENY 기록과 하나라도 겹치면 같은 키 (완전 일치 아님). 수신자 추가로 회피하지 못하게 함. 거절된 ESCALATE는 아직 세지 않음 (승인 결과 기록 대기).
+- AUTH-HB-080: 승인 만료는 `ctx.evaluated_at`(Engine이 넣음) 기준이라 같은 입력이면 같은 결과. 승인 기록을 조회하지 못했으면 decisive_inputs의 `ctx.approvals`를 `NO_EVIDENCE`로 남김.

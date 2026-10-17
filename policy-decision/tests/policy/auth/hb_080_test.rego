@@ -143,3 +143,24 @@ test_unknown_count_modify_irreversible_escalates if {
 	v := view(["NONE"], ["NONE"], ["MODIFY_STATE"], ["IRREVERSIBLE"], uncounted)
 	eval(v, not_provided).requirement_ids == ["BULK"]
 }
+
+# ---------- 평가 시각·근거 기록 ----------
+
+eval_at(v, approvals, at) := r if {
+	r := auth_hb_080.result with input as {"pei": {"tool": tool, "evidence_view": v}, "ctx": {"approvals": approvals, "evaluated_at": at}}
+		with data.policy as policy
+}
+
+# 만료 비교는 ctx.evaluated_at 기준. 같은 입력이면 언제 다시 평가해도 같은 결과
+test_expiry_uses_evaluated_at if {
+	a := approval(["EXEC"], "2026-01-01T00:00:00Z", ["r1"])
+	eval_at(exec_tool, a, "2025-12-31T23:59:59Z").reason_code == "APPROVED"
+	eval_at(exec_tool, a, "2026-01-01T00:00:01Z").reason_code == "APPROVAL_REQUIRED"
+}
+
+test_approvals_not_provided_recorded_as_no_evidence if {
+	r := eval(exec_tool, not_provided)
+	some i in r.decisive_inputs
+	i.path == "ctx.approvals"
+	i.state == "NO_EVIDENCE"
+}
