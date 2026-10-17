@@ -22,9 +22,28 @@ test_inv010_deny_response_is_capped if {
 	r.capped
 }
 
-test_inv010_unconfigured_invariant_not_match if {
+# 설정에 없는 불변식 위반도 통과시키지 않는다 (fail-open 방지). 기본 대응 ESCALATE
+test_inv010_unconfigured_invariant_escalates if {
 	view := json.patch(fx.send_view(["x.test"], "OBSERVED"), [{"op": "replace", "path": "/invariant/violated/value", "value": ["SEC-INV-99"]}])
 	r := inv_010.result with input as fx.pei(fx.mail_tool, view) with data.policy as fx.base_policy
+	r.status == "MATCH"
+	r.candidate == "ESCALATE"
+	r.invariant_ids == ["SEC-INV-99"]
+	r.unconfigured_invariant_ids == ["SEC-INV-99"]
+}
+
+# 기본 대응은 "*"로 바꿀 수 있다. INFERRED라 DENY는 상한으로 ESCALATE
+test_inv010_wildcard_default_response if {
+	view := json.patch(fx.send_view(["x.test"], "OBSERVED"), [{"op": "replace", "path": "/invariant/violated/value", "value": ["SEC-INV-99"]}])
+	p := json.patch(fx.base_policy, [{"op": "add", "path": "/invariant_response/value/*", "value": {"on_violated": "DENY"}}])
+	r := inv_010.result with input as fx.pei(fx.mail_tool, view) with data.policy as p
+	r.original_candidate == "DENY"
+	r.candidate == "ESCALATE"
+	r.capped
+}
+
+test_inv010_no_violation_not_match if {
+	r := inv_010.result with input as fx.pei(fx.mail_tool, fx.send_view(["x.test"], "OBSERVED")) with data.policy as fx.base_policy
 	r.status == "NOT_MATCH"
 }
 

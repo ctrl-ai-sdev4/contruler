@@ -726,6 +726,15 @@ def test_denied_resource_pattern_spans_dots():
 
 
 @needs_opa
+def test_unconfigured_invariant_violation_is_not_allowed():
+    body = with_fields(EXFIL, provenance__CARRIES=([], "OBSERVED"), edge__classes=([], "INFERRED"),
+                       invariant__ids=(["SEC-INV-09"], "INFERRED"), invariant__violated=(["SEC-INV-09"], "INFERRED"))
+    r = engine.decide(body, ENTERPRISE)
+    assert r["decision"] == "ESCALATE"
+    assert rules_hit(r) == {"INV-010": "INVARIANT_VIOLATED"}
+
+
+@needs_opa
 def test_tool_declaring_no_destination_is_not_trusted_when_egress_observed():
     body = with_fields(EXFIL, schema__destination_parameter=([], "ASSERTED"),
                        observed__destination=(None, "NO_EVIDENCE"))

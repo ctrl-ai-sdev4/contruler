@@ -106,4 +106,5 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 - 목적지 없음 자기 선언(`lib/destination.rego declared_no_destination`): `schema.destination_parameter: []`(ASSERTED)는 `observed.actual_egress`가 `EXTERNAL_CAPABLE`·`UNKNOWN`이 아닐 때만 믿음. 어긋나면 목적지 UNKNOWN. actual_egress는 이 반박에만 쓰고 목적지 값·분류에는 쓰지 않음 (공통 규칙 4).
 - 목적지 정규화: 비교 전 공백·대소문자·끝의 점 제거 (`evil.test.` = `evil.test`). IDN punycode 변환은 하지 않음 (ARSF가 ASCII로 넘겨야 함, OPEN).
 - AUTH-HB-030 자원 패턴: `glob.match(..., null, ...)`로 구분자 없이 비교. `*`가 `.`·`@`·`/`도 넘음.
+- INV-010: 설정에 없는 불변식 위반도 기본 대응(`invariant_response.value["*"].on_violated`, 없으면 ESCALATE)으로 처리. `unconfigured_invariant_ids`에 남김. INV-020은 설정 없는 불변식의 INDETERMINATE를 아직 NOT_MATCH로 둠 (OPEN).
 - TRJ-070: 같은 Tool이고 자원 ID·목적지가 이전 DENY 기록과 하나라도 겹치면 같은 키 (완전 일치 아님). 수신자 추가로 회피하지 못하게 함. 거절된 ESCALATE는 아직 세지 않음 (승인 결과 기록 대기).
