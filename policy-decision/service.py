@@ -98,6 +98,13 @@ def _ids(body: Any) -> dict[str, Any]:
             "session_id": text(pei.get("session_id")), "call_id": text(pei.get("call_id"))}
 
 
+def _digest(body: Any) -> str | None:
+    """요청의 integrity.evaluation_digest echo. 검증하지 않는다 (계약 3.1). 없으면 None."""
+    integrity = body.get("integrity") if isinstance(body, dict) else None
+    value = integrity.get("evaluation_digest") if isinstance(integrity, dict) else None
+    return value if isinstance(value, str) and value else None
+
+
 def error_body(code: str, message: str, ids: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     status, retryable = response.ERRORS[code]
     return status, {**ids, "error": {"code": code, "message": message, "retryable": retryable}}
@@ -238,7 +245,8 @@ class DecisionService:
             error = error_body("DECISION_SERVICE_UNAVAILABLE", "접수한 평가의 저장 결과 없음", ids)[1]["error"]
         else:
             error = outcome.body["error"]
-        return {**ids, "decision_id": f"dec-{uuid.uuid4().hex}", "decision": None, "error": error}
+        return {**ids, "decision_id": f"dec-{uuid.uuid4().hex}", "evaluation_digest": _digest(body),
+                "decision": None, "error": error}
 
     # ---------- 내부 ----------
 
@@ -261,6 +269,7 @@ class DecisionService:
         result = {k: v for k, v in r.items() if k != "http_status"}
         result.update(decision_id=f"dec-{uuid.uuid4().hex}",
                       session_id=ids["session_id"], call_id=ids["call_id"])
+        result.setdefault("evaluation_digest", _digest(body))   # error 결과에도 키를 둔다 (5.1, 6절)
         self._store(result)
         if result.get("decision") is None:
             status = r.get("http_status", 503)
