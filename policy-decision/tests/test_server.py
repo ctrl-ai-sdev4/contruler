@@ -248,6 +248,12 @@ def test_decide_for_enforcement_returns_decision_result():
     assert result == svc.result_for("session-1", "call-1")
 
 
+def test_decide_for_enforcement_does_not_need_api_token():
+    # 토큰은 HTTP 계층 인증용이다. 같은 프로세스 호출은 토큰 없이 평가한다
+    svc = DecisionService(Settings(api_token=""))
+    assert svc.decide_for_enforcement(body())["decision"] == "ESCALATE"
+
+
 def test_decide_for_enforcement_retry_returns_same_result():
     _, svc = make()
     first = svc.decide_for_enforcement(body())

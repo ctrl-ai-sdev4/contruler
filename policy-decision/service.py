@@ -128,8 +128,9 @@ class DecisionService:
 
     def _load(self) -> None:
         s = self.settings
+        # 평가에 필요한 것만 본다. HTTP 토큰(auth)은 server.py가 따로 본다
         checks = {"core_bundle": "OK", "enterprise_config": "NOT_CONFIGURED",
-                  "policy_settings": "OK", "opa": "OK", "auth": "OK" if s.api_token else "MISSING"}
+                  "policy_settings": "OK", "opa": "OK"}
         try:
             self.core = config.load(s.core_path)
             if not self.core["policy"].get("bundle_version"):

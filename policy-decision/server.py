@@ -59,7 +59,11 @@ def create_app(service: DecisionService | None = None) -> FastAPI:
 
     @app.get("/readyz")
     def readyz() -> JSONResponse:
+        # 토큰이 없으면 HTTP 요청을 전부 거부하므로 HTTP 서버로서는 준비 안 됨 (계약 2절)
         ready, body = svc.readiness()
+        body["checks"]["auth"] = "OK" if svc.settings.api_token else "MISSING"
+        if not svc.settings.api_token:
+            ready, body["status"] = False, "NOT_READY"
         return JSONResponse(body, status_code=200 if ready else 503)
 
     @app.post("/v1/decisions/evaluate")
