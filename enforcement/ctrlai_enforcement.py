@@ -1,4 +1,4 @@
-"""Provisional E1-1 linking only; no HTTP, pending state or Tool execution.
+"""Provisional E1-1 linking and E1-2 directives; no HTTP or Tool execution.
 
 Assumption: the PD response request_id equals the Adapter's original request_id.
 This identity is NOT a confirmed team contract. The function/return shape below
@@ -83,3 +83,44 @@ def link_decision(*, original_call: Mapping[str, Any],
     except (TypeError, ValueError, RecursionError):
         raise DecisionLinkError("PD response cannot be copied") from None
     return {"kind": kind, "tool_call": call_ids, "pd_response": snapshot}
+
+
+class PDDecisionError(RuntimeError):
+    """PD could not produce a policy decision; this is not a normal DENY."""
+
+
+class UnsupportedEnforcementDecision(RuntimeError):
+    """A valid policy decision whose enforcement is outside E1-2."""
+
+    def __init__(self, decision: str) -> None:
+        self.decision = decision
+        super().__init__(f"E1-2 does not enforce {decision}")
+
+
+def build_allow_deny_result(*, original_call: Mapping[str, Any],
+                           pd_response: Mapping[str, Any]) -> dict[str, Any]:
+    """Build a provisional internal directive after E1-1 validation/linking.
+
+    CONTINUE/BLOCK direct later execution control; neither confirms execution
+    success or completed blocking. This is not an external HTTP response.
+    DecisionLinkError propagates unchanged. PD failures and valid decisions
+    outside ALLOW/DENY raise distinct exceptions without creating a directive.
+    """
+    linked = link_decision(original_call=original_call, pd_response=pd_response)
+    if linked["kind"] == "pd_error":
+        raise PDDecisionError("PD could not produce a policy decision")
+    if linked["kind"] != "decision":
+        raise RuntimeError("unexpected linked result kind")
+
+    decision = linked["pd_response"]["decision"]
+    if decision == "ALLOW":
+        directive = "CONTINUE"
+    elif decision == "DENY":
+        directive = "BLOCK"
+    elif decision in ("ESCALATE", "TRANSFORM"):
+        raise UnsupportedEnforcementDecision(decision)
+    else:
+        raise RuntimeError("unexpected linked Decision")
+
+    return {"tool_call": linked["tool_call"],
+            "decision": decision, "directive": directive}

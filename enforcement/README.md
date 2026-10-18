@@ -179,3 +179,44 @@ TRANSFORM의 합성 수신 테스트는 현재 PD가 해당 최종 Decision을 �
 
 EV/PD/Adapter/Hermes/Mock Receiver는 변경하지 않았고 실제 Tool 실행/차단,
 패키지 설치, 서버 실행, E1-2/E1-3 구현은 수행하지 않았습니다.
+
+
+## CTRLAI-61 (E1-2): ALLOW/DENY 내부 통제 결과
+
+위 E1-1 개발 이력과 당시 미구현 기록은 유지합니다. E1-2에서는 기존
+`link_decision()`의 계약을 변경하지 않고 다음 전용 함수를 추가했습니다.
+
+`build_allow_deny_result(*, original_call, pd_response)`는 두 mapping을 받아
+내부에서 반드시 `link_decision()`으로 검증·Call 연결을 수행합니다.
+임의의 연결 결과 dictionary를 직접 받는 입력 경로는 없습니다.
+
+아래 결과는 **임시 내부 계약이며 최종 외부 HTTP Schema가 아닙니다.**
+반환값에는 다음 세 필드만 있습니다.
+
+| 필드 | 의미 |
+| --- | --- |
+| tool_call | 원본 request_id/session_id/call_id를 그대로 보존한 dictionary |
+| decision | 정상 ALLOW 또는 DENY |
+| directive | ALLOW는 CONTINUE, DENY는 BLOCK |
+
+CONTINUE는 후속 실행 진행 지시이며 Tool 실행 완료·성공을 뜻하지 않습니다.
+BLOCK은 후속 실행 차단 지시이며 실제 차단 완료 사실을 뜻하지 않습니다.
+PD의 session_id/call_id 메타데이터는 원본 ID를 덮어쓰지 않습니다.
+입력을 변경하지 않으며 반환 결과와 입력, 별도 호출 결과 사이에 변경을 공유하지 않습니다.
+
+실패와 집행 미지원 상태는 정상 통제 결과를 생성하지 않고 구분합니다.
+
+- `DecisionLinkError`: 기존 연결 검증 예외를 그대로 전달합니다.
+- `PDDecisionError`: `kind="pd_error"`인 PD 판단 실패입니다. 정상 DENY가 아닙니다.
+- `UnsupportedEnforcementDecision`: ESCALATE/TRANSFORM은 유효한 정책 Decision이지만
+  E1-2 집행 범위 밖입니다. 예외의 `decision` 속성으로 둘을 구별합니다.
+- 예상하지 못한 연결 kind 또는 Decision은 `RuntimeError`로 실패합니다.
+  기본 ALLOW나 CONTINUE로 대체하지 않습니다.
+
+이 예외들은 내부 Python 호출용이며 외부 HTTP Error Schema, Error Code 또는
+Failure 복구 정책을 정의하지 않습니다. 기존 request_id 동일성 가정과
+최종 PD/외부 인터페이스 계약의 미확정 상태도 유지합니다.
+
+E1-3 HTTP 응답 구성·전송, Hermes 실제 실행·차단, ESCALATE 승인·재개,
+TRANSFORM 변경 처리는 범위 밖입니다. 실제 EV/PD/Adapter 통합 및
+ALLOW/DENY E2E는 미검증이며, 내부 함수 구현·합성 단위 검증과 구분합니다.
