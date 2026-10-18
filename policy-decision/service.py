@@ -219,6 +219,26 @@ class DecisionService:
             r = self._results.get((session_id, call_id))
         return copy.deepcopy(r) if r is not None else None
 
+    def decide_for_enforcement(self, body: Any) -> dict[str, Any]:
+        """같은 프로세스 호출용 (guard-app). evaluate()를 거치고 항상 DecisionResult(5.0.1)를 돌려준다.
+
+        Decision이 없으면 저장 error 형식과 같은 {ids, decision_id, decision: None, error}다 (6.2).
+        저장 결과는 같은 evaluation_id의 재시도(202 캐시 분기)일 때만 꺼낸다. 거부된 요청에
+        같은 (session_id, call_id)의 예전 결과를 돌려주면 이번 입력과 무관한 Decision이 EN에 간다.
+        """
+        ids = _ids(body)
+        outcome = self.evaluate(body)
+        if outcome.result is not None:
+            return copy.deepcopy(outcome.result)
+        if outcome.status == 202 and ids["session_id"] and ids["call_id"]:
+            stored = self.result_for(ids["session_id"], ids["call_id"])
+            if stored is not None and stored.get("evaluation_id") == ids["evaluation_id"]:
+                return {**stored, "request_id": ids["request_id"]}
+            error = error_body("DECISION_SERVICE_UNAVAILABLE", "접수한 평가의 저장 결과 없음", ids)[1]["error"]
+        else:
+            error = outcome.body["error"]
+        return {**ids, "decision_id": f"dec-{uuid.uuid4().hex}", "decision": None, "error": error}
+
     # ---------- 내부 ----------
 
     def _decide(self, body: dict[str, Any], ids: dict[str, Any]) -> Outcome:

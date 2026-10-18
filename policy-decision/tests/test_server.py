@@ -233,3 +233,53 @@ def test_same_session_requests_see_each_other(monkeypatch):
         t.join()
     assert sorted(seen) == list(range(n))
     assert len(svc.history.lookup("session-1")["records"]) == n
+
+
+# ---------- 같은 프로세스 호출: decide_for_enforcement ----------
+
+def test_decide_for_enforcement_returns_decision_result():
+    _, svc = make()
+    result = svc.decide_for_enforcement(body())
+    assert result["decision"] == "ESCALATE"
+    assert result["decision_id"].startswith("dec-")
+    assert (result["request_id"], result["evaluation_id"], result["session_id"], result["call_id"]) == \
+        (EXAMPLE["request_id"], "eval-1", "session-1", "call-1")
+    assert "http_status" not in result and "error" not in result
+    assert result == svc.result_for("session-1", "call-1")
+
+
+def test_decide_for_enforcement_retry_returns_same_result():
+    _, svc = make()
+    first = svc.decide_for_enforcement(body())
+    second = svc.decide_for_enforcement(body())
+    assert second == first
+    assert len(svc.history.lookup("session-1")["records"]) == 1
+
+
+def test_decide_for_enforcement_invalid_input_has_no_decision():
+    _, svc = make()
+    payload = body()
+    payload["ctx"] = {}
+    result = svc.decide_for_enforcement(payload)
+    assert result["decision"] is None
+    assert result["error"]["code"] == "INVALID_EVALUATION_INPUT"
+    assert result["decision_id"].startswith("dec-")
+    assert (result["session_id"], result["call_id"]) == ("session-1", "call-1")
+
+
+def test_decide_for_enforcement_not_ready_has_no_decision(tmp_path):
+    _, svc = make(enterprise_path=tmp_path / "missing.json")
+    result = svc.decide_for_enforcement(body())
+    assert result["decision"] is None
+    assert result["error"]["code"] == "DECISION_SERVICE_UNAVAILABLE"
+    assert result["error"]["retryable"] is True
+
+
+def test_decide_for_enforcement_rejected_request_does_not_return_earlier_result():
+    # 같은 (session_id, call_id)에 예전 결과가 있어도, 이번 요청이 거부되면 Decision을 주지 않는다
+    _, svc = make()
+    assert svc.decide_for_enforcement(body())["decision"] == "ESCALATE"
+    payload = body(evaluation_id="eval-2")
+    payload["ctx"] = {}
+    result = svc.decide_for_enforcement(payload)
+    assert result["decision"] is None and result["error"]["code"] == "INVALID_EVALUATION_INPUT"
