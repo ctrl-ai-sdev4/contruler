@@ -21,6 +21,9 @@ ERRORS = {
     "UNSUPPORTED_POLICY_INPUT": (422, False),
     "DECISION_SERVICE_UNAVAILABLE": (503, True),
     "DECISION_TIMEOUT": (504, True),
+    # HTTP 계층에서만 나옴 (Decision API 계약 v0.1 6.1에서 추가)
+    "UNAUTHENTICATED": (401, False),
+    "REQUEST_TOO_LARGE": (413, False),
 }
 
 

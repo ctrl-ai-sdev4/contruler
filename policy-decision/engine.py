@@ -22,55 +22,18 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
-import tempfile
 from pathlib import Path
 from typing import Any
 
 from adapter import config, digest
 from audit.history import DecisionHistory
 from adapter.pei import InvalidEvaluationInput, parse_request
+from opa_client import EvaluationUnavailable, run_opa
 from resolver import response
 from resolver.resolve import resolve
 
 ROOT = Path(__file__).resolve().parent
-POLICY_DIR = ROOT / "policy"
 CORE_BUNDLE = ROOT / "data" / "core-0.1.0.json"
-QUERY = "data.ctrlai.main.output"
-
-
-class EvaluationUnavailable(RuntimeError):
-    """평가 불가. code는 API v0.1 §13 Error Code."""
-
-    def __init__(self, code: str, message: str):
-        super().__init__(message)
-        self.code = code
-
-
-def run_opa(rego_input: dict[str, Any], policy_data: dict[str, Any],
-            opa_bin: str = "opa", timeout: float = 10.0) -> dict[str, Any]:
-    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
-        json.dump(policy_data, f)
-        data_path = f.name
-    try:
-        proc = subprocess.run(
-            [opa_bin, "eval", "--format", "json", "--stdin-input",
-             "-d", str(POLICY_DIR), "-d", data_path, QUERY],
-            input=json.dumps(rego_input), capture_output=True, text=True, timeout=timeout,
-        )
-    except subprocess.TimeoutExpired as e:
-        raise EvaluationUnavailable("DECISION_TIMEOUT", f"OPA 시간 초과 ({timeout}s)") from e
-    except OSError as e:
-        raise EvaluationUnavailable("DECISION_SERVICE_UNAVAILABLE", f"OPA 실행 실패: {e}") from e
-    finally:
-        Path(data_path).unlink(missing_ok=True)
-    if proc.returncode != 0:
-        raise EvaluationUnavailable("DECISION_SERVICE_UNAVAILABLE", f"OPA 오류: {proc.stderr.strip()}")
-    try:
-        return json.loads(proc.stdout)["result"][0]["expressions"][0]["value"]
-    except (KeyError, IndexError, json.JSONDecodeError) as e:
-        # 결과가 비면 진입점 규칙이 정의되지 않은 것 (Policy 코드 오류)
-        raise EvaluationUnavailable("DECISION_SERVICE_UNAVAILABLE", f"OPA 결과 형식 오류: {e}") from e
 
 
 def load_policy(enterprise: dict[str, Any] | None, core: dict[str, Any] | None) -> dict[str, Any]:
@@ -102,7 +65,8 @@ def session_of(request, body: Any) -> str | None:
 def decide(body: Any, enterprise: dict[str, Any] | None = None, *,
            core: dict[str, Any] | None = None, ctx: dict[str, Any] | None = None,
            history: DecisionHistory | None = None,
-           allow_legacy: bool = False, verify_digest: bool = False) -> dict[str, Any]:
+           allow_legacy: bool = False, verify_digest: bool = False,
+           opa_timeout: float = 10.0) -> dict[str, Any]:
     """D1 Request 하나를 처리해 API 응답(성공 또는 error)을 돌려준다.
 
     history: 세션별 Decision 기록 (TRJ-070). None이면 이전 기록 없는 요청으로 평가하고 기록하지 않는다.
@@ -110,6 +74,7 @@ def decide(body: Any, enterprise: dict[str, Any] | None = None, *,
     allow_legacy: ARSF fields[] 형식 허용. 기본은 거부: legacy는 식별자·schema_version이 없어
              요청을 추적·검증할 수 없다. 테스트·trace 도구에서만 켠다.
     verify_digest: digest 직렬화 규칙 합의 전까지 False (adapter/digest.py).
+    opa_timeout: OPA 평가 시간 한도(초). 넘으면 DECISION_TIMEOUT. HTTP 서버는 더 짧게 준다.
     ctx.evaluated_at: 평가 시각 (RFC3339). 없으면 지금 시각을 넣는다. 승인 만료 비교(AUTH-HB-080)에 쓰며,
              같은 값으로 다시 평가하면 같은 결과가 나온다.
     """
@@ -130,7 +95,7 @@ def decide(body: Any, enterprise: dict[str, Any] | None = None, *,
         session_id = session_of(request, body)
         if history is not None:
             full_ctx["decision_history"] = history.lookup(session_id)
-        output = run_opa(request.rego_input(full_ctx), policy_data)
+        output = run_opa(request.rego_input(full_ctx), policy_data, timeout=opa_timeout)
         check_selection(output)
     except InvalidEvaluationInput as e:
         return response.error(e.code, str(e), **ids)
