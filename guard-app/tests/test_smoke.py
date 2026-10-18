@@ -1,6 +1,6 @@
 """EV → PD → EN 같은 프로세스 함수 호출 연결 스모크 테스트.
 
-실제 Evaluator 출력(legacy fields[])을 to_d1로 PEI v1.1로 바꿔 PD에 넣고, 결과를 EN stub에 넘긴다.
+실제 Evaluator 출력을 Orchestrator(GuardPipeline)가 PD와 EN stub에 넘긴다.
 """
 
 from __future__ import annotations
@@ -11,11 +11,10 @@ import pytest
 
 import paths
 
-from enforcer import enforce                                         # EN
-from evaluation import Evaluator, load_metadata, load_scenario       # EV
-from reach.authorization import Boundary                             # EV
-from runtime.pei_d1 import D1Context, to_d1                          # EV
-from service import DecisionService, Settings                        # PD
+from evaluation import load_metadata, load_scenario    # EV
+from pipeline import GuardPipeline
+from reach.authorization import Boundary               # EV
+from service import DecisionService, Settings          # PD
 
 pytestmark = pytest.mark.skipif(shutil.which("opa") is None, reason="opa not installed")
 
@@ -30,28 +29,19 @@ def test_one_call_flows_from_evaluation_to_enforcement():
     scenario = load_scenario("gmail_protected_egress")
     server = scenario.get("server") or "google_workspace"
     tools = load_metadata(ARSF / "examples" / "metadata" / "google_workspace_tools.json")
-    evaluator = Evaluator(tools, server=server, boundary=Boundary(capability=C_BASE, note="read-only agent"))
-    evaluator.begin(data_source=scenario.get("data_source", "SYNTHETIC"))
+    pipeline = GuardPipeline(tools, server=server, boundary=Boundary(capability=C_BASE, note="read-only agent"),
+                             decision_service=DecisionService(Settings()))
 
     call = scenario["calls"][0]
-    evaluation = evaluator.evaluate_call(call["tool"], call["arguments"], server=server)
     try:
-        fields = evaluation["policy_evaluation_input"]["fields"]
-        context = D1Context(
-            request_id="req-smoke-0", evaluation_id="eval-smoke-0", session_id="session-smoke",
-            call_id="call-smoke-0", mcp_server_id=evaluation["server"], tool_name=evaluation["tool"],
-            profile_id="smoke-profile", profile_version="0",               # 임시값 (Profile 연동 전)
-        )
-        body = to_d1(fields, context)
-
-        result = DecisionService(Settings()).decide_for_enforcement(body)
-        enforced = enforce(result)
+        enforced = pipeline.before_call("session-smoke", "call-smoke-0", call["tool"], call["arguments"])
+        assert pipeline.session("session-smoke").pending_call == call["tool"]   # 실행 전: 호출은 열린 채
     finally:
-        evaluator.absorb_result(execution="NOT_EXECUTED")
+        pipeline.session("session-smoke").absorb_result(execution="NOT_EXECUTED")
 
+    result = enforced["decision_result"]
     assert result.get("error") is None, result.get("error")
     assert result["decision"] in DECISIONS
     assert (result["session_id"], result["call_id"]) == ("session-smoke", "call-smoke-0")
-    assert enforced["decision_result"] == result
-    assert evaluator.pending_call is None
-    print(f"\n{evaluation['tool']} -> {result['decision']} ({result['reason']})")
+    assert pipeline.session("session-smoke").pending_call is None
+    print(f"\n{call['tool']} -> {result['decision']} ({result['reason']})")
