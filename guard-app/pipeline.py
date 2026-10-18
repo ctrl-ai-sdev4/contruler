@@ -4,7 +4,8 @@ EV · PD · EN은 서로를 부르지 않는다. 순서, ID 발급, D1Context �
 PD 결과는 EN에만 넘긴다. EV에는 주지 않는다 (팀 합의: Decision은 EN에만).
 
 before_call()로 호출을 열고 after_call()로 닫는다. 세션마다 열린 호출은 하나다.
-실패 시 차단(fail-closed), 세션 lock은 다음 단계다.
+세션 lock은 다음 단계다.
+PD의 decision: null(error) 처리와 차단 시 자동 닫기는 EN 반환 형식이 정해진 뒤에 한다.
 """
 
 from __future__ import annotations
@@ -22,6 +23,18 @@ from service import DecisionService                    # PD
 
 # Profile 서버 연동 전 임시값 (D1Context는 빈 값을 받지 않는다)
 UNREGISTERED_PROFILE = ("unregistered", "0")
+
+# 실패 응답의 stage 값
+EVALUATION, DECISION, ENFORCEMENT = "EVALUATION", "DECISION", "ENFORCEMENT"
+
+
+def guard_failure(stage: str, error: Exception) -> dict[str, Any]:
+    """정상 결과를 만들지 못했을 때의 응답. Decision이 아니다 (Orchestrator는 Decision을 만들지 않는다).
+
+    예외 메시지는 담지 않는다. 요청 인자 등 원문이 섞일 수 있어서다.
+    """
+    return {"decision_result": None,
+            "guard_failure": {"stage": stage, "error_type": type(error).__name__}}
 
 
 class GuardPipeline:
@@ -55,19 +68,41 @@ class GuardPipeline:
 
     def before_call(self, session_id: str, call_id: str, tool: str,
                     arguments: dict[str, Any]) -> dict[str, Any]:
-        """실행 전 평가. 호출은 열린 채로 남는다 (after_call로 닫음)."""
-        evaluation = self.session(session_id).evaluate_call(tool, arguments, server=self._server)
+        """실행 전 평가. 정상이면 호출은 열린 채로 남는다 (after_call로 닫음).
+
+        어느 단계에서든 예외가 나면 guard_failure를 돌려준다. 이미 연 호출은
+        NOT_EXECUTED로 닫는다. 실패를 받은 호출자는 Tool을 실행하지 않는다.
+        """
+        if session_id in self._open_calls:
+            # 앞 호출이 안 닫혔다. 그 호출은 건드리지 않는다
+            return guard_failure(EVALUATION, RuntimeError("call already open"))
+        evaluator = self.session(session_id)
+        try:
+            evaluation = evaluator.evaluate_call(tool, arguments, server=self._server)
+        except Exception as error:                     # 호출이 열리기 전
+            return guard_failure(EVALUATION, error)
         self._open_calls[session_id] = call_id
-        profile_id, profile_version = self._profile
-        context = D1Context(
-            request_id=f"req-{uuid.uuid4().hex}", evaluation_id=f"eval-{uuid.uuid4().hex}",
-            session_id=session_id, call_id=call_id,
-            mcp_server_id=evaluation["server"], tool_name=evaluation["tool"],
-            profile_id=profile_id, profile_version=profile_version,
-        )
-        body = to_d1(evaluation["policy_evaluation_input"]["fields"], context)
-        result = self._decision_service.decide_for_enforcement(body)
-        return self._enforce(result)
+
+        stage = EVALUATION
+        try:
+            profile_id, profile_version = self._profile
+            context = D1Context(
+                request_id=f"req-{uuid.uuid4().hex}", evaluation_id=f"eval-{uuid.uuid4().hex}",
+                session_id=session_id, call_id=call_id,
+                mcp_server_id=evaluation["server"], tool_name=evaluation["tool"],
+                profile_id=profile_id, profile_version=profile_version,
+            )
+            body = to_d1(evaluation["policy_evaluation_input"]["fields"], context)
+            stage = DECISION
+            result = self._decision_service.decide_for_enforcement(body)
+            stage = ENFORCEMENT
+            return self._enforce(result)
+        except Exception as error:                     # 호출이 열린 뒤: 시도했고 막혔다
+            try:
+                self._close(session_id, evaluator, result=None, execution="NOT_EXECUTED")
+            except Exception:
+                evaluator.abandon_call()               # 닫기도 실패하면 세션이 막히지 않게 버린다
+            return guard_failure(stage, error)
 
     def after_call(self, session_id: str, call_id: str, *, result: Any = None,
                    execution: str | None = None) -> dict[str, Any]:

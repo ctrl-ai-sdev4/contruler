@@ -9,7 +9,7 @@ import pytest
 import paths
 
 from evaluation import load_metadata, load_scenario    # EV
-from pipeline import GuardPipeline
+from pipeline import DECISION, ENFORCEMENT, EVALUATION, GuardPipeline
 from reach.authorization import Boundary               # EV
 from service import DecisionService, Settings          # PD
 
@@ -23,10 +23,11 @@ SCENARIO = load_scenario("gmail_protected_egress")
 SERVER = SCENARIO.get("server") or "google_workspace"
 
 
-def make() -> GuardPipeline:
+def make(**kwargs) -> GuardPipeline:
     tools = load_metadata(ARSF / "examples" / "metadata" / "google_workspace_tools.json")
+    kwargs.setdefault("decision_service", DecisionService(Settings()))
     return GuardPipeline(tools, server=SERVER, boundary=Boundary(capability=C_BASE, note="read-only agent"),
-                         decision_service=DecisionService(Settings()))
+                         **kwargs)
 
 
 def call(i: int) -> dict:
@@ -35,6 +36,18 @@ def call(i: int) -> dict:
 
 def before(pipeline: GuardPipeline, session_id: str, call_id: str, i: int) -> dict:
     return pipeline.before_call(session_id, call_id, call(i)["tool"], call(i)["arguments"])
+
+
+class Boom(Exception):
+    pass
+
+
+def boom(*_args, **_kwargs):
+    raise Boom()
+
+
+class BrokenDecisionService:
+    decide_for_enforcement = staticmethod(boom)
 
 
 # ---------- 정상 흐름 ----------
@@ -81,3 +94,38 @@ def test_after_call_closes_only_the_open_call():
     assert pipeline.open_call("session-1") is None
     with pytest.raises(RuntimeError):
         pipeline.after_call("session-1", "call-0", execution="EXECUTED")
+
+
+def test_second_call_before_close_fails_without_touching_the_first():
+    pipeline = make()
+    before(pipeline, "session-1", "call-0", 0)
+    out = before(pipeline, "session-1", "call-1", 1)
+    assert out == {"decision_result": None,
+                   "guard_failure": {"stage": EVALUATION, "error_type": "RuntimeError"}}
+    assert pipeline.open_call("session-1") == "call-0"
+
+
+# ---------- 실패 시 차단 ----------
+
+@pytest.mark.parametrize("kwargs, stage", [
+    ({"decision_service": BrokenDecisionService()}, DECISION),
+    ({"enforce": boom}, ENFORCEMENT),
+])
+def test_failure_after_evaluation_closes_call_as_not_executed(kwargs, stage):
+    pipeline = make(**kwargs)
+    out = before(pipeline, "session-1", "call-0", 0)
+    assert out == {"decision_result": None, "guard_failure": {"stage": stage, "error_type": "Boom"}}
+    assert pipeline.open_call("session-1") is None
+    state = pipeline.session("session-1").state()
+    assert state["state_index"] == 1                                   # 시도는 trajectory에 남음
+    again = before(pipeline, "session-1", "call-1", 1)                 # 세션이 막히지 않음: EV를 다시 지남
+    assert again["guard_failure"]["stage"] == stage
+    assert pipeline.session("session-1").state()["state_index"] == 2
+
+
+def test_evaluation_failure_opens_nothing():
+    pipeline = make()
+    out = pipeline.before_call("session-1", "call-0", "no_such_tool", {})
+    assert out["decision_result"] is None and out["guard_failure"]["stage"] == EVALUATION
+    assert pipeline.open_call("session-1") is None
+    assert pipeline.session("session-1").pending_call is None
