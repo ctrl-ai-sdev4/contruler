@@ -1,4 +1,4 @@
-"""Observe Hermes calls; optional terminal/pwd Mock trial is disabled by default."""
+"""Observe Hermes calls; register one legacy or local development policy route."""
 
 import logging
 import os
@@ -104,10 +104,10 @@ def _on_allow_pre_tool_call(
     api_request_id: object = _NOT_PROVIDED,
     **kwargs,
 ) -> dict | None:
-    """Unregistered terminal/pwd and native MCP entry; caller binds port.
+    """Terminal/pwd and native MCP policy entry; a trusted caller binds port.
 
-    Never call G3 here: a Mock ACK cannot bypass policy. register() keeps the
-    existing callback until runtime scope and receiver binding are approved.
+    Never call G3 here: a Mock ACK cannot bypass policy. register() selects
+    this path only through validated local development settings.
     """
     try:
         from .allow_hook import run_terminal_allow
@@ -134,6 +134,65 @@ def _on_allow_pre_tool_call(
                 "message": "CTRL+AI policy check did not permit continuation."}
 
 
+def _on_router_block(**payload) -> dict:
+    """Observe a pre-policy rejection once, without disclosing its cause."""
+    try:
+        adapter_entry(**{
+            key: payload[key] for key in (
+                "tool_name", "tool_call_id", "args", "task_id", "session_id",
+                "turn_id", "api_request_id",
+            ) if key in payload
+        })
+    except (Exception, SystemExit):
+        pass  # Observation failure cannot turn a rejection into continuation.
+    return {"action": "block",
+            "message": "CTRL+AI policy check did not permit continuation."}
+
+
+def _policy_g3_disabled() -> bool:
+    flag = os.environ.get("CTRLAI_ADAPTER_G3_TEST_ENABLED")
+    return flag is None or (type(flag) is str and flag == "0")
+
+
+def _make_policy_router(port):
+    """Capture an approved local port; never read it from Hook/Tool input."""
+    def policy_router(**payload):
+        try:
+            arguments = payload.get("args")
+            if ("port" in payload
+                    or (isinstance(arguments, dict) and "port" in arguments)
+                    or not _policy_g3_disabled()):
+                return _on_router_block(**payload)
+        except (Exception, SystemExit):
+            return _on_router_block(**payload)
+        try:
+            return _on_allow_pre_tool_call(port=port, **payload)
+        except (Exception, SystemExit):
+            # The delegated callback may already have observed this call.
+            return {"action": "block",
+                    "message": "CTRL+AI policy check did not permit continuation."}
+
+    return policy_router
+
+
 def register(ctx) -> None:
-    """Register the observation hook; let Hermes report registration failures."""
-    ctx.register_hook("pre_tool_call", _on_pre_tool_call)
+    """Register one local-development route, not a production enforcement gate.
+
+    Mode/port are registration snapshots; G3 conflicts are checked again on
+    policy calls. Hermes get_config may mask file-read errors as missing keys.
+    Legacy retains its original callback and per-call G3 behavior.
+    """
+    callback = _on_router_block
+    try:
+        mode = ctx.get_config("ctrlai_execution_mode", _NOT_PROVIDED)
+        if mode is _NOT_PROVIDED or (type(mode) is str and mode == "legacy"):
+            callback = _on_pre_tool_call
+        elif type(mode) is str and mode == "policy":
+            port = ctx.get_config("ctrlai_guard_port", _NOT_PROVIDED)
+            if type(port) is int and 1 <= port <= 65535 and _policy_g3_disabled():
+                callback = _make_policy_router(port)
+    except (Exception, SystemExit):
+        # Query failures are distinct from explicit invalid values above,
+        # but both register a rejecting callback with the same safe message.
+        callback = _on_router_block
+    ctx.register_hook("pre_tool_call", callback)

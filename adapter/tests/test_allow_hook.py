@@ -211,6 +211,7 @@ class AllowHookTests(unittest.TestCase):
 
     def test_registered_hook_remains_inactive_for_policy_and_preserves_g3(self):
         ctx = Mock()
+        ctx.get_config.side_effect = lambda key, default=None: default
         adapter.register(ctx)
         ctx.register_hook.assert_called_once_with("pre_tool_call", adapter._on_pre_tool_call)
         self.assertIsNone(adapter._on_pre_tool_call(**fixture()))

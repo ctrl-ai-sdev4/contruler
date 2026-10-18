@@ -306,6 +306,7 @@ class G3TrialTests(unittest.TestCase):
              patch("subprocess.Popen", side_effect=AssertionError("process forbidden")):
             importlib.reload(trial)
             context = Mock()
+            context.get_config.side_effect = lambda key, default=None: default
             adapter.register(context)
             context.register_hook.assert_called_once_with("pre_tool_call", adapter._on_pre_tool_call)
 
