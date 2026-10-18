@@ -1,0 +1,943 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ctrlai/evidence-contract/pei-1.1.schema.json",
+  "title": "CTRL+AI Decision Engine D1 Request (Evidence Contract v1.1, PROPOSED)",
+  "description": "Evidence_Contract_v1.1.md, 필드_사전_v1.1.md 기준. Rule이 읽는 필드와 4절 신규 필드는 형태까지, 나머지는 껍데기만 검증한다.",
+  "type": "object",
+  "required": [
+    "request_id",
+    "policy_evaluation_input"
+  ],
+  "properties": {
+    "request_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "policy_evaluation_input": {
+      "$ref": "#/$defs/pei"
+    },
+    "integrity": {
+      "type": "object",
+      "properties": {
+        "evaluation_digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "pei": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "evaluation_id",
+        "session_id",
+        "call_id",
+        "tool",
+        "static_profile_ref",
+        "evidence_view",
+        "authorization",
+        "reach"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "pattern": "^1\\.[0-9]+$"
+        },
+        "evaluation_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "session_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "call_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "trajectory_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tool": {
+          "type": "object",
+          "required": [
+            "mcp_server_id",
+            "tool_name"
+          ],
+          "properties": {
+            "mcp_server_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tool_name": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "static_profile_ref": {
+          "type": "object",
+          "required": [
+            "profile_id",
+            "profile_version"
+          ],
+          "properties": {
+            "profile_id": {
+              "type": "string"
+            },
+            "profile_version": {
+              "type": "string"
+            },
+            "profile_digest": {
+              "type": "string"
+            }
+          }
+        },
+        "subject": {
+          "$ref": "#/$defs/subject"
+        },
+        "evidence_view": {
+          "$ref": "#/$defs/evidence_view"
+        },
+        "authorization": {
+          "type": "object",
+          "required": [
+            "boundary_id",
+            "boundary_version"
+          ],
+          "properties": {
+            "boundary_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "boundary_version": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "c_base": {
+              "type": "object"
+            }
+          }
+        },
+        "reach": {
+          "type": "object",
+          "properties": {
+            "c_current": {
+              "type": "object"
+            },
+            "c_projected": {
+              "type": "object"
+            },
+            "would_add": {
+              "type": "object"
+            },
+            "authorization_result": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "unknown_dimensions": {
+              "type": "array"
+            }
+          }
+        }
+      }
+    },
+    "state": {
+      "enum": [
+        "OBSERVED",
+        "ASSERTED",
+        "INFERRED",
+        "BELOW_THRESHOLD",
+        "DEFERRED",
+        "NO_EVIDENCE"
+      ]
+    },
+    "sensitivity": {
+      "enum": [
+        "PUBLIC",
+        "INTERNAL",
+        "CONFIDENTIAL",
+        "SENSITIVE",
+        "RESTRICTED",
+        "CRITICAL",
+        null
+      ]
+    },
+    "enum_token": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_]*$"
+    },
+    "field": {
+      "description": "2.2 필드 껍데기. NO_EVIDENCE이면 value는 null.",
+      "type": "object",
+      "required": [
+        "value",
+        "state"
+      ],
+      "properties": {
+        "value": true,
+        "state": {
+          "$ref": "#/$defs/state"
+        },
+        "source": {
+          "type": "string"
+        },
+        "read": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "if": {
+        "properties": {
+          "state": {
+            "const": "NO_EVIDENCE"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "value": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    "area": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/field"
+      }
+    },
+    "evidence_view": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "observed": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/area"
+            }
+          ],
+          "properties": {
+            "destination": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9.-]+$"
+                  }
+                }
+              }
+            },
+            "actual_action": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/enum_token"
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "category"
+                        ],
+                        "properties": {
+                          "category": {
+                            "$ref": "#/$defs/enum_token"
+                          },
+                          "types": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "description": "문자열 또는 {category, types}. 형태는 ARSF 확인 후 고정 (필드 사전 O-1)"
+                }
+              },
+              "description": "필드 사전 O-1"
+            },
+            "actual_resource": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "category"
+                    ],
+                    "properties": {
+                      "category": {
+                        "$ref": "#/$defs/enum_token"
+                      },
+                      "types": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "description": "필드 사전 O-2"
+            },
+            "actual_resource_identity": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "parameter",
+                      "value"
+                    ],
+                    "properties": {
+                      "parameter": {
+                        "type": "string"
+                      },
+                      "entity": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              },
+              "description": "필드 사전 O-3"
+            },
+            "actual_scope": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "required": [
+                    "count"
+                  ],
+                  "properties": {
+                    "cardinality": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "boundary": true,
+                    "count": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 0
+                    }
+                  }
+                }
+              },
+              "description": "필드 사전 O-4"
+            },
+            "actual_data": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "uniqueItems": true,
+                  "items": {
+                    "$ref": "#/$defs/enum_token"
+                  }
+                }
+              },
+              "description": "필드 사전 O-6"
+            }
+          }
+        },
+        "schema": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/area"
+            }
+          ],
+          "properties": {
+            "static_action": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "category"
+                    ],
+                    "properties": {
+                      "category": {
+                        "$ref": "#/$defs/enum_token"
+                      },
+                      "types": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "static_cardinality": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "enum": [
+                    "SINGLE",
+                    "MULTIPLE",
+                    "BULK",
+                    null
+                  ]
+                }
+              }
+            },
+            "destination_parameter": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "description": "필드 사전 S-1"
+            }
+          }
+        },
+        "side_effect": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/area"
+            }
+          ],
+          "patternProperties": {
+            "_candidates$": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "uniqueItems": true,
+                  "items": {
+                    "$ref": "#/$defs/enum_token"
+                  }
+                }
+              },
+              "description": "필드 사전 E-1"
+            }
+          }
+        },
+        "containment": {
+          "$ref": "#/$defs/area"
+        },
+        "edge": {
+          "$ref": "#/$defs/area"
+        },
+        "invariant": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/area"
+            }
+          ],
+          "properties": {
+            "results": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": {
+                    "type": "object",
+                    "required": [
+                      "outcome"
+                    ],
+                    "properties": {
+                      "outcome": {
+                        "$ref": "#/$defs/enum_token"
+                      },
+                      "first_unmet": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "requirements_met": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "requirements_unmet": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "requirements_unknown": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "ids": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "description": "필드 사전 I"
+            },
+            "violated": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "description": "필드 사전 I"
+            },
+            "requirements_met": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "description": "필드 사전 I"
+            },
+            "requirements_unmet": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "description": "필드 사전 I"
+            },
+            "requirements_unknown": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "description": "필드 사전 I"
+            },
+            "outcome": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "description": "필드 사전 I"
+            }
+          }
+        },
+        "provenance": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/area"
+            }
+          ],
+          "properties": {
+            "CARRIES": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "description": "필드 사전 P-1"
+            },
+            "CONSUMED": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "PRODUCED": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "state": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/area"
+            }
+          ],
+          "properties": {
+            "trajectory": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/trajectory_item"
+                  }
+                }
+              }
+            },
+            "held_identities": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "trajectory_item": {
+      "type": "object",
+      "required": [
+        "index",
+        "server",
+        "tool"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "server": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "execution": {
+          "enum": [
+            "EXECUTED",
+            "NOT_EXECUTED",
+            "EXECUTION_UNKNOWN"
+          ]
+        },
+        "returned_cardinality": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "고유 식별자 수의 하한. null = 결과 없음 (계약 4.3)"
+        },
+        "returned_sensitivity": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "계약 4.4",
+          "items": {
+            "type": "object",
+            "required": [
+              "category",
+              "level",
+              "state"
+            ],
+            "properties": {
+              "category": {
+                "type": "string"
+              },
+              "level": {
+                "$ref": "#/$defs/sensitivity"
+              },
+              "state": {
+                "enum": [
+                  "OBSERVED",
+                  "ASSUMED",
+                  "NO_EVIDENCE"
+                ]
+              },
+              "source": {
+                "type": "string"
+              }
+            },
+            "if": {
+              "properties": {
+                "state": {
+                  "const": "NO_EVIDENCE"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "level": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "subject": {
+      "type": "object",
+      "required": [
+        "state",
+        "source"
+      ],
+      "properties": {
+        "principal_id": {
+          "type": "string"
+        },
+        "principal_type": {
+          "enum": [
+            "USER",
+            "SERVICE",
+            "AGENT"
+          ]
+        },
+        "agent_id": {
+          "type": "string"
+        },
+        "tenant": {
+          "type": "string"
+        },
+        "domain": {
+          "type": "string",
+          "pattern": "^[a-z0-9.-]+$"
+        },
+        "state": {
+          "enum": [
+            "VERIFIED",
+            "NOT_PROVIDED"
+          ]
+        },
+        "source": {
+          "const": "HOST"
+        }
+      }
+    }
+  }
+}

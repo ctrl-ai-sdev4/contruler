@@ -1,0 +1,19 @@
+{
+ "_status": "TEST",
+ "_comment": "테스트용 프로필 (운영 기준값 아님). 최소 설정: 조직 경계와 도구 정책 명시 선언(ADR-026 방향)만. 현재 설정 형식 그대로이며 10/27 설정 구조 변경 때 새 형식으로 옮긴다.",
+ "policy": {
+  "enterprise_version": "test-dev-0.1.0",
+  "tool_policy": {
+   "status": "AVAILABLE", "source": "enterprise", "version": "test-dev-0.1.0", "floor": false,
+   "value": {"deny": [], "allow": [], "allow_enforced": false}
+  },
+  "destination_policy": {
+   "status": "AVAILABLE", "source": "enterprise", "version": "test-dev-0.1.0", "floor": false,
+   "value": {
+    "org_boundary": {"domains": ["example-corp.test"], "source": "CONFIGURED"},
+    "unknown_classification": "EXTERNAL",
+    "deny": [], "allow": [], "allow_enforced": false
+   }
+  }
+ }
+}

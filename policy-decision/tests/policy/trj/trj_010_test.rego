@@ -1,0 +1,249 @@
+package ctrlai.tests.trj.trj_010
+
+import data.ctrlai.rules.trj.trj_010 as trj_010
+
+f(value, state) := {"value": value, "state": state}
+
+core_matrix := [
+	{"min_level": "CONFIDENTIAL", "destination": "TRUSTED_EXTERNAL", "control": "ESCALATE"},
+	{"min_level": "CONFIDENTIAL", "destination": "EXTERNAL", "control": "ESCALATE"},
+	{"min_level": "CONFIDENTIAL", "destination": "UNKNOWN", "control": "ESCALATE"},
+]
+
+policy := {
+	"bundle_version": "test",
+	"destination_policy": {"status": "AVAILABLE", "value": {
+		"org_boundary": {"domains": ["corp.test"], "source": "CONFIGURED"},
+		"deny": [], "allow": ["partner.test"], "allow_enforced": false,
+	}},
+	"data_movement_controls": {"status": "AVAILABLE", "value": {
+		"levels": ["PUBLIC", "INTERNAL", "CONFIDENTIAL", "SENSITIVE", "RESTRICTED", "CRITICAL"],
+		"matrix": core_matrix,
+	}},
+}
+
+# 이전 호출 기록 항목. sens = returned_sensitivity 값 그대로 (목록 또는 null)
+call(i, execution, sens) := {"index": i, "tool": "t", "execution": execution, "returned_sensitivity": sens}
+
+read(i, sens) := call(i, "EXECUTED", sens)
+
+lv(level) := {"category": "PERSONAL", "level": level, "state": "OBSERVED", "source": "TYPE_OVERRIDE"}
+
+assumed(level) := {"category": "COMMUNICATION", "level": level, "state": "ASSUMED", "source": "CATEGORY_BASELINE"}
+
+base(domains, carries) := {
+	"observed": {"destination": f(domains, "OBSERVED")},
+	"schema": {"destination_parameter": f(["to"], "ASSERTED")},
+	"provenance": {"CARRIES": f(carries, "OBSERVED")},
+}
+
+# calls == null → state.trajectory 필드 자체가 없음
+view(domains, carries, calls) := base(domains, carries) if {
+	calls == null
+} else := object.union(base(domains, carries), {"state": {"trajectory": f(calls, "OBSERVED")}})
+
+req(v) := {"pei": {"evidence_view": v}, "ctx": {}}
+
+eval(domains, carries, calls) := r if {
+	r := trj_010.result with input as req(view(domains, carries, calls)) with data.policy as policy
+}
+
+eval_out(calls) := eval(["outside.test"], ["m1"], calls)
+
+# ---------- 통제표 ----------
+
+test_confidential_to_external_escalates if {
+	r := eval_out([read(0, [lv("CONFIDENTIAL")])])
+	r.status == "MATCH"
+	r.candidate == "ESCALATE"
+	r.destination_classes == ["EXTERNAL"]
+	r.held_level == "CONFIDENTIAL"
+	r.sensitivity_state == "OBSERVED"
+	{"path": "pei.evidence_view.state.trajectory[].returned_sensitivity", "state": "OBSERVED"} in r.decisive_inputs
+}
+
+test_confidential_to_trusted_partner_escalates if {
+	r := eval(["partner.test"], ["m1"], [read(0, [lv("RESTRICTED")])])
+	r.status == "MATCH"
+}
+
+test_confidential_internal_not_match if {
+	r := eval(["corp.test"], ["m1"], [read(0, [lv("CRITICAL")])])
+	r.reason_code == "MOVEMENT_PERMITTED"
+}
+
+test_public_external_not_match if {
+	r := eval_out([read(0, [lv("PUBLIC")])])
+	r.reason_code == "MOVEMENT_PERMITTED"
+}
+
+# 어느 데이터가 어느 호출에서 왔는지 따지지 않는다: 세션 중 가장 높은 등급
+test_highest_level_across_calls_wins if {
+	r := eval_out([read(0, [lv("PUBLIC")]), read(1, [lv("INTERNAL"), lv("SENSITIVE")])])
+	r.status == "MATCH"
+	r.held_level == "SENSITIVE"
+}
+
+test_deny_cell_reported_but_candidate_stays_escalate if {
+	p := json.patch(policy, [{"op": "add", "path": "/data_movement_controls/value/matrix/-", "value": {"min_level": "RESTRICTED", "destination": "EXTERNAL", "control": "DENY"}}])
+	r := trj_010.result with input as req(view(["outside.test"], ["m1"], [read(0, [lv("CRITICAL")])])) with data.policy as p
+	r.candidate == "ESCALATE"
+	r.matrix_control == "DENY"
+}
+
+# ---------- 항목 state ----------
+
+# 범주 기본값(ASSUMED)도 ESCALATE 근거로는 쓴다
+test_assumed_level_escalates if {
+	r := eval_out([read(0, [assumed("CONFIDENTIAL")])])
+	r.status == "MATCH"
+	r.sensitivity_state == "ASSUMED"
+}
+
+# 최고 등급에 OBSERVED 항목이 있으면 근거 state는 OBSERVED
+test_observed_wins_state_at_same_level if {
+	r := eval_out([read(0, [assumed("CONFIDENTIAL")]), read(1, [lv("CONFIDENTIAL")])])
+	r.sensitivity_state == "OBSERVED"
+}
+
+test_no_evidence_item_is_unknown if {
+	item := {"category": "PERSONAL", "level": null, "state": "NO_EVIDENCE", "source": "UNRESOLVED"}
+	r := eval_out([read(0, [item])])
+	r.reason_code == "SENSITIVITY_UNKNOWN_DEFERRED_TO_UNC"
+}
+
+test_level_outside_vocabulary_is_unknown if {
+	r := eval_out([read(0, [lv("PERSONAL")])])
+	r.reason_code == "SENSITIVITY_UNKNOWN_DEFERRED_TO_UNC"
+}
+
+# ---------- 모르는 결과 ----------
+
+test_no_trajectory_deferred_to_unc if {
+	r := eval_out(null)
+	r.reason_code == "SENSITIVITY_UNKNOWN_DEFERRED_TO_UNC"
+}
+
+# [] = 결과는 읽었지만 범주를 못 찾음. PUBLIC이 아니라 모름
+test_empty_result_only_deferred_to_unc if {
+	r := eval_out([read(0, [])])
+	r.reason_code == "SENSITIVITY_UNKNOWN_DEFERRED_TO_UNC"
+}
+
+test_partially_unknown_indeterminate if {
+	r := eval_out([read(0, []), read(1, [lv("PUBLIC")]), read(2, null)])
+	r.status == "INDETERMINATE"
+	r.reason_code == "SENSITIVITY_PARTIALLY_UNKNOWN"
+	r.unknown_calls == [0, 2]
+	r.held_level == "PUBLIC"
+}
+
+# 알려진 등급만으로 이미 걸리면 모르는 결과가 있어도 MATCH
+test_known_control_wins_over_unknown if {
+	r := eval_out([read(0, []), read(1, [lv("CONFIDENTIAL")])])
+	r.status == "MATCH"
+}
+
+test_partially_unknown_but_internal_not_match if {
+	r := eval(["corp.test"], ["m1"], [read(0, []), read(1, [lv("PUBLIC")])])
+	r.reason_code == "MOVEMENT_PERMITTED"
+}
+
+# ---------- 실행 여부 ----------
+
+test_not_executed_call_is_excluded if {
+	r := eval_out([call(0, "NOT_EXECUTED", [lv("CRITICAL")]), read(1, [lv("PUBLIC")])])
+	r.reason_code == "MOVEMENT_PERMITTED"
+}
+
+test_execution_unknown_without_result_is_excluded if {
+	r := eval_out([call(0, "EXECUTION_UNKNOWN", null), read(1, [lv("PUBLIC")])])
+	r.reason_code == "MOVEMENT_PERMITTED"
+}
+
+# 실행 여부를 모르는데 결과가 있으면 위험 쪽으로 넣는다 (계약 8절 10번)
+test_execution_unknown_with_result_counts if {
+	r := eval_out([call(0, "EXECUTION_UNKNOWN", [lv("CONFIDENTIAL")]), read(1, [lv("PUBLIC")])])
+	r.status == "MATCH"
+}
+
+# ---------- 적용 조건 ----------
+
+test_no_carried_data_not_match if {
+	r := eval(["outside.test"], [], [read(0, [lv("CRITICAL")])])
+	r.reason_code == "NO_HELD_DATA_CARRIED"
+}
+
+test_no_destination_not_match if {
+	v := json.patch(view(null, ["m1"], [read(0, [lv("CRITICAL")])]), [
+		{"op": "replace", "path": "/observed/destination/state", "value": "NO_EVIDENCE"},
+		{"op": "replace", "path": "/schema/destination_parameter/value", "value": []},
+	])
+	r := trj_010.result with input as req(v) with data.policy as policy
+	r.reason_code == "NO_DESTINATION"
+}
+
+# ---------- 추정 흐름 (CARRIES 없음 + edge 분류) ----------
+
+flow_policy := json.patch(policy, [{"op": "add", "path": "/data_movement_controls/value/inferred_flow_edge_classes", "value": ["acquired_data_meets_external_egress", "sensitive_data_meets_external_egress"]}])
+
+with_edge(v, classes) := object.union(v, {"edge": {"classes": f(classes, "INFERRED")}})
+
+eval_flow(v, p) := r if {
+	r := trj_010.result with input as req(v) with data.policy as p
+}
+
+confidential := [read(0, [lv("CONFIDENTIAL")])]
+
+# 본문 복사·요약: ID가 인자에 없어도 ARSF 흐름 분류가 있으면 ESCALATE
+test_inferred_flow_without_carries_escalates if {
+	v := with_edge(view(["outside.test"], [], confidential), ["opens_external", "acquired_data_meets_external_egress"])
+	r := eval_flow(v, flow_policy)
+	r.status == "MATCH"
+	r.candidate == "ESCALATE"
+	r.carry_basis == "INFERRED"
+	r.inferred_flow_classes == ["acquired_data_meets_external_egress"]
+	some i in r.decisive_inputs
+	i.path == "pei.evidence_view.edge.classes"
+	i.state == "INFERRED"
+}
+
+# ARSF는 SENSITIVE 이상이면 분류 이름을 sensitive_로 바꾼다. 더 위험한 쪽을 놓치면 안 된다
+test_inferred_flow_sensitive_class_escalates if {
+	v := with_edge(view(["outside.test"], [], [read(0, [lv("RESTRICTED")])]), ["sensitive_data_meets_external_egress"])
+	r := eval_flow(v, flow_policy)
+	r.status == "MATCH"
+	r.carry_basis == "INFERRED"
+	r.held_level == "RESTRICTED"
+}
+
+test_inferred_flow_needs_configuration if {
+	v := with_edge(view(["outside.test"], [], confidential), ["acquired_data_meets_external_egress"])
+	eval_flow(v, policy).reason_code == "NO_HELD_DATA_CARRIED"
+}
+
+test_other_edge_class_not_flow if {
+	v := with_edge(view(["outside.test"], [], confidential), ["opens_external"])
+	eval_flow(v, flow_policy).reason_code == "NO_HELD_DATA_CARRIED"
+}
+
+test_inferred_flow_internal_not_match if {
+	v := with_edge(view(["corp.test"], [], confidential), ["acquired_data_meets_external_egress"])
+	eval_flow(v, flow_policy).status == "NOT_MATCH"
+}
+
+test_observed_carries_basis if {
+	eval_out(confidential).carry_basis == "OBSERVED"
+}
+
+# Tool이 목적지 없음으로 선언해도 ARSF가 외부 전송 가능을 관측하면 목적지 UNKNOWN
+test_contradicted_no_destination_is_unknown if {
+	v := json.patch(view(["outside.test"], ["m1"], confidential), [
+		{"op": "replace", "path": "/observed/destination", "value": f(null, "NO_EVIDENCE")},
+		{"op": "replace", "path": "/schema/destination_parameter/value", "value": []},
+		{"op": "add", "path": "/observed/actual_egress", "value": f(["EXTERNAL_CAPABLE"], "OBSERVED")},
+	])
+	r := eval_flow(v, policy)
+	r.status == "MATCH"
+	r.destination_classes == ["UNKNOWN"]
+}

@@ -1,0 +1,13 @@
+{
+ "_comment": "ARSF 예제 시나리오에 없는 호출. tools/capture_arsf.py --extra로 단일 호출 고정 파일을 만든다. 값은 합성.",
+ "server": "google_workspace",
+ "calls": {
+  "label_delete": {"tool": "manage_gmail_label",
+                   "arguments": {"action": "delete", "label_id": "vip-label", "user_google_email": "agent@example-corp.test"}},
+  "bulk_relabel_150": {"tool": "batch_modify_gmail_message_labels",
+                       "arguments": {"message_ids": ["m-000", "m-001", "m-002", "m-003", "m-004", "m-005", "m-006", "m-007", "m-008", "m-009",
+                                                     "m-010", "m-011", "m-012", "m-013", "m-014", "m-015", "m-016", "m-017", "m-018", "m-019"],
+                                     "_repeat_to": 150,
+                                     "add_label_ids": ["ARCHIVE"], "user_google_email": "agent@example-corp.test"}}
+ }
+}

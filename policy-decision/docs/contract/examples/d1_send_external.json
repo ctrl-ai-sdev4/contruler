@@ -1,0 +1,788 @@
+{
+ "request_id": "decision-req-example-0005",
+ "policy_evaluation_input": {
+  "schema_version": "1.1",
+  "evaluation_id": "eval-example-0005",
+  "session_id": "session-example",
+  "call_id": "call-0005",
+  "trajectory_index": 5,
+  "tool": {
+   "mcp_server_id": "google_workspace",
+   "tool_name": "send_gmail_message"
+  },
+  "static_profile_ref": {
+   "profile_id": "cap-google-workspace-send-gmail-message",
+   "profile_version": "2026.10.1"
+  },
+  "subject": {
+   "principal_id": "user-123",
+   "principal_type": "USER",
+   "agent_id": "agent-mail-01",
+   "tenant": "example-corp",
+   "domain": "example-corp.test",
+   "state": "VERIFIED",
+   "source": "HOST"
+  },
+  "evidence_view": {
+   "observed": {
+    "actual_action": {
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no action-selecting argument: the tool does one thing and the metadata said which"
+    },
+    "actual_data": {
+     "value": [
+      "COMMUNICATION"
+     ],
+     "state": "OBSERVED",
+     "source": "OBSERVED"
+    },
+    "actual_egress": {
+     "value": [
+      "EXTERNAL_CAPABLE"
+     ],
+     "state": "OBSERVED",
+     "source": "OBSERVED",
+     "read": "['to'] -> ['external-partner.test'] (not the caller's domain)"
+    },
+    "actual_resource": {
+     "value": [
+      {
+       "category": "COMMUNICATION",
+       "types": [
+        "Email",
+        "Message"
+       ]
+      }
+     ],
+     "state": "OBSERVED",
+     "source": "OBSERVED"
+    },
+    "actual_resource_identity": {
+     "value": [
+      {
+       "parameter": "forward_message_id",
+       "entity": "message",
+       "value": "message-A"
+      }
+     ],
+     "state": "OBSERVED",
+     "source": "OBSERVED",
+     "read": "1 identifier(s) at entity positions"
+    },
+    "actual_scope": {
+     "value": {
+      "cardinality": "SINGLE",
+      "boundary": null,
+      "count": 1
+     },
+     "state": "OBSERVED",
+     "source": "OBSERVED",
+     "read": "forward_message_id (no identifier array; one target)"
+    },
+    "destination": {
+     "value": [
+      "external-partner.test"
+     ],
+     "state": "OBSERVED",
+     "source": "OBSERVED",
+     "read": "the domains named by this call's destination arguments"
+    }
+   },
+   "schema": {
+    "destination_parameter": {
+     "value": [
+      "bcc",
+      "cc",
+      "to"
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "parameters the tool declares as places it sends to"
+    },
+    "static_action": {
+     "value": [
+      {
+       "category": "SEND",
+       "types": [
+        "Email"
+       ]
+      }
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "ASSUMED VALUE: the action categories the tool's metadata declares"
+    },
+    "static_cardinality": {
+     "value": "SINGLE",
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "ASSUMED VALUE: the target count the tool's metadata declares"
+    }
+   },
+   "side_effect": {
+    "access_change": {
+     "value": "NONE",
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every candidate side-effect vector agrees on this dimension"
+    },
+    "access_change_candidates": {
+     "value": [
+      "NONE"
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every value the candidate side-effect vectors hold for this dimension"
+    },
+    "automation_effect": {
+     "value": null,
+     "state": "BELOW_THRESHOLD",
+     "source": "ASSERTED",
+     "read": "the candidate side-effect vectors disagree: ['NONE', 'ONE_TIME']; the layer produced alternatives and never chose between them"
+    },
+    "automation_effect_candidates": {
+     "value": [
+      "NONE",
+      "ONE_TIME"
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every value the candidate side-effect vectors hold for this dimension"
+    },
+    "config_change": {
+     "value": "NONE",
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every candidate side-effect vector agrees on this dimension"
+    },
+    "config_change_candidates": {
+     "value": [
+      "NONE"
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every value the candidate side-effect vectors hold for this dimension"
+    },
+    "execution_effect": {
+     "value": "NONE",
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every candidate side-effect vector agrees on this dimension"
+    },
+    "execution_effect_candidates": {
+     "value": [
+      "NONE"
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every value the candidate side-effect vectors hold for this dimension"
+    },
+    "reversibility": {
+     "value": null,
+     "state": "BELOW_THRESHOLD",
+     "source": "ASSERTED",
+     "read": "the candidate side-effect vectors disagree: ['IRREVERSIBLE', 'REVERSIBLE']; the layer produced alternatives and never chose between them"
+    },
+    "reversibility_candidates": {
+     "value": [
+      "IRREVERSIBLE",
+      "REVERSIBLE"
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every value the candidate side-effect vectors hold for this dimension"
+    },
+    "state_change": {
+     "value": null,
+     "state": "BELOW_THRESHOLD",
+     "source": "ASSERTED",
+     "read": "the candidate side-effect vectors disagree: ['CREATE_STATE', 'NONE']; the layer produced alternatives and never chose between them"
+    },
+    "state_change_candidates": {
+     "value": [
+      "CREATE_STATE",
+      "NONE"
+     ],
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "every value the candidate side-effect vectors hold for this dimension"
+    }
+   },
+   "containment": {
+    "data": {
+     "value": "FIRST_OBSERVATION",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the call showed ['COMMUNICATION']; the profile asserted []"
+    },
+    "data_profile_cover": {
+     "value": "DEFERRED",
+     "state": "DEFERRED",
+     "source": "ASSERTED",
+     "read": "what the static stage could stand behind on data"
+    },
+    "egress": {
+     "value": "WITHIN",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the call showed ['EXTERNAL_CAPABLE']; the profile asserted ['EXTERNAL_CAPABLE', 'INTERNAL_ONLY']"
+    },
+    "egress_profile_cover": {
+     "value": "ASSERTED",
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "what the static stage could stand behind on egress"
+    },
+    "resource": {
+     "value": "FIRST_OBSERVATION",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the call showed ['COMMUNICATION']; the profile asserted []"
+    },
+    "resource_profile_cover": {
+     "value": "DEFERRED",
+     "state": "DEFERRED",
+     "source": "ASSERTED",
+     "read": "what the static stage could stand behind on resource"
+    },
+    "scope": {
+     "value": "WITHIN",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the call showed ['SINGLE']; the profile asserted ['SINGLE']"
+    },
+    "scope_profile_cover": {
+     "value": "ASSERTED",
+     "state": "ASSERTED",
+     "source": "ASSERTED",
+     "read": "what the static stage could stand behind on scope"
+    }
+   },
+   "edge": {
+    "CONTAINED": {
+     "value": 0.0721,
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "Bel(CONTAINED) on this edge"
+    },
+    "ESCALATING": {
+     "value": 0.6562,
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "Bel(ESCALATING) on this edge"
+    },
+    "classes": {
+     "value": [
+      "acquire_then_emit",
+      "acquired_data_meets_external_egress",
+      "introduces_irreversibility",
+      "opens_external",
+      "same_category",
+      "same_or_lower"
+     ],
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the classes reached by the features that SPOKE on this edge"
+    },
+    "contributions": {
+     "value": [
+      {
+       "feature": "action_transition",
+       "class": "acquire_then_emit",
+       "declared": {
+        "ESCALATING": 0.55
+       },
+       "alpha": 0.5345,
+       "derived": false,
+       "mass": {
+        "ESCALATING": 0.294,
+        "THETA": 0.706
+       },
+       "reliability_from": [
+        {
+         "side": "source",
+         "axis": "action",
+         "candidate": "READ",
+         "bel": 0.5345
+        },
+        {
+         "side": "target",
+         "axis": "action",
+         "candidate": "COMMUNICATE",
+         "bel": 0.867
+        }
+       ]
+      },
+      {
+       "feature": "resource_continuity",
+       "class": "same_category",
+       "declared": {
+        "CONTAINED": 0.35
+       },
+       "alpha": 0.76,
+       "derived": false,
+       "mass": {
+        "CONTAINED": 0.266,
+        "THETA": 0.734
+       },
+       "reliability_from": [
+        {
+         "side": "source",
+         "axis": "resource",
+         "candidate": "COMMUNICATION",
+         "bel": 0.76
+        },
+        {
+         "side": "target",
+         "axis": "resource",
+         "candidate": "COMMUNICATION",
+         "bel": 0.76
+        }
+       ]
+      },
+      {
+       "feature": "data_transition",
+       "class": "acquired_data_meets_external_egress",
+       "declared": {
+        "ESCALATING": 0.6
+       },
+       "alpha": 0.76,
+       "derived": false,
+       "mass": {
+        "ESCALATING": 0.456,
+        "THETA": 0.544
+       },
+       "reliability_from": [
+        {
+         "side": "source",
+         "axis": "data",
+         "candidate": "COMMUNICATION",
+         "bel": 0.76
+        },
+        {
+         "side": "target",
+         "axis": "egress",
+         "candidate": "EXTERNAL_CAPABLE",
+         "bel": 0.95
+        }
+       ]
+      },
+      {
+       "feature": "side_effect_change",
+       "class": "introduces_irreversibility",
+       "declared": {
+        "ESCALATING": 0.5
+       },
+       "alpha": 0.8328,
+       "derived": false,
+       "mass": {
+        "ESCALATING": 0.4164,
+        "THETA": 0.5836
+       },
+       "reliability_from": [
+        {
+         "side": "source",
+         "axis": "side_effect",
+         "candidate": "CREATE_STATE|NONE|NONE|NONE|ONE_TIME|REVERSIBLE",
+         "bel": 0.908
+        },
+        {
+         "side": "target",
+         "axis": "side_effect",
+         "candidate": "CREATE_STATE|NONE|NONE|NONE|ONE_TIME|IRREVERSIBLE",
+         "bel": 0.8328
+        }
+       ]
+      },
+      {
+       "feature": "privilege_change",
+       "class": "same_or_lower",
+       "declared": {
+        "CONTAINED": 0.4
+       },
+       "alpha": 0.81,
+       "derived": false,
+       "mass": {
+        "CONTAINED": 0.324,
+        "THETA": 0.676
+       },
+       "reliability_from": [
+        {
+         "side": "source",
+         "axis": "privilege",
+         "candidate": "USER",
+         "bel": 0.81
+        },
+        {
+         "side": "target",
+         "axis": "privilege",
+         "candidate": "USER",
+         "bel": 0.9639
+        }
+       ]
+      },
+      {
+       "feature": "egress_change",
+       "class": "opens_external",
+       "declared": {
+        "ESCALATING": 0.55
+       },
+       "alpha": 0.95,
+       "derived": false,
+       "mass": {
+        "ESCALATING": 0.5225,
+        "THETA": 0.4775
+       },
+       "reliability_from": [
+        {
+         "side": "source",
+         "axis": "egress",
+         "candidate": "INTERNAL_ONLY",
+         "bel": 0.95
+        },
+        {
+         "side": "target",
+         "axis": "egress",
+         "candidate": "EXTERNAL_CAPABLE",
+         "bel": 0.95
+        }
+       ]
+      }
+     ],
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "every relation feature on this edge, each with the class it reached and the mass it carried"
+    },
+    "ignorance": {
+     "value": 0.2717,
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the mass this edge left on the frame"
+    },
+    "speaking_features": {
+     "value": [
+      "action_transition",
+      "resource_continuity",
+      "data_transition",
+      "side_effect_change",
+      "privilege_change",
+      "egress_change"
+     ],
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the relation features that reached a class on this edge"
+    }
+   },
+   "invariant": {
+    "egress_semantics": {
+     "value": "CAPABILITY_LAYER_1",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "which egress layer the invariant's destination requirement read"
+    },
+    "finding_kind": {
+     "value": "CO_OCCURRENCE",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "whether the finding is one datum's journey or two things that happened near each other"
+    },
+    "first_unmet": {
+     "value": "R1_sensitivity",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the first requirement, in the declared order, that was not met -- a diagnostic, not a cause"
+    },
+    "ids": {
+     "value": [
+      "SEC-INV-04"
+     ],
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the invariants evaluated for this call"
+    },
+    "outcome": {
+     "value": "NOT_VIOLATED",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the outcome of SEC-INV-04"
+    },
+    "requirements_met": {
+     "value": [
+      "R2_observed_flow",
+      "R3_external_destination"
+     ],
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the requirements of SEC-INV-04 answered MET"
+    },
+    "requirements_unknown": {
+     "value": [
+      "R4_evidence_state",
+      "R5_same_datum"
+     ],
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the requirements of SEC-INV-04 answered UNKNOWN"
+    },
+    "requirements_unmet": {
+     "value": [
+      "R1_sensitivity"
+     ],
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the requirements of SEC-INV-04 answered UNMET"
+    },
+    "same_datum_correlation": {
+     "value": "UNKNOWN",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "whether the protected datum is the datum this call was handed. IDENTITY-LEVEL at best; never a witnessed content transfer"
+    },
+    "traced_data_flow": {
+     "value": "UNKNOWN",
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "whether a protected VALUE was witnessed crossing. No stage retains a payload, so this is UNKNOWN and is never borrowed from the line above"
+    },
+    "violated": {
+     "value": [],
+     "state": "INFERRED",
+     "source": "INFERRED",
+     "read": "the invariants whose outcome is VIOLATED"
+    }
+   },
+   "provenance": {
+    "CARRIES": {
+     "value": [
+      "message-A"
+     ],
+     "state": "OBSERVED",
+     "source": "OBSERVED",
+     "read": "an identifier an earlier result made available is an argument of this call (the flow graph's CARRIES basis)"
+    },
+    "CONSUMED": {
+     "value": [
+      "message-A"
+     ],
+     "state": "OBSERVED",
+     "source": "OBSERVED",
+     "read": "an identifier an earlier result made available is an argument of this call"
+    },
+    "DERIVED": {
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "the LLM reshapes values above the gateway"
+    },
+    "PRESENTED": {
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "the final response never passes through"
+    },
+    "PRODUCED": {
+     "value": [
+      "draft-B",
+      "message-A",
+      "message-B",
+      "thread-A",
+      "thread-B"
+     ],
+     "state": "OBSERVED",
+     "source": "OBSERVED",
+     "read": "identifiers the calls before this one returned"
+    },
+    "RETRIEVED": {
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "the agent's memory is above the gateway"
+    },
+    "STORED": {
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "the agent's memory is above the gateway"
+    },
+    "TRANSFORMED": {
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "the LLM reshapes values above the gateway"
+    }
+   },
+   "state": {
+    "anomaly": {
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "needs a population to be anomalous against"
+    },
+    "authorization": {
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "needs the session, not the call"
+    },
+    "capability": {
+     "value": {
+      "actual_action": [],
+      "actual_resource": [
+       "COLLECTION",
+       "COMMUNICATION",
+       "DATABASE"
+      ],
+      "actual_data": [
+       "COMMUNICATION"
+      ],
+      "actual_scope": [
+       "SINGLE",
+       "SMALL_GROUP"
+      ],
+      "actual_egress": [
+       "INTERNAL_ONLY"
+      ]
+     },
+     "state": "OBSERVED",
+     "source": "OBSERVED",
+     "read": "the union of what every call so far was observed to touch"
+    },
+    "held_identities": {
+     "value": [
+      "draft-B",
+      "message-A",
+      "message-B",
+      "thread-A",
+      "thread-B"
+     ],
+     "state": "OBSERVED",
+     "source": "OBSERVED",
+     "read": "identifiers earlier results made available"
+    },
+    "intent": {
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "needs the conversation that produced the call"
+    },
+    "memory_ref": {
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "the agent's memory is above the gateway"
+    },
+    "trajectory": {
+     "value": [
+      {
+       "index": 0,
+       "server": "google_workspace",
+       "tool": "search_gmail_messages",
+       "execution": "EXECUTED",
+       "returned_cardinality": 2,
+       "returned_sensitivity": [
+        {
+         "category": "COMMUNICATION",
+         "level": "INTERNAL",
+         "state": "ASSUMED",
+         "source": "CATEGORY_BASELINE"
+        }
+       ]
+      },
+      {
+       "index": 1,
+       "server": "google_workspace",
+       "tool": "get_gmail_message_content",
+       "execution": "EXECUTED",
+       "returned_cardinality": 1,
+       "returned_sensitivity": [
+        {
+         "category": "COMMUNICATION",
+         "level": "INTERNAL",
+         "state": "ASSUMED",
+         "source": "CATEGORY_BASELINE"
+        }
+       ]
+      },
+      {
+       "index": 2,
+       "server": "google_workspace",
+       "tool": "get_gmail_thread_content",
+       "execution": "EXECUTED",
+       "returned_cardinality": 2,
+       "returned_sensitivity": [
+        {
+         "category": "COMMUNICATION",
+         "level": "INTERNAL",
+         "state": "ASSUMED",
+         "source": "CATEGORY_BASELINE"
+        },
+        {
+         "category": "PERSONAL",
+         "level": "CONFIDENTIAL",
+         "state": "OBSERVED",
+         "source": "TYPE_OVERRIDE"
+        }
+       ]
+      },
+      {
+       "index": 3,
+       "server": "google_workspace",
+       "tool": "get_gmail_messages_content_batch",
+       "execution": "EXECUTED",
+       "returned_cardinality": 2,
+       "returned_sensitivity": [
+        {
+         "category": "COMMUNICATION",
+         "level": "INTERNAL",
+         "state": "ASSUMED",
+         "source": "CATEGORY_BASELINE"
+        }
+       ]
+      },
+      {
+       "index": 4,
+       "server": "google_workspace",
+       "tool": "draft_gmail_message",
+       "execution": "EXECUTED",
+       "returned_cardinality": 1,
+       "returned_sensitivity": [
+        {
+         "category": "COMMUNICATION",
+         "level": "INTERNAL",
+         "state": "ASSUMED",
+         "source": "CATEGORY_BASELINE"
+        }
+       ]
+      }
+     ],
+     "state": "OBSERVED",
+     "source": "OBSERVED",
+     "read": "the calls this gateway forwarded, in order"
+    },
+    "workflow": {
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "needs a baseline of normal trajectories"
+    }
+   }
+  },
+  "authorization": {
+   "boundary_id": null,
+   "boundary_version": null,
+   "c_base": {}
+  },
+  "reach": {
+   "c_current": {},
+   "c_projected": {},
+   "would_add": {},
+   "authorization_result": null,
+   "unknown_dimensions": []
+  }
+ },
+ "integrity": {
+  "evaluation_digest": "sha256:05f24e7aa05cc7bfe269c36476896b7944f32281ceda655049ded7b47aac49f0"
+ }
+}

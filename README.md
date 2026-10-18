@@ -76,14 +76,18 @@ guard/
 ├── profile-management/
 │   └── .gitkeep
 ├── policy-decision/
-│   └── .gitkeep
+│   ├── README.md
+│   ├── engine.py
+│   ├── policy/
+│   ├── tests/
+│   └── ...
 ├── enforcement/
 │   └── .gitkeep
 └── admin-console/
     └── .gitkeep
 ```
 
-`execution-evaluation/`에는 기존 **ARSF Evaluation Core** 코드와 설정, 예제, 테스트가 이전되어 있습니다. 기존 Git 이력과 ARSF 자체 문서는 유지합니다. **이 코드가 CTRL+AI 전체 시스템 또는 최종 통합된 Execution Evaluation Module의 구현 완료를 의미하지는 않습니다.** 나머지 5개 모듈의 디렉터리는 현재 기본 구조만 마련한 상태이며, 각 디렉터리에는 `.gitkeep` 파일만 있습니다. 실제 코드는 모듈별 개발 과정에서 추가합니다.
+`execution-evaluation/`에는 기존 **ARSF Evaluation Core** 코드와 설정, 예제, 테스트가 이전되어 있습니다. 기존 Git 이력과 ARSF 자체 문서는 유지합니다. **이 코드가 CTRL+AI 전체 시스템 또는 최종 통합된 Execution Evaluation Module의 구현 완료를 의미하지는 않습니다.** [`policy-decision/`](policy-decision/README.md)에는 Decision Engine 프로토타입과 정책·테스트가 있습니다. 나머지 4개 모듈의 디렉터리는 현재 기본 구조만 마련한 상태이며, 각 디렉터리에는 `.gitkeep` 파일만 있습니다. 실제 코드는 모듈별 개발 과정에서 추가합니다.
 
 ### 기존 ARSF 코드 테스트 예시
 
