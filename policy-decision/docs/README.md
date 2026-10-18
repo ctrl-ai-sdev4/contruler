@@ -42,6 +42,7 @@ ARSF(Execution Evaluation)가 보내는 PEI의 형태와 의미. ARSF 담당에�
 | [필드_사전_v1.1.md](contract/필드_사전_v1.1.md) | Rule이 실제로 읽는 PEI 필드의 값 형태, 의미, 쓰는 Rule, 없을 때 동작 | PROPOSED |
 | [pei-1.1.schema.json](contract/pei-1.1.schema.json) | D1 요청 JSON Schema (2020-12) | PROPOSED |
 | [examples/d1_send_external.json](contract/examples/d1_send_external.json) | schema를 통과하는 D1 요청 예시 (외부 전송) | 예시 |
+| [Decision_API_계약_v0.1.md](contract/Decision_API_계약_v0.1.md) | HTTP API 계약: 엔드포인트, Request·Response·Error, 서버가 만드는 `ctx`, 세션 기록·동시성, 인증·제한, 소비자 요구사항. CTRLAI-112 서버 구현 기준 | PROPOSED (10절 확인 대기) |
 
 ## 이 폴더에 두지 않은 것
 
