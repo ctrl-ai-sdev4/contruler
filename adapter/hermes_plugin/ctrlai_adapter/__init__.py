@@ -1,6 +1,7 @@
-"""Observe Hermes pre-tool calls without modifying arguments or enforcing policy."""
+"""Observe Hermes calls; optional terminal/pwd Mock trial is disabled by default."""
 
 import logging
+import os
 
 
 logger = logging.getLogger(__name__)
@@ -68,8 +69,8 @@ def _on_pre_tool_call(
     turn_id: object = _NOT_PROVIDED,
     api_request_id: object = _NOT_PROVIDED,
     **kwargs,
-) -> None:
-    """Observe the call; None contributes no execution directive to Hermes."""
+) -> dict | None:
+    """Observe every call; opt-in G3 trial applies only to exact terminal calls."""
     adapter_entry(
         tool_name=tool_name,
         tool_call_id=tool_call_id,
@@ -79,6 +80,15 @@ def _on_pre_tool_call(
         turn_id=turn_id,
         api_request_id=api_request_id,
     )
+    if type(tool_name) is str and tool_name == "terminal":
+        try:
+            flag = os.environ.get("CTRLAI_ADAPTER_G3_TEST_ENABLED")
+            if flag is not None and (type(flag) is not str or flag != "0"):
+                from .g3_trial import run_terminal_trial
+                return run_terminal_trial(session_id=session_id, tool_call_id=tool_call_id, args=args)
+        except (Exception, SystemExit):
+            return {"action": "block",
+                    "message": "CTRL+AI G3 trial setup failed; Mock receipt is unconfirmed (not a Guard Decision)."}
     return None
 
 
