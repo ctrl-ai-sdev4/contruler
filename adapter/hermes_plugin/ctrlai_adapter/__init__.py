@@ -104,7 +104,7 @@ def _on_allow_pre_tool_call(
     api_request_id: object = _NOT_PROVIDED,
     **kwargs,
 ) -> dict | None:
-    """Unregistered terminal/pwd entry; a trusted caller must bind port.
+    """Unregistered terminal/pwd and native MCP entry; caller binds port.
 
     Never call G3 here: a Mock ACK cannot bypass policy. register() keeps the
     existing callback until runtime scope and receiver binding are approved.
@@ -117,8 +117,15 @@ def _on_allow_pre_tool_call(
             task_id=task_id, session_id=session_id, turn_id=turn_id,
             api_request_id=api_request_id,
         )
-        return run_terminal_allow(
-            tool_name=tool_name, session_id=session_id,
+        if type(tool_name) is str and tool_name == "terminal":
+            return run_terminal_allow(
+                tool_name=tool_name, session_id=session_id,
+                tool_call_id=tool_call_id, args=args, port=port,
+            )
+        from .allow_hook import run_mcp_allow
+
+        return run_mcp_allow(
+            registry_name=tool_name, session_id=session_id,
             tool_call_id=tool_call_id, args=args, port=port,
         )
     except (Exception, SystemExit):
