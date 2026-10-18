@@ -33,15 +33,15 @@ def test_one_call_flows_from_evaluation_to_enforcement():
                              decision_service=DecisionService(Settings()))
 
     call = scenario["calls"][0]
-    try:
-        enforced = pipeline.before_call("session-smoke", "call-smoke-0", call["tool"], call["arguments"])
-        assert pipeline.session("session-smoke").pending_call == call["tool"]   # 실행 전: 호출은 열린 채
-    finally:
-        pipeline.session("session-smoke").absorb_result(execution="NOT_EXECUTED")
+    enforced = pipeline.before_call("session-smoke", "call-smoke-0", call["tool"], call["arguments"])
+    assert "guard_failure" not in enforced, enforced
+    assert pipeline.open_call("session-smoke") == "call-smoke-0"                 # 실행 전: 호출은 열린 채
+    pipeline.after_call("session-smoke", "call-smoke-0", execution="NOT_EXECUTED")
 
     result = enforced["decision_result"]
     assert result.get("error") is None, result.get("error")
     assert result["decision"] in DECISIONS
     assert (result["session_id"], result["call_id"]) == ("session-smoke", "call-smoke-0")
+    assert pipeline.open_call("session-smoke") is None
     assert pipeline.session("session-smoke").pending_call is None
     print(f"\n{call['tool']} -> {result['decision']} ({result['reason']})")

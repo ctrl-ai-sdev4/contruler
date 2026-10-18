@@ -3,8 +3,8 @@
 EV · PD · EN은 서로를 부르지 않는다. 순서, ID 발급, D1Context 구성은 여기서만 한다.
 PD 결과는 EN에만 넘긴다. EV에는 주지 않는다 (팀 합의: Decision은 EN에만).
 
-1차 범위(CTRLAI-117): before_call()까지. 실행 후 반영(after_call), 세션 lock,
-실패 시 차단(fail-closed)은 다음 단계다. 그때까지 열린 호출은 호출자가 session()으로 닫는다.
+before_call()로 호출을 열고 after_call()로 닫는다. 세션마다 열린 호출은 하나다.
+실패 시 차단(fail-closed), 세션 lock은 다음 단계다.
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ class GuardPipeline:
         self._profile = profile
         self._data_source = data_source
         self._sessions: dict[str, Evaluator] = {}
+        self._open_calls: dict[str, str] = {}             # session_id → 열린 call_id
 
     def session(self, session_id: str) -> Evaluator:
         """세션의 Evaluator. 없으면 새 trajectory로 시작한다."""
@@ -48,10 +49,15 @@ class GuardPipeline:
             self._sessions[session_id] = evaluator
         return evaluator
 
+    def open_call(self, session_id: str) -> str | None:
+        """세션에서 아직 after_call()로 닫지 않은 call_id."""
+        return self._open_calls.get(session_id)
+
     def before_call(self, session_id: str, call_id: str, tool: str,
                     arguments: dict[str, Any]) -> dict[str, Any]:
-        """실행 전 평가. 호출은 열린 채로 남는다 (실행 결과가 오면 absorb_result로 닫음)."""
+        """실행 전 평가. 호출은 열린 채로 남는다 (after_call로 닫음)."""
         evaluation = self.session(session_id).evaluate_call(tool, arguments, server=self._server)
+        self._open_calls[session_id] = call_id
         profile_id, profile_version = self._profile
         context = D1Context(
             request_id=f"req-{uuid.uuid4().hex}", evaluation_id=f"eval-{uuid.uuid4().hex}",
@@ -62,3 +68,23 @@ class GuardPipeline:
         body = to_d1(evaluation["policy_evaluation_input"]["fields"], context)
         result = self._decision_service.decide_for_enforcement(body)
         return self._enforce(result)
+
+    def after_call(self, session_id: str, call_id: str, *, result: Any = None,
+                   execution: str | None = None) -> dict[str, Any]:
+        """실행 후 반영. before_call로 연 같은 call_id만 닫는다.
+
+        execution: EXECUTED / NOT_EXECUTED / EXECUTION_UNKNOWN (EV absorb_result 그대로).
+        """
+        open_id = self._open_calls.get(session_id)
+        if open_id is None:
+            raise RuntimeError(f"session {session_id!r} has no open call")
+        if open_id != call_id:
+            raise ValueError(f"call {call_id!r} is not the open call {open_id!r}")
+        return self._close(session_id, self._sessions[session_id], result=result, execution=execution)
+
+    # ---------- 내부 ----------
+
+    def _close(self, session_id: str, evaluator: Evaluator, *, result: Any,
+               execution: str | None) -> dict[str, Any]:
+        del self._open_calls[session_id]
+        return evaluator.absorb_result(result=result, execution=execution)
