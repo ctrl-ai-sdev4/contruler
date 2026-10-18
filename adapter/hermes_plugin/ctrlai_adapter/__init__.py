@@ -92,6 +92,41 @@ def _on_pre_tool_call(
     return None
 
 
+def _on_allow_pre_tool_call(
+    tool_name: object = _NOT_PROVIDED,
+    tool_call_id: object = _NOT_PROVIDED,
+    *,
+    port: int,
+    args: object = _NOT_PROVIDED,
+    task_id: object = _NOT_PROVIDED,
+    session_id: object = _NOT_PROVIDED,
+    turn_id: object = _NOT_PROVIDED,
+    api_request_id: object = _NOT_PROVIDED,
+    **kwargs,
+) -> dict | None:
+    """Unregistered terminal/pwd entry; a trusted caller must bind port.
+
+    Never call G3 here: a Mock ACK cannot bypass policy. register() keeps the
+    existing callback until runtime scope and receiver binding are approved.
+    """
+    try:
+        from .allow_hook import run_terminal_allow
+
+        adapter_entry(
+            tool_name=tool_name, tool_call_id=tool_call_id, args=args,
+            task_id=task_id, session_id=session_id, turn_id=turn_id,
+            api_request_id=api_request_id,
+        )
+        return run_terminal_allow(
+            tool_name=tool_name, session_id=session_id,
+            tool_call_id=tool_call_id, args=args, port=port,
+        )
+    except (Exception, SystemExit):
+        # Also cover helper import and observation failures without exposing them.
+        return {"action": "block",
+                "message": "CTRL+AI policy check did not permit continuation."}
+
+
 def register(ctx) -> None:
     """Register the observation hook; let Hermes report registration failures."""
     ctx.register_hook("pre_tool_call", _on_pre_tool_call)
