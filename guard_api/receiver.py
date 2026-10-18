@@ -1,10 +1,13 @@
-"""Development-only HTTP entry point for provisional M-0.3 receipt checks.
+"""Development-only HTTP entry point; M-0.3 receipt checks remain the default.
 
 guard_api/ is a proposed integration location, not an agreed physical module.
-No evaluation, Decision, authorization, tool execution or Runtime State updates
-occur here. LIVE is accepted syntax, not authenticated Hermes provenance.
-ACKs deliberately retain the existing Mock contract for Adapter compatibility.
+An explicitly injected test processor can return an EN result using synthetic
+PD responses. No real policy evaluation, authorization, tool execution or Runtime
+State updates occur here. LIVE syntax is not authenticated Hermes provenance.
+Without a processor, ACKs retain the existing Mock contract for compatibility.
 There are no Adapter/Core imports, persistent payloads or import-time sockets.
+Processor errors close the connection without a response: no final Failure
+schema or HTTP error status mapping is defined by this test seam.
 
 Run explicitly: python -B guard_api/receiver.py
 The printed loopback port is allocated by the OS. Ctrl-C stops the receiver.
@@ -128,6 +131,21 @@ def decode_request(raw):
         raise InvalidRequest() from None
 
 
+def _validate_control_result(result, ids):
+    """Accept only the provisional EN normal result for this validated request."""
+    if type(result) is not dict or set(result) != {"tool_call", "decision", "directive"}:
+        raise ValueError("invalid control result")
+    call = result["tool_call"]
+    if (type(call) is not dict or set(call) != set(_IDS)
+            or any(type(call[name]) is not str or call[name] != expected
+                   for name, expected in zip(_IDS, ids))):
+        raise ValueError("invalid control result")
+    if (type(result["decision"]) is not str or type(result["directive"]) is not str
+            or (result["decision"], result["directive"]) not in
+            (("ALLOW", "CONTINUE"), ("DENY", "BLOCK"))):
+        raise ValueError("invalid control result")
+
+
 class _Handler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
@@ -187,15 +205,28 @@ class _Handler(BaseHTTPRequestHandler):
             return
         ids = tuple(body[name] for name in _IDS)
         self.server.record_receipt(ids)
-        self._reply(200, {"mock_received": True, **dict(zip(_IDS, ids))})
+        if self.server.processor is None:
+            self._reply(200, {"mock_received": True, **dict(zip(_IDS, ids))})
+            return
+        try:
+            result = self.server.processor(body)
+            _validate_control_result(result, ids)
+            self._reply(200, result)
+        except Exception:
+            # Test-only failure signal. Never emit an ACK, invented Decision,
+            # input-derived exception or traceback after processing fails.
+            self.close_connection = True
 
 
 class DevelopmentReceiver(HTTPServer):
     """Loopback/ephemeral only; retain count and last IDs, never request bodies."""
 
-    def __init__(self, *, host="127.0.0.1"):
+    def __init__(self, *, host="127.0.0.1", processor=None):
         if type(host) is not str or host != "127.0.0.1":
             raise ValueError("development receiver requires 127.0.0.1")
+        if processor is not None and not callable(processor):
+            raise ValueError("test processor must be callable")
+        self.processor = processor
         self._receipt_lock = threading.Lock()
         self._count = 0
         self._last_ids = None
@@ -229,9 +260,9 @@ class DevelopmentReceiver(HTTPServer):
 
 
 @contextmanager
-def running_receiver(*, host="127.0.0.1"):
-    """Explicit local test lifetime; join server thread and close its socket."""
-    with DevelopmentReceiver(host=host) as server:
+def running_receiver(*, host="127.0.0.1", processor=None):
+    """Local test lifetime; optional processor is trusted test configuration only."""
+    with DevelopmentReceiver(host=host, processor=processor) as server:
         thread = threading.Thread(target=server.serve_forever,
                                   kwargs={"poll_interval": 0.01},
                                   name="guard-development-receiver", daemon=False)

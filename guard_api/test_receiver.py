@@ -1,8 +1,9 @@
-"""Synthetic-only tests; one Adapter HTTP round trip, no Hermes/Core execution."""
+"""Synthetic HTTP tests; optional real EN calls, no EV/PD policy or Hermes execution."""
 
 from contextlib import redirect_stderr, redirect_stdout
 import copy
-from http.client import HTTPConnection
+from http.client import HTTPConnection, RemoteDisconnected
+import importlib.util
 import io
 import json
 import logging
@@ -10,13 +11,21 @@ from pathlib import Path
 import socket
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import receiver
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "adapter/hermes_plugin"))
 from ctrlai_adapter.request import build_request
 from ctrlai_adapter.mock_transport import send_mock_request
+
+
+# Load the unique EN module by file, avoiding EV's enforcement package and
+# additional sys.path changes. The implementation itself is not replaced.
+_EN_SPEC = importlib.util.spec_from_file_location(
+    "ctrlai_enforcement", Path(__file__).resolve().parents[1] / "enforcement/ctrlai_enforcement.py")
+enforcement = importlib.util.module_from_spec(_EN_SPEC)
+_EN_SPEC.loader.exec_module(enforcement)
 
 
 def fixture():
@@ -215,6 +224,142 @@ class HTTPTests(unittest.TestCase):
             self.assertEqual(400, status)
             self.assertEqual({"mock_received": False}, json.loads(body))
         self.assertEqual((0, None), self.server.receipt_snapshot())
+
+
+class EnforcementHTTPTests(unittest.TestCase):
+    def assert_no_control_reply(self, processor, body):
+        output, log_stream = io.StringIO(), io.StringIO()
+        handler = logging.StreamHandler(log_stream)
+        logger = logging.getLogger()
+        logger.addHandler(handler)
+        try:
+            with redirect_stdout(output), redirect_stderr(output):
+                with receiver.running_receiver(processor=processor) as server:
+                    with self.assertRaises(RemoteDisconnected):
+                        exchange(server, encode(body))
+                    ids = tuple(body[name] for name in receiver._IDS)
+                    self.assertEqual((1, ids), server.receipt_snapshot())
+                self.assertEqual(0, server.error_count)
+                self.assertFalse(server.serving_thread.is_alive())
+        finally:
+            logger.removeHandler(handler)
+        self.assertEqual("", output.getvalue())
+        self.assertEqual("", log_stream.getvalue())
+
+    def test_allow_and_deny_return_actual_en_result_with_original_ids(self):
+        for decision, directive in (("ALLOW", "CONTINUE"), ("DENY", "BLOCK")):
+            with self.subTest(decision=decision):
+                body = build_request(
+                    session_id=" session_fixture ", call_id=" 호출_fixture ",
+                    tool=fixture()["tool"], arguments=fixture()["arguments"],
+                    data_source="SYNTHETIC")
+                body["request_id"] = " request_fixture_" + decision + " "
+                before = copy.deepcopy(body)
+                pd_response = {"request_id": body["request_id"], "decision": decision}
+                produced = []
+
+                def processor(original):
+                    result = enforcement.build_allow_deny_result(
+                        original_call=original, pd_response=pd_response)
+                    produced.append(copy.deepcopy(result))
+                    return result
+
+                with patch.object(enforcement, "build_allow_deny_result",
+                                  wraps=enforcement.build_allow_deny_result) as actual_en:
+                    with receiver.running_receiver(processor=processor) as server:
+                        status, raw = exchange(server, encode(body))
+                        self.assertEqual(200, status)
+                        result = json.loads(raw)
+                        self.assertEqual(produced[0], result)
+                        self.assertEqual({"tool_call", "decision", "directive"}, set(result))
+                        self.assertEqual((decision, directive),
+                                         (result["decision"], result["directive"]))
+                        self.assertEqual({name: body[name] for name in receiver._IDS}, result["tool_call"])
+                    actual_en.assert_called_once_with(original_call=before, pd_response=pd_response)
+                self.assertEqual(before, body)
+                self.assertEqual(0, server.error_count)
+
+    def test_consecutive_calls_keep_separate_ids_and_decisions(self):
+        decisions = iter(("ALLOW", "DENY"))
+
+        def processor(original):
+            return enforcement.build_allow_deny_result(
+                original_call=original,
+                pd_response={"request_id": original["request_id"], "decision": next(decisions)})
+
+        with receiver.running_receiver(processor=processor) as server:
+            for index, decision in enumerate(("ALLOW", "DENY")):
+                body = fixture()
+                for name in receiver._IDS:
+                    body[name] += str(index)
+                status, raw = exchange(server, encode(body))
+                self.assertEqual(200, status)
+                result = json.loads(raw)
+                self.assertEqual(decision, result["decision"])
+                self.assertEqual({name: body[name] for name in receiver._IDS}, result["tool_call"])
+
+    def test_en_failures_close_without_ack_control_result_or_traceback(self):
+        body = fixture()
+        cases = (
+            ({"request_id": body["request_id"], "decision": None,
+              "error": {"code": "SYNTHETIC_PD_FAILURE"}}, enforcement.PDDecisionError),
+            ({"request_id": "different_fixture", "decision": "ALLOW"}, enforcement.DecisionLinkError),
+            ({"request_id": body["request_id"], "decision": "ESCALATE"},
+             enforcement.UnsupportedEnforcementDecision),
+        )
+        for pd_response, expected_error in cases:
+            with self.subTest(error=expected_error.__name__):
+                raised = []
+
+                def processor(original):
+                    try:
+                        return enforcement.build_allow_deny_result(
+                            original_call=original, pd_response=pd_response)
+                    except Exception as error:
+                        raised.append(type(error))
+                        raise
+
+                self.assert_no_control_reply(processor, body)
+                self.assertEqual([expected_error], raised)
+
+    def test_unexpected_processor_error_has_no_reply_or_output(self):
+        def processor(original):
+            raise RuntimeError("SYNTHETIC_EXCEPTION_MUST_NOT_ESCAPE")
+
+        self.assert_no_control_reply(processor, fixture())
+
+    def test_invalid_processor_results_never_become_normal_responses(self):
+        changes = (
+            lambda result: None,
+            lambda result: {"mock_received": True, **result["tool_call"]},
+            lambda result: {**result, "directive": "BLOCK"},
+            lambda result: {**result, "failure": {}},
+            lambda result: {**result, "tool_call": {**result["tool_call"], "call_id": "other_fixture"}},
+        )
+        for index, change in enumerate(changes):
+            with self.subTest(case=index):
+                def processor(original):
+                    result = enforcement.build_allow_deny_result(
+                        original_call=original,
+                        pd_response={"request_id": original["request_id"], "decision": "ALLOW"})
+                    return change(result)
+
+                self.assert_no_control_reply(processor, fixture())
+
+    def test_invalid_request_is_rejected_before_processor(self):
+        processor = Mock(side_effect=AssertionError("processor must not run"))
+        with receiver.running_receiver(processor=processor) as server:
+            for change in ({"decision": "ALLOW"}, {"call_id": " "}):
+                status, raw = exchange(server, encode({**fixture(), **change}))
+                self.assertEqual(400, status)
+                self.assertEqual({"mock_received": False}, json.loads(raw))
+            self.assertEqual((0, None), server.receipt_snapshot())
+        processor.assert_not_called()
+
+    def test_noncallable_processor_rejected_before_socket_creation(self):
+        with patch.object(socket, "socket", side_effect=AssertionError("socket opened")):
+            with self.assertRaises(ValueError):
+                receiver.DevelopmentReceiver(processor=True)
 
 
 class BindingTests(unittest.TestCase):
