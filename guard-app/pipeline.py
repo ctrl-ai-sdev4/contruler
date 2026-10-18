@@ -4,12 +4,12 @@ EV · PD · EN은 서로를 부르지 않는다. 순서, ID 발급, D1Context �
 PD 결과는 EN에만 넘긴다. EV에는 주지 않는다 (팀 합의: Decision은 EN에만).
 
 before_call()로 호출을 열고 after_call()로 닫는다. 세션마다 열린 호출은 하나다.
-세션 lock은 다음 단계다.
 PD의 decision: null(error) 처리와 차단 시 자동 닫기는 EN 반환 형식이 정해진 뒤에 한다.
 """
 
 from __future__ import annotations
 
+import threading
 import uuid
 from typing import Any, Callable, Sequence
 
@@ -52,6 +52,8 @@ class GuardPipeline:
         self._data_source = data_source
         self._sessions: dict[str, Evaluator] = {}
         self._open_calls: dict[str, str] = {}             # session_id → 열린 call_id
+        self._locks: dict[str, threading.Lock] = {}
+        self._locks_guard = threading.Lock()
 
     def session(self, session_id: str) -> Evaluator:
         """세션의 Evaluator. 없으면 새 trajectory로 시작한다."""
@@ -73,36 +75,37 @@ class GuardPipeline:
         어느 단계에서든 예외가 나면 guard_failure를 돌려준다. 이미 연 호출은
         NOT_EXECUTED로 닫는다. 실패를 받은 호출자는 Tool을 실행하지 않는다.
         """
-        if session_id in self._open_calls:
-            # 앞 호출이 안 닫혔다. 그 호출은 건드리지 않는다
-            return guard_failure(EVALUATION, RuntimeError("call already open"))
-        evaluator = self.session(session_id)
-        try:
-            evaluation = evaluator.evaluate_call(tool, arguments, server=self._server)
-        except Exception as error:                     # 호출이 열리기 전
-            return guard_failure(EVALUATION, error)
-        self._open_calls[session_id] = call_id
-
-        stage = EVALUATION
-        try:
-            profile_id, profile_version = self._profile
-            context = D1Context(
-                request_id=f"req-{uuid.uuid4().hex}", evaluation_id=f"eval-{uuid.uuid4().hex}",
-                session_id=session_id, call_id=call_id,
-                mcp_server_id=evaluation["server"], tool_name=evaluation["tool"],
-                profile_id=profile_id, profile_version=profile_version,
-            )
-            body = to_d1(evaluation["policy_evaluation_input"]["fields"], context)
-            stage = DECISION
-            result = self._decision_service.decide_for_enforcement(body)
-            stage = ENFORCEMENT
-            return self._enforce(result)
-        except Exception as error:                     # 호출이 열린 뒤: 시도했고 막혔다
+        with self._lock(session_id):
+            if session_id in self._open_calls:
+                # 앞 호출이 안 닫혔다. 그 호출은 건드리지 않는다
+                return guard_failure(EVALUATION, RuntimeError("call already open"))
+            evaluator = self.session(session_id)
             try:
-                self._close(session_id, evaluator, result=None, execution="NOT_EXECUTED")
-            except Exception:
-                evaluator.abandon_call()               # 닫기도 실패하면 세션이 막히지 않게 버린다
-            return guard_failure(stage, error)
+                evaluation = evaluator.evaluate_call(tool, arguments, server=self._server)
+            except Exception as error:                     # 호출이 열리기 전
+                return guard_failure(EVALUATION, error)
+            self._open_calls[session_id] = call_id
+
+            stage = EVALUATION
+            try:
+                profile_id, profile_version = self._profile
+                context = D1Context(
+                    request_id=f"req-{uuid.uuid4().hex}", evaluation_id=f"eval-{uuid.uuid4().hex}",
+                    session_id=session_id, call_id=call_id,
+                    mcp_server_id=evaluation["server"], tool_name=evaluation["tool"],
+                    profile_id=profile_id, profile_version=profile_version,
+                )
+                body = to_d1(evaluation["policy_evaluation_input"]["fields"], context)
+                stage = DECISION
+                result = self._decision_service.decide_for_enforcement(body)
+                stage = ENFORCEMENT
+                return self._enforce(result)
+            except Exception as error:                     # 호출이 열린 뒤: 시도했고 막혔다
+                try:
+                    self._close(session_id, evaluator, result=None, execution="NOT_EXECUTED")
+                except Exception:
+                    evaluator.abandon_call()               # 닫기도 실패하면 세션이 막히지 않게 버린다
+                return guard_failure(stage, error)
 
     def after_call(self, session_id: str, call_id: str, *, result: Any = None,
                    execution: str | None = None) -> dict[str, Any]:
@@ -110,12 +113,13 @@ class GuardPipeline:
 
         execution: EXECUTED / NOT_EXECUTED / EXECUTION_UNKNOWN (EV absorb_result 그대로).
         """
-        open_id = self._open_calls.get(session_id)
-        if open_id is None:
-            raise RuntimeError(f"session {session_id!r} has no open call")
-        if open_id != call_id:
-            raise ValueError(f"call {call_id!r} is not the open call {open_id!r}")
-        return self._close(session_id, self._sessions[session_id], result=result, execution=execution)
+        with self._lock(session_id):
+            open_id = self._open_calls.get(session_id)
+            if open_id is None:
+                raise RuntimeError(f"session {session_id!r} has no open call")
+            if open_id != call_id:
+                raise ValueError(f"call {call_id!r} is not the open call {open_id!r}")
+            return self._close(session_id, self._sessions[session_id], result=result, execution=execution)
 
     # ---------- 내부 ----------
 
@@ -123,3 +127,7 @@ class GuardPipeline:
                execution: str | None) -> dict[str, Any]:
         del self._open_calls[session_id]
         return evaluator.absorb_result(result=result, execution=execution)
+
+    def _lock(self, session_id: str) -> threading.Lock:
+        with self._locks_guard:
+            return self._locks.setdefault(session_id, threading.Lock())
