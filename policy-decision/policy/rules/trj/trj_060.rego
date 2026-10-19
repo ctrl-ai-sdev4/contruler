@@ -91,13 +91,13 @@ record_static(r) := object.get(r, "static_action", no_field)
 
 record_acts(r) := request.actions_from(record_actual(r), record_static(r))
 
-record_confirmed(r) := true if request.confirmed_from(record_actual(r), record_static(r))
+record_confirmed(r) if request.confirmed_from(record_actual(r), record_static(r))
 
 else := false
 
 record_coverage(l, r) := coverage(l, record_acts(r), record_confirmed(r))
 
-current_confirmed := true if request.action_confirmed
+current_confirmed if request.action_confirmed
 
 else := false
 
