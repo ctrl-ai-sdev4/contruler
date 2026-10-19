@@ -16,7 +16,7 @@
 | CPS-REQ-03 | capability 8축에 원본 detail 전체 + state/source, core_result 원본 전체 | 완료 |
 | CPS-REQ-04 | 404/409/410/422/503 및 cause_code; SAFE 대체 없음 | 완료 |
 | CPS-REQ-05 | Profile ID/의미적 Version/Metadata Hash/발급 시간/null 만료/digest 제공; 서명 미구현 명시 | 초안 범위 적용, 서명 제외 |
-| CPS-REQ-06 | Batch/과거 Version 조회 | 기존 범위에 따라 제외 |
+| CPS-REQ-06 | P2 Batch Resolve 구현; 과거 Version 조회는 제외 | Batch 적용 |
 | CPS-REQ-07 | 로컬 기존 record overwrite 금지; 전체 버전 이력 관리 없음 | record 불변성 적용, Version Management 제외 |
 | CPS-REQ-08 | healthz / 실제 dependency 기반 readyz | 완료 |
 
@@ -93,3 +93,8 @@ Core의 실제 Yager/Shafer 결합과 원본 threshold/config를 사용합니다
 
 Metadata 오류의 reason_code는 METADATA_NOT_FOUND, METADATA_PARSE_ERROR, METADATA_READ_ERROR, METADATA_INVALID_FORMAT을 구분합니다.
 내부 Classifier 이식 파일·검증·범위는 [STANDALONE_MIGRATION.md](STANDALONE_MIGRATION.md)를 참고하십시오.
+
+
+## P2 및 1차 테스트 계약
+
+P2 요청/부분 실패/갱신 정책/상대 Core 연동 체크리스트는 [PHASE1_TEST_REQUIREMENTS.md](PHASE1_TEST_REQUIREMENTS.md)를 기준으로 합니다. P1 계약은 유지합니다. 위 JSON prototype 설명 중 저장소 관련 내용은 역사적 기록이며, 현재 기본 저장소는 README의 PostgreSQL입니다.

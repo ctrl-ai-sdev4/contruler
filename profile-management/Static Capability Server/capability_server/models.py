@@ -61,3 +61,30 @@ class ResolveRequest:
         if "arsf_version" in client and not nonempty_string(client["arsf_version"]):
             raise InvalidRequest("client.arsf_version must be a non-empty string.")
         return cls(body["request_id"], ToolIdentity.from_dict(body["tool"]), tuple(versions))
+
+
+# Bounded batch size; the HTTP body limit also applies to P2.
+MAX_BATCH_TOOLS = 256
+
+
+@dataclass(frozen=True)
+class BatchResolveRequest:
+    request_id: str
+    tools: tuple
+    supported_versions: tuple[str, ...]
+
+    @classmethod
+    def from_request(cls, body):
+        required = {"request_id", "tools", "profile_schema_versions_supported"}
+        if not isinstance(body, dict) or set(body) != required:
+            raise InvalidRequest("Batch request must contain request_id, tools and profile_schema_versions_supported.")
+        if not nonempty_string(body["request_id"]):
+            raise InvalidRequest("request_id must be a non-empty string without surrounding whitespace.")
+        tools = body["tools"]
+        if not isinstance(tools, list) or not 1 <= len(tools) <= MAX_BATCH_TOOLS:
+            raise InvalidRequest(f"tools must contain between 1 and {MAX_BATCH_TOOLS} entries.")
+        versions = body["profile_schema_versions_supported"]
+        if not isinstance(versions, list) or not versions or not all(nonempty_string(v) for v in versions):
+            raise InvalidRequest("profile_schema_versions_supported must be a non-empty string array.")
+        # Identity errors are deliberately validated per item by the service.
+        return cls(body["request_id"], tuple(tools), tuple(versions))

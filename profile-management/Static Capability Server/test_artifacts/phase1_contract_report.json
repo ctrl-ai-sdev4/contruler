@@ -1,0 +1,30 @@
+{
+  "checked_at": "2026-10-19T07:41:52.420700+00:00",
+  "scope": "server-side HTTP contract with isolated JSON repository; no live RDS",
+  "external_core_integration": "PENDING_PARTNER_VALIDATION",
+  "reference": "123 direct classifier outputs plus 3 pinned historical profiles; metadata SHA-256 checked",
+  "tests_run": 14,
+  "failures": 0,
+  "errors": 0,
+  "measurements": {
+    "tool_count": 123,
+    "cold_batch_seconds": 11.987068799993722,
+    "warm_batch_seconds": 6.7632194999896456,
+    "all_p1_hits_seconds": 7.890552400000161,
+    "classification_calls": 1,
+    "concurrent_requests_seconds": 0.28764299998874776
+  },
+  "local_test_budgets_seconds": {
+    "cold_batch_seconds": 60.0,
+    "warm_batch_seconds": 30.0,
+    "all_p1_hits_seconds": 60.0,
+    "concurrent_requests_seconds": 30.0
+  },
+  "performance_checks": {
+    "cold_batch_seconds": true,
+    "warm_batch_seconds": true,
+    "all_p1_hits_seconds": true,
+    "concurrent_requests_seconds": true
+  },
+  "passed": true
+}

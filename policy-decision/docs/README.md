@@ -41,6 +41,7 @@ ARSF(Execution Evaluation)가 보내는 PEI의 형태와 의미. ARSF 담당에�
 | [Evidence_Contract_v1.1.md](contract/Evidence_Contract_v1.1.md) | 신규 필드(`execution`, `returned_cardinality`, `returned_sensitivity`, `static_action`, `static_cardinality`)의 JSON 형태·의미와 Decision Engine 해석, 버전 규칙, ARSF 확인 질문(8절) | PROPOSED (ARSF 검토 전) |
 | [필드_사전_v1.1.md](contract/필드_사전_v1.1.md) | Rule이 실제로 읽는 PEI 필드의 값 형태, 의미, 쓰는 Rule, 없을 때 동작 | PROPOSED |
 | [pei-1.1.schema.json](contract/pei-1.1.schema.json) | D1 요청 JSON Schema (2020-12) | PROPOSED |
+| [decision-result.schema.json](contract/decision-result.schema.json) | DecisionResult(PD → EN) JSON Schema (2020-12). 팀 Notion "Enforcement Engine에 넘길 인터페이스" 초안 기준 + PD 추가 필드 + 평가 불가 결과 | PROPOSED |
 | [examples/d1_send_external.json](contract/examples/d1_send_external.json) | schema를 통과하는 D1 요청 예시 (외부 전송) | 예시 |
 | [Decision_API_계약_v0.1.md](contract/Decision_API_계약_v0.1.md) | Decision API 계약: Request·Response·Error, 서버가 만드는 `ctx`, 세션 기록·동시성, 소비자 요구사항. 1차는 Guard 내부 함수 호출(`decide_for_enforcement`)에 적용, HTTP 계층(엔드포인트·인증·제한)은 1차 단독 테스트용 서버에 적용 | PROPOSED (OPEN-4 확인 대기) |
 
