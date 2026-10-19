@@ -1,4 +1,4 @@
-"""Opt-in, source-backed Hermes dispatch integration; no real Tool or network.
+"""Opt-in, source-backed Hermes dispatch integration; no real Tool execution.
 
 Run ONLY as a separate, isolated stdlib Python process:
     python3 -I -S -B adapter/tests/test_allow_hermes_dispatch.py -v
@@ -9,6 +9,8 @@ Actual installed source supplies model_tools, PluginManager, Hook aggregation,
 and ToolRegistry.dispatch. Config, bootstrap utilities, observers and unrelated
 Tool surfaces are memory stubs. This is not a Plugin installation or Agent test.
 Audit hooks cannot be removed: never embed the standalone runner in a host.
+Select HttpDenyHermesDispatchTests explicitly in a fresh standalone process for
+the two loopback HTTP cases; other cases retain the original no-network guard.
 """
 
 from contextlib import ExitStack
@@ -102,7 +104,7 @@ class SourceAllowlist(importlib.abc.MetaPathFinder):
         forbidden('unexpected import: ' + fullname)
 
 
-def install_io_guard(sources):
+def install_io_guard(sources, *, receiver_port=None):
     allowed_sources = {path.resolve() for path in sources.values()}
     allowed_sources.add(Path(__file__).resolve())
     stdlib = (Path(sys.base_prefix) / 'lib' /
@@ -142,13 +144,26 @@ def install_io_guard(sources):
             if (not directory.is_relative_to(stdlib)
                     or {'site-packages', 'dist-packages'}.intersection(directory.parts)):
                 forbidden('directory access')
-        elif event.startswith('socket.') or event in denied_events:
+        elif event.startswith('socket.'):
+            # The Receiver is already bound and running. No new bind, DNS name,
+            # other destination, socket family, or protocol is permitted.
+            if receiver_port is not None:
+                if (event == 'socket.__new__' and args[1] == socket.AF_INET
+                        and args[2] == socket.SOCK_STREAM
+                        and args[3] in (0, socket.IPPROTO_TCP)):
+                    return
+                if event == 'socket.connect' and args[1] == ('127.0.0.1', receiver_port):
+                    return
+                if event == 'socket.getaddrinfo' and args[:2] == ('127.0.0.1', receiver_port):
+                    return
+            forbidden(event)
+        elif event in denied_events:
             forbidden(event)
 
     sys.addaudithook(audit)
 
 
-def prepare_sources(stack):
+def prepare_sources(stack, *, receiver_port=None):
     if not (sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode):
         raise RuntimeError('Use a fresh python3 -I -S -B process; refusing unsafe startup')
     # Process-local only; do not preserve or use inherited credential values.
@@ -209,8 +224,9 @@ def prepare_sources(stack):
     sys.meta_path.insert(0, finder)
     stack.callback(sys.meta_path.remove, finder)
     # Installed before the FIRST Hermes source import, not merely before calls.
-    install_io_guard(sources)
-    stack.enter_context(patch.object(socket, 'socket', side_effect=lambda *a, **k: forbidden('socket')))
+    install_io_guard(sources, receiver_port=receiver_port)
+    if receiver_port is None:
+        stack.enter_context(patch.object(socket, 'socket', side_effect=lambda *a, **k: forbidden('socket')))
     stack.enter_context(patch.object(subprocess, 'Popen', side_effect=lambda *a, **k: forbidden('process')))
     stack.enter_context(patch.object(threading.Thread, 'start',
                                      side_effect=lambda *a, **k: forbidden('thread start')))
@@ -238,6 +254,8 @@ def prepare_sources(stack):
 
 @unittest.skipUnless(STANDALONE, 'Explicit isolated execution required: python3 -I -S -B <file> -v')
 class AllowHermesDispatchTests(unittest.TestCase):
+    guard_port = 12345
+
     @classmethod
     def setUpClass(cls):
         cls.stack = ExitStack()
@@ -303,7 +321,7 @@ class AllowHermesDispatchTests(unittest.TestCase):
             self.policy_results.append(deepcopy(result))
             return result
 
-        settings = {'ctrlai_execution_mode': 'policy', 'ctrlai_guard_port': 12345}
+        settings = {'ctrlai_execution_mode': 'policy', 'ctrlai_guard_port': self.guard_port}
         context = SimpleNamespace(get_config=settings.get, register_hook=Mock())
         self.adapter.register(context)
         context.register_hook.assert_called_once()
@@ -349,7 +367,7 @@ class AllowHermesDispatchTests(unittest.TestCase):
             self.identity_lookup.assert_not_called()
         self.sender.assert_called_once()
         request = self.sender.call_args.args[0]
-        self.sender.assert_called_once_with(request, host='127.0.0.1', port=12345)
+        self.sender.assert_called_once_with(request, host='127.0.0.1', port=self.guard_port)
         self.assertEqual(original_args, request['arguments'])
         self.assertEqual('synthetic_session', request['session_id'])
         self.assertEqual('synthetic_call', request['call_id'])
@@ -434,6 +452,119 @@ class AllowHermesDispatchTests(unittest.TestCase):
         # Production boundary: registry.dispatch -> _make_tool_handler._handler
         # -> _call_tool_racing_stdio_death -> session.call_tool. Zero dispatches
         # means this call cannot enter the MCP RPC path; no SDK/server is loaded.
+
+
+@unittest.skipUnless(
+    STANDALONE and any(arg.startswith('HttpDenyHermesDispatchTests') for arg in sys.argv[1:]),
+    'Select the HTTP class explicitly in a fresh python3 -I -S -B process')
+class HttpDenyHermesDispatchTests(AllowHermesDispatchTests):
+    @classmethod
+    def setUpClass(cls):
+        cls.stack = ExitStack()
+        cls.addClassCleanup(cls.stack.close)
+        # Reuse the source-only loader and Receiver lifecycle, before the
+        # existing guards forbid new binds/threads. No Hermes is imported yet.
+        for attr, path in (
+            ('receiver', ROOT / 'guard_api/receiver.py'),
+            ('enforcement', ROOT / 'enforcement/ctrlai_enforcement.py'),
+        ):
+            spec = importlib.util.spec_from_file_location(
+                'http_deny_' + attr, path, loader=SourceOnlyLoader(path))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            setattr(cls, attr, module)
+        cls.processor = lambda request: forbidden('unexpected Receiver request')
+        cls.server = cls.stack.enter_context(cls.receiver.running_receiver(
+            processor=lambda request: cls.processor(request)))
+        cls.guard_port = cls.server.server_port
+        (cls.model_tools, cls.registry_module, cls.registry, cls.coercion, cls.plugins,
+         cls.manager, cls.adapter, cls.allow, cls.identity,
+         cls.builtin_discovery, cls.plugin_discovery) = prepare_sources(
+            cls.stack, receiver_port=cls.guard_port)
+        # Registered before prepare_sources: checked after its patches and the
+        # Receiver context have both unwound, even when a test fails.
+        # addClassCleanup is LIFO, so perform the close and checks together.
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.stack.close()
+        if hasattr(cls, 'server'):
+            if cls.server.serving_thread.is_alive() or cls.server.fileno() != -1:
+                raise AssertionError('Receiver socket/thread was not closed')
+            if cls.server.error_count:
+                raise AssertionError('Receiver reported an error')
+
+    def setUp(self):
+        super().setUp()
+        self.receipt_before = self.server.receipt_snapshot()[0]
+        self.en_results = []
+        self.transport_errors = []
+        self.en = Mock(wraps=self.enforcement.build_allow_deny_result)
+
+        def process_request(request):
+            result = self.en(
+                original_call=request,
+                pd_response={'request_id': request['request_id'], 'decision': 'DENY'})
+            self.en_results.append(deepcopy(result))
+            return result
+
+        self.processor = Mock(side_effect=process_request)
+        type(self).processor = self.processor
+        transport = importlib.import_module('ctrlai_adapter.policy_transport')
+        self.parser = self.enterContext(patch.object(
+            transport, '_parse_policy_response', wraps=transport._parse_policy_response))
+
+        def traced_transport(request, **kwargs):
+            try:
+                result = transport.send_policy_request(request, **kwargs)
+            except Exception as error:
+                self.transport_errors.append(type(error).__name__)
+                raise
+            self.policy_results.append(deepcopy(result))
+            self.events.append('guard_reply')
+            return result
+
+        # The sender Spy delegates to real HTTP; fake_guard is never used here.
+        self.sender.side_effect = traced_transport
+        self.execution = self.enterContext(patch.object(
+            self.model_tools, '_execute_tool',
+            side_effect=lambda *a, **k: forbidden('Tool execution boundary entered')))
+
+    def tearDown(self):
+        try:
+            self.execution.assert_not_called()
+        finally:
+            super().tearDown()
+
+    def assert_http_deny(self, tool, arguments):
+        request = self.sender.call_args.args[0]
+        ids = ('request_id', 'session_id', 'call_id')
+        self.assertEqual(tool, request['tool'])
+        self.assertEqual(arguments, request['arguments'])
+        self.processor.assert_called_once_with(request)
+        self.en.assert_called_once_with(
+            original_call=request,
+            pd_response={'request_id': request['request_id'], 'decision': 'DENY'})
+        expected = {'tool_call': {key: request[key] for key in ids},
+                    'decision': 'DENY', 'directive': 'BLOCK'}
+        self.assertEqual([expected], self.en_results)
+        self.assertEqual(self.en_results, self.policy_results)
+        self.assertEqual([], self.transport_errors)
+        self.assertEqual((self.receipt_before + 1, tuple(request[key] for key in ids)),
+                         self.server.receipt_snapshot())
+        self.parser.assert_called_once()
+        self.assertEqual(expected, json.loads(self.parser.call_args.args[0]))
+        self.assertEqual(tuple(request[key] for key in ids),
+                         self.parser.call_args.kwargs['expected_ids'])
+
+    def test_terminal_deny_over_http(self):
+        super().test_deny_blocks_before_real_registry_dispatch()
+        self.assert_http_deny({'origin': 'built_in', 'tool_name': 'terminal'}, {'command': 'pwd'})
+
+    def test_gmail_deny_over_http(self):
+        super().test_gmail_deny_blocks_before_real_registry_dispatch()
+        self.assert_http_deny({'origin': 'mcp', 'tool_name': 'list_gmail_labels',
+                               'mcp_server_id': 'ctrlai-gmail'}, {})
 
 
 if __name__ == '__main__':
