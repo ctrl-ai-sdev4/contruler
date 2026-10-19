@@ -7,8 +7,9 @@ HTTP(server.py)든 같은 프로세스의 함수 호출이든 이 계층을 거�
   - 같은 세션의 요청은 하나씩 처리한다. 조회 → 평가 → 기록이 끊기면 서로의 기록을 못 본다 (7.2).
   - 같은 evaluation_id의 재시도는 다시 평가하지 않는다. 세션 기록이 두 번 남지 않게 한다 (7.3).
 
-D1 호출자(EV)에게는 접수 확인만 돌려준다. Decision은 EV에 주지 않는다 (팀 합의: Decision은 EN에만).
-DecisionResult는 저장해 두고, EN 전달 방식이 정해지면 result_for()로 꺼낸다 (전달 경로 미정, OPEN-1·4).
+Guard 내부(1차)는 Orchestrator가 decide_for_enforcement()로 DecisionResult를 받아 EN에 넘긴다.
+HTTP D1(server.py)은 PD 단독 테스트용이며 접수 확인만 돌려준다. Decision은 EV에 주지 않는다
+(팀 합의: Decision은 EN에만).
 """
 
 from __future__ import annotations
@@ -96,6 +97,13 @@ def _ids(body: Any) -> dict[str, Any]:
 
     return {"request_id": text(body.get("request_id")), "evaluation_id": text(pei.get("evaluation_id")),
             "session_id": text(pei.get("session_id")), "call_id": text(pei.get("call_id"))}
+
+
+def _digest(body: Any) -> str | None:
+    """요청의 integrity.evaluation_digest echo. 검증하지 않는다 (계약 3.1). 없으면 None."""
+    integrity = body.get("integrity") if isinstance(body, dict) else None
+    value = integrity.get("evaluation_digest") if isinstance(integrity, dict) else None
+    return value if isinstance(value, str) and value else None
 
 
 def error_body(code: str, message: str, ids: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -215,7 +223,7 @@ class DecisionService:
             return outcome
 
     def result_for(self, session_id: str, call_id: str) -> dict[str, Any] | None:
-        """저장한 DecisionResult. EN 전달 경로가 정해지면 여기서 꺼낸다."""
+        """저장한 DecisionResult. decide_for_enforcement()의 재시도 분기와 테스트에서 쓴다."""
         with self._guard:
             r = self._results.get((session_id, call_id))
         return copy.deepcopy(r) if r is not None else None
@@ -238,7 +246,8 @@ class DecisionService:
             error = error_body("DECISION_SERVICE_UNAVAILABLE", "접수한 평가의 저장 결과 없음", ids)[1]["error"]
         else:
             error = outcome.body["error"]
-        return {**ids, "decision_id": f"dec-{uuid.uuid4().hex}", "decision": None, "error": error}
+        return {**ids, "decision_id": f"dec-{uuid.uuid4().hex}", "evaluation_digest": _digest(body),
+                "decision": None, "error": error}
 
     # ---------- 내부 ----------
 
@@ -261,6 +270,7 @@ class DecisionService:
         result = {k: v for k, v in r.items() if k != "http_status"}
         result.update(decision_id=f"dec-{uuid.uuid4().hex}",
                       session_id=ids["session_id"], call_id=ids["call_id"])
+        result.setdefault("evaluation_digest", _digest(body))   # error 결과에도 키를 둔다 (5.1, 6절)
         self._store(result)
         if result.get("decision") is None:
             status = r.get("http_status", 503)

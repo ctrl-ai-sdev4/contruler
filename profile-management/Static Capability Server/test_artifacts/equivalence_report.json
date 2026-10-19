@@ -1,0 +1,48 @@
+{
+  "mode": "isolated-copy-with-reference-import-and-filesystem-guard",
+  "passed": true,
+  "runtime_python_files_audited": 26,
+  "corpus_tool_count": 123,
+  "comparisons": [
+    {
+      "tool": "send_gmail_message",
+      "full_profile_equal": true,
+      "all_axis_evidence_equal": true,
+      "profile_digest_valid": true,
+      "direct_sha256": "sha256:a69fec272af6847ff0f15c03af13af33bddef5b69cb976b5ac04e59b256a0bdb",
+      "http_sha256": "sha256:a69fec272af6847ff0f15c03af13af33bddef5b69cb976b5ac04e59b256a0bdb",
+      "second_request_source": "repository"
+    },
+    {
+      "tool": "search_gmail_messages",
+      "full_profile_equal": true,
+      "all_axis_evidence_equal": true,
+      "profile_digest_valid": true,
+      "direct_sha256": "sha256:1fdd63ce5f739abbc092105ede8e812237f201979a07bb7928e785d58d3abccf",
+      "http_sha256": "sha256:1fdd63ce5f739abbc092105ede8e812237f201979a07bb7928e785d58d3abccf",
+      "second_request_source": "repository"
+    },
+    {
+      "tool": "create_calendar",
+      "full_profile_equal": true,
+      "all_axis_evidence_equal": true,
+      "profile_digest_valid": true,
+      "direct_sha256": "sha256:0bd4c4271a7845dfecdafc6286cb017712fbf17faa25d6f3c8a0dbb911eb9a81",
+      "http_sha256": "sha256:0bd4c4271a7845dfecdafc6286cb017712fbf17faa25d6f3c8a0dbb911eb9a81",
+      "second_request_source": "repository"
+    }
+  ],
+  "checks": {
+    "no_reference_checkout_in_isolated_deployment": true,
+    "startup_without_repository": true,
+    "healthz_up": true,
+    "readyz_without_external_core": true,
+    "readiness_did_not_create_repository": true,
+    "unknown_tool_404": true,
+    "repository_created": true,
+    "restart_cache_hit_without_metadata_or_reference": true,
+    "missing_metadata_distinct_error": true,
+    "no_reference_access_attempts": true,
+    "metadata_snapshot_unchanged": true
+  }
+}

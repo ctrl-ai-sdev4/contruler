@@ -1,0 +1,51 @@
+test_41_runtime_ast_has_no_external_imports_or_path_mutation (test_independence.IndependenceTests.test_41_runtime_ast_has_no_external_imports_or_path_mutation) ... ok
+test_42_bundled_static_files_match_development_manifest (test_independence.IndependenceTests.test_42_bundled_static_files_match_development_manifest) ... ok
+test_43_runtime_evaluation_and_decision_modules_not_bundled (test_independence.IndependenceTests.test_43_runtime_evaluation_and_decision_modules_not_bundled) ... ok
+test_44_no_external_core_setting (test_independence.IndependenceTests.test_44_no_external_core_setting) ... ok
+test_45_metadata_missing_parse_and_shape_have_distinct_reasons (test_independence.IndependenceTests.test_45_metadata_missing_parse_and_shape_have_distinct_reasons) ... ok
+test_46_isolated_deployment_generates_and_hits_without_reference (test_independence.IndependenceTests.test_46_isolated_deployment_generates_and_hits_without_reference) ... ok
+test_01_empty_repository_generates_full_corpus_saves_and_returns (test_server.ResolveTests.test_01_empty_repository_generates_full_corpus_saves_and_returns) ... ok
+test_02_second_request_has_same_profile_version_digest_without_classification (test_server.ResolveTests.test_02_second_request_has_same_profile_version_digest_without_classification) ... ok
+test_03_unknown_tool_not_found_and_not_safe (test_server.ResolveTests.test_03_unknown_tool_not_found_and_not_safe) ... ok
+test_04_missing_repository_starts_and_creates_on_demand (test_server.ResolveTests.test_04_missing_repository_starts_and_creates_on_demand) ... ok
+test_05_missing_metadata_explicit_source_error (test_server.ResolveTests.test_05_missing_metadata_explicit_source_error) ... ok
+test_06_three_tools_match_original_core_and_all_evidence (test_server.ResolveTests.test_06_three_tools_match_original_core_and_all_evidence) ... ok
+test_07_fresh_service_cache_without_core_or_metadata (test_server.ResolveTests.test_07_fresh_service_cache_without_core_or_metadata) ... ok
+test_08_bad_metadata_json_is_source_error (test_server.ResolveTests.test_08_bad_metadata_json_is_source_error) ... ok
+test_09_metadata_permission_error_is_distinct (test_server.ResolveTests.test_09_metadata_permission_error_is_distinct) ... ok
+test_10_missing_bundled_config_is_classification_error (test_server.ResolveTests.test_10_missing_bundled_config_is_classification_error) ... ok
+test_11_failed_save_preserves_file_cleans_temp_and_retries (test_server.ResolveTests.test_11_failed_save_preserves_file_cleans_temp_and_retries) ... ok
+test_12_corrupt_repository_not_treated_as_empty (test_server.ResolveTests.test_12_corrupt_repository_not_treated_as_empty) ... ok
+test_13_required_contract_fields_and_legacy_request_rejected (test_server.ResolveTests.test_13_required_contract_fields_and_legacy_request_rejected) ... ok
+test_14_other_server_does_not_fall_back_to_name (test_server.ResolveTests.test_14_other_server_does_not_fall_back_to_name) ... ok
+test_15_concurrent_same_identity_classifies_once (test_server.ResolveTests.test_15_concurrent_same_identity_classifies_once) ... ok
+test_16_duplicate_metadata_is_source_error (test_server.ResolveTests.test_16_duplicate_metadata_is_source_error) ... ok
+test_17_tools_envelope_accepted (test_server.ResolveTests.test_17_tools_envelope_accepted) ... ok
+test_18_invalid_identity_is_422_and_echoes_request_id (test_server.ResolveTests.test_18_invalid_identity_is_422_and_echoes_request_id) ... ok
+test_19_malformed_or_duplicate_json_rejected (test_server.ResolveTests.test_19_malformed_or_duplicate_json_rejected) ... ok
+test_20_metadata_repository_path_alias_rejected (test_server.ResolveTests.test_20_metadata_repository_path_alias_rejected) ... ok
+test_21_digest_detects_content_corruption (test_server.ResolveTests.test_21_digest_detects_content_corruption) ... ok
+test_22_repository_read_failure (test_server.ResolveTests.test_22_repository_read_failure) ... ok
+test_23_concurrent_different_tools_keep_all_profiles (test_server.ResolveTests.test_23_concurrent_different_tools_keep_all_profiles) ... ok
+test_24_wrong_snapshot_server_rejected (test_server.ResolveTests.test_24_wrong_snapshot_server_rejected) ... ok
+test_25_core_execution_exception_not_saved (test_server.ResolveTests.test_25_core_execution_exception_not_saved) ... ok
+test_26_tool_schema_hash_matches_and_is_bound (test_server.ResolveTests.test_26_tool_schema_hash_matches_and_is_bound) ... ok
+test_27_schema_mismatch_on_miss_and_hit (test_server.ResolveTests.test_27_schema_mismatch_on_miss_and_hit) ... ok
+test_28_no_fabricated_mcp_version (test_server.ResolveTests.test_28_no_fabricated_mcp_version) ... ok
+test_29_unsupported_profile_schema_does_not_classify (test_server.ResolveTests.test_29_unsupported_profile_schema_does_not_classify) ... ok
+test_30_health_readiness_without_creating_profiles (test_server.ResolveTests.test_30_health_readiness_without_creating_profiles) ... ok
+test_31_readiness_failure_does_not_break_cache_hits (test_server.ResolveTests.test_31_readiness_failure_does_not_break_cache_hits) ... ok
+test_32_expired_profile_rejected_without_regeneration (test_server.ResolveTests.test_32_expired_profile_rejected_without_regeneration) ... ok
+test_33_profile_digest_is_reproducible_and_unsigned (test_server.ResolveTests.test_33_profile_digest_is_reproducible_and_unsigned) ... ok
+test_34_capability_cannot_discard_core_evidence (test_server.ResolveTests.test_34_capability_cannot_discard_core_evidence) ... ok
+test_35_profile_record_not_overwritten (test_server.ResolveTests.test_35_profile_record_not_overwritten) ... ok
+test_36_legacy_migration_backs_up_and_retains_original_core_results (test_server.ResolveTests.test_36_legacy_migration_backs_up_and_retains_original_core_results) ... ok
+test_37_health_does_not_claim_unloadable_classifier_is_ready (test_server.ResolveTests.test_37_health_does_not_claim_unloadable_classifier_is_ready) ... ok
+test_38_profile_id_and_version_stable_for_same_inputs (test_server.ResolveTests.test_38_profile_id_and_version_stable_for_same_inputs) ... ok
+test_39_bad_media_type_rejected (test_server.ResolveTests.test_39_bad_media_type_rejected) ... ok
+test_40_required_client_versions_validated (test_server.ResolveTests.test_40_required_client_versions_validated) ... ok
+
+----------------------------------------------------------------------
+Ran 46 tests in 13.437s
+
+OK

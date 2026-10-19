@@ -1,0 +1,6 @@
+name: ctrlai_adapter
+version: "0.1.0"
+description: "CTRL+AI Adapter observation by default; opt-in local HTTP receipt trial; no production enforcement."
+author: "CTRL+AI"
+provides_hooks:
+  - pre_tool_call

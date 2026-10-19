@@ -177,6 +177,8 @@ def test_opa_failure_returns_error_and_stores_unavailable_result(monkeypatch):
     assert "decision" not in r.json()
     stored = svc.result_for("session-1", "call-1")
     assert stored["decision"] is None and stored["error"]["code"] == "DECISION_TIMEOUT"
+    # 5.1: evaluation_digest 키는 항상 있다 (요청 값 echo)
+    assert stored["evaluation_digest"] == EXAMPLE["integrity"]["evaluation_digest"]
 
 
 # ---------- 재시도 ----------
@@ -271,6 +273,17 @@ def test_decide_for_enforcement_invalid_input_has_no_decision():
     assert result["error"]["code"] == "INVALID_EVALUATION_INPUT"
     assert result["decision_id"].startswith("dec-")
     assert (result["session_id"], result["call_id"]) == ("session-1", "call-1")
+    assert result["evaluation_digest"] == EXAMPLE["integrity"]["evaluation_digest"]
+
+
+def test_decide_for_enforcement_error_without_integrity_has_null_digest():
+    _, svc = make()
+    payload = body()
+    del payload["integrity"]
+    payload["ctx"] = {}
+    result = svc.decide_for_enforcement(payload)
+    assert result["decision"] is None and "evaluation_digest" in result
+    assert result["evaluation_digest"] is None
 
 
 def test_decide_for_enforcement_not_ready_has_no_decision(tmp_path):

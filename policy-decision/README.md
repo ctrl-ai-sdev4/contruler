@@ -1,7 +1,8 @@
 # Decision Engine 프로토타입
 
 Policy Rule 설계(입력 명세 v0.1, Rule 메타데이터 v0, ADR-015~021)를 실제 ARSF 출력으로 검증하기 위한 프로토타입.
-HTTP 서버는 없음. `engine.decide()`가 API v0.1 D1 요청 하나를 받아 D1 응답(또는 error)을 돌려줌.
+Guard 내부 호출(1차)은 `service.DecisionService.decide_for_enforcement()`. 단독 테스트용 HTTP 서버는 `server.py` (계약: [Decision_API_계약_v0.1.md](docs/contract/Decision_API_계약_v0.1.md)).
+`engine.decide()`는 D1 요청 하나를 받아 D1 응답(또는 error)을 돌려주는 저수준 평가 함수.
 
 ## 문서
 

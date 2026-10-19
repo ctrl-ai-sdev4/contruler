@@ -1,8 +1,9 @@
 # Decision Engine HTTP API 계약 v0.1
 
 - 작성: Decision Engine 담당 / 2026-10-17 (Jira CTRLAI-111)
-- 상태: **PROPOSED.** 10절 중 OPEN-1은 확인 대기, OPEN-4는 이 문서에서 정하지 않음, 10.2(승인·권한 기록 공급)는 결정. 나머지는 CTRLAI-112(서버 구현, 10/18)가 이 문서를 그대로 구현하는 기준이다.
-- 읽는 사람: Decision Engine 서버 구현자, D1 호출자(Execution Evaluation, EV), Decision 소비자(Enforcement, EN)
+- 상태: **PROPOSED.** 10절 중 OPEN-4는 이 문서에서 정하지 않음, 10.2(승인·권한 기록 공급)는 결정. 나머지는 CTRLAI-112(서버 구현, 10/18)가 이 문서를 그대로 구현하는 기준이다.
+- **2026-10-18 갱신: Guard 내부는 함수 호출로 1차 구현한다 (10.1).** 이 문서의 HTTP 계층(1·2·8절)은 PD 단독 테스트용 서버(`server.py`)에 적용하고, 데이터 계약(3~7절, 9절)은 함수 호출(`service.DecisionService.decide_for_enforcement`)에도 그대로 적용한다.
+- 읽는 사람: Decision Engine 구현자, 호출자(1차: Guard Orchestrator, HTTP 서버: 테스트 도구), Decision 소비자(Enforcement, EN)
 - 기준: ADR-021, ADR-023, ADR-025 (`../decisions.md`), "Decision Engine API Requirements v0.1" §10~13·§17·§22·§23 (이하 v0.1), "API 시퀀스 정합 수정안 v0.2" (이하 v0.2. 둘 다 팀 문서, 이 저장소에 없음), `Evidence_Contract_v1.1.md`, `pei-1.1.schema.json`
 - 코드 기준: `engine.py`, `adapter/pei.py`, `resolver/resolve.py`, `resolver/response.py`, `audit/history.py` (2026-10-17, 커밋 `925696a`)
 - v0.1·v0.2와 다르면 이 문서가 HTTP 계층에 한해 우선한다. 다른 곳은 12절에 모았다.
@@ -14,14 +15,14 @@
 | 엔드포인트 | `POST /v1/decisions/evaluate`, `GET /healthz`, `GET /readyz` (1절) |
 | Request | D1 본문 그대로. PEI v1.1 (`schema_version` `1.0`/`1.1`). legacy `fields[]` 거부. 최상위 키는 `request_id`, `policy_evaluation_input`, `integrity`만 허용 (3절) |
 | 판단 문맥 (`ctx`) | **서버가 만든다. 요청 본문에서 받지 않는다** (4절) |
-| D1 응답 (EV에게) | **202 접수 확인만. Decision을 담지 않는다** (5.0, 10.1 결정) |
-| DecisionResult | 현행 `resolver/response.py` 형식 + `decision_id`·`session_id`·`call_id`, `http_status` 제거. 서버가 저장하며 EN 전달 경로는 미정 (5절) |
+| D1 응답 | HTTP D1: **202 접수 확인만. Decision을 담지 않는다.** 함수 호출(`decide_for_enforcement`): DecisionResult를 돌려준다 (5.0, 10.1) |
+| DecisionResult | 현행 `resolver/response.py` 형식 + `decision_id`·`session_id`·`call_id`, `http_status` 제거. 1차는 Orchestrator가 함수 호출로 받아 EN에 전달 (5절) |
 | Error | v0.1 §13 코드·HTTP status. 인증 실패(401)와 크기 초과(413) 추가 (6절) |
 | 평가 불가 / 평가 문제 | 평가 불가 = error 응답(`decision: null`). 평가 문제 = `DENY` + `detail.fail_closed: true` (6.3) |
 | 세션 기록 | 서버 메모리. 세션별 lock으로 조회→평가→기록을 한 번에 (7절) |
 | 서비스 인증 | MVP 고정 토큰 헤더. 운영 mTLS (2절) |
 | 승인·권한 기록 | 서버가 공급. 요청 본문으로 받지 않음 (10.2, 결정) |
-| 확인 필요 | DecisionResult를 EN에 전달하는 방식, OPEN-4 필요 동작 (10절) |
+| 확인 필요 | OPEN-4 필요 동작, 2차 HTTP 확장 시 응답에 Decision을 담을지 (10절) |
 
 ## 1. 엔드포인트
 
@@ -173,7 +174,7 @@ Rego 입력은 `{"pei": <PEI>, "ctx": <판단 문맥>}`이다 (`DecisionRequest.
 | 값 | 위험 | 지금 처리 |
 |---|---|---|
 | `pei.subject` | Host가 인증한 값이어야 하지만(Evidence Contract 4.7) Decision Engine은 출처를 확인할 수 없다. 조직 도메인을 바꿔 외부 목적지를 INTERNAL로 만들 수 있다 | 기업 설정에 `destination_policy.org_boundary`(`CONFIGURED`)가 있으면 그것이 우선한다. 운영 배포는 이 설정을 두기를 권장. 출처 검증은 EV·Host 담당과 별도 논의 |
-| `pei.session_id` | 요청마다 새 `session_id`를 쓰면 세션 기록이 비어 TRJ-060·070을 피할 수 있다 | Decision Engine은 세션을 발급하지 않으므로 막지 못한다. EV가 Adapter 세션과 1:1로 유지하는 것을 소비자 요구사항(9절)에 둔다. 장기적으로 OQ-25와 함께 다룸 |
+| `pei.session_id` | 요청마다 새 `session_id`를 쓰면 세션 기록이 비어 TRJ-060·070을 피할 수 있다. 다른 세션의 `session_id`를 쓰면 그 세션 기록에 섞인다 | Decision Engine은 세션을 발급하지 않으므로 막지 못한다. Orchestrator(와 Guard HTTP 입구)가 인증된 세션과 1:1로 유지하는 것을 호출자 요구사항(9.2)에 둔다. 장기적으로 OQ-25와 함께 다룸 |
 | `evidence_view` 전체 | EV가 침해되면 근거 자체를 바꿀 수 있다 | 설계상 EV가 Evidence 생산자다 (v0.1 §1). 이 계약 범위 밖 |
 
 ## 5. Response
@@ -193,7 +194,8 @@ HTTP/1.1 202 Accepted
 
 - 입력 오류·인증 실패·평가 불가는 6절 error로 바로 돌려준다 (EV가 고치거나 재시도할 수 있게).
 - 평가 불가 error도 DecisionResult(`decision: null`)로 저장한다. EN이 결과를 기다리다 timeout까지 가지 않게 하기 위함.
-- 저장 키는 `(session_id, call_id)`. EN 전달 방식(push / pull / 같은 프로세스 호출)은 미정이라 외부로 꺼내는 경로는 아직 없다 (`service.DecisionService.result_for`).
+- 저장 키는 `(session_id, call_id)`.
+- 같은 프로세스 호출(1차)은 `service.DecisionService.decide_for_enforcement()`가 항상 DecisionResult를 돌려준다. 결정이 없으면(입력 오류, NOT_READY, 평가 불가) `decision: null` + `error` 형태다. 저장 결과는 같은 `evaluation_id`의 재시도일 때만 다시 꺼낸다 (거부된 요청에 같은 `(session_id, call_id)`의 예전 결과를 주지 않기 위함).
 
 ### 5.0.1 DecisionResult (EN이 받을 것)
 
@@ -357,19 +359,22 @@ D1 응답이 202면 평가가 끝나 DecisionResult가 저장된 것이다 (`dec
 4. `reason.code`, `detail.*`를 보고 Decision을 바꾸지 않는다 (v0.1 §12.1 "새로운 판단을 추가하지 않는다"). `detail.rule_results`로 분기하지 않는다.
 5. 모르는 필드는 무시한다.
 
-### 9.2 D1 호출자 (EV)
+### 9.2 호출자 (1차: Guard Orchestrator)
 
 1. 재시도는 같은 `evaluation_id`, 같은 본문 (3.2).
-2. `session_id`는 Adapter 세션과 1:1로 유지하고 세션 중 바꾸지 않는다 (4.3).
+2. `session_id`는 인증된 Adapter 세션과 1:1로 유지하고 세션 중 바꾸지 않는다 (4.3).
 3. 요청 본문에 `ctx`·`context` 등 판단 문맥을 넣지 않는다 (넣으면 400).
-4. Decision Engine 실패(error, timeout)를 ALLOW로 바꾸지 않는다 (v0.1 §13).
-5. 202 응답에는 Decision이 없다. Decision을 기대하거나 다른 경로로 조회하지 않는다 (10.1).
+4. Decision Engine 실패(error, timeout, `decision: null`)를 ALLOW로 바꾸지 않는다 (v0.1 §13).
+5. 받은 DecisionResult는 가공하지 않고 EN에 넘긴다. 값으로 분기하지 않는다. EV에는 넘기지 않는다 (팀 합의: Decision은 EN에만).
+6. HTTP D1의 202 응답에는 Decision이 없다. HTTP로 부를 때는 Decision을 기대하거나 다른 경로로 조회하지 않는다 (10.1).
 
 ## 10. 확인이 필요한 것
 
 ### 10.1 OPEN-1: D1 응답에 Decision을 담는가
 
-**결정 (Decision Engine 담당 확인, 2026-10-18): 시퀀스 다이어그램대로 EV가 D1을 직접 호출하고, 응답은 접수 확인만 담는다 (아래 B안의 D1 쪽).** Decision을 EN에 전달하는 방식은 미정이다. 후보는 PD가 EN에 보내기(push), EN이 `(session_id, call_id)`로 PD에서 가져가기(pull, long-poll), 같은 프로세스 호출. 배포 형태(Guard 한 프로세스 / 모듈별 프로세스)와 함께 EN 담당(A)과 정한다. 아래 표는 검토 기록이다.
+**결정 (2026-10-18 갱신): Guard 내부(EV → PD → EN)는 같은 프로세스 함수 호출로 1차 구현한다.** EV가 PD를 직접 부르지 않고, Guard Orchestrator가 순서대로 호출한다. Orchestrator가 `decide_for_enforcement()`로 DecisionResult를 받아 EN에 넘기며, EV는 Decision을 받지 않는다 (팀 합의 유지). HTTP D1(`server.py`)은 PD 단독 테스트용으로 남기고 접수 확인만 돌려준다. 2차에서 Orchestrator ↔ PD를 HTTP로 확장하면 응답에 Decision을 담을지 그때 다시 정한다 (호출자가 EV가 아니라 Orchestrator이므로 팀 합의와 충돌하지 않음).
+
+이전 결정(같은 날): "시퀀스 다이어그램대로 EV가 D1을 직접 호출하고, 응답은 접수 확인만 담는다. EN 전달 방식은 미정." 아래 표는 그 검토 기록이다.
 
 팀 합의(v0.2)는 "Decision은 EN에만 전달"이고, v0.2 권고는 D1 응답을 접수 확인(ack)만으로 하는 것이다. 화요일(10/20) 연동 방식이 이 선택에 달려 있다.
 

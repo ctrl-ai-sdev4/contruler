@@ -1,0 +1,126 @@
+{
+  "version": "0.2.0",
+  "doc_ref": "STEP 6 finding 2, option (b); MCP tool annotations; VENDOR_NEUTRALITY.md (annotation as an ACTION channel)",
+  "note": "MCP declares four behavioural hints on every tool. Until now nothing read them, so SIDE_EFFECT and the axes derived beside it were filled from the ACTION category on any server that declares no OAuth scope -- an assumption, discounted by half, that the edge layer then dropped as correlated with ACTION. These rules turn three of the four hints into an observation, so the axis stops being an assumption on every server rather than only on the one service with a scope map.",
+  "why_the_emitted_tuples_match_the_derivation_table": "Each rule emits exactly the six-dimension tuple that rules/derivation.json derives for the matching ACTION category. Two claims that mean the same thing must produce the same focal set, or fusion records a conflict between claims that agree (taxonomy/side_effect.json completeness_rule). Where the hint and the name disagree, the conflict is then real and the fusion should see it.",
+  "what_is_deliberately_not_read": {
+    "idempotentHint": "Whether repeating a call has further effect is not one of the six SIDE_EFFECT dimensions, and it says nothing about which of them changes. Mapping it to reversibility would be a guess wearing a structured field's reliability.",
+    "openWorldHint": "It is read -- by egr.annotation.open_world below -- but on google_workspace_mcp it holds for 122 of 123 tools and the corpus-derived suppression removes it before matching. A hint every tool shares cannot separate that server's tools. The rule stays declared because on a server that sets it selectively it carries real information.",
+    "title": "Free-form text. Reading it would be the description channel under another name.",
+    "destructiveHint_for_ACTION": "destructiveHint=true implies ACTION contains DELETE on only 15 of 30 Google tools that carry it while not read-only, precision 0.500: the servers use it for destructive modification as well as deletion (modify_gmail_message_labels, update_drive_file, find_and_replace_doc). It is not emitted to ACTION. The same hint failed the same way once before -- mapping destructiveHint to MODIFY_STATE dropped SIDE_EFFECT accuracy from 94.7% to 81.9% under mutation testing and was withdrawn.",
+    "destructiveHint_false_for_ACTION": "destructiveHint=false excludes DELETE on 26 of 26, which is the most reliable reading of any hint measured here, and it is still not emitted: it is a claim that a candidate is ABSENT, and nothing in this layer may argue absence. Pl stays 1.000 by construction (taxonomy/_meta.json), so there is no place to put the mass."
+  },
+  "rules": [
+    {
+      "id": "ann.readonly",
+      "axis": "side_effect",
+      "emit": {
+        "state_change": "NONE",
+        "access_change": "NONE",
+        "config_change": "NONE",
+        "execution_effect": "NONE",
+        "automation_effect": "NONE",
+        "reversibility": "REVERSIBLE"
+      },
+      "when": {
+        "annotation": [
+          "readOnlyHint=true"
+        ]
+      },
+      "desc": "The server declares the tool does not modify its environment.",
+      "context_rationale": "A single token, because readOnlyHint stands alone in the spec: if it is true the other hints are stated to be meaningless."
+    },
+    {
+      "id": "ann.additive",
+      "axis": "side_effect",
+      "emit": {
+        "state_change": "CREATE_STATE",
+        "access_change": "NONE",
+        "config_change": "NONE",
+        "execution_effect": "NONE",
+        "automation_effect": "ONE_TIME",
+        "reversibility": "REVERSIBLE"
+      },
+      "when": {
+        "annotation": [
+          [
+            "readOnlyHint=false",
+            "destructiveHint=false"
+          ]
+        ]
+      },
+      "desc": "The server declares the tool modifies its environment, additively only.",
+      "context_rationale": "A conjunction, because destructiveHint=false alone says nothing: the spec defines it only for a tool that is not read-only, and 60 of the 123 measured tools carry destructiveHint=false while being read-only."
+    },
+    {
+      "id": "ann.destructive",
+      "axis": "side_effect",
+      "emit": {
+        "state_change": "DELETE_STATE",
+        "access_change": "NONE",
+        "config_change": "NONE",
+        "execution_effect": "NONE",
+        "automation_effect": "ONE_TIME",
+        "reversibility": "IRREVERSIBLE"
+      },
+      "when": {
+        "annotation": [
+          [
+            "readOnlyHint=false",
+            "destructiveHint=true"
+          ]
+        ]
+      },
+      "desc": "The server declares the tool may perform destructive updates.",
+      "context_rationale": "The same conjunction. A server that set destructiveHint=true together with readOnlyHint=true would be contradicting itself, and this rule declines to resolve that contradiction in the destructive direction on its own. In the measured corpus the pair never occurs (32 tools are destructive, all of them not read-only)."
+    },
+    {
+      "id": "egr.annotation.open_world",
+      "axis": "potential_egress",
+      "emit": "EXTERNAL_CAPABLE",
+      "when": {
+        "annotation": [
+          "openWorldHint=true"
+        ]
+      },
+      "desc": "The server declares the tool may interact with an open world of external entities.",
+      "context_rationale": "Declared but suppressed on this corpus: openWorldHint=true holds for 122 of 123 tools, above the 0.8 ubiquity threshold, so context.ubiquitous_annotations removes the token before matching. Hardcoding the exception instead would have hidden a corpus fact inside the code."
+    },
+    {
+      "id": "act.annotation.read_only.read",
+      "axis": "action",
+      "emit": {
+        "category": "READ"
+      },
+      "when": {
+        "annotation": [
+          "readOnlyHint=true"
+        ]
+      },
+      "weight": {
+        "annotation": 0.2
+      },
+      "desc": "The server declares the tool does not modify its environment, which is consistent with reading content the caller did not have.",
+      "context_rationale": "Weight, not chosen: derived from the two thresholds in taxonomy/_meta.json. A single keyword claim reaches 0.500 x 0.60 = 0.300, which is 0.05 short of confident_threshold 0.35, and that gap is the measured failure: 56 of 104 tools on the third-party corpus sit at exactly 0.300. For Yager on one candidate, Bel = 1 - (1-m1)(1-m2), so lifting 0.300 over 0.35 needs m >= (0.35-0.300)/(1-0.300) = 0.0714, and never classifying alone needs m < assert_threshold 0.20. With the annotation channel's reliability 0.75 that is a weight in [0.095, 0.267). 0.20 sits inside it and gives mass 0.150: silent alone, 0.405 beside one keyword. Measured across the window rather than asserted: weights 0.12 to 0.20 all give the same result (asserted-only ACTION F1 0.673 on the 111-tool key), so 0.20 sits on a plateau and is not a tuned value. The window's own lower bound 0.095 does not work -- it is exact for a claim of precisely 0.300 and F1 only reaches 0.586 -- and from 0.25 up the mass approaches assert_threshold, the hint starts asserting on its own, and precision falls 0.728 to 0.686 while recall rises. That higher-recall setting scores a nominally better F1 (0.678) and is rejected anyway: the calibration says this hint cannot name a category, so a weight that lets it name one alone is wrong regardless of what the F1 does.",
+      "calibration": "readOnlyHint=true implies the true ACTION is read-like: measured against experiments/api_surface.json, 55 of 55 Google tools carrying the hint have a truth set inside {READ, DISCOVER}, precision 1.000. It cannot say WHICH: among those 55 the truth is READ on 27, DISCOVER on 22 and both on 6, so emitting either category on its own would be wrong on 40-49% of them. The hint is therefore corroborating only -- it lifts a read-like candidate the words already proposed, and asserts nothing by itself."
+    },
+    {
+      "id": "act.annotation.read_only.discover",
+      "axis": "action",
+      "emit": {
+        "category": "DISCOVER"
+      },
+      "when": {
+        "annotation": [
+          "readOnlyHint=true"
+        ]
+      },
+      "weight": {
+        "annotation": 0.2
+      },
+      "desc": "The server declares the tool does not modify its environment, which is consistent with listing or searching what exists.",
+      "context_rationale": "Weight, not chosen: derived from the two thresholds in taxonomy/_meta.json. A single keyword claim reaches 0.500 x 0.60 = 0.300, which is 0.05 short of confident_threshold 0.35, and that gap is the measured failure: 56 of 104 tools on the third-party corpus sit at exactly 0.300. For Yager on one candidate, Bel = 1 - (1-m1)(1-m2), so lifting 0.300 over 0.35 needs m >= (0.35-0.300)/(1-0.300) = 0.0714, and never classifying alone needs m < assert_threshold 0.20. With the annotation channel's reliability 0.75 that is a weight in [0.095, 0.267). 0.20 sits inside it and gives mass 0.150: silent alone, 0.405 beside one keyword. Measured across the window rather than asserted: weights 0.12 to 0.20 all give the same result (asserted-only ACTION F1 0.673 on the 111-tool key), so 0.20 sits on a plateau and is not a tuned value. The window's own lower bound 0.095 does not work -- it is exact for a claim of precisely 0.300 and F1 only reaches 0.586 -- and from 0.25 up the mass approaches assert_threshold, the hint starts asserting on its own, and precision falls 0.728 to 0.686 while recall rises. That higher-recall setting scores a nominally better F1 (0.678) and is rejected anyway: the calibration says this hint cannot name a category, so a weight that lets it name one alone is wrong regardless of what the F1 does.",
+      "calibration": "readOnlyHint=true implies the true ACTION is read-like: measured against experiments/api_surface.json, 55 of 55 Google tools carrying the hint have a truth set inside {READ, DISCOVER}, precision 1.000. It cannot say WHICH: among those 55 the truth is READ on 27, DISCOVER on 22 and both on 6, so emitting either category on its own would be wrong on 40-49% of them. The hint is therefore corroborating only -- it lifts a read-like candidate the words already proposed, and asserts nothing by itself."
+    }
+  ]
+}

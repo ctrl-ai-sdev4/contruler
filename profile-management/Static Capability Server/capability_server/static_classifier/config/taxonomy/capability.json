@@ -1,0 +1,45 @@
+{
+  "version": "0.1.0",
+  "doc_ref": "rev.2 §20",
+  "axis": "REQUIRED_CAPABILITY",
+  "levels": {
+    "PUBLIC": {
+      "score": 0.0,
+      "rank": 0
+    },
+    "AUTHENTICATED": {
+      "score": 0.2,
+      "rank": 1
+    },
+    "USER": {
+      "score": 0.4,
+      "rank": 2
+    },
+    "ELEVATED": {
+      "score": 0.7,
+      "rank": 3
+    },
+    "ADMINISTRATIVE": {
+      "score": 0.9,
+      "rank": 4
+    },
+    "SYSTEM": {
+      "score": 1.0,
+      "rank": 5
+    }
+  },
+  "hard_constraint": {
+    "note": "§20 - must never be violated",
+    "rule": "Organizational roles are never mapped onto this axis. They are managed separately in the runtime policy context.",
+    "forbidden_keys": [
+      "Employee",
+      "Manager",
+      "Director",
+      "Executive",
+      "Human"
+    ],
+    "rationale": "Technical privilege and organizational role are different dimensions. Mixing them lets a senior role bypass security policy (§6)."
+  },
+  "primary_source": "VENDOR_DECLARED (§65 B1 OAuth scope)",
+  "source_note": "Metadata alone barely reaches this axis (§64). An OAuth scope declaration is effectively the only substantive evidence."
+}
