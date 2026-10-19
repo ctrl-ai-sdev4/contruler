@@ -50,7 +50,7 @@ legacy는 식별자·schema_version이 없어 요청을 추적·검증할 수 �
 | `resolver/response.py` | API v0.1 응답 형식. Decision 값은 ALLOW / DENY / ESCALATE / TRANSFORM (ADR-021) |
 | `audit/history.py` | 세션별 Decision 기록 (TRJ-060·070 입력). 프로토타입은 메모리 저장. 비교 키, 처리 대상 수·행동, `trajectory_index`, Decision만 남김. 실행 여부는 저장하지 않고 다음 요청의 trajectory로 판단 |
 | `engine.py` | 입력 검증 → 설정 결합 → `opa eval` → Resolver → 응답. 평가 불가는 error 응답 |
-| `data/` | Core 기본값(`core-0.1.0.json`, 입력 명세 6.4), 기업 설정 예시 |
+| `data/` | Core 기본값(`core-0.1.0.json`, 입력 명세 6.4), 기업 설정 예시, 1차 연동 시연 설정(`enterprise.demo-1.json`, `_status: DEMO`. 기대 결과는 `tests/test_demo_integration.py`) |
 | `tests/fixtures/profiles/` | 테스트용 기업 설정 프로필 `dev` / `standard` / `strict` (운영 기준값 아님, `_status: TEST`). `tests/test_profiles.py`가 시나리오 × 프로필 기대 결과표를 고정하고, 등록된 Rule이 모두 어느 프로필에선가 선정되는지 확인 |
 | `tools/capture_arsf.py` | ARSF 시나리오 실행 결과를 고정 파일로 저장. `--extra tests/fixtures/extra_calls.json`으로 시나리오에 없는 단일 호출도 캡처 |
 | `tools/trace_scenario.py` | Rule 개발용 보기 도구. ARSF 시나리오를 한 호출씩 Engine에 넣고 PEI 값·이전 호출(trajectory)·Rule별 결과·Decision을 출력. 판단은 바꾸지 않음 |
@@ -81,6 +81,8 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 - Core만 쓰면 AUTH-HB-010·050은 선정되지 않음 (금지 목록이 없음, ADR-016).
 
 ## 임시로 정한 입력 (PROPOSED)
+
+- built-in Tool (`policy_evaluation_input.tool.origin`, Evidence Contract 3절): `"built_in"`이면 `mcp_server_id` 없이 받고 내부에서 예약어 `"builtin"`으로 채움. 기업 설정 패턴은 `"builtin/terminal"`, `"builtin/*"`. MCP 서버 이름 `"builtin"`, 이름 안의 `/`는 거부 (`adapter/pei.py`). `origin`이 없으면 `"mcp"`.
 
 - `policy_evaluation_input.subject.domain` + `subject.state == "VERIFIED"` + `subject.source == "HOST"`: D1 v1.1에서 Host가 인증한 사용자 도메인. 기업 경계 설정이 없을 때 조직 경계로 씀 (ADR-016 Q2). v1.1에 `subject`가 없으면 조직 경계를 모르는 것으로 처리하며, v1.0/legacy 입력은 기존 `ctx.subject`를 사용함.
 - 보유 데이터 민감도 (`lib/sensitivity.rego`, Evidence Contract v1.1 4.4): 결과를 읽은 이전 호출(`EXECUTED`, 결과가 있는 `EXECUTION_UNKNOWN`)의 `state.trajectory[].returned_sensitivity` 중 최고 등급. 어느 데이터가 어느 호출에서 왔는지는 따지지 않음(과잉 통제 쪽). `NOT_EXECUTED`는 뺌. 항목 state `ASSUMED`(범주 기본값)는 ESCALATE 근거로만 씀. `[]`·`null`·`NO_EVIDENCE`·목록 밖 등급은 모름. UNC-ES-010 필수 근거 경로는 `state.trajectory[].returned_sensitivity`(아는 등급이 하나도 없을 때만 부족).

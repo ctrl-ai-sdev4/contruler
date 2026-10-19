@@ -4,6 +4,7 @@
 - 상태: **PROPOSED** (ARSF 담당 검토 전)
 - 갱신: 2026-10-17 — 4.3 Decision Engine 해석(TRJ-060 단위 변경, ADR-029), 6절 경로, 8절 질문 상태, 9절 반영 상태. ARSF는 4절 필드를 PEI v1.1로 이미 내보냄 (`execution-evaluation/core/runtime/state.py`, `pei_d1.py`)
 - 갱신: 2026-10-19 — 코드에 맞춤. legacy 기본 거부(1절, 3.1, 4.7, 6절), 3.2 응답 받는 쪽(CTRLAI-112 이후 Decision은 EN에만, `Decision_API_계약_v0.1.md`), 9절 반영 상태. 동작 변경 없음
+- 갱신: 2026-10-20 — built-in Tool 입력 (3절 `tool.origin`, PROPOSED). `origin`이 없는 기존 입력은 그대로 받음. 새로 거부하는 입력: `mcp_server_id`·`tool_name`에 `/`가 있음, MCP 서버 이름 `"builtin"`
 - 대상: ARSF 담당. `[Decision Engine → ARSF] PEI 요청 및 공유 사항`(Notion, 2026-10-15 기준)의 요청 필드를 **어떤 JSON 형태로 주면 되는지**와 그 의미를 정한다. 요청서 1-1의 수정 방법과 출력 형태가 같다.
 - 기준 문서: "Decision Engine API Requirements v0.1" (D1, §13, §20. 팀 문서, 이 저장소에 없음), `policy/Decision_Engine_입력_명세_v0.1.md` (필드 의미)
 - 기계 검증용: `pei-1.1.schema.json` (JSON Schema 2020-12), 예시 `examples/d1_send_external.json`
@@ -160,7 +161,9 @@ API v0.1 §12.1을 그대로 따른다. 아래는 그 형식에 Decision Engine�
 | `policy_evaluation_input.schema_version` | 문자열 `"1.<n>"` | O | 6절 |
 | `.evaluation_id`, `.session_id`, `.call_id` | 문자열 | O | 3.1절 |
 | `.trajectory_index` | 정수 ≥ 0 | 권장 | 3.1절 |
-| `.tool.mcp_server_id`, `.tool.tool_name` | 문자열 | O | |
+| `.tool.origin` | `"mcp"` 또는 `"built_in"` | 선택 (없으면 `"mcp"`) | **PROPOSED (2026-10-20).** Adapter 요청의 `tool.origin`과 같은 값. `built_in`은 Host 내장 Tool (예: `terminal`) |
+| `.tool.mcp_server_id` | 문자열 (`/` 불가) | `mcp`이면 O, `built_in`이면 없거나 `null` | `"builtin"`은 예약어라 MCP 서버 이름으로 쓸 수 없음. Decision Engine은 built-in Tool을 `"builtin/<tool_name>"`으로 비교함 |
+| `.tool.tool_name` | 문자열 (`/` 불가) | O | |
 | `.static_profile_ref.profile_id`, `.profile_version` | 문자열 | O | `profile_digest`는 권장 |
 | `.subject` | 객체 (4.7) | 선택 | 없으면 조직 경계 모름 |
 | `.evidence_view` | 객체 (영역 8개 이하) | O | 영역과 필드는 각각 선택. 필드가 없으면 `NO_EVIDENCE`로 봄 (2.3) |
@@ -193,7 +196,7 @@ CTRLAI-112 이후 Decision은 **EN에만** 간다 (팀 합의, `Decision_API_계
 | 경로 | ARSF(EV)가 받는 것 | Decision(DecisionResult)을 받는 쪽 |
 |---|---|---|
 | HTTP D1 (`server.py`, 단계 2. PD 단독 테스트용) | `202 {request_id, evaluation_id, session_id, call_id, status: "ACCEPTED"}` 접수 확인만. DENY든 ESCALATE든 같음. 입력 오류·인증 실패·평가 불가는 error (계약 6절) | 서버가 저장만 함. EN 전달 경로 미정 (계약 11절) |
-| 함수 호출 (`decide_for_enforcement`, 단계 1) | 없음. EV는 PD를 직접 부르지 않음 | Guard Orchestrator가 받아 가공 없이 EN에 넘김 (계약 9.2) |
+| 함수 호출 (`decide_for_enforcement`, 단계 1) | 없음. EV는 PD를 직접 부르지 않음 | Guard 연결 계층(호출자)이 받아 가공 없이 EN에 넘김 (계약 9.2) |
 
 DecisionResult 형식 (계약 5.0.1, `resolver/response.py` + 서버가 더하는 키):
 

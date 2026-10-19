@@ -6,7 +6,8 @@
 - **2026-10-19 갱신: EN 인터페이스 초안 대응 (5.5), `reason_code` 1차 목록 (5.6), TRANSFORM은 1차 연동 후 초안 형식으로 (5.3).**
 - **2026-10-19 갱신: DecisionResult에 최상위 `reason_code` 추가 (5.1).** EN 인터페이스("Enforcement Engine에 넘길 인터페이스", 팀 Notion)의 필수 필드. `reason.code`와 같은 값이고 기존 `reason`은 유지한다. 평가 불가 결과(`decision: null`)에는 없다.
 - **2026-10-19 갱신: 최상위 `policy_version`, `matched_rule_ids` 추가 (5.1).** DecisionResult Draft v0.2(PROPOSED)의 최상위 필드. `policy` 안의 값과 같고 기존 `policy`는 유지한다.
-- 읽는 사람: Decision Engine 구현자, 호출자(1차: Guard Orchestrator, HTTP 서버: 테스트 도구), Decision 소비자(Enforcement, EN)
+- **2026-10-20 갱신: 호출자 표현을 "Guard 연결 계층"으로 바꿈 (9.2).** PD 코드는 호출자가 누구인지 가정하지 않는다. 1차 연결 계층의 형태(Orchestrator 등)는 팀이 정한다. 10.1의 결정 기록은 그대로 둔다. 9.2에 `request_id` 전달 요구를 추가.
+- 읽는 사람: Decision Engine 구현자, 호출자(1차: Guard 연결 계층, HTTP 서버: 테스트 도구), Decision 소비자(Enforcement, EN)
 - 기준: ADR-021, ADR-023, ADR-025 (`../decisions.md`), "Decision Engine API Requirements v0.1" §10~13·§17·§22·§23 (이하 v0.1), "API 시퀀스 정합 수정안 v0.2" (이하 v0.2. 둘 다 팀 문서, 이 저장소에 없음), `Evidence_Contract_v1.1.md`, `pei-1.1.schema.json`
 - 코드 기준: `engine.py`, `adapter/pei.py`, `resolver/resolve.py`, `resolver/response.py`, `audit/history.py` (2026-10-17, 커밋 `925696a`)
 - v0.1·v0.2와 다르면 이 문서가 HTTP 계층에 한해 우선한다. 다른 곳은 12절에 모았다.
@@ -19,7 +20,7 @@
 | Request | D1 본문 그대로. PEI v1.1 (`schema_version` `1.0`/`1.1`). legacy `fields[]` 거부. 최상위 키는 `request_id`, `policy_evaluation_input`, `integrity`만 허용 (3절) |
 | 판단 문맥 (`ctx`) | **서버가 만든다. 요청 본문에서 받지 않는다** (4절) |
 | D1 응답 | HTTP D1: **202 접수 확인만. Decision을 담지 않는다.** 함수 호출(`decide_for_enforcement`): DecisionResult를 돌려준다 (5.0, 10.1) |
-| DecisionResult | 현행 `resolver/response.py` 형식(최상위 `reason_code` 포함) + `decision_id`·`session_id`·`call_id`, `http_status` 제거. 1차는 Orchestrator가 함수 호출로 받아 EN에 전달 (5절) |
+| DecisionResult | 현행 `resolver/response.py` 형식(최상위 `reason_code` 포함) + `decision_id`·`session_id`·`call_id`, `http_status` 제거. 1차는 Guard 연결 계층이 함수 호출로 받아 EN에 전달 (5절) |
 | Error | v0.1 §13 코드·HTTP status. 인증 실패(401)와 크기 초과(413) 추가 (6절) |
 | 평가 불가 / 평가 문제 | 평가 불가 = error 응답(`decision: null`). 평가 문제 = `DENY` + `detail.fail_closed: true` (6.3) |
 | 세션 기록 | 서버 메모리. 세션별 lock으로 조회→평가→기록을 한 번에 (7절) |
@@ -450,7 +451,9 @@ D1 응답이 202면 평가가 끝나 DecisionResult가 저장된 것이다 (`dec
 4. `reason.code`, `detail.*`를 보고 Decision을 바꾸지 않는다 (v0.1 §12.1 "새로운 판단을 추가하지 않는다"). `detail.rule_results`로 분기하지 않는다.
 5. 모르는 필드는 무시한다.
 
-### 9.2 호출자 (1차: Guard Orchestrator)
+### 9.2 호출자 (1차: Guard 연결 계층)
+
+`decide_for_enforcement()`를 부르는 쪽이면 형태(Orchestrator, guard_api 수신부 등)와 관계없이 아래를 지킨다. PD 코드는 이것을 확인하지 못한다.
 
 1. 재시도는 같은 `evaluation_id`, 같은 본문 (3.2).
 2. `session_id`는 인증된 Adapter 세션과 1:1로 유지하고 세션 중 바꾸지 않는다 (4.3).
@@ -458,6 +461,7 @@ D1 응답이 202면 평가가 끝나 DecisionResult가 저장된 것이다 (`dec
 4. Decision Engine 실패(error, timeout, `decision: null`)를 ALLOW로 바꾸지 않는다 (v0.1 §13).
 5. 받은 DecisionResult는 가공하지 않고 EN에 넘긴다. 값으로 분기하지 않는다. EV에는 넘기지 않는다 (팀 합의: Decision은 EN에만).
 6. HTTP D1의 202 응답에는 Decision이 없다. HTTP로 부를 때는 Decision을 기대하거나 다른 경로로 조회하지 않는다 (10.1).
+7. `request_id`는 Adapter 원본 값을 바꾸지 않고 넘긴다. PD는 받은 값을 그대로 돌려주고, EN `link_decision()`이 이 값을 Adapter 원본과 대조한다 (5.5).
 
 ## 10. 확인이 필요한 것
 

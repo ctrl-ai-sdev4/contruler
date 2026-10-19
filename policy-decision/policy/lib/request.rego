@@ -8,6 +8,7 @@ tool := object.get(input.pei, "tool", {})
 tool_ref := sprintf("%s/%s", [tool.mcp_server_id, tool.tool_name])
 
 # Tool 참조 패턴 ("mcp_server_id/tool_name", glob)
+# built-in Tool은 adapter/pei.py가 mcp_server_id를 예약어 "builtin"으로 채운다 (예: "builtin/terminal", "builtin/*")
 tool_in(patterns) if {
 	some p in patterns
 	glob.match(p, ["/"], tool_ref)
