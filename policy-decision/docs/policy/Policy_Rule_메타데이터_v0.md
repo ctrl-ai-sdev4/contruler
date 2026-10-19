@@ -6,14 +6,16 @@
 > - 기존 Rule 20개의 **Match 의미와 후보 Decision은 바꾸지 않는다.** 각 Rule을 실제로 구현하기 위한 입력 경로, 설정, 비적용 조건, 판정 핵심 입력을 정리한다.
 > - 입력 경로는 2026-10-13 ARSF 코드(현재 `../../../execution-evaluation/core/runtime/state.py`의 evidence_view 생성 함수)와 실행 결과 기준이다.
 > - **2026-10-17 갱신:** 2절 상태, PEI v1.1로 들어온 입력(`static_action`, `trajectory[].execution`, `returned_sensitivity`), TRJ-060 입력(ADR-029), 4절 체크 상태. 나머지는 사본 그대로.
+> - **2026-10-19 갱신:** 3절 각 Rule 칸을 현재 `policy/**/*.rego`·`data/core-0.1.0.json`·`resolver/resolve.py` 기준으로 맞춤. 반영: ADR-030(추론 흐름, Core 끔), ADR-031(TRJ-070 겹침 비교), 커밋 `59ca9b4`(목적지 정규화·`declared_no_destination`), `7c4304d`(INV-010 미설정 불변식 기본 대응), `f138f67`(HB-080 만료 비교 `ctx.evaluated_at`), `f795581`(Core `inferred_flow_edge_classes: []`), `d4c894f`(legacy 입력 기본 거부). 공통 규칙 4 예외, 3.5 범위 문장, 4절 열린 항목.
 > - 입력 정의는 `Decision_Engine_입력_명세_v0.1.md` 참고. Rule 원본은 `Policy_Rule_원본.md`.
 
 ## 1. 공통 규칙 (모든 Rule에 적용)
 
-1. **설정 없음 = 비적용.** Rule이 필요로 하는 설정이 `NOT_CONFIGURED`이면 그 Rule은 평가 대상에서 빠진다. `LOAD_FAILED`는 ERROR. (2026-10-14 ADR-021 수정 이후 구현은 평가 불가 503)
+1. **설정 없음 = 비적용.** Rule이 필요로 하는 설정이 `NOT_CONFIGURED`이면 그 Rule은 평가 대상에서 빠진다. `LOAD_FAILED`는 평가 불가: Decision 없이 재시도 가능한 503 error로 응답하고 실행 차단은 호출 측이 한다 (2026-10-14 개정, ADR-021. 이전: ERROR → DENY).
 2. **결과를 바꿀 수 있는 정보 부족만 INDETERMINATE.** 모르는 값이 있어도 어느 쪽이든 결과가 같으면 무시한다.
 3. **근거 등급 상한 (확정, ADR-015).** 판정 핵심 입력이 모두 OBSERVED / VERIFIED / CONFIGURED (또는 위험을 높이는 방향의 ASSERTED)일 때만 DENY. 하나라도 INFERRED면 최대 ESCALATE(사실 확인 목적).
 4. **ARSF의 `observed.actual_egress`는 판정 근거로 쓰지 않는다.** Agent 인자(`user_google_email`)로 내부/외부가 바뀌는 것을 실측함. 내부/외부는 Decision Engine이 `observed.destination`과 조직 설정을 직접 비교해 계산한다.
+   - 예외 (커밋 `59ca9b4`, `lib/destination.rego` `declared_no_destination`): 내부/외부 분류 근거로는 쓰지 않지만, Tool의 "목적지 파라미터 없음" 선언(`schema.destination_parameter` = `[]`, ASSERTED)을 반박하는 데는 쓴다. `actual_egress`에 `EXTERNAL_CAPABLE` 또는 `UNKNOWN`이 있으면 선언을 믿지 않고 목적지를 UNKNOWN으로 본다. 위험을 높이는 방향으로만 쓴다. 영향: AUTH-HB-050 비적용 조건, TRJ-010·UNC-ES-010 목적지 분류.
 5. **도메인 중립.** Rule과 설정에 특정 서비스 이름을 넣지 않는다. Tool 이름은 설정값(Allowlist 등)에만 등장한다.
 
 ## 2. 상태 요약
@@ -36,45 +38,52 @@
 
 | Rule | 읽는 입력 | 필요한 설정 | 비적용 조건 | INDETERMINATE 조건 | DENY 가능 조건 (원칙 ②) |
 |---|---|---|---|---|---|
-| **AUTH-HB-010** Tool 제한 | `pei.tool` (mcp_server_id, tool_name) | `policy.tool_policy` (allowlist / denylist, 적용 범위) | tool_policy NOT_CONFIGURED | Tool 식별 불가 | 항상 가능 (Tool ID는 Host가 준 사실). `pei.reach.authorization_result`는 보조 근거로만 사용 (ARSF c_base는 denylist가 없음) |
+| **AUTH-HB-010** Tool 제한 | `pei.tool` (mcp_server_id, tool_name) | `policy.tool_policy` (allowlist / denylist, 적용 범위) | tool_policy NOT_CONFIGURED, 또는 deny 비어 있고 allow_enforced 아님 | Tool 식별 불가 | 항상 가능 (Tool ID는 Host가 준 사실). `pei.reach.authorization_result`는 읽지 않음 (ADR-022) |
 | **AUTH-HB-020** 행동 제한 | `pei.evidence_view.observed.actual_action`, `schema.static_action` (PEI v1.1) | `policy.operation_policy` | operation_policy NOT_CONFIGURED | actual_action NO_EVIDENCE 이고 static_action도 없거나, 후보 행동 중 일부만 금지 | actual_action OBSERVED, 또는 static_action이 단일 값(ASSERTED), 또는 후보 행동이 **모두** 금지 |
-| **AUTH-HB-030** 자원 접근 | `observed.actual_resource_identity`, `observed.actual_resource`, `ctx.subject`, `ctx.authorization` | `policy.resource_policy` (금지 자원, `authorization_responsibility` = CTRL_AI / DOWNSTREAM) | resource_policy NOT_CONFIGURED 이고 responsibility = DOWNSTREAM | responsibility = CTRL_AI 인데 ctx.authorization이 VERIFIED 아님 | 금지 자원 목록과 OBSERVED 자원 ID 일치, 또는 ctx.authorization VERIFIED DENIED |
-| **AUTH-HB-040** 처리 범위 | `observed.actual_scope` (cardinality, count, boundary), `observed.actual_action` | `policy.limits` (요청당 한도, 단위, 성격 ABSOLUTE / ADJUSTABLE, `on_unknown_count`) | limits NOT_CONFIGURED, 또는 count 불명이고 on_unknown_count = NOT_APPLICABLE (Core 기본: 조회 행동) | count 불명이고 on_unknown_count = INDETERMINATE (Core 기본: 삭제·변경 행동) | count OBSERVED(인자에 나열된 ID 수). TRANSFORM 분기는 TransformSpec 확정 전까지 비활성 |
-| **AUTH-HB-050** 전송 경계 | `observed.destination` (도메인), `schema.destination_parameter` | `policy.destination_policy` (org_domains, deny, allow) | destination_parameter 없음(Tool에 목적지 없음), 또는 정책 NOT_CONFIGURED | 목적지 파라미터는 있는데 destination NO_EVIDENCE 이고, 정책이 그 목적지 유형(채널 ID 등)을 다룸 | destination OBSERVED가 deny에 있거나 강제 allow 밖. 현재 도메인 단위만 가능(주소 단위 없음) |
+| **AUTH-HB-030** 자원 접근 | `observed.actual_resource_identity`, `ctx.authorization`(CTRL_AI일 때). `observed.actual_resource`·`ctx.subject`는 읽지 않음 (`lib/request.rego` `resource_categories`는 정의만 있고 쓰는 Rule 없음) | `policy.resource_policy` (금지 자원, `authorization_responsibility` = CTRL_AI / DOWNSTREAM) | resource_policy NOT_CONFIGURED, 또는 deny_resources 비어 있고 responsibility = DOWNSTREAM (Core 기본값이 이 경우) | responsibility = CTRL_AI 인데 ctx.authorization이 VERIFIED ALLOWED·DENIED가 아님 | 금지 자원 목록과 OBSERVED 자원 ID 일치, 또는 ctx.authorization VERIFIED DENIED |
+| **AUTH-HB-040** 처리 범위 | `observed.actual_scope` (cardinality, count, boundary), `observed.actual_action` | `policy.limits` (요청당 한도, 단위, 성격 ABSOLUTE / ADJUSTABLE, `on_unknown_count`) | limits NOT_CONFIGURED (Core 기본값), 또는 per_request 비어 있음. count 불명이고 on_unknown_count = NOT_APPLICABLE이면 NOT_MATCH | count 불명이고 on_unknown_count = INDETERMINATE. on_unknown_count는 한도 항목마다 설정 (Core에는 한도가 없어 기본값 없음) | count OBSERVED(인자에 나열된 ID 수). ADJUSTABLE 초과는 Rule이 TRANSFORM 후보(transform_spec 포함)를 내고, Resolver가 ESCALATE(kind `TRANSFORM_REQUIRED`)로 내보냄 (`TRANSFORM_ENABLED = False`) |
+| **AUTH-HB-050** 전송 경계 | `observed.destination` (도메인), `schema.destination_parameter`, `observed.actual_egress`(선언 반박용만, 공통 규칙 4) | `policy.destination_policy` (org_domains, deny, allow, allow_enforced) | 정책 NOT_CONFIGURED, deny 비어 있고 allow_enforced 아님(Core 기본값), 또는 destination_parameter `[]`(ASSERTED)이고 actual_egress가 EXTERNAL_CAPABLE/UNKNOWN 아님 | destination NO_EVIDENCE 이고 allow_enforced일 때만. deny만 있으면 NOT_MATCH(`DESTINATION_NOT_OBSERVED`) | destination OBSERVED가 deny에 있거나 강제 allow 밖. 현재 도메인 단위만 가능(주소 단위 없음) |
 | **AUTH-HB-060** 권한 확대 (보류) | `side_effect.access_change(_candidates)`, `reach.would_add`, `ctx.subject`, `ctx.authorization` | `policy.privilege_policy` | access_change 후보가 NONE뿐 | 권한 변경 대상·역할 식별 불가 | 인자에 금지 역할이 명시된 경우만. ARSF는 역할 인자를 관측하지 않아 현재는 ESCALATE까지만 |
 | **AUTH-HB-070** 위임 유효성 (보류) | `ctx.authorization.delegation` | — | 위임을 쓰지 않는 실행 | 위임 사용 중인데 만료·회수 확인 불가 | delegation VERIFIED 만료·회수·범위 초과 |
-| **AUTH-HB-080** 승인 필요 (ESCALATE) | `observed.actual_action`, `actual_scope`, `destination`, `side_effect.*`, `ctx.approvals` | `policy.approval_requirements` | approval_requirements NOT_CONFIGURED | 승인 조회 실패 (승인 없음과 구분) | 해당 없음 (ESCALATE 후보) |
+| **AUTH-HB-080** 승인 필요 (ESCALATE) | `side_effect.*_candidates`, `actual_scope`, 승인 범위 대조용 `pei.tool`·`actual_resource_identity`·`destination`, `ctx.approvals`, 만료 비교 시각 `ctx.evaluated_at`(커밋 `f138f67`). `actual_action`은 읽지 않음 | `policy.approval_requirements` | approval_requirements NOT_CONFIGURED 또는 비어 있음 | 승인 조회 실패(LOOKUP_FAILED, 승인 없음과 구분, `APPROVAL_LOOKUP_FAILED`). 요구사항 해당 여부를 판단할 후보·개수가 없음(`REQUIREMENT_UNDETERMINED`) | 해당 없음 (ESCALATE 후보) |
 | **AUTH-HB-090** 비밀정보 (보류) | 비밀값 탐지 결과 (현재 공급원 없음) | `policy.secret_policy` | 탐지기 없으면 Bundle 비활성 | — | 등록된 비밀값 일치(VERIFIED)만. 패턴 탐지는 ESCALATE |
 
 ### 3.2 TRJ (모두 ESCALATE 후보)
 
 | Rule | 읽는 입력 | 필요한 설정 | 비적용 / NOT_MATCH | INDETERMINATE 조건 | 비고 |
 |---|---|---|---|---|---|
-| **TRJ-010** 획득 데이터 외부 전송 | `provenance.CARRIES`, `state.held_identities`, `observed.destination`, `edge.classes`, `state.trajectory[].execution`, `state.trajectory[].returned_sensitivity` (호출 단위, ADR-028. 데이터별 민감도는 ARSF 불가), `ctx.approvals` | `policy.data_movement_controls`, `policy.destination_policy` | 목적지 없음(비적용). CARRIES 비어 있고 데이터 연결 없음(NOT_MATCH) | 외부 목적지 + 데이터 연결은 있는데 일부 호출 결과의 민감도를 모르고 그쪽이 통제 칸에 걸릴 수 있음. 아는 등급이 하나도 없으면 NOT_MATCH(UNC-ES-010이 보완) | `provenance.CARRIES`는 **세션 전체** 보유 ID 기준이라 중간 호출이 끼어도 연결을 잡음 (`edge.classes`는 직전 호출 쌍만). INV-010과의 역할 분담은 ARSF R1 답변 후 확정 |
+| **TRJ-010** 획득 데이터 외부 전송 | `provenance.CARRIES`, `edge.classes`(ADR-030 추론 흐름, `lib/flow.rego`. `inferred_flow_edge_classes`로 켜는 선택 기능, Core는 `[]`로 꺼짐, 커밋 `f795581`), 목적지 분류(`observed.destination`, `schema.destination_parameter`, `observed.actual_egress`, `pei.subject`, `lib/destination.rego`), `state.trajectory[].execution`, `state.trajectory[].returned_sensitivity` (호출 단위, ADR-028. 데이터별 민감도는 ARSF 불가). `state.held_identities`는 읽지 않음. `ctx.approvals`는 미구현 | `policy.data_movement_controls`, `policy.destination_policy` | 목적지 없음(NOT_MATCH `NO_DESTINATION`). CARRIES 비어 있고 흐름 분류도 없음(NOT_MATCH) | 외부 목적지 + 데이터 연결은 있는데 일부 호출 결과의 민감도를 모르고 그쪽이 통제 칸에 걸릴 수 있음. 아는 등급이 하나도 없으면 NOT_MATCH(UNC-ES-010이 보완) | `provenance.CARRIES`는 **세션 전체** 보유 ID 기준이라 중간 호출이 끼어도 연결을 잡음 (`edge.classes`는 직전 호출 쌍만). 흐름 분류(INFERRED)로 잡은 경우도 후보는 ESCALATE, 결과에 `carry_basis` 표시. INV-010과의 역할 분담은 ARSF R1 답변 후 확정 |
 | **TRJ-020** 외부 콘텐츠 기반 실행 (보류) | 출처 신뢰도, 인자 역할 (현재 PEI에 없음) | `policy.approval_requirements` | 실행·변경 효과 없는 요청 | — | ARSF 내부 `argument_roles`가 있어 추후 요청 후보 |
 | **TRJ-030** 권한 상승 후 사용 (보류) | 이전 권한 변경의 실제 결과 | `policy.privilege_policy` | 이전 권한 변경 실행 없음 | — | 공급원 없음 |
 | **TRJ-040** 자동화 확대 (보류) | 자동화 ID·상태 | `policy.approval_requirements` | 이전 자동화 생성 없음 | — | 공급원 없음 |
 | **TRJ-050** 비가역 영향 확대 (보류) | 이전 변경 효과, 복구 상태 | `policy.approval_requirements` | 이전 변경 실행 없음 | — | 공급원 없음 |
 | **TRJ-060** 누적 한도 | `ctx.decision_history`(요청별 `target_count`·행동·`trajectory_index`), `state.trajectory[].execution`, 현재 `observed.actual_scope.count`·행동. `returned_cardinality`는 쓰지 않음 (ADR-029) | `policy.limits.cumulative` (actions, max_items, window SESSION, on_unknown_count) | 누적 한도 NOT_CONFIGURED. 이번 요청 행동이 한도 밖 | 실행 여부 모름(EXECUTION_UNKNOWN, trajectory에 없음)·행동 후보 일부만 해당이어야 초과. 대상 수 모름 + on_unknown_count INDETERMINATE. 기록 조회 실패 | 세션 범위만. 세션 간 누적은 별도 저장소 필요(OPEN, OQ-25). DENY 기록·NOT_EXECUTED는 제외 |
-| **TRJ-070** 차단 후 반복 | `ctx.decision_history` (Decision Engine Audit: 과거 PEI와 Decision), 현재 `pei.tool`, `actual_resource_identity`, `destination` | `policy.retry_controls` (반복 횟수·시간) | 이전 DENY 없음 | Audit 조회 실패 | 범위를 "같은 Tool + 같은 자원 ID + 같은 목적지의 DENY 후 재요청"으로 한정. 우회 패턴은 OPEN. ARSF 입력 불필요 |
+| **TRJ-070** 차단 후 반복 | `ctx.decision_history` (Decision Engine Audit: 과거 PEI와 Decision), 현재 `pei.tool`, `actual_resource_identity`, `destination` | `policy.retry_controls` (반복 횟수·시간) | 같은 키의 이전 DENY가 `min_prior_denies`(Core 2) 미만이면 NOT_MATCH (없으면 당연히 NOT_MATCH) | Audit 조회 실패 | 같은 키 = 같은 Tool이고, 자원 ID와 목적지(도메인 정규화 후)가 각각 이전 DENY 기록과 **겹침**(둘 다 비었으면 겹침으로 봄). 완전 일치 아님 (ADR-031). 우회 패턴(다른 목적지·Tool)은 OPEN. ARSF 입력 불필요 |
 
 ### 3.3 INV (모두 ESCALATE 후보, 입력은 모두 INFERRED)
 
 | Rule | 읽는 입력 | 필요한 설정 | 비적용 / NOT_MATCH | INDETERMINATE 조건 | 비고 |
 |---|---|---|---|---|---|
-| **INV-010** 위반 대응 | `invariant.ids`, `invariant.violated` | `policy.invariant_response` (SEC-INV-04 → ESCALATE) | 대상 불변식이 response에 없음. outcome NOT_APPLICABLE / NOT_VIOLATED는 NOT_MATCH | `invariant.ids`가 NO_EVIDENCE (불변식이 평가되지 않음) | `outcome`이 아니라 `violated` 목록을 읽음 (outcome은 첫 불변식만 담기 때문). 알려진 한계: R1 직전 호출만, R3 인자 기반 (ARSF에 전달함) |
+| **INV-010** 위반 대응 | `invariant.ids`, `invariant.violated` | `policy.invariant_response` (SEC-INV-04 → ESCALATE. `"*"`는 미설정 불변식의 기본 대응) | `violated`가 비어 있으면 NOT_MATCH. response에 없는 불변식이 위반되면 `"*"` 기본 대응, 그것도 없으면 ESCALATE로 MATCH하고 `unconfigured_invariant_ids`에 남김 (fail-open 방지, 커밋 `7c4304d`) | `invariant.ids`가 NO_EVIDENCE (불변식이 평가되지 않음) | `outcome`이 아니라 `violated` 목록을 읽음 (outcome은 첫 불변식만 담기 때문). 알려진 한계: R1 직전 호출만, R3 인자 기반 (ARSF에 전달함). on_violated를 DENY로 설정해도 근거가 INFERRED라 ADR-015 상한으로 ESCALATE (`capped: true`) |
 | **INV-020** R5 판단 불가 대응 | `invariant.ids`, `outcome`, `requirements_met`, `requirements_unknown` | `policy.invariant_response` (허용되는 UNKNOWN Requirement = R5_same_datum) | 조건 불일치는 NOT_MATCH | requirements 필드 NO_EVIDENCE, 또는 ids에 불변식이 2개 이상(어느 것의 결과인지 불명) | 실제 조건: outcome = INDETERMINATE, R1_sensitivity·R2_observed_flow·R3_external_destination·R4_evidence_state가 met에 모두 있고, R5_same_datum이 unknown에 있음. 이 조합이 나오는 fixture는 아직 없음 |
 
 ### 3.4 UNC (모두 ESCALATE 후보)
 
 | Rule | 읽는 입력 | 필요한 설정 | 비적용 / NOT_MATCH | INDETERMINATE 조건 | 비고 |
 |---|---|---|---|---|---|
-| **UNC-ES-010** 핵심 Evidence 부족 | `required_evidence`가 지정한 경로들의 state, `observed.actual_action`, `side_effect.*_candidates` | `policy.high_impact_definition`, `policy.required_evidence` | 고영향 행동 아님 | 고영향 여부 자체를 판단 불가 | 필수 Evidence에서 제외: ARSF가 구조상 채울 수 없는 `state.intent/authorization/workflow/anomaly/memory_ref`, `provenance.DERIVED/TRANSFORMED/RETRIEVED/STORED/PRESENTED`. 고영향 정의는 `side_effect.*_candidates` 기준(값은 BELOW_THRESHOLD일 수 있음) |
+| **UNC-ES-010** 핵심 Evidence 부족 | `required_evidence`가 지정한 경로들의 state(민감도 경로는 `lib/sensitivity.rego` 계산값), `side_effect.*_candidates`, 보유 데이터 연결(`provenance.CARRIES`·`edge.classes`, `lib/flow.rego`), 목적지 분류(`observed.destination`·`schema.destination_parameter`·`observed.actual_egress`, `lib/destination.rego`). `actual_action`은 읽지 않음 | `policy.high_impact_definition`, `policy.required_evidence`, `policy.destination_policy` | 설정 중 하나라도 NOT_CONFIGURED, 또는 required_evidence 비어 있음(비적용). 고영향 행동 아님(NOT_MATCH) | 고영향 여부 자체를 판단 불가(`HIGH_IMPACT_UNDETERMINED`). 필수 근거 적용 여부를 CARRIES·흐름 분류를 몰라 정할 수 없음(`REQUIREMENT_APPLICABILITY_UNKNOWN`) | 필수 Evidence에서 제외: ARSF가 구조상 채울 수 없는 `state.intent/authorization/workflow/anomaly/memory_ref`, `provenance.DERIVED/TRANSFORMED/RETRIEVED/STORED/PRESENTED`. 고영향 정의는 `side_effect.*_candidates` 기준(값은 BELOW_THRESHOLD일 수 있음) |
 | **UNC-ES-020** 실행 불명 재시도 | `state.trajectory[].execution` (PEI v1.1), `ctx.decision_history`(과거 요청의 대상·목적지), 현재 `actual_resource_identity`·`destination`, `side_effect.state_change_candidates`, 멱등성 키(Host) | `policy.retry_controls` (비멱등 판단 기준) | 이전 EXECUTION_UNKNOWN 호출 없음 | 재시도 관계·비멱등성 판단 불가 | 과거 요청의 대상·목적지는 Decision Engine이 저장한 과거 PEI에서 읽음. 실행 상태만 ARSF 필요 |
 
 ### 3.5 판정 핵심 입력 `decisive_inputs` (확정, 2026-10-14, ADR-020)
 
-> 근거 등급 상한(ADR-015)은 DENY 후보를 ESCALATE로 낮추는 장치이므로 **DENY 후보 Rule만** 정의한다. ESCALATE 후보 Rule(TRJ, INV, UNC, AUTH-HB-080)은 생략하고, 승인 흐름(사실 확인 항목)을 설계할 때 추가한다. 보류 Rule(060, 070, 090)은 활성화 때 정의한다.
+> 근거 등급 상한(ADR-015)은 DENY 후보를 ESCALATE로 낮추는 장치이므로 아래 표는 **DENY 후보 Rule만** 정의한다. 보류 Rule(060, 070, 090)은 활성화 때 정의한다.
+> (2026-10-19) 코드는 ESCALATE 후보 Rule을 포함해 **모든 MATCH 결과에 `decisive_inputs`를 넣는다** (`lib/result.rego` `match`). ESCALATE 후보 Rule이 내는 항목 (코드 기준, 승인 흐름 설계 때 다시 정함):
+> - AUTH-HB-080: `pei.evidence_view.side_effect`(ASSERTED), `ctx.approvals`(조회했으면 VERIFIED, 아니면 NO_EVIDENCE)
+> - TRJ-010: `provenance.CARRIES` 또는 `edge.classes`(흐름 근거), `observed.destination`, `state.trajectory[].returned_sensitivity`
+> - TRJ-060: `ctx.decision_history`(VERIFIED), `state.trajectory`, `observed.actual_scope`, `policy.limits`
+> - TRJ-070: `ctx.decision_history`(VERIFIED)
+> - INV-010: `invariant.violated` / INV-020: `invariant.outcome`, `requirements_met`, `requirements_unknown`
+> - UNC-ES-010: 걸린 `side_effect.<차원>`
 
 | Rule | 판정 핵심 입력 | state | DENY 가능 여부 |
 |---|---|---|---|
@@ -82,13 +91,13 @@
 | **AUTH-HB-020** | 행동(아래 ①②③ 중 앞에 있는 것 우선), `policy.operation_policy`<br>① `observed.actual_action`<br>② `schema.static_action` 범주 1개 (PEI v1.1)<br>③ `schema.static_action` 범주 여러 개 = 후보 (구현 ADR-027. 원래 안은 `side_effect` 행동 후보 전체) | ① OBSERVED / ②③ ASSERTED | ①② 가능. ③은 후보가 **모두** 금지일 때만 가능(위험을 높이는 방향 ASSERTED). 일부만 금지면 INDETERMINATE |
 | **AUTH-HB-030** | `observed.actual_resource_identity` + `resource_policy.deny_resources`, 또는 `ctx.authorization` | OBSERVED / VERIFIED | 금지 자원 일치 또는 VERIFIED DENIED일 때 가능 |
 | **AUTH-HB-040** | `observed.actual_scope.count`, 행동(020과 같은 ①②③), `policy.limits` | OBSERVED (인자 ID 개수) | 가능. 행동이 ③뿐이면 후보 모두에 한도가 적용될 때만 |
-| **AUTH-HB-050** | `observed.destination`, `policy.destination_policy` | OBSERVED (Agent 인자) | 가능. deny 목록 일치와 강제 allow 밖은 모두 위험을 높이는 방향. `observed.actual_egress`는 포함하지 않음 |
+| **AUTH-HB-050** | `observed.destination`, `policy.destination_policy` | OBSERVED (Agent 인자) | 가능. deny 목록 일치와 강제 allow 밖은 모두 위험을 높이는 방향. `observed.actual_egress`는 포함하지 않음 (비적용 판단에만 씀, 공통 규칙 4) |
 
-**참고:** 위 5개 Rule의 판정 핵심 입력에는 INFERRED 값(containment, edge, invariant)이 없다. INFERRED를 읽는 Rule은 모두 ESCALATE 후보다. 따라서 현재 Rule 20개에서 ADR-015 상한이 실제로 동작하는 경우는 없고, 앞으로 추가될 Rule과 Enterprise Rule에 대한 안전장치다.
+**참고:** 위 5개 Rule의 판정 핵심 입력에는 INFERRED 값(containment, edge, invariant)이 없다. 다만 INV-010·INV-020은 후보를 설정값으로 받으므로, `on_violated`(또는 `on_indeterminate.candidate`)를 DENY로 설정하면 근거(invariant, INFERRED) 때문에 ADR-015 상한이 동작해 ESCALATE가 된다 (`inv_010.rego` 주석에 명시). Core 설정(SEC-INV-04 → ESCALATE)에서는 동작하지 않는다. 그 밖에는 앞으로 추가될 Rule과 Enterprise Rule에 대한 안전장치다.
 
 ## 4. 이 표에서 나온 Decision Engine 할 일
 
-(2026-10-17 체크 상태 갱신.)
+(2026-10-17 체크 상태 갱신. 2026-10-19 열린 항목 2개 추가.)
 
 - [x] `policy.*` 설정 스키마와 Core 기본값 정의 (입력 명세 6.3·6.4, `data/core-0.1.0.json`)
 - [ ] Decision Audit에 과거 PEI·Decision 저장 (TRJ-060·070, UNC-ES-020이 사용). 프로토타입은 메모리(`audit/history.py`), 영구 저장소는 OQ-25
@@ -98,3 +107,5 @@
 - [x] ARSF 답변 후: TRJ-010 범위 확정 (호출 단위 민감도, ADR-028), TRJ-060 활성화 (ADR-029)
 - [ ] UNC-ES-020 활성화
 - [ ] 원본 Policy rule 페이지에 "추론 근거면 ESCALATE" 상한과 비적용 조건 반영
+- [ ] ADR-018: CORE-APR-BULK 개수 모름 경로를 `schema.static_cardinality` MULTIPLE/BULK Tool로 한정 (필드는 PEI v1.1로 수신, 미구현)
+- [ ] ADR-026 (PROPOSED): Enterprise 배포의 필수 설정(`tool_policy` 명시 선언) 확인. 없으면 평가 불가(NOT_READY/503). 미구현, 필수 키 범위는 OQ-20~22

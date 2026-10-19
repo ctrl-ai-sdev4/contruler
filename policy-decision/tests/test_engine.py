@@ -366,11 +366,14 @@ def test_trj_010_uses_sensitivity_when_present(name, expected):
 
 
 @needs_opa
-def test_trj_010_defers_to_unc_without_sensitivity():
+def test_trj_010_reports_unknown_sensitivity_itself():
+    """민감도 모름을 UNC-ES-010 선정에 기대지 않고 TRJ-010이 직접 INDETERMINATE로 알린다 (숨은 보완 의존 제거)."""
     body = with_returned_sensitivity(step("gmail_protected_egress", 5), [])
     r = decide(body, ENTERPRISE)
-    assert r["detail"]["rule_results"]["TRJ-010"]["reason_code"] == "SENSITIVITY_UNKNOWN_DEFERRED_TO_UNC"
-    assert r["reason"]["rule_id"] == "UNC-ES-010"
+    trj = r["detail"]["rule_results"]["TRJ-010"]
+    assert trj["status"] == "INDETERMINATE"
+    assert trj["reason_code"] == "SENSITIVITY_UNKNOWN"
+    assert r["reason"]["rule_id"] == "TRJ-010"   # family 순서상 TRJ가 UNC보다 앞
 
 
 @needs_opa
@@ -440,8 +443,10 @@ def test_unc_es_010_closes_r1_gap_with_evidence_kind():
     r = decide(with_returned_sensitivity(step("gmail_protected_egress", 5), []))
     assert r["decision"] == "ESCALATE"
     esc = r["detail"]["escalations"]
-    assert [(e["rule_id"], e["kind"]) for e in esc] == [("UNC-ES-010", "EVIDENCE")]
+    # TRJ-010도 같은 공백을 직접 알린다 (둘 다 EVIDENCE). UNC-ES-010 단독 보완이 아니다.
+    assert [(e["rule_id"], e["kind"]) for e in esc] == [("TRJ-010", "EVIDENCE"), ("UNC-ES-010", "EVIDENCE")]
     assert esc[0]["missing_inputs"] == ["pei.evidence_view.state.trajectory[].returned_sensitivity"]
+    assert esc[1]["missing_inputs"] == ["pei.evidence_view.state.trajectory[].returned_sensitivity"]
 
 
 HOST_CTX = {"subject": {"state": "VERIFIED", "domain": "example-corp.test"}}
@@ -465,7 +470,7 @@ def test_held_data_to_trusted_partner_escalates():
     body = with_returned_sensitivity(step("gmail_protected_egress", 5), [])  # 목적지: external-partner.test
     r = decide(body, ent)
     assert r["decision"] == "ESCALATE"
-    assert r["detail"]["reasons"][0]["rule_id"] == "UNC-ES-010"
+    assert [x["rule_id"] for x in r["detail"]["reasons"]] == ["TRJ-010", "UNC-ES-010"]
 
 
 @needs_opa
@@ -482,8 +487,8 @@ def test_sensitivity_level_outside_vocabulary_is_unknown():
     """등급 목록에 없는 값(예: 데이터 범주 PERSONAL)은 민감도 모름으로 본다."""
     body = with_returned_sensitivity(step("gmail_protected_egress", 5), [level("PERSONAL")])
     r = decide(body)
-    assert r["detail"]["rule_results"]["TRJ-010"]["reason_code"] == "SENSITIVITY_UNKNOWN_DEFERRED_TO_UNC"
-    assert r["reason"]["rule_id"] == "UNC-ES-010"
+    assert r["detail"]["rule_results"]["TRJ-010"]["reason_code"] == "SENSITIVITY_UNKNOWN"
+    assert r["reason"]["rule_id"] == "TRJ-010"
     assert r["decision"] == "ESCALATE"
 
 

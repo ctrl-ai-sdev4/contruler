@@ -52,17 +52,19 @@ def success(request, resolved: dict[str, Any]) -> dict[str, Any]:
     if decision not in DECISIONS:
         raise ValueError(f"Decision 값 오류: {decision!r}")
     matched = sorted(rid for rid, r in resolved["rule_results"].items() if r.get("status") == "MATCH")
+    reason = _reason(resolved)
     return {
         "request_id": request.request_id,
         "evaluation_id": request.evaluation_id,
         "evaluation_digest": request.evaluation_digest,
         "decision": decision,
+        "reason_code": reason["code"],          # EN 인터페이스 필수 필드. reason.code와 같은 값
         "policy": {
             "policy_version": policy_version(resolved.get("bundle_version"),
                                              resolved.get("enterprise_version")),
             "matched_rule_ids": matched,
         },
-        "reason": _reason(resolved),
+        "reason": reason,
         "decided_at": _now(),
         "detail": {
             "input_format": request.input_format,

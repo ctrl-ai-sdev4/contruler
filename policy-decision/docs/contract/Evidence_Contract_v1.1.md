@@ -3,6 +3,7 @@
 - 작성: Decision Engine 담당 / 2026-10-15
 - 상태: **PROPOSED** (ARSF 담당 검토 전)
 - 갱신: 2026-10-17 — 4.3 Decision Engine 해석(TRJ-060 단위 변경, ADR-029), 6절 경로, 8절 질문 상태, 9절 반영 상태. ARSF는 4절 필드를 PEI v1.1로 이미 내보냄 (`execution-evaluation/core/runtime/state.py`, `pei_d1.py`)
+- 갱신: 2026-10-19 — 코드에 맞춤. legacy 기본 거부(1절, 3.1, 4.7, 6절), 3.2 응답 받는 쪽(CTRLAI-112 이후 Decision은 EN에만, `Decision_API_계약_v0.1.md`), 9절 반영 상태. 동작 변경 없음
 - 대상: ARSF 담당. `[Decision Engine → ARSF] PEI 요청 및 공유 사항`(Notion, 2026-10-15 기준)의 요청 필드를 **어떤 JSON 형태로 주면 되는지**와 그 의미를 정한다. 요청서 1-1의 수정 방법과 출력 형태가 같다.
 - 기준 문서: "Decision Engine API Requirements v0.1" (D1, §13, §20. 팀 문서, 이 저장소에 없음), `policy/Decision_Engine_입력_명세_v0.1.md` (필드 의미)
 - 기계 검증용: `pei-1.1.schema.json` (JSON Schema 2020-12), 예시 `examples/d1_send_external.json`
@@ -43,11 +44,11 @@ ARSF는 Evidence 생산자로 유지한다. 이 문서는 ARSF의 계산 방식�
 
 | 단계 | 형식 | 호출 | 상태 |
 |---|---|---|---|
-| 0 (현재) | legacy `fields[]` | `decide(body, allow_legacy=True)` | 동작 중 |
-| 1 | D1 (3절) | `decide(body, allow_legacy=False)` | ARSF 전환 시점 확인 요청 |
-| 2 | D1 (3절), body 동일 | `POST /v1/decisions/evaluate` | Decision Engine HTTP 계층 미구현 |
+| 0 | legacy `fields[]` | `decide(body, allow_legacy=True)` | **2026-10-19: 기본 거부** (`engine.decide` 기본값 `allow_legacy=False`, 커밋 `d4c894f`). 테스트·trace 도구에서 명시적으로 켤 때만 |
+| 1 | D1 (3절) | `service.DecisionService.decide_for_enforcement(body)` (내부 `allow_legacy=False`) | PD 쪽 구현됨. 호출하는 `guard-app/pipeline.py`(ARSF `to_d1()` 사용)는 `feat/guard-orchestrator` 브랜치, main 미병합 |
+| 2 | D1 (3절), body 동일 | `POST /v1/decisions/evaluate` | `server.py` 구현됨 (CTRLAI-112). PD 단독 테스트용, 202 접수 확인만 (3.2) |
 
-**새 필드는 D1 전환을 기다리지 않아도 된다.** 단계 0에서도 `fields[]`에 항목을 하나 더 넣으면 바로 쓸 수 있다. 4절의 경로가 그대로 `field` 값이 된다.
+**새 필드는 D1 전환을 기다리지 않아도 된다.** (2026-10-15 기준 안내. 지금은 단계 0이 기본 거부라 D1로 보낸다.) 단계 0에서도 `fields[]`에 항목을 하나 더 넣으면 바로 쓸 수 있다. 4절의 경로가 그대로 `field` 값이 된다.
 
 ```json
 { "field": "schema.static_action", "value": [{ "category": "SEND", "types": ["Email"] }], "state": "ASSERTED", "source": "ASSERTED", "read": "..." }
@@ -170,14 +171,14 @@ API v0.1 §12.1을 그대로 따른다. 아래는 그 형식에 Decision Engine�
 
 - 필수 키가 없으면 Decision Engine은 `INVALID_EVALUATION_INPUT` error를 낸다. 같은 목록이 `pei-1.1.schema.json`의 `required`에 있다.
 - `evidence_view`는 **영역 → 필드 이름 → 필드 껍데기(2.2)** 형태의 객체다. legacy `fields[]`의 `"observed.destination"`은 `evidence_view.observed.destination`이 된다.
-- `integrity`는 `policy_evaluation_input` **밖**에 둔다 (API §12.1과 현재 Decision Engine 코드 기준). 입력 명세 v0.1 4.1절은 안쪽으로 적고 있어 이 문서에 맞춰 고친다.
+- `integrity`는 `policy_evaluation_input` **밖**에 둔다 (API §12.1과 현재 Decision Engine 코드 기준). 입력 명세 v0.1 4.1절도 이 기준으로 고침 (2026-10-19).
 - `authorization`과 `reach`는 3.4절.
 
 ### 3.1 식별자와 시점
 
 | 항목 | 규칙 | 왜 필요한가 |
 |---|---|---|
-| `session_id` | 한 Agent 세션 동안 바뀌지 않는다. 세션이 끝나면 다시 쓰지 않는다 | TRJ-070이 같은 세션의 이전 Decision 기록을 이 값으로 찾는다. 단계 0에서는 `body.session_id`(선택)로 받는다 |
+| `session_id` | 한 Agent 세션 동안 바뀌지 않는다. 세션이 끝나면 다시 쓰지 않는다 | TRJ-060·070이 같은 세션의 이전 Decision 기록을 이 값으로 찾는다. legacy(단계 0, 기본 거부)를 켠 경우에만 `body.session_id`(선택)로 받는다 (`engine.session_of`) |
 | `call_id` | 세션 안에서 Tool 호출마다 고유하다 | Audit에서 호출과 Decision을 연결한다 |
 | `evaluation_id` | 평가 1건마다 고유하다. **재시도할 때는 같은 값을 쓴다** (API §17) | 응답 짝 확인, 재시도 중복 제거 |
 | `trajectory_index` | `state.trajectory[].index`와 같은 번호 체계를 쓴다. 현재 호출의 번호다 | 이전 호출과 현재 호출의 순서 |
@@ -185,14 +186,24 @@ API v0.1 §12.1을 그대로 따른다. 아래는 그 형식에 Decision Engine�
 | 이전 호출이 아직 끝나지 않음 (병렬 호출) | 그 호출의 `execution`은 `EXECUTION_UNKNOWN`으로 보낸다. 결과가 나온 뒤의 값으로 나중에 바꿔 보내지 않는다 | 평가 시점에 ARSF가 알던 사실만 담아야 Audit 재현이 된다 |
 | 세션 중 보유 데이터 | `held_identities`, `CARRIES`는 **세션 전체** 기준이다 (현재 동작과 같음) | TRJ-010이 앞에서 읽은 데이터를 뒤에서 보내는 경우를 본다 |
 
-### 3.2 응답 (ARSF가 받는 것)
+### 3.2 응답 (2026-10-19 갱신: ARSF는 Decision을 받지 않는다)
 
-함수 호출(단계 0·1)과 HTTP(단계 2)에서 응답 JSON은 같다. 상세(응답 읽는 법)는 "ARSF 통합 안내 2026-10-14" 4절(전달 문서, 이 저장소에 없음)과 `../../resolver/response.py`에 있다.
+CTRLAI-112 이후 Decision은 **EN에만** 간다 (팀 합의, `Decision_API_계약_v0.1.md` 5.0·10.1, `service.py` 머리말). 기준은 그 계약 5·6절이고, 아래는 요약이다. 이전 판의 "ARSF가 받는 응답"·"ARSF 검증"은 더 이상 맞지 않는다 (계약 12절).
+
+| 경로 | ARSF(EV)가 받는 것 | Decision(DecisionResult)을 받는 쪽 |
+|---|---|---|
+| HTTP D1 (`server.py`, 단계 2. PD 단독 테스트용) | `202 {request_id, evaluation_id, session_id, call_id, status: "ACCEPTED"}` 접수 확인만. DENY든 ESCALATE든 같음. 입력 오류·인증 실패·평가 불가는 error (계약 6절) | 서버가 저장만 함. EN 전달 경로 미정 (계약 11절) |
+| 함수 호출 (`decide_for_enforcement`, 단계 1) | 없음. EV는 PD를 직접 부르지 않음 | Guard Orchestrator가 받아 가공 없이 EN에 넘김 (계약 9.2) |
+
+DecisionResult 형식 (계약 5.0.1, `resolver/response.py` + 서버가 더하는 키):
 
 ```json
 {
   "request_id": "decision-req-001",
   "evaluation_id": "eval-00042",
+  "decision_id": "dec-...",
+  "session_id": "session-001",
+  "call_id": "call-007",
   "evaluation_digest": "sha256:...",
   "decision": "ALLOW | DENY | ESCALATE | TRANSFORM",
   "policy": { "policy_version": "core-0.1.0", "matched_rule_ids": ["TRJ-010"] },
@@ -205,10 +216,10 @@ API v0.1 §12.1을 그대로 따른다. 아래는 그 형식에 Decision Engine�
 | 규칙 | 내용 |
 |---|---|
 | Decision 값 | `ALLOW / DENY / ESCALATE / TRANSFORM` (확정, ADR-004). API v0.1의 `HOLD / ASK / BLOCK`은 쓰지 않는다. HOLD·ASK의 구분은 `detail.escalations[].kind`로 전달한다 |
-| TRANSFORM | 지금은 나오지 않는다. 나중을 위해 enum에는 둔다. ARSF가 TRANSFORM을 아직 처리할 수 없으면 DENY처럼 막아야 한다 (ALLOW로 처리 금지) |
-| `detail` | ARSF는 모르는 응답 필드를 무시해야 한다. "response schema supported?" 검사가 `detail` 때문에 실패하면 안 된다 |
-| ARSF 검증 | `evaluation_id` 일치, `decision` enum, `policy.policy_version` 있음. `evaluation_digest`는 ARSF가 보낸 값과 비교한다 (6.1) |
-| 평가 불가 | `decision: null` + `error: {code, message, retryable}`. 코드는 API §13 (`INVALID_EVALUATION_INPUT`, `EVALUATION_VERSION_MISMATCH`, `DECISION_TIMEOUT` 등). **ARSF는 이것을 ALLOW로 바꾸지 않는다.** 최종 동작은 배포 정책이 정한다 |
+| TRANSFORM | 지금은 나오지 않는다 (`TRANSFORM_ENABLED = False`, TRANSFORM 후보는 ESCALATE `kind: TRANSFORM_REQUIRED`). 나중을 위해 enum에는 둔다. 소비자가 TRANSFORM을 아직 처리할 수 없으면 DENY처럼 막아야 한다 (ALLOW로 처리 금지) |
+| `detail` | 소비자는 모르는 응답 필드를 무시해야 한다 |
+| 소비자 검증 | 계약 9.1 (EN). `evaluation_id`·`session_id`·`call_id`가 기다리던 요청과 같은지, `decision` enum. `evaluation_digest`는 요청 값 echo이고 검증하지 않은 값 (6.1) |
+| 평가 불가 | HTTP: error 본문 (`decision` 키 없음). DecisionResult: `decision: null` + `error: {code, message, retryable}`. 코드는 계약 6.1 (`INVALID_EVALUATION_INPUT`, `EVALUATION_VERSION_MISMATCH`, `DECISION_TIMEOUT` 등). **ALLOW로 바꾸지 않는다.** 최종 동작은 배포 정책이 정한다 (OPEN-4) |
 | 평가 문제 | Rule 오류나 결과 누락은 `DENY` + `detail.fail_closed: true`로 온다 |
 
 ### 3.3 검증 책임
@@ -377,7 +388,7 @@ Decision Engine은 실행 중에 4절 필드의 **내부 형태**(예: `returned
 
 - **Host가 인증한 값만** 넣는다. Agent 인자(`user_google_email` 등)에서 만들면 안 된다. 그런 값은 요청서 3.1절에서 공유한 우회 경로가 된다.
 - 인증 값이 없으면 키 자체를 빼거나 `state: NOT_PROVIDED`로 보낸다. 이때 Decision Engine은 조직 경계를 모르는 것으로 보고 목적지를 외부로 취급한다 (ADR-016 Q2).
-- 단계 0에서는 지금처럼 `ctx.subject`로 따로 넘긴다.
+- 서버는 `ctx.subject`를 받지 않는다 (요청 최상위 키 제한, `ctx`는 서버가 만듦. 계약 4절). 실행 주체는 `pei.subject`로만 보낸다. Rego의 `ctx.subject` 경로는 v1.1이 아니고 `pei.subject`도 없는 입력의 대체 경로로만 남아 있다 (`lib/destination.rego`).
 
 ## 5. 후순위 요청의 형식 제안 (급하지 않음)
 
@@ -401,13 +412,13 @@ Decision Engine은 실행 중에 4절 필드의 **내부 형태**(예: `returned
 
 - ARSF는 자기가 구현한 버전을 보낸다. Decision Engine은 지원 목록(`1.0`, `1.1`)을 유지하고, 목록에 없는 major 버전은 `409 EVALUATION_VERSION_MISMATCH`로 거부한다.
 - 같은 major 안에서 모르는 필드는 무시한다. 모르는 영역(8개 밖)은 지금처럼 거부한다.
-- 단계 0(legacy)에는 `schema_version`이 없다. 새 필드가 들어오는 대로 쓴다.
+- 단계 0(legacy)에는 `schema_version`이 없다. 그래서 legacy는 기본 거부다 (`adapter/pei.py`, 커밋 `d4c894f`). 테스트·trace 도구에서 켜면 새 필드가 들어오는 대로 쓴다.
 - 지원 버전 확인: HTTP 단계에서는 D3 `GET /v1/policy-metadata/active`의 `supported_evaluation_schema_versions`로 확인한다. 함수 호출 단계에서는 D3가 없으므로 `policy-decision/adapter/pei.py`의 `SUPPORTED_SCHEMA_VERSIONS`가 기준이고, 바뀌면 Decision Engine이 알린다.
 - JSON 직렬화 자체(키 순서, 공백, 들여쓰기)는 판단에 영향이 없다. Decision Engine은 JSON을 파싱해서 쓰기 때문이다. 바이트 단위로 같아야 하는 경우는 digest 검증뿐이다 (6.1).
 
 ### 6.1 evaluation_digest
 
-- 제안: **Decision Engine은 digest를 echo만 한다** (요청서 6절). 짝 확인은 ARSF가 자기 digest와 비교하는 것으로 충분하다. 전송 중 변조는 mTLS로 막는다.
+- 제안: **Decision Engine은 digest를 echo만 한다** (요청서 6절). 짝 확인은 ARSF가 자기 digest와 비교하는 것으로 충분하다. 전송 중 변조는 mTLS로 막는다. (2026-10-19: ARSF는 DecisionResult를 받지 않으므로(3.2) 이 비교를 할 쪽은 미정. 현재 코드는 echo만 함)
 - 나중에 Decision Engine도 검증해야 한다면 직렬화를 RFC 8785 (JCS)로 정한다. 현재 `policy-decision/adapter/digest.py`의 임시 규칙(키 정렬, 공백 제거)은 숫자 표기 등에서 JCS와 다를 수 있다. 그래서 기본값은 꺼 두었다.
 
 ## 7. 검증 방법
@@ -433,20 +444,27 @@ Decision Engine은 실행 중에 4절 필드의 **내부 형태**(예: `returned
 10. `EXECUTION_UNKNOWN`인데 결과(`returned_*`)가 있는 경우가 생길 수 있는지. 생긴다면 Decision Engine은 위험 쪽으로 계산에 넣는다.
 11. `returned_sensitivity`가 `[]`(결과는 있는데 범주 없음)로 나오는 경우가 있는지. → 2026-10-17: 검색 결과에서 실제로 나옴. 이것을 "모름"으로 볼지 "민감 내용 없음"으로 볼지 확인 필요 (OQ-23).
 12. `held_identities`와 `trajectory`의 예상 최대 크기 (세션당 항목 수).
-13. ARSF 응답 검증(3.2)을 `ALLOW / DENY / ESCALATE / TRANSFORM`과 모르는 필드 무시로 바꿀 수 있는지. TRANSFORM을 아직 처리하지 못하면 막는 쪽으로 둘 수 있는지.
+13. ARSF 응답 검증(3.2)을 `ALLOW / DENY / ESCALATE / TRANSFORM`과 모르는 필드 무시로 바꿀 수 있는지. TRANSFORM을 아직 처리하지 못하면 막는 쪽으로 둘 수 있는지. → 2026-10-19: ARSF는 Decision을 받지 않게 되어(3.2) ARSF 질문으로는 불필요. 같은 요구는 EN 쪽 계약 9.1에 있음.
 14. `필드_사전_v1.1.md`의 "ARSF 확인" 칸.
 
 ## 9. 이 문서로 바뀌는 기존 문서
 
 ARSF가 4절 필드를 먼저 내보내서 합의 전에 Decision Engine 쪽을 반영했다 (2026-10-17).
 
-- [x] `policy/Decision_Engine_입력_명세_v0.1.md` 5절: 데이터별 민감도 요청을 호출 단위 `state.trajectory[].returned_sensitivity`로 바꿈. 4.1절 `integrity` 위치는 확인 필요.
+- [x] `policy/Decision_Engine_입력_명세_v0.1.md` 5절: 데이터별 민감도 요청을 호출 단위 `state.trajectory[].returned_sensitivity`로 바꿈. 4.1절 `integrity` 위치(PEI 밖)와 `subject`도 고침 (2026-10-19).
 - [x] `policy-decision/adapter/pei.py`: `SUPPORTED_SCHEMA_VERSIONS`에 `1.1` 추가.
 - [x] `policy-decision/data/core-0.1.0.json`: `sensitivity_path` 삭제, `required_evidence[].path` = `state.trajectory[].returned_sensitivity`, `min_state` = `ASSUMED`. TRJ-010 민감도 = 결과를 읽은 호출의 `returned_sensitivity` 최고 등급 (`policy/lib/sensitivity.rego`, ADR-028).
 - [x] TRJ-010: 항목 `state`가 `ASSUMED`인 등급은 `sensitivity_state`로 표시해 DENY 근거로 쓰지 않음 (근거 등급 상한이 자동 적용).
 - [x] UNC-ES-010: 민감도 근거는 "아는 등급이 하나도 없을 때만 부족".
 - [x] TRJ-060: 구현. 단 `returned_cardinality` 대신 처리 대상 수 사용 (4.3, ADR-029).
 - [ ] UNC-ES-020: `execution` 수신됨. 미구현.
+
+2026-10-19 추가 (코드 변경을 `필드_사전_v1.1.md`, `../policy/Policy_Rule_메타데이터_v0.md`에 반영):
+
+- [x] `observed.actual_egress`: 내부/외부 분류에는 여전히 쓰지 않음. 예외로 `EXTERNAL_CAPABLE`/`UNKNOWN`이면 `schema.destination_parameter` = `[]`(목적지 없음 선언)를 믿지 않고 목적지를 UNKNOWN으로 봄 (`lib/destination.rego` `declared_no_destination`, 커밋 `59ca9b4`).
+- [x] `edge.classes`: `provenance.CARRIES`가 비었을 때 `data_movement_controls.value.inferred_flow_edge_classes`에 있는 분류면 보유 데이터를 싣는 것으로 추정 (INFERRED, ESCALATE만). Core는 `[]`로 끔 (`lib/flow.rego`, ADR-030).
+- [x] TRJ-070: 반복 키 비교를 완전 일치에서 자원 ID·목적지 **겹침**으로 바꿈 (ADR-031).
+- [x] legacy `fields[]` 기본 거부 (1절, 커밋 `d4c894f`), 응답은 EN에만 (3.2, CTRLAI-112).
 
 ## 부록. ARSF 쪽 "PEI 인터페이스 계약 체크리스트" 대응
 

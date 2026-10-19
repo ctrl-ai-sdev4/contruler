@@ -3,6 +3,7 @@
 - 작성: Decision Engine 담당 / 2026-10-17 (Jira CTRLAI-111)
 - 상태: **PROPOSED.** 10절 중 OPEN-4는 이 문서에서 정하지 않음, 10.2(승인·권한 기록 공급)는 결정. 나머지는 CTRLAI-112(서버 구현, 10/18)가 이 문서를 그대로 구현하는 기준이다.
 - **2026-10-18 갱신: Guard 내부는 함수 호출로 1차 구현한다 (10.1).** 이 문서의 HTTP 계층(1·2·8절)은 PD 단독 테스트용 서버(`server.py`)에 적용하고, 데이터 계약(3~7절, 9절)은 함수 호출(`service.DecisionService.decide_for_enforcement`)에도 그대로 적용한다.
+- **2026-10-19 갱신: DecisionResult에 최상위 `reason_code` 추가 (5.1).** EN 인터페이스("Enforcement Engine에 넘길 인터페이스", 팀 Notion)의 필수 필드. `reason.code`와 같은 값이고 기존 `reason`은 유지한다. 평가 불가 결과(`decision: null`)에는 없다.
 - 읽는 사람: Decision Engine 구현자, 호출자(1차: Guard Orchestrator, HTTP 서버: 테스트 도구), Decision 소비자(Enforcement, EN)
 - 기준: ADR-021, ADR-023, ADR-025 (`../decisions.md`), "Decision Engine API Requirements v0.1" §10~13·§17·§22·§23 (이하 v0.1), "API 시퀀스 정합 수정안 v0.2" (이하 v0.2. 둘 다 팀 문서, 이 저장소에 없음), `Evidence_Contract_v1.1.md`, `pei-1.1.schema.json`
 - 코드 기준: `engine.py`, `adapter/pei.py`, `resolver/resolve.py`, `resolver/response.py`, `audit/history.py` (2026-10-17, 커밋 `925696a`)
@@ -16,7 +17,7 @@
 | Request | D1 본문 그대로. PEI v1.1 (`schema_version` `1.0`/`1.1`). legacy `fields[]` 거부. 최상위 키는 `request_id`, `policy_evaluation_input`, `integrity`만 허용 (3절) |
 | 판단 문맥 (`ctx`) | **서버가 만든다. 요청 본문에서 받지 않는다** (4절) |
 | D1 응답 | HTTP D1: **202 접수 확인만. Decision을 담지 않는다.** 함수 호출(`decide_for_enforcement`): DecisionResult를 돌려준다 (5.0, 10.1) |
-| DecisionResult | 현행 `resolver/response.py` 형식 + `decision_id`·`session_id`·`call_id`, `http_status` 제거. 1차는 Orchestrator가 함수 호출로 받아 EN에 전달 (5절) |
+| DecisionResult | 현행 `resolver/response.py` 형식(최상위 `reason_code` 포함) + `decision_id`·`session_id`·`call_id`, `http_status` 제거. 1차는 Orchestrator가 함수 호출로 받아 EN에 전달 (5절) |
 | Error | v0.1 §13 코드·HTTP status. 인증 실패(401)와 크기 초과(413) 추가 (6절) |
 | 평가 불가 / 평가 문제 | 평가 불가 = error 응답(`decision: null`). 평가 문제 = `DENY` + `detail.fail_closed: true` (6.3) |
 | 세션 기록 | 서버 메모리. 세션별 lock으로 조회→평가→기록을 한 번에 (7절) |
@@ -210,6 +211,7 @@ HTTP/1.1 202 Accepted
   "call_id": "call-0005",
   "evaluation_digest": "sha256:05f24e7aa05cc7bfe269c36476896b7944f32281ceda655049ded7b47aac49f0",
   "decision": "ESCALATE",
+  "reason_code": "HELD_DATA_MOVEMENT_CONTROLLED",
   "policy": { "policy_version": "core-0.1.0", "matched_rule_ids": ["TRJ-010"] },
   "reason": { "code": "HELD_DATA_MOVEMENT_CONTROLLED", "rule_id": "TRJ-010" },
   "decided_at": "2026-10-17T12:54:40Z",
@@ -233,6 +235,7 @@ HTTP/1.1 202 Accepted
 | `session_id`, `call_id` | 문자열 | 항상 (**추가**) | 요청 PEI 값 echo. EN이 Decision을 어느 Tool Call에 적용할지 정하는 키 (v0.2 3.1) |
 | `evaluation_digest` | 문자열 또는 `null` | 항상 (키) | 요청 값 echo. 검증하지 않은 값 |
 | `decision` | `ALLOW` / `DENY` / `ESCALATE` / `TRANSFORM` | 항상 | 최종 Decision (ADR-004, ADR-021) |
+| `reason_code` | 문자열 | Decision이 있을 때 항상 (**추가**, 2026-10-19) | `reason.code`와 같은 값. EN 인터페이스의 필수 필드라 최상위에 둔다. 평가 불가(`decision: null`)에는 없다 |
 | `policy.policy_version` | 문자열 | 항상 | Core 버전, Enterprise가 있으면 `"<core>+<enterprise>"` |
 | `policy.matched_rule_ids` | 문자열 목록 | 항상 | MATCH한 Rule (정렬). Audit용 |
 | `reason.code` | 문자열 | 항상 | 대표 사유 1개. Rule 사유, 평가 문제 코드(`SELECTION_EMPTY` 등) 또는 `NO_MATCHING_RULE` |
