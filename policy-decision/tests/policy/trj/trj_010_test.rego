@@ -109,25 +109,51 @@ test_observed_wins_state_at_same_level if {
 test_no_evidence_item_is_unknown if {
 	item := {"category": "PERSONAL", "level": null, "state": "NO_EVIDENCE", "source": "UNRESOLVED"}
 	r := eval_out([read(0, [item])])
-	r.reason_code == "SENSITIVITY_UNKNOWN_DEFERRED_TO_UNC"
+	r.status == "INDETERMINATE"
+	r.reason_code == "SENSITIVITY_UNKNOWN"
 }
 
 test_level_outside_vocabulary_is_unknown if {
 	r := eval_out([read(0, [lv("PERSONAL")])])
-	r.reason_code == "SENSITIVITY_UNKNOWN_DEFERRED_TO_UNC"
+	r.status == "INDETERMINATE"
+	r.reason_code == "SENSITIVITY_UNKNOWN"
 }
 
 # ---------- 모르는 결과 ----------
 
-test_no_trajectory_deferred_to_unc if {
+# 모름을 NOT_MATCH로 내지 않는다 (UNC-ES-010 선정 여부에 기대지 않음, 숨은 보완 의존 제거)
+test_no_trajectory_is_indeterminate if {
 	r := eval_out(null)
-	r.reason_code == "SENSITIVITY_UNKNOWN_DEFERRED_TO_UNC"
+	r.status == "INDETERMINATE"
+	r.reason_code == "SENSITIVITY_UNKNOWN"
+	r.missing_inputs == ["pei.evidence_view.state.trajectory[].returned_sensitivity"]
 }
 
 # [] = 결과는 읽었지만 범주를 못 찾음. PUBLIC이 아니라 모름
-test_empty_result_only_deferred_to_unc if {
+test_empty_result_only_is_indeterminate if {
 	r := eval_out([read(0, [])])
-	r.reason_code == "SENSITIVITY_UNKNOWN_DEFERRED_TO_UNC"
+	r.status == "INDETERMINATE"
+	r.reason_code == "SENSITIVITY_UNKNOWN"
+}
+
+# 모름이어도 결과를 바꿀 수 없으면(내부 전송, 통제 칸 없음) INDETERMINATE가 아니다
+test_unknown_sensitivity_internal_not_match if {
+	r := eval(["corp.test"], ["m1"], null)
+	r.reason_code == "MOVEMENT_PERMITTED"
+}
+
+# CARRIES 미관측(provenance 없음) = "없음"이 아니라 "모름" → 걸릴 수 있으면 INDETERMINATE
+test_unobserved_carries_is_indeterminate if {
+	v := object.remove(view(["outside.test"], [], [read(0, [lv("CONFIDENTIAL")])]), ["provenance"])
+	r := trj_010.result with input as req(v) with data.policy as policy
+	r.status == "INDETERMINATE"
+	r.reason_code == "CARRY_UNKNOWN"
+}
+
+# CARRIES를 읽었고 비어 있음 = 연결 없음 확인 → NOT_MATCH 유지
+test_observed_empty_carries_not_match if {
+	r := eval(["outside.test"], [], [read(0, [lv("CRITICAL")])])
+	r.reason_code == "NO_HELD_DATA_CARRIED"
 }
 
 test_partially_unknown_indeterminate if {
