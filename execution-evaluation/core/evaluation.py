@@ -140,15 +140,26 @@ class Evaluator:
 
     def __init__(self, tools: Sequence[dict], *, server: str | None = None,
                  config=None, boundary: Boundary | None = None,
-                 mode: str = "SHADOW") -> None:
+                 mode: str = "SHADOW",
+                 classified: Sequence[dict] | None = None) -> None:
         self.config = config if config is not None else default_config()
         self.server = server
         #: `policy={}` and nothing ever reads it: this repository never calls
         #: the decision engine, and `Gateway` only carries the value through.
         #: Passing a rule set here would not produce a verdict -- `decide()` is
         #: the boundary marker in `core/policy/decision.py` and raises.
+        #:
+        #: `classified` is the Gateway's precomputed-classification seam,
+        #: passed through verbatim. It is for a catalogue that has ALREADY
+        #: been earned -- in the integrated path, the entries that
+        #: `capability_supply.fetch_catalogue` verified against the Static
+        #: Capability Profile Server. With it, `classify_tools()` does not
+        #: run here (the Gateway skips local classification entirely);
+        #: without it, local classification remains the default. The raw
+        #: `tools` metadata stays REQUIRED either way: runtime observation
+        #: and corpus suppression read the metadata, not the profiles.
         self.gateway = Gateway(list(tools), self.config, {}, mode=mode,
-                               server=server)
+                               server=server, classified=classified)
         #: C_base. SUPPLIED, never derived from a server, a catalogue or a
         #: runtime state. `Boundary(tools=None, capability={})` constrains
         #: nothing and says so; it is a real configuration, not an absent one.

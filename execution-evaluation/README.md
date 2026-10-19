@@ -637,3 +637,50 @@ ev.begin().run_scenario(load_scenario("gmail_protected_egress_direct"))
 
 `ev.gateway`(분류된 catalogue)와 `ev.session`(ARSF의 `Session`)은 그대로
 노출되어 있으므로, 직접 몰고 싶으면 그렇게 해도 된다.
+
+
+## Runtime API — 1단계(P0): Hook 요청 수신 경계
+
+`core/runtime_api/`는 Adapter의 실행 전(M-0.3) 요청을 받는 **접수 전용** FastAPI 서버다.
+이 단계는 접수·검증·상태 조회까지만 한다: Static Profile 조회, `evaluate_call()`, PEI 생성,
+Decision, Enforcement, 실행 결과 반영은 포함하지 않으며, HTTP `202`는 **수신 확인이지
+실행 허가가 아니다** (응답에 `decision`/`directive` 없음).
+
+| Endpoint | 역할 |
+| --- | --- |
+| `POST /v1/runtime/evaluations` | M-0.3 요청(최상위 6필드) 접수 → `202 {status: RECEIVED, evaluation_id, status_url}` |
+| `GET /v1/runtime/evaluations/{evaluation_id}` | 상태·상관관계 ID만 반환 (Tool 인수 미반환) |
+| `GET /healthz`, `GET /readyz` | 프로세스 생존 / 신규 평가 접수 가능 여부(저장소 포화 시 `503 NOT_READY`, 저장된 요청의 재전송·상태 조회는 계속 응답) |
+
+검증: JSON 문법·UTF-8·Content-Type, 필드 정확 일치, 공백 ID, `tool.origin`(built_in/mcp),
+중복 JSON 키, NaN/Infinity, 본문 256 KiB 상한, 인수 중첩 깊이. 같은 `(session_id, call_id)`의
+동일 본문 재전송은 같은 `evaluation_id`(재접수), 다른 본문은 `409 IDEMPOTENCY_CONFLICT`.
+오류·로그에는 Tool 인수 값을 쓰지 않는다. `context.data_source=LIVE`는 구문으로만 수용하며
+출처 인증·실행 증거로 취급하지 않는다.
+
+**보관·크기 한계(명시):** 평가 보관은 프로세스 메모리다 — 단일 프로세스·단일 worker 전용,
+재시작 시 소실, 다중 worker/인스턴스에서는 idempotency가 깨진다. 본문 상한 256 KiB는
+수신 스트림에서 직접 강제한다(`Content-Length` 헤더만 신뢰하지 않음). 저장 상한은 기본
+10,000건(`EvaluationStore(max_evaluations=...)`)이며, 초과 시 새 평가는
+`503 STATE_STORE_UNAVAILABLE`로 거부된다 — **저장된 접수는 제거하지 않으므로**(idempotency 보존)
+이미 저장된 요청의 재전송은 포화 상태에서도 기존 `evaluation_id`를 돌려받는다.
+운영 배포 전에 공유·영속 상태 저장소 설계가 선행되어야 한다. 설계서의 `SESSION_BUSY`(세션당 미해결 PRE 1개)는
+해소 수명주기(P2/P3)가 생긴 뒤에 함께 켠다 — P0에서 켜면 첫 호출 후 세션이 영구히 막힌다.
+
+Windows 실행 (기존 `.venv` 기준, 저장소 `execution-evaluation/`에서):
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt   # fastapi/uvicorn/httpx 추가됨
+cd core
+..\.venv\Scripts\python.exe -B -m runtime_api                  # 기본 127.0.0.1:8200 (loopback 한정)
+# 종료: Ctrl+C
+```
+
+테스트 (PowerShell 문법):
+
+```powershell
+$env:PYTHONUTF8 = "1"
+.\.venv\Scripts\python.exe -m pytest tests\test_runtime_api.py -q   # 전체는 tests
+```
+import만으로는 소켓이 열리지 않으며, loopback 밖 바인딩은 운영자의 명시적 선택이다.
+AWS 공개 배포용 인증·TLS는 이 단계에 없다.

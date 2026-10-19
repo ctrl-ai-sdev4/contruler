@@ -10,21 +10,24 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "jsonschema>=4.0",
+    # Runtime API (P0 수신 경계) 실행 의존성
+    "fastapi>=0.110",
+    "uvicorn>=0.23",
 ]
 
 [project.optional-dependencies]
-test = ["pytest>=7.0"]
+# 테스트 전용: httpx는 FastAPI TestClient가 요구한다.
+test = ["pytest>=7.0", "httpx>=0.24"]
 
 [tool.setuptools]
 package-dir = {"" = "core"}
 
+py-modules = ["arsf_paths", "evaluation"]
+
 [tool.setuptools.packages.find]
 where = ["core"]
 include = ["profiler*", "runtime*", "reach*", "invariant*", "evidence*",
-           "enforcement*", "policy*"]
-
-[tool.setuptools.py-modules]
-# `arsf_paths` and `evaluation` are top-level modules inside core/.
+           "enforcement*", "policy*", "capability_supply*", "runtime_api*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
