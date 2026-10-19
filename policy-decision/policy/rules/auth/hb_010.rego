@@ -1,7 +1,7 @@
 # AUTH-HB-010 허용 도구 제한 (후보: DENY)
 #
 # 설정: data.policy.tool_policy.value
-#   deny:           Tool 참조 목록 ("mcp_server_id/tool_name", glob. 예: "shell_server/*")
+#   deny:           Tool 참조 목록 ("mcp_server_id/tool_name", glob. 예: "shell_server/*", built-in은 "builtin/terminal")
 #   allow:          Tool 참조 목록
 #   allow_enforced: true면 allow 밖의 Tool은 금지
 # decisive_inputs: pei.tool (Host 제공), tool_policy (ADR-020)

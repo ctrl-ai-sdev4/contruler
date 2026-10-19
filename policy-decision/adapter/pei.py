@@ -5,7 +5,7 @@
 받는 형식 두 가지:
   1. D1 (API v0.1 §12.1)
        {"request_id", "policy_evaluation_input": {"schema_version", "evaluation_id", ...,
-        "tool": {"mcp_server_id", "tool_name"}, "evidence_view": {<영역>: {<필드>: {...}}}, ...},
+        "tool": {"origin"?, "mcp_server_id", "tool_name"}, "evidence_view": {<영역>: {<필드>: {...}}}, ...},
         "integrity": {"evaluation_digest"}}
   2. legacy: 현재 ARSF 출력 (테스트 단계)
        {"tool", "server", "policy_evaluation_input": {"fields": [{"field": "observed.destination", ...}]}}
@@ -30,6 +30,10 @@ REQUIRED_PEI_KEYS = ("schema_version", "evaluation_id", "session_id", "call_id",
                      "tool", "static_profile_ref", "evidence_view", "authorization", "reach")
 
 _FIELD_KEYS = ("value", "state", "source", "why", "read")
+
+# tool.origin (Adapter 요청과 같은 값). 내장 Tool은 서버 자리를 예약어로 채운다 (_tool)
+TOOL_ORIGINS = ("mcp", "built_in")
+BUILTIN_SERVER = "builtin"
 
 
 class InvalidEvaluationInput(ValueError):
@@ -73,11 +77,37 @@ def _check_evidence_view(view: Any) -> dict[str, dict[str, Any]]:
     return out
 
 
+def _name(value: Any, path: str) -> str:
+    # "/"는 Tool 참조("<서버>/<Tool>")의 구분자라 이름 안에 있으면 참조가 모호해진다.
+    if not isinstance(value, str) or not value or "/" in value:
+        raise InvalidEvaluationInput(f"{path}: 비어 있지 않은 문자열이어야 하고 '/'를 포함할 수 없음")
+    return value
+
+
 def _tool(tool: Any) -> dict[str, Any]:
-    if not isinstance(tool, dict) or not tool.get("mcp_server_id") or not tool.get("tool_name"):
-        raise InvalidEvaluationInput("tool.mcp_server_id / tool.tool_name 없음")
+    """Tool 식별 정규화 (PROPOSED: built-in Tool 지원).
+
+    origin "mcp"(생략 시 기본): mcp_server_id 필수. 예약어 BUILTIN_SERVER는 쓸 수 없다.
+    origin "built_in": Host 내장 Tool (예: terminal). 서버가 없으므로 mcp_server_id는 없거나 null.
+      내부에서는 mcp_server_id를 BUILTIN_SERVER로 채워 Rule이 "builtin/<tool_name>"으로 비교한다.
+      MCP 서버가 같은 이름을 쓸 수 없으므로 MCP Tool이 built-in 정책(허용 목록 등)에 섞이지 않는다.
+    """
+    if not isinstance(tool, dict):
+        raise InvalidEvaluationInput("tool이 객체가 아님")
+    origin = tool.get("origin", "mcp")
+    if origin not in TOOL_ORIGINS:
+        raise InvalidEvaluationInput(f"tool.origin은 {list(TOOL_ORIGINS)} 중 하나: {origin!r}")
+    tool_name = _name(tool.get("tool_name"), "tool.tool_name")
+    if origin == "built_in":
+        if tool.get("mcp_server_id") is not None:
+            raise InvalidEvaluationInput("built_in Tool에는 mcp_server_id를 넣지 않음")
+        server = BUILTIN_SERVER
+    else:
+        server = _name(tool.get("mcp_server_id"), "tool.mcp_server_id")
+        if server == BUILTIN_SERVER:
+            raise InvalidEvaluationInput(f"mcp_server_id {BUILTIN_SERVER!r}는 built-in Tool 예약어")
     # Tool 식별은 Host가 가로챈 요청에서 온 사실이다 (ARSF 추론 아님).
-    return {"mcp_server_id": tool["mcp_server_id"], "tool_name": tool["tool_name"],
+    return {"origin": origin, "mcp_server_id": server, "tool_name": tool_name,
             "state": "OBSERVED", "source": "HOST"}
 
 
