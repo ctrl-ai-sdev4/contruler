@@ -3,9 +3,10 @@ import logging
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .errors import InvalidRequest, ServerError
-from .models import ResolveRequest, nonempty_string
+from .models import BatchResolveRequest, ResolveRequest, nonempty_string
 
 ENDPOINT = "/v1/capability-profiles/resolve"
+BATCH_ENDPOINT = "/v1/capability-profiles/batch-resolve"
 MAX_BODY_BYTES = 1024 * 1024
 LOG = logging.getLogger(__name__)
 
@@ -56,7 +57,7 @@ def create_http_server(service, host="127.0.0.1", port=8000):
                 self._error(404, "ENDPOINT_NOT_FOUND", "Endpoint not found.")
 
         def do_POST(self):
-            if self.path != ENDPOINT:
+            if self.path not in {ENDPOINT, BATCH_ENDPOINT}:
                 self._error(404, "ENDPOINT_NOT_FOUND", "Endpoint not found.")
                 return
             request_id = None
@@ -87,8 +88,12 @@ def create_http_server(service, host="127.0.0.1", port=8000):
                     raise InvalidRequest("Request body must be complete UTF-8 JSON without duplicate keys.") from exc
                 if isinstance(body, dict) and nonempty_string(body.get("request_id")):
                     request_id = body["request_id"]
-                request = ResolveRequest.from_request(body)
-                self._send(200, service.resolve(request))
+                if self.path == BATCH_ENDPOINT:
+                    request = BatchResolveRequest.from_request(body)
+                    self._send(200, service.batch_resolve(request))
+                else:
+                    request = ResolveRequest.from_request(body)
+                    self._send(200, service.resolve(request))
             except ServerError as exc:
                 if exc.status >= 500:
                     LOG.exception("Profile resolve failed: %s", exc.cause_code or exc.code)

@@ -1,0 +1,4 @@
+2026-10-18 00:40:56,004 INFO Listening at http://127.0.0.1:55531/v1/capability-profiles/resolve
+2026-10-18 00:40:56,004 INFO Metadata: C:\Users\ehguq\OneDrive\Desktop\CTRL+AI-Github\guard\profile-management\Static Capability Server\google_workspace_tools.json; repository: postgres; server identity: google_workspace
+2026-10-18 00:40:56,418 INFO 127.0.0.1 "GET /readyz HTTP/1.1" 200 -
+2026-10-18 00:40:56,705 INFO 127.0.0.1 "POST /v1/capability-profiles/resolve HTTP/1.1" 200 -

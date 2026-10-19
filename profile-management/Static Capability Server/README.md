@@ -43,6 +43,7 @@ SSL mode는 require/verify-ca/verify-full만 허용합니다. require는 암호�
 | Method | Endpoint | 역할 |
 |---|---|---|
 | POST | /v1/capability-profiles/resolve | Profile 조회, 없으면 기존 Classifier 산정 및 INSERT |
+| POST | /v1/capability-profiles/batch-resolve | 요청한 여러 Tool Profile 조회, 항목별 부분 실패 지원 |
 | GET | /healthz | 프로세스 생존 UP |
 | GET | /readyz | DB 연결·컬럼 조회·SELECT/INSERT 권한, Metadata, Classifier 준비 확인 |
 
@@ -84,7 +85,7 @@ DB 연결은 작업마다 열고 context manager로 commit/rollback/close합니�
 ## 테스트
 
 ```powershell
-# DB 접속 없이 수행하는 회귀 테스트 (총 58개)
+# DB 접속 없이 수행하는 회귀 및 P2 계약 테스트
 .\.venv\Scripts\python.exe -B -m unittest discover -s tests -v
 
 # 읽기 전용 실제 SSL/스키마 검증
@@ -116,3 +117,18 @@ JsonProfileRepository, 기존 data/static_capability_profiles.json 및 JSON migr
 기존 TEST_RESULTS.md와 STANDALONE_MIGRATION.md는 PostgreSQL 전환 이전의 역사적 기록을 포함합니다. 현재 실행 방법은 이 README를 기준으로 합니다.
 
 Terraform/AWS 네트워크/RDS 구조/Classifier/Metadata는 변경하지 않았습니다. ECS 배포, 실제 MCP Metadata 수집, Signature, 전체 Version Management, Runtime/Decision/Enforcement는 추가하지 않았습니다.
+
+
+## P2 Batch 및 1차 서버 계약 검증
+
+[1차 테스트 요구사항과 P2 계약](docs/PHASE1_TEST_REQUIREMENTS.md)에 요청 예제, 부분 실패 처리, Snapshot 갱신 정책, 성능 기준 및 상대 Core 체크리스트를 정리했습니다.
+
+```powershell
+# DB 접속 없이 기존 회귀 + P2 HTTP 계약 테스트
+.\.venv\Scripts\python.exe -B -m unittest discover -s tests -v
+
+# 임시 JSON 저장소로 전체 123 Tool HTTP 검증 및 성능 보고서 생성
+.\.venv\Scripts\python.exe -B scripts\verify_phase1.py
+```
+
+검증은 임시 저장소만 사용하며 실제 RDS의 전체 Profile을 미리 생성하지 않습니다. 실제 Core 수신·평가 검증은 상대측에서 별도로 수행합니다. 실행 중 서버에는 재시작 후 P2가 적용됩니다.
