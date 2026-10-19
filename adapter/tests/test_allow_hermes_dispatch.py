@@ -12,6 +12,7 @@ Audit hooks cannot be removed: never embed the standalone runner in a host.
 """
 
 from contextlib import ExitStack
+from copy import deepcopy
 import importlib
 import importlib.abc
 import importlib.util
@@ -22,7 +23,7 @@ import socket
 import subprocess
 import sys
 import threading
-from types import ModuleType
+from types import FunctionType, ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -32,6 +33,7 @@ HERMES_SOURCE = Path('/home/yeong/.hermes/hermes-agent')
 SYNTHETIC_HOME = '/__ctrlai_allow_dispatch_test_home__'
 STANDALONE = __name__ == '__main__'
 VIOLATIONS = []
+GMAIL_TOOL = 'mcp__ctrlai_gmail__list_gmail_labels'
 
 # Full modules are compiled unchanged from these exact paths, never extracted
 # functions or copied implementations. No Hermes directory is added to sys.path.
@@ -61,6 +63,14 @@ def stub(name, *, package=False, **attributes):
         module.__path__ = []
     module.__dict__.update(attributes)
     return module
+
+
+def synthetic_mcp_factory(server_name, tool_name, tool_timeout, *, native_images=False):
+    """Reuse test_mcp_identity's closure-shaped double, never a live MCP client."""
+    def _handler(args, **kwargs):
+        handler_calls.append((server_name, tool_name, native_images))
+        return record_handler(args, **kwargs)
+    return _handler
 
 
 class SourceOnlyLoader(importlib.abc.Loader):
@@ -161,8 +171,8 @@ def prepare_sources(stack):
         return {'plugins': {'hook_callback_timeout': 0}}
 
     def not_connector(name):
-        if name != 'terminal':
-            forbidden('non-terminal dispatch')
+        if name not in {'terminal', GMAIL_TOOL}:
+            forbidden('unexpected tool dispatch')
         return False
 
     modules = {
@@ -239,6 +249,7 @@ class AllowHermesDispatchTests(unittest.TestCase):
     def setUp(self):
         self.events = []
         self.handler_calls = []
+        self.policy_results = []
         self.decision = 'ALLOW'
         self.phase = 'idle'
         self.callback_result = 'not called'
@@ -257,6 +268,7 @@ class AllowHermesDispatchTests(unittest.TestCase):
             self.assertEqual('hermes_dispatch', self.phase)
             return json.dumps({'synthetic_handler': True})
 
+        self.fake_handler = fake_handler
         # The sole registered Tool is memory-only. No real terminal module is
         # imported; the trusted identity observation is explicitly mocked below.
         self.registry.register(
@@ -278,16 +290,31 @@ class AllowHermesDispatchTests(unittest.TestCase):
             self.assertEqual('callback', self.phase)
             self.assertEqual([], self.handler_calls)
             self.events.append('guard_reply')
-            return {'tool_call': {key: request[key] for key in ('request_id', 'session_id', 'call_id')},
-                    'decision': self.decision,
-                    'directive': 'CONTINUE' if self.decision == 'ALLOW' else 'BLOCK'}
+            transport = importlib.import_module('ctrlai_adapter.policy_transport')
+            ids = ('request_id', 'session_id', 'call_id')
+            response = {'tool_call': {key: request[key] for key in ids},
+                        'decision': self.decision,
+                        'directive': 'CONTINUE' if self.decision == 'ALLOW' else 'BLOCK'}
+            result = transport._parse_policy_response(
+                json.dumps(response).encode('utf-8'),
+                expected_ids=tuple(request[key] for key in ids))
+            # Appended only after successful parsing: an exception swallowed by
+            # the Hook must not masquerade as a normally received DENY.
+            self.policy_results.append(deepcopy(result))
+            return result
+
+        settings = {'ctrlai_execution_mode': 'policy', 'ctrlai_guard_port': 12345}
+        context = SimpleNamespace(get_config=settings.get, register_hook=Mock())
+        self.adapter.register(context)
+        context.register_hook.assert_called_once()
+        hook_name, router = context.register_hook.call_args.args
+        self.assertEqual('pre_tool_call', hook_name)
 
         def callback(**kwargs):
             self.events.append('callback_enter')
             self.phase = 'callback'
-            # Dummy port satisfies the helper signature; fake_guard never opens
-            # a socket. No runtime receiver configuration is created or reused.
-            result = self.adapter._on_allow_pre_tool_call(port=12345, **kwargs)
+            # register() binds the in-memory port; fake_guard opens no socket.
+            result = router(**kwargs)
             self.assertEqual([], self.handler_calls)
             self.callback_result = result
             self.events.append('callback_exit')
@@ -306,22 +333,33 @@ class AllowHermesDispatchTests(unittest.TestCase):
         # into a passing DENY test. All violations remain fatal to this test.
         self.assertEqual([], VIOLATIONS)
 
-    def invoke(self):
-        args = {'command': 'pwd'}
+    def invoke(self, tool_name='terminal', args=None):
+        args = {'command': 'pwd'} if args is None else args
+        original_args = deepcopy(args)
         result = self.model_tools.handle_function_call(
-            'terminal', args, task_id='synthetic_task', session_id='synthetic_session',
+            tool_name, args, task_id='synthetic_task', session_id='synthetic_session',
             tool_call_id='synthetic_call', turn_id='synthetic_turn', api_request_id='synthetic_api',
             skip_pre_tool_call_hook=False,
             skip_tool_request_middleware=True, skip_tool_execution_middleware=True,
         )
-        self.assertEqual({'command': 'pwd'}, args)
-        self.identity_lookup.assert_called_once_with()
+        self.assertEqual(original_args, args)
+        if tool_name == 'terminal':
+            self.identity_lookup.assert_called_once_with()
+        else:
+            self.identity_lookup.assert_not_called()
         self.sender.assert_called_once()
         request = self.sender.call_args.args[0]
-        self.assertEqual('terminal', request['tool']['tool_name'])
-        self.assertEqual({'command': 'pwd'}, request['arguments'])
+        self.sender.assert_called_once_with(request, host='127.0.0.1', port=12345)
+        self.assertEqual(original_args, request['arguments'])
         self.assertEqual('synthetic_session', request['session_id'])
         self.assertEqual('synthetic_call', request['call_id'])
+        self.assertTrue(request['request_id'].strip())
+        self.assertNotEqual('synthetic_api', request['request_id'])
+        self.assertEqual([{
+            'tool_call': {key: request[key] for key in ('request_id', 'session_id', 'call_id')},
+            'decision': self.decision,
+            'directive': 'CONTINUE' if self.decision == 'ALLOW' else 'BLOCK',
+        }], self.policy_results)
         return json.loads(result)
 
     def test_allow_runs_fake_handler_once_through_real_registry(self):
@@ -335,15 +373,67 @@ class AllowHermesDispatchTests(unittest.TestCase):
         self.assertEqual('synthetic_task', kwargs['task_id'])
         self.assertEqual('synthetic_session', kwargs['session_id'])
 
-    def test_deny_blocks_before_real_registry_dispatch(self):
+    def prepare_deny(self):
         self.decision = 'DENY'
-        result = self.invoke()
+        self.post_hook = Mock(return_value=None)
+        self.manager._hooks['post_tool_call'] = [self.post_hook]
+
+    def assert_deny_not_executed(self, result, *, tool_name='terminal'):
         self.assertEqual('block', self.callback_result['action'])
         self.assertTrue(self.callback_result['message'].strip())
         self.assertEqual({'error': self.callback_result['message']}, result)
         self.assertEqual(['callback_enter', 'guard_reply', 'callback_exit'], self.events)
         self.dispatch.assert_not_called()
         self.assertEqual([], self.handler_calls)
+        self.post_hook.assert_called_once()
+        post = self.post_hook.call_args.kwargs
+        self.assertEqual(tool_name, post['tool_name'])
+        self.assertEqual(self.sender.call_args.args[0]['arguments'], post['args'])
+        self.assertEqual('synthetic_session', post['session_id'])
+        self.assertEqual('synthetic_call', post['tool_call_id'])
+        self.assertEqual(result, json.loads(post['result']))
+        self.assertEqual('blocked', post['status'])
+        self.assertEqual('plugin_block', post['error_type'])
+        self.assertEqual(self.callback_result['message'], post['error_message'])
+
+    def test_deny_blocks_before_real_registry_dispatch(self):
+        self.prepare_deny()
+        self.assert_deny_not_executed(self.invoke())
+        self.assertEqual({'origin': 'built_in', 'tool_name': 'terminal'},
+                         self.sender.call_args.args[0]['tool'])
+
+    def test_gmail_deny_blocks_before_real_registry_dispatch(self):
+        self.prepare_deny()
+        mcp_handler_calls = []
+        handlers = stub('tools.mcp_tool_handlers', handler_calls=mcp_handler_calls,
+                        record_handler=self.fake_handler)
+        factory = FunctionType(synthetic_mcp_factory.__code__, vars(handlers), '_make_tool_handler')
+        factory.__kwdefaults__ = {'native_images': False}
+        handlers._make_tool_handler = factory
+        self.enterContext(patch.dict(sys.modules, {
+            'tools.mcp_tool': stub('tools.mcp_tool', _lock=threading.RLock(),
+                                   _mcp_tool_server_names={GMAIL_TOOL: 'ctrlai-gmail'}),
+            'tools.mcp_tool_handlers': handlers,
+            'tools.mcp_tool_registration': stub('tools.mcp_tool_registration', _handlers=handlers),
+        }))
+        self.registry.register(
+            name=GMAIL_TOOL, toolset='mcp-ctrlai-gmail',
+            schema={'name': GMAIL_TOOL, 'parameters': {'type': 'object', 'properties': {}}},
+            handler=factory('ctrlai-gmail', 'list_gmail_labels', 2, native_images=True),
+        )
+        self.addCleanup(self.registry.deregister, GMAIL_TOOL)
+        lookup = self.enterContext(patch.object(
+            self.allow, 'observe_registered_mcp_identity',
+            wraps=self.allow.observe_registered_mcp_identity))
+
+        self.assert_deny_not_executed(self.invoke(GMAIL_TOOL, {}), tool_name=GMAIL_TOOL)
+        lookup.assert_called_once_with(GMAIL_TOOL)
+        self.assertEqual({'origin': 'mcp', 'tool_name': 'list_gmail_labels',
+                          'mcp_server_id': 'ctrlai-gmail'}, self.sender.call_args.args[0]['tool'])
+        self.assertEqual([], mcp_handler_calls)
+        # Production boundary: registry.dispatch -> _make_tool_handler._handler
+        # -> _call_tool_racing_stdio_death -> session.call_tool. Zero dispatches
+        # means this call cannot enter the MCP RPC path; no SDK/server is loaded.
 
 
 if __name__ == '__main__':
