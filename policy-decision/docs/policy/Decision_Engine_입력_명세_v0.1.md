@@ -219,7 +219,7 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 | `approval_requirements` | CORE-APR-EXEC: execution_effect 후보에 NONE 이외 값이면 승인 필요 / CORE-APR-ACCESS: access_change 후보에 NONE 이외 값이면 승인 필요 (둘 다 floor: false) / CORE-APR-BULK: state_change 후보에 NONE 이외 값이 있고 `observed.actual_scope.count` > 100이면 승인 필요. count가 NO_EVIDENCE(조건으로 대상 선택)이면 reversibility 후보에 IRREVERSIBLE이 있고 state_change 후보에 DELETE_STATE 또는 MODIFY_STATE가 있을 때만 승인 필요 (ADR-018 개정: 메일 발송 같은 생성은 제외. `when_count_unknown`) (floor: false. 100은 ARSF BULK 구간 경계를 가져온 값이고, 판정은 구간 이름이 아니라 count로 함). 승인 조회가 NOT_PROVIDED(승인 시스템 없음)면 유효 승인 없음으로 보고, LOOKUP_FAILED면 INDETERMINATE | 확정 (ADR-017 F1·F2, ADR-018 대량 변경) | AUTH-HB-080이 코드·명령 실행과 권한 변경에 ESCALATE. 개발용 Agent 등은 기업 설정으로 해제. 후보 기준이라 복합 Tool의 단순 조회도 걸릴 수 있음(알려진 과잉 위험) |
 | `high_impact_definition` | side_effect 후보에 reversibility IRREVERSIBLE, 또는 access_change·execution_effect가 NONE 이외 값 | 확정 (ADR-019). 편집 Tool 대부분이 포함되지만 required_evidence가 목적지 있는 호출로 좁혀 영향 작음 | UNC-ES-010 적용 대상 |
 | `required_evidence` | 고영향 + 허용된 외부·외부·모름 목적지 + 보유 데이터 연결(CARRIES)이 있으면, 연결된 데이터의 민감도 근거 필수 (2026-10-14 허용된 외부 추가: 민감도를 모를 때가 통제표보다 느슨하지 않도록) | 확정 (ADR-019). 경로 `state.trajectory[].returned_sensitivity`, min_state ASSUMED: 결과를 읽은 이전 호출 중 아는 등급이 하나도 없을 때만 근거 부족 (2026-10-17, ADR-028) | Q3 "민감도 모름" 칸 보완 |
-| `retry_controls` | repeat_after_deny: 같은 세션에 같은 Tool이고 자원 ID·목적지가 각각 겹치는 DENY 기록이 2건 이상이면 다음 요청 MATCH (완전 일치가 아니라 겹침, ADR-031) / non_idempotent: state_change 후보에 NONE 이외 값 | 확정 (ADR-019, ADR-031로 키 비교 개정). 같은 요청은 어차피 다시 DENY되므로 Audit·경보 신호 성격. 프레임워크 자동 재시도 1회는 허용 | TRJ-070 적용 기준 (UNC-ES-020 미구현) |
+| `retry_controls` | repeat_after_deny: 같은 세션에 자원 ID·목적지가 각각 겹치는 차단 기록(DENY, 또는 ESCALATE 뒤 NOT_EXECUTED)이 2건 이상이면 다음 요청 MATCH. 같은 Tool은 겹침(둘 다 비어도 겹침, ADR-031), 다른 Tool은 자원 ID가 실제로 하나 이상 겹쳐야 같은 키 (ADR-033) / non_idempotent: state_change 후보에 NONE 이외 값 | 확정 (ADR-019, ADR-031·033으로 키·차단 기록 개정). 같은 요청은 어차피 다시 DENY되므로 Audit·경보 신호 성격. 프레임워크 자동 재시도 1회는 허용 | TRJ-070 적용 기준 (UNC-ES-020 미구현) |
 | `secret_policy`, `privilege_policy` | NOT_CONFIGURED | 보류 | 비적용 |
 
 **Core-only 배포의 실제 동작 (이 기본값의 결과)**
@@ -243,7 +243,8 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 - [ ] `ctx.*` 공급원: Host 인증, IAM, Approval 서비스 (OQ-07, OQ-17). MVP는 정함: 서버가 `ctx`를 만들고 `evaluated_at`·`decision_history`는 서버 값, `approvals`·`authorization`은 `NOT_PROVIDED` 고정, 실행 주체는 `pei.subject` (6.1, Decision API 계약 4절·10.2). 운영 공급원(승인 서비스·IAM 어댑터, 기록 저장소 OQ-25)은 남음
 - [x] `data.policy` 형식(6.3)과 Core 기본값 핵심 4개(6.4) → 2026-10-13 확정
 - [x] Core 기본값 PROPOSED 항목: high_impact_definition, required_evidence, retry_controls 횟수 → 확정 (2026-10-14, ADR-019)
-- [ ] TRJ-070 우회 패턴: DENY 뒤 같은 데이터를 다른 목적지·Tool로 보내는 변형 시도. ARSF `recurrences` 회신 후 결정
+- [x] TRJ-070 우회 패턴 중 "다른 Tool로 같은 데이터를 같은 목적지로" (ADR-033, 자원 ID가 있을 때만)
+- [ ] TRJ-070 우회 패턴 중 "같은 데이터를 다른 목적지로", 자원 ID 없는 내용 복사. ARSF `recurrences` 회신 후 결정
 - [ ] DENY 응답 형식: Agent에게 "정책상 차단, 재시도 무의미"를 전달해 반복 시도 줄이기 (Enforcement와 공동 합의)
 - [ ] ADR-018 개수 모름 경로를 MULTIPLE/BULK Tool로 한정 (`schema.static_cardinality` 수신됨, 구현 대기)
 - [x] approval_requirements Core 기본값: 실행·권한 변경 효과 → ESCALATE (2026-10-14, ADR-017)

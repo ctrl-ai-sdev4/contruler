@@ -442,6 +442,35 @@ def test_history_lookup_failure_escalates():
     assert r["detail"]["escalations"][0]["rule_id"] == "TRJ-070"
 
 
+@needs_opa
+def test_trj_070_counts_cross_tool_retry_with_same_data_and_destination():
+    """ADR-033: DENY 두 번 뒤 Tool만 바꿔 같은 message를 같은 목적지로 보내면 반복으로 본다."""
+    history = DecisionHistory()
+    # step 5는 forward_message_id=message-A 를 들고 있다 (자원 ID가 있어야 다른 Tool과 묶는다)
+    body = d1_session(with_destination(step("gmail_protected_egress", 5), ["evil.test"]), "s-bypass")
+    for _ in range(2):
+        assert decide(body, ENTERPRISE, history=history)["decision"] == "DENY"
+    other = copy.deepcopy(body)
+    other["policy_evaluation_input"]["tool"]["tool_name"] = "forward_gmail_message"
+    r = decide(other, ENTERPRISE, history=history)
+    trj = r["detail"]["rule_results"]["TRJ-070"]
+    assert (trj["status"], trj["key_kinds"]) == ("MATCH", ["CROSS_TOOL"])
+
+
+@needs_opa
+def test_trj_070_counts_unresolved_escalate_as_block():
+    """ADR-033: ESCALATE 뒤 실행되지 않은(NOT_EXECUTED) 같은 요청의 반복은 차단 기록으로 센다."""
+    history = DecisionHistory()
+    first = d1_session(step("gmail_protected_egress", 5), "s-esc")
+    assert decide(first, history=history)["decision"] == "ESCALATE"
+    second = retry_of(first, "NOT_EXECUTED")
+    assert decide(second, history=history)["decision"] == "ESCALATE"
+    third = retry_of(second, "NOT_EXECUTED")
+    trj = decide(third, history=history)["detail"]["rule_results"]["TRJ-070"]
+    assert (trj["status"], trj["reason_code"]) == ("MATCH", "REPEATED_AFTER_UNRESOLVED_ESCALATE")
+    assert trj["prior_unresolved_escalate_count"] == 2
+
+
 # ---------- UNC-ES-020 ----------
 
 def retry_of(first: dict, execution: str) -> dict:
