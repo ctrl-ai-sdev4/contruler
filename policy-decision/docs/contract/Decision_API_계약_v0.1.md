@@ -228,6 +228,8 @@ HTTP/1.1 202 Accepted
 
 ### 5.1 필드
 
+기계 검증용: `decision-result.schema.json` (JSON Schema 2020-12). EN 인터페이스 초안(팀 Notion)의 필수 필드를 `[초안 필수]`, PD가 더 담는 필드를 `[PD 추가]`로 표시했다. 평가 불가 결과(`decision: null`, 6절)는 초안에 없는 PD 확장으로 별도 분기다. 실제 출력이 통과하는지는 `tests/test_decision_result_schema.py`가 확인한다.
+
 | 경로 | 형태 | 보장 | 의미 |
 |---|---|---|---|
 | `request_id`, `evaluation_id` | 문자열 | 항상 | 요청 값 echo |
