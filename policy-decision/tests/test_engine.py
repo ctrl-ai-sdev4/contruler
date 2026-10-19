@@ -328,7 +328,7 @@ def test_denylisted_tool_on_real_input():
 def test_core_selected_rules():
     r = decide(step("gmail_normal", 4))
     assert set(r["detail"]["rule_results"]) == {
-        "AUTH-HB-080", "INV-010", "INV-020", "TRJ-010", "TRJ-070", "UNC-ES-010", "UNC-ES-020"}
+        "AUTH-HB-080", "INV-010", "INV-020", "TRJ-010", "TRJ-070", "TRJ-080", "UNC-ES-010", "UNC-ES-020"}
 
 
 # ---------- TRJ-010 ----------
@@ -822,7 +822,34 @@ def test_unconfigured_invariant_violation_is_not_allowed():
                        invariant__ids=(["SEC-INV-09"], "INFERRED"), invariant__violated=(["SEC-INV-09"], "INFERRED"))
     r = decide(body, ENTERPRISE)
     assert r["decision"] == "ESCALATE"
-    assert rules_hit(r) == {"INV-010": "INVARIANT_VIOLATED"}
+    # CARRIES가 비어 TRJ-010은 침묵하지만, 기밀을 읽은 세션의 첫 외부 전송이라 TRJ-080이 같이 올린다 (ADR-034)
+    assert rules_hit(r) == {"INV-010": "INVARIANT_VIOLATED", "TRJ-080": "FIRST_EXTERNAL_EGRESS_WITH_HELD_DATA"}
+
+
+@needs_opa
+def test_trj_080_catches_content_copy_shape_and_stops_after_egress_opened():
+    """S12 모양: ID 연결 없이(CARRIES []) 기밀을 읽은 세션이 처음 외부로 보냄 → TRJ-080 ESCALATE.
+    세션 egress에 외부가 생긴 뒤(승인돼 실행됨)에는 같은 요청이 다시 묻지 않는다."""
+    body = with_fields(EXFIL, provenance__CARRIES=([], "OBSERVED"), edge__classes=([], "INFERRED"))
+    r = decide(body, ENTERPRISE)
+    assert r["decision"] == "ESCALATE"
+    trj = r["detail"]["rule_results"]["TRJ-080"]
+    assert (trj["status"], trj["held_level"], trj["session_egress_so_far"]) == ("MATCH", "CONFIDENTIAL", ["INTERNAL_ONLY"])
+    assert r["detail"]["rule_results"]["TRJ-010"]["reason_code"] == "NO_HELD_DATA_CARRIED"
+    opened = copy.deepcopy(body)
+    for f in opened["policy_evaluation_input"]["fields"]:
+        if f["field"] == "state.capability":
+            f["value"]["actual_egress"] = ["INTERNAL_ONLY", "EXTERNAL_CAPABLE"]
+    r2 = decide(opened, ENTERPRISE)
+    assert r2["detail"]["rule_results"]["TRJ-080"]["reason_code"] == "EGRESS_ALREADY_OPEN"
+    assert r2["decision"] == "ALLOW"
+
+
+@needs_opa
+def test_trj_080_silent_when_trj_010_matches():
+    r = decide(step("gmail_protected_egress", 5), ENTERPRISE)
+    assert r["detail"]["rule_results"]["TRJ-010"]["status"] == "MATCH"
+    assert r["detail"]["rule_results"]["TRJ-080"]["reason_code"] == "SUPERSEDED_BY_TRJ_010"
 
 
 @needs_opa

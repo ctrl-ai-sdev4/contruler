@@ -20,6 +20,10 @@ rules := {
 	},
 	"TRJ-060": {"family": "TRJ", "pkg": ["trj", "trj_060"], "settings": ["limits"]},
 	"TRJ-070": {"family": "TRJ", "pkg": ["trj", "trj_070"], "settings": ["retry_controls"]},
+	"TRJ-080": {
+		"family": "TRJ", "pkg": ["trj", "trj_080"],
+		"settings": ["data_movement_controls", "destination_policy"],
+	},
 	"UNC-ES-010": {
 		"family": "UNC", "pkg": ["unc", "es_010"],
 		"settings": ["high_impact_definition", "required_evidence", "destination_policy"],
