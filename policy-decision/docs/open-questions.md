@@ -40,7 +40,7 @@ Next (recommendation, not a team decision):
 
 1. Ask ARSF: OQ-23 and the remaining contract §8 questions.
 2. Decide OQ-24 before writing any deferred-rule variant.
-3. UNC-ES-020 (simplified: EXECUTION_UNKNOWN in trajectory + non-idempotent request + same tool).
+3. ~~UNC-ES-020~~ implemented 2026-10-20 (ADR-032). Same tool alone is not enough: the target (resource IDs or destinations) must overlap. Open: idempotency-key source.
 4. With the Enforcement owner: fail-closed on missing Decision (OQ-06; API v0.2 OPEN-4).
 
 ## Question template

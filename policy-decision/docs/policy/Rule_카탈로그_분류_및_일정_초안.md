@@ -66,7 +66,7 @@ Host·IAM이 없으면 2, 3단계로 내려가서 **보수적으로라도 동작
 | TRJ-060 | 누적 처리량 초과 | 세션 | 설정, 세션 기록 | — | 구현 | 샘플 프로필에 `limits.cumulative` 추가 | 10월 말 |
 | TRJ-070 | 차단 후 반복 | 세션 | 세션 기록 | 거절된 ESCALATE 기록 | 구현 | 승인 기록과 연결 (CTRLAI-94) | 11월 |
 | UNC-ES-010 | 고영향인데 근거 부족 | 세션 | ARSF side_effect, 민감도 | — | 구현 | 유지 | — |
-| **UNC-ES-020** | 실행 결과 모르는 상태에서 위험한 재시도 | 세션 | ARSF trajectory `EXECUTION_UNKNOWN`, side_effect, Core `retry_controls.non_idempotent`(이미 있음, 미사용) | 멱등성 키 | 미구현 | **입력이 다 있음.** 리팩터링 뒤 새 구조로 첫 구현 (open-questions 권고와 같음) | 11월 초 |
+| **UNC-ES-020** | 실행 결과 모르는 상태에서 위험한 재시도 | 세션 | ARSF trajectory `EXECUTION_UNKNOWN`, side_effect, Core `retry_controls.non_idempotent`(이미 있음, 미사용) | 멱등성 키 | 구현 (2026-10-20, ADR-032) | 리팩터링 전에 먼저 구현. CTRLAI-85에서 `lib/view`로 옮김. 멱등성 키 공급원 OPEN | 완료 |
 
 ### 새 전이(context) Rule 후보
 
@@ -250,7 +250,7 @@ OBSERVED 자체가 DENY를, INFERRED 자체가 ESCALATE를 뜻하지 않는다. 
 
 ### 11월: Rule 추가, 운영 준비
 
-- UNC-ES-020 (입력은 있지만 리팩터링 뒤에 새 구조로 구현)
+- ~~UNC-ES-020~~ 10/20 선행 구현 (ADR-032). 리팩터링 때 새 구조로 옮김
 - 변형 Rule (OQ-24 결정에 따라): AUTH-HB-090a, TRJ-020a, TRJ-050a, TRJ-040a, AUTH-HB-060a(reach 도착 후)
 - 전이 Rule 후보: CTX-REACH, CTX-DRIFT, CTX-CHAIN
 - 레드팀 시나리오: 의역 유출, 인코딩, 분할 전송, 수신자 우회, Tool 위장, 자동 전달 규칙

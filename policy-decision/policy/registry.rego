@@ -24,4 +24,5 @@ rules := {
 		"family": "UNC", "pkg": ["unc", "es_010"],
 		"settings": ["high_impact_definition", "required_evidence", "destination_policy"],
 	},
+	"UNC-ES-020": {"family": "UNC", "pkg": ["unc", "es_020"], "settings": ["retry_controls"]},
 }

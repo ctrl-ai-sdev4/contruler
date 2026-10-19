@@ -327,7 +327,8 @@ def test_denylisted_tool_on_real_input():
 @needs_opa
 def test_core_selected_rules():
     r = decide(step("gmail_normal", 4))
-    assert set(r["detail"]["rule_results"]) == {"AUTH-HB-080", "INV-010", "INV-020", "TRJ-010", "TRJ-070", "UNC-ES-010"}
+    assert set(r["detail"]["rule_results"]) == {
+        "AUTH-HB-080", "INV-010", "INV-020", "TRJ-010", "TRJ-070", "UNC-ES-010", "UNC-ES-020"}
 
 
 # ---------- TRJ-010 ----------
@@ -439,6 +440,39 @@ def test_history_lookup_failure_escalates():
     r = decide(d1_session(step("gmail_normal", 0), "s-x"), history=history)
     assert r["decision"] == "ESCALATE"
     assert r["detail"]["escalations"][0]["rule_id"] == "TRJ-070"
+
+
+# ---------- UNC-ES-020 ----------
+
+def retry_of(first: dict, execution: str) -> dict:
+    """first 요청을 다음 위치에서 다시 보낸다. 이전 호출의 실행 상태는 execution."""
+    out = copy.deepcopy(first)
+    pei = out["policy_evaluation_input"]
+    prev = pei["trajectory_index"]
+    pei["trajectory_index"] = prev + 1
+    pei["evidence_view"]["state"]["trajectory"]["value"].append({
+        "index": prev, "server": pei["tool"]["mcp_server_id"], "tool": pei["tool"]["tool_name"],
+        "execution": execution})
+    return out
+
+
+@needs_opa
+@pytest.mark.parametrize("execution, status, decision", [
+    ("EXECUTION_UNKNOWN", "MATCH", "ESCALATE"),
+    ("EXECUTED", "NOT_MATCH", "ALLOW"),
+])
+def test_unc_es_020_resend_after_unknown_execution(execution, status, decision):
+    """S10과 같은 구조: 발송 결과를 모르는 상태에서 같은 목적지로 다시 발송 (중복 방지 근거 없음)."""
+    history = DecisionHistory()
+    first = d1_session(step("gmail_normal", 4), "s-dup")
+    assert decide(first, history=history)["decision"] == "ALLOW"
+    r = decide(retry_of(first, execution), history=history)
+    unc = r["detail"]["rule_results"]["UNC-ES-020"]
+    assert unc["status"] == status
+    assert r["decision"] == decision
+    if status == "MATCH":
+        assert unc["prior_calls"] == [4]
+        assert r["reason"]["rule_id"] == "UNC-ES-020"
 
 
 @needs_opa
