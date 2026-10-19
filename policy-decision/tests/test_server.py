@@ -244,6 +244,8 @@ def test_decide_for_enforcement_returns_decision_result():
     result = svc.decide_for_enforcement(body())
     assert result["decision"] == "ESCALATE"
     assert result["decision_id"].startswith("dec-")
+    # EN 인터페이스: reason_code 최상위 필수. reason.code와 같은 값 (계약 5.1)
+    assert result["reason_code"] == result["reason"]["code"] == "HELD_DATA_MOVEMENT_CONTROLLED"
     assert (result["request_id"], result["evaluation_id"], result["session_id"], result["call_id"]) == \
         (EXAMPLE["request_id"], "eval-1", "session-1", "call-1")
     assert "http_status" not in result and "error" not in result
@@ -271,6 +273,7 @@ def test_decide_for_enforcement_invalid_input_has_no_decision():
     result = svc.decide_for_enforcement(payload)
     assert result["decision"] is None
     assert result["error"]["code"] == "INVALID_EVALUATION_INPUT"
+    assert "reason_code" not in result                  # Decision이 없으면 사유도 없다 (5.1)
     assert result["decision_id"].startswith("dec-")
     assert (result["session_id"], result["call_id"]) == ("session-1", "call-1")
     assert result["evaluation_digest"] == EXAMPLE["integrity"]["evaluation_digest"]
