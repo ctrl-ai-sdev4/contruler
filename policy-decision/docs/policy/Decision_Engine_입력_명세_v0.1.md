@@ -96,6 +96,8 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 
 ## 5. B — ARSF에 요청한 추가 필드 (2026-10-13 요청)
 
+> 2026-10-20: TRJ용 미반영 항목은 `EV_요청서_TRJ_v1.md`(R1~R4)로 구체화했다. 아래 표의 `recurrences`·`trajectory[].effect`·인자 역할 행은 그 문서가 대체한다.
+
 전달한 요청서 최종본: Notion https://app.notion.com/p/3f9b48e1a27180b6bbcaebc5f19d1fd3 (저장소에는 없음). 형태·의미 합의는 `../contract/Evidence_Contract_v1.1.md`. 상태 칸은 2026-10-17 기준.
 
 | 필드 (제안명) | 내용 | 쓰는 Rule | 상태 |
