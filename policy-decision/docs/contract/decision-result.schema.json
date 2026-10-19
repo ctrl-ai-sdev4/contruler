@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "ctrlai/decision-api/decision-result.schema.json",
   "title": "CTRL+AI DecisionResult (PD → EN, 초안 기준)",
-  "description": "팀 Notion \"Enforcement Engine에 넘길 인터페이스\" 초안의 DecisionResult. 필수 4개(request_id, decision_id, decision, reason_code), TRANSFORM일 때 transform, approval(추후 정의). PD가 더 담는 필드는 초안에 없는 추가 필드이며 소비자는 무시해도 된다. 평가 불가 결과(decision: null)는 초안에 없는 PD 확장이다. 상세: Decision_API_계약_v0.1.md 5·6절.",
+  "description": "팀 Notion \"Enforcement Engine에 넘길 인터페이스\" 초안의 DecisionResult. 필수 4개(request_id, decision_id, decision, reason_code), TRANSFORM일 때 transform, approval(추후 정의). PD가 더 담는 필드는 초안에 없는 추가 필드이며 소비자는 무시해도 된다. 평가 불가 결과(decision: null)는 초안에 정식으로 넣자고 제안한 형태다 (계약 5.5). 상세: Decision_API_계약_v0.1.md 5·6절.",
   "oneOf": [
     { "$ref": "#/$defs/decision_result" },
     { "$ref": "#/$defs/evaluation_unavailable" }
@@ -31,7 +31,7 @@
         "reason_code": {
           "type": "string",
           "minLength": 1,
-          "description": "[초안 필수] 최종 Decision 사유 코드. PD는 reason.code와 같은 값"
+          "description": "[초안 필수] 최종 Decision 사유 코드. PD는 reason.code와 같은 값. 1차 목록은 계약 5.6 (세부는 1차 연동 후)"
         },
         "transform": {
           "$ref": "#/$defs/transform_spec",
@@ -113,7 +113,7 @@
     },
 
     "evaluation_unavailable": {
-      "title": "평가 불가 결과 (PD 확장, 초안에 없음)",
+      "title": "평가 불가 결과 (초안 추가 제안, 계약 5.5)",
       "description": "PD가 Decision을 만들지 못한 경우 (입력 오류, NOT_READY, OPA 시간 초과 등). 정상 DENY가 아니며 실행 허용도 아니다. reason_code는 없다. 계약 6절.",
       "type": "object",
       "required": ["request_id", "decision_id", "decision", "error"],

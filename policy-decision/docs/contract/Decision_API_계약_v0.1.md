@@ -3,6 +3,7 @@
 - 작성: Decision Engine 담당 / 2026-10-17 (Jira CTRLAI-111)
 - 상태: **PROPOSED.** 10절 중 OPEN-4는 이 문서에서 정하지 않음, 10.2(승인·권한 기록 공급)는 결정. 나머지는 CTRLAI-112(서버 구현, 10/18)가 이 문서를 그대로 구현하는 기준이다.
 - **2026-10-18 갱신: Guard 내부는 함수 호출로 1차 구현한다 (10.1).** 이 문서의 HTTP 계층(1·2·8절)은 PD 단독 테스트용 서버(`server.py`)에 적용하고, 데이터 계약(3~7절, 9절)은 함수 호출(`service.DecisionService.decide_for_enforcement`)에도 그대로 적용한다.
+- **2026-10-19 갱신: EN 인터페이스 초안 대응 (5.5), `reason_code` 1차 목록 (5.6), TRANSFORM은 1차 연동 후 초안 형식으로 (5.3).**
 - **2026-10-19 갱신: DecisionResult에 최상위 `reason_code` 추가 (5.1).** EN 인터페이스("Enforcement Engine에 넘길 인터페이스", 팀 Notion)의 필수 필드. `reason.code`와 같은 값이고 기존 `reason`은 유지한다. 평가 불가 결과(`decision: null`)에는 없다.
 - 읽는 사람: Decision Engine 구현자, 호출자(1차: Guard Orchestrator, HTTP 서버: 테스트 도구), Decision 소비자(Enforcement, EN)
 - 기준: ADR-021, ADR-023, ADR-025 (`../decisions.md`), "Decision Engine API Requirements v0.1" §10~13·§17·§22·§23 (이하 v0.1), "API 시퀀스 정합 수정안 v0.2" (이하 v0.2. 둘 다 팀 문서, 이 저장소에 없음), `Evidence_Contract_v1.1.md`, `pei-1.1.schema.json`
@@ -268,9 +269,87 @@ HTTP/1.1 202 Accepted
 
 `resolver.resolve.TRANSFORM_ENABLED = False`다. **서버는 `decision: TRANSFORM`을 내지 않는다.** Rule이 TRANSFORM 후보를 내면 `decision: ESCALATE`, `kind: TRANSFORM_REQUIRED`(+ `transform_spec`)로 나간다. `TRANSFORM`은 나중을 위해 enum에만 있다. 켜는 시점은 OQ-08 합의 후이고, 켤 때 이 절을 고친다.
 
+**1차 연동 후 정한다:** 켤 때 DecisionResult의 `transform`은 EN 인터페이스 초안의 TransformSpec(`target`, `operation` 필수, `evidence_refs` 선택)으로 낸다. 지금 내부 `transform_spec`(5.2, 형식 미확정)을 이 형식으로 바꾸는 규칙은 1차 연동 뒤 EN과 정한다.
+
 ### 5.4 ESCALATE 세부 처리
 
 이 계약에서 정하지 않는다. kind별 의미·응답 필드는 10/26 Enforcement와 합의(CTRLAI-100, EN CTRLAI-64), 승인 저장소·재평가 흐름은 CTRLAI-94(11/6). 그때까지 지킬 것은 9절의 소비자 요구사항뿐이다.
+
+### 5.5 EN 인터페이스 초안과의 대응 (2026-10-19)
+
+기준: 팀 Notion "Enforcement Engine에 넘길 인터페이스" (이하 초안). 기계 검증용 `decision-result.schema.json`.
+
+| 초안 필드 | 초안 | PD |
+|---|---|---|
+| `request_id` | 필수 | 있음. 요청 값 그대로 |
+| `decision_id` | 필수 | 있음 |
+| `decision` | 필수 | 있음 (4종). 평가 불가면 `null` (아래) |
+| `reason_code` | 필수 | 있음 (`reason.code`와 같은 값) |
+| `transform` | TRANSFORM일 때 | 지금은 TRANSFORM을 내지 않음 (5.3) |
+| `approval` | 추후 정의 | 없음 (5.4) |
+
+**평가 불가 결과 (초안에 추가 제안):** PD가 Decision을 만들지 못하면 `decision: null` + `error: {code, message, retryable}`를 준다 (6절). `request_id`, `decision_id`는 있고 `reason_code`는 없다. 정상 DENY가 아니며 실행 허용도 아니다. EN은 이미 이 형태를 `pd_error`로 구분하고(`link_decision`), 외부 API 가이드(v0.2 제안)도 `POLICY_DECISION / DECISION_NOT_CREATED`로 다룬다. 그래서 초안에 정식 형태로 넣자고 제안한다.
+
+**PD가 보장하는 것:**
+
+| 항목 | 보장 |
+|---|---|
+| `request_id` | 요청의 `request_id`를 바꾸지 않고 그대로 돌려준다. 요청에 없으면 평가 불가 결과에서 `null`. EN `link_decision()`의 "Adapter 원본과 같다" 가정은 호출자가 Adapter 값을 PD에 그대로 넘기면 성립한다 |
+| `decision_id` | 결과마다 새로 발급한다 (`dec-<hex>`). 같은 `evaluation_id`의 재시도(3.2)는 저장한 결과를 돌려주므로 **같은 `decision_id`**다. 평가 불가 결과는 재시도해도 다시 평가하므로 새 `decision_id`다 |
+| `decision` ↔ `reason_code` ↔ `error` | `decision`이 4종이면 `reason_code`가 있고 `error`가 없다. `decision`이 `null`이면 `error`가 있고 `reason_code`가 없다. 둘이 섞이지 않는다 |
+| 평가 문제 DENY (`detail.fail_closed: true`) | 최상위 필드로는 정상 DENY와 같지만 `reason_code`가 평가 문제 코드(5.6 표 3)로 나오므로 구분할 수 있다. 외부로는 정상 DENY로 처리한다 (6.3) |
+
+### 5.6 `reason_code` 목록 (1차)
+
+**1차 목록이다. 이름·묶음·표시 방식은 1차 연동 후 EN·Adapter와 같이 정한다.** 아래는 2026-10-19 코드(`policy/rules/**/*.rego`, `resolver/`) 기준으로 PD가 낼 수 있는 값을 모은 것이다. 대표 사유는 1개다 (AUTH → INV → TRJ → UNC 순 첫 Rule, 5.1). Rule 설계(CTRLAI-83) 중 바뀔 수 있다.
+
+**1. Rule MATCH 사유**
+
+| `reason_code` | Rule | 후보 Decision |
+|---|---|---|
+| `TOOL_DENYLISTED`, `TOOL_NOT_ALLOWLISTED` | AUTH-HB-010 | DENY |
+| `ACTION_DENYLISTED`, `ACTION_NOT_ALLOWLISTED` | AUTH-HB-020 | DENY |
+| `RESOURCE_DENYLISTED`, `ACCESS_DENIED_BY_AUTHORIZATION` | AUTH-HB-030 | DENY |
+| `ABSOLUTE_LIMIT_EXCEEDED` | AUTH-HB-040 | DENY |
+| `ADJUSTABLE_LIMIT_EXCEEDED` | AUTH-HB-040 | TRANSFORM 후보 → 지금은 ESCALATE (5.3) |
+| `DESTINATION_DENYLISTED`, `DESTINATION_NOT_ALLOWLISTED` | AUTH-HB-050 | DENY |
+| `APPROVAL_REQUIRED` | AUTH-HB-080 | ESCALATE |
+| `INVARIANT_VIOLATED` | INV-010 | 설정에 따름 (DENY 또는 ESCALATE) |
+| `INVARIANT_INDETERMINATE_ALLOWED_UNKNOWN` | INV-020 | 설정에 따름 |
+| `HELD_DATA_MOVEMENT_CONTROLLED` | TRJ-010 | ESCALATE |
+| `CUMULATIVE_LIMIT_EXCEEDED` | TRJ-060 | ESCALATE |
+| `REPEATED_AFTER_DENY` | TRJ-070 | ESCALATE |
+| `REQUIRED_EVIDENCE_MISSING` | UNC-ES-010 | ESCALATE |
+
+근거 등급 상한(ADR-015)으로 DENY 후보가 ESCALATE로 낮아져도 `reason_code`는 그대로다.
+
+**2. Rule 판단 불가 사유 (INDETERMINATE → ESCALATE)**
+
+| `reason_code` | Rule |
+|---|---|
+| `TOOL_UNIDENTIFIED` | AUTH-HB-010 |
+| `ACTION_UNKNOWN`, `ACTION_CANDIDATES_PARTIALLY_FORBIDDEN` | AUTH-HB-020 |
+| `AUTHORIZATION_NOT_VERIFIED` | AUTH-HB-030 |
+| `SCOPE_OR_ACTION_UNKNOWN`, `ACTION_CANDIDATES_DIFFER` | AUTH-HB-040 |
+| `DESTINATION_UNKNOWN` | AUTH-HB-050 |
+| `APPROVAL_LOOKUP_FAILED`, `REQUIREMENT_UNDETERMINED` | AUTH-HB-080 |
+| `INVARIANT_NOT_EVALUATED` | INV-010, INV-020 |
+| `VIOLATED_LIST_MISSING` | INV-010 |
+| `AMBIGUOUS_INVARIANT` | INV-020 |
+| `SENSITIVITY_UNKNOWN`, `SENSITIVITY_PARTIALLY_UNKNOWN`, `CARRY_UNKNOWN` | TRJ-010 |
+| `COUNT_UNKNOWN`, `CUMULATIVE_LIMIT_POSSIBLY_EXCEEDED`, `CUMULATIVE_WINDOW_UNSUPPORTED` | TRJ-060 |
+| `DECISION_HISTORY_UNAVAILABLE` | TRJ-060, TRJ-070 |
+| `HIGH_IMPACT_UNDETERMINED`, `REQUIREMENT_APPLICABILITY_UNKNOWN` | UNC-ES-010 |
+
+**3. 평가 문제 (DENY, `detail.fail_closed: true`, 6.3)**
+
+`SELECTION_EMPTY`, `SELECTION_ERROR`, `RESULT_MISSING`, `RESULT_INVALID`, `RULE_ERROR`
+
+**4. 걸린 Rule 없음 (ALLOW)**
+
+`NO_MATCHING_RULE`
+
+1차 연동 후 정할 것: 소비자용 묶음(예: 정책 위반 / 근거 부족 / 평가 문제)을 따로 둘지, Adapter·사용자에게 보여줄 문구, Rule 설계로 바뀌는 코드의 호환 규칙.
 
 ## 6. Error
 
