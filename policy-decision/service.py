@@ -7,7 +7,8 @@ HTTP(server.py)든 같은 프로세스의 함수 호출이든 이 계층을 거�
   - 같은 세션의 요청은 하나씩 처리한다. 조회 → 평가 → 기록이 끊기면 서로의 기록을 못 본다 (7.2).
   - 같은 evaluation_id의 재시도는 다시 평가하지 않는다. 세션 기록이 두 번 남지 않게 한다 (7.3).
 
-Guard 내부(1차)는 Orchestrator가 decide_for_enforcement()로 DecisionResult를 받아 EN에 넘긴다.
+Guard 내부(1차)는 연결 계층(호출자)이 decide_for_enforcement()로 DecisionResult를 받아 EN에 넘긴다.
+PD는 호출자가 누구인지(Orchestrator 등) 모른다. 호출자가 지킬 것은 계약 9.2.
 HTTP D1(server.py)은 PD 단독 테스트용이며 접수 확인만 돌려준다. Decision은 EV에 주지 않는다
 (팀 합의: Decision은 EN에만).
 """
@@ -229,7 +230,7 @@ class DecisionService:
         return copy.deepcopy(r) if r is not None else None
 
     def decide_for_enforcement(self, body: Any) -> dict[str, Any]:
-        """같은 프로세스 호출용 (guard-app). evaluate()를 거치고 항상 DecisionResult(5.0.1)를 돌려준다.
+        """같은 프로세스 호출용 (Guard 연결 계층). evaluate()를 거치고 항상 DecisionResult(5.0.1)를 돌려준다.
 
         Decision이 없으면 저장 error 형식과 같은 {ids, decision_id, decision: None, error}다 (6.2).
         저장 결과는 같은 evaluation_id의 재시도(202 캐시 분기)일 때만 꺼낸다. 거부된 요청에

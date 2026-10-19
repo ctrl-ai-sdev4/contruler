@@ -193,7 +193,7 @@ CTRLAI-112 이후 Decision은 **EN에만** 간다 (팀 합의, `Decision_API_계
 | 경로 | ARSF(EV)가 받는 것 | Decision(DecisionResult)을 받는 쪽 |
 |---|---|---|
 | HTTP D1 (`server.py`, 단계 2. PD 단독 테스트용) | `202 {request_id, evaluation_id, session_id, call_id, status: "ACCEPTED"}` 접수 확인만. DENY든 ESCALATE든 같음. 입력 오류·인증 실패·평가 불가는 error (계약 6절) | 서버가 저장만 함. EN 전달 경로 미정 (계약 11절) |
-| 함수 호출 (`decide_for_enforcement`, 단계 1) | 없음. EV는 PD를 직접 부르지 않음 | Guard Orchestrator가 받아 가공 없이 EN에 넘김 (계약 9.2) |
+| 함수 호출 (`decide_for_enforcement`, 단계 1) | 없음. EV는 PD를 직접 부르지 않음 | Guard 연결 계층(호출자)이 받아 가공 없이 EN에 넘김 (계약 9.2) |
 
 DecisionResult 형식 (계약 5.0.1, `resolver/response.py` + 서버가 더하는 키):
 

@@ -138,6 +138,39 @@ def test_single_call(service, name):
     assert run(service, body) == expected
 
 
+@pytest.mark.parametrize("scenario", list(SCENARIOS))
+def test_scenario_live_arsf(scenario):
+    """고정 파일 대신 ARSF를 실제로 돌린다. EN 결과로 실행 여부를 정해 absorb_result()에 되돌려 넣는다.
+
+    고정 파일 테스트와 같은 기대값이 나와야 한다. 다르면 ARSF 출력이 바뀐 것이므로
+    tools/capture_arsf.py로 고정 파일을 다시 만든다.
+    """
+    from evaluation import Evaluator, load_metadata, load_scenario
+    from reach.authorization import Boundary
+
+    arsf = GUARD_ROOT / "execution-evaluation"
+    tools = load_metadata(arsf / "examples/metadata/google_workspace_tools.json")
+    calls = load_scenario(arsf / "examples/scenarios" / f"{scenario}.json")
+    ev = Evaluator(tools, server=calls.get("server") or "google_workspace",
+                   boundary=Boundary(capability={"action": ["DISCOVER", "READ"],
+                                                 "side_effect": ["NONE", "REVERSIBLE", "ONE_TIME"]},
+                                     note="read-only agent"))      # capture_arsf.py와 같은 C_base
+    ev.begin(data_source=calls.get("data_source", "SYNTHETIC"))
+    svc = DecisionService(Settings(enterprise_path=DEMO_PROFILE))
+    session_id = f"live-{scenario}"
+    actual = []
+    for i, call in enumerate(calls["calls"]):
+        evaluation = ev.evaluate_call(call["tool"], call["arguments"], server=calls.get("server"))
+        step = {"server": evaluation["server"], "tool": evaluation["tool"], "index": i,
+                "policy_evaluation_input": evaluation["policy_evaluation_input"]}
+        cell = run(svc, d1_body(step, session_id, i))
+        actual.append(cell)
+        executed = cell[3] == "CONTINUE"
+        ev.absorb_result(result=call.get("result") if executed else None,
+                         execution=call.get("simulated_execution", "EXECUTED") if executed else "NOT_EXECUTED")
+    assert actual == SCENARIOS[scenario]
+
+
 def test_retry_returns_same_decision(service):
     """같은 evaluation_id 재시도는 다시 평가하지 않고 같은 decision_id를 돌려준다 (계약 3.2, 5.5)."""
     body = d1_body(load_step("gmail_normal", 0), "demo-retry", 0)
