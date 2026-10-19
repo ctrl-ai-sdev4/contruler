@@ -5,6 +5,7 @@
 - **2026-10-18 갱신: Guard 내부는 함수 호출로 1차 구현한다 (10.1).** 이 문서의 HTTP 계층(1·2·8절)은 PD 단독 테스트용 서버(`server.py`)에 적용하고, 데이터 계약(3~7절, 9절)은 함수 호출(`service.DecisionService.decide_for_enforcement`)에도 그대로 적용한다.
 - **2026-10-19 갱신: EN 인터페이스 초안 대응 (5.5), `reason_code` 1차 목록 (5.6), TRANSFORM은 1차 연동 후 초안 형식으로 (5.3).**
 - **2026-10-19 갱신: DecisionResult에 최상위 `reason_code` 추가 (5.1).** EN 인터페이스("Enforcement Engine에 넘길 인터페이스", 팀 Notion)의 필수 필드. `reason.code`와 같은 값이고 기존 `reason`은 유지한다. 평가 불가 결과(`decision: null`)에는 없다.
+- **2026-10-19 갱신: 최상위 `policy_version`, `matched_rule_ids` 추가 (5.1).** DecisionResult Draft v0.2(PROPOSED)의 최상위 필드. `policy` 안의 값과 같고 기존 `policy`는 유지한다.
 - 읽는 사람: Decision Engine 구현자, 호출자(1차: Guard Orchestrator, HTTP 서버: 테스트 도구), Decision 소비자(Enforcement, EN)
 - 기준: ADR-021, ADR-023, ADR-025 (`../decisions.md`), "Decision Engine API Requirements v0.1" §10~13·§17·§22·§23 (이하 v0.1), "API 시퀀스 정합 수정안 v0.2" (이하 v0.2. 둘 다 팀 문서, 이 저장소에 없음), `Evidence_Contract_v1.1.md`, `pei-1.1.schema.json`
 - 코드 기준: `engine.py`, `adapter/pei.py`, `resolver/resolve.py`, `resolver/response.py`, `audit/history.py` (2026-10-17, 커밋 `925696a`)
@@ -213,6 +214,8 @@ HTTP/1.1 202 Accepted
   "evaluation_digest": "sha256:05f24e7aa05cc7bfe269c36476896b7944f32281ceda655049ded7b47aac49f0",
   "decision": "ESCALATE",
   "reason_code": "HELD_DATA_MOVEMENT_CONTROLLED",
+  "policy_version": "core-0.1.0",
+  "matched_rule_ids": ["TRJ-010"],
   "policy": { "policy_version": "core-0.1.0", "matched_rule_ids": ["TRJ-010"] },
   "reason": { "code": "HELD_DATA_MOVEMENT_CONTROLLED", "rule_id": "TRJ-010" },
   "decided_at": "2026-10-17T12:54:40Z",
@@ -239,6 +242,7 @@ HTTP/1.1 202 Accepted
 | `evaluation_digest` | 문자열 또는 `null` | 항상 (키) | 요청 값 echo. 검증하지 않은 값 |
 | `decision` | `ALLOW` / `DENY` / `ESCALATE` / `TRANSFORM` | 항상 | 최종 Decision (ADR-004, ADR-021) |
 | `reason_code` | 문자열 | Decision이 있을 때 항상 (**추가**, 2026-10-19) | `reason.code`와 같은 값. EN 인터페이스의 필수 필드라 최상위에 둔다. 평가 불가(`decision: null`)에는 없다 |
+| `policy_version`, `matched_rule_ids` | 문자열, 문자열 목록 | Decision이 있을 때 항상 (**추가**, 2026-10-19) | `policy.policy_version`, `policy.matched_rule_ids`와 같은 값. DecisionResult Draft v0.2(PROPOSED)의 최상위 필드라 최상위에도 둔다. 기존 `policy`는 유지한다. 평가 불가에는 없다 |
 | `policy.policy_version` | 문자열 | 항상 | Core 버전, Enterprise가 있으면 `"<core>+<enterprise>"` |
 | `policy.matched_rule_ids` | 문자열 목록 | 항상 | MATCH한 Rule (정렬). Audit용 |
 | `reason.code` | 문자열 | 항상 | 대표 사유 1개. Rule 사유, 평가 문제 코드(`SELECTION_EMPTY` 등) 또는 `NO_MATCHING_RULE` |
@@ -253,6 +257,7 @@ HTTP/1.1 202 Accepted
 
 - 바뀜: 현행 `response.error()`가 본문에 넣는 `http_status`는 HTTP status로만 쓰고 본문에서 뺀다.
 - 소비자는 모르는 필드를 무시한다. 필드 추가는 호환 변경이다.
+- 같은 값을 두 곳에 두는 것(`policy_version`·`matched_rule_ids` ↔ `policy.*`, `reason_code` ↔ `reason.code`)은 **1차 연동 전 임시**다. 1차 연동 후 EN·Adapter와 어느 쪽을 남길지 정해 정리한다. 중첩 쪽을 없애는 것은 필드 제거라 호환 변경이 아니며, 그때 `audit/history.py`(`policy.policy_version`을 읽음)와 스키마·테스트를 같이 고친다.
 - `decision`이 `ESCALATE`가 아니면 `detail.escalations`는 비어 있다. 예: DENY와 ESCALATE 후보가 함께 있으면 `decision: DENY`이고 escalations는 `[]`, ESCALATE 후보는 `detail.rule_results`에만 남는다.
 
 ### 5.2 `detail.escalations[]`
@@ -287,6 +292,8 @@ HTTP/1.1 202 Accepted
 | `reason_code` | 필수 | 있음 (`reason.code`와 같은 값) |
 | `transform` | TRANSFORM일 때 | 지금은 TRANSFORM을 내지 않음 (5.3) |
 | `approval` | 추후 정의 | 없음 (5.4) |
+
+이전 "DecisionResult 전달 계약 (Draft v0.2)"의 PROPOSED 필드도 최상위에 있다: `evaluation_id`, `evaluation_digest`(요청에 없으면 `null`), `policy_version`, `matched_rule_ids`. 초안에는 없는 추가 필드다.
 
 **평가 불가 결과 (초안에 추가 제안):** PD가 Decision을 만들지 못하면 `decision: null` + `error: {code, message, retryable}`를 준다 (6절). `request_id`, `decision_id`는 있고 `reason_code`는 없다. 정상 DENY가 아니며 실행 허용도 아니다. EN은 이미 이 형태를 `pd_error`로 구분하고(`link_decision`), 외부 API 가이드(v0.2 제안)도 `POLICY_DECISION / DECISION_NOT_CREATED`로 다룬다. 그래서 초안에 정식 형태로 넣자고 제안한다.
 

@@ -268,6 +268,9 @@ def test_d1_response_echoes_ids_and_policy_version():
     assert r["decision"] == "ESCALATE"
     assert r["policy"]["policy_version"] == "core-0.1.0+sample-0.1.0"
     assert r["policy"]["matched_rule_ids"] == ["INV-010", "TRJ-010"]
+    assert (r["policy_version"], r["matched_rule_ids"]) == (r["policy"]["policy_version"],
+                                                            r["policy"]["matched_rule_ids"])
+    assert r["matched_rule_ids"] is not r["policy"]["matched_rule_ids"]
     assert r["reason"] == {"code": "INVARIANT_VIOLATED", "rule_id": "INV-010"}
     assert r["decided_at"].endswith("Z")
 

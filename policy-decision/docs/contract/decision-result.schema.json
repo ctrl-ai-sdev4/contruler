@@ -58,6 +58,16 @@
           "type": ["string", "null"],
           "description": "[PD 추가] 요청 integrity.evaluation_digest echo. 검증하지 않은 값. 키는 항상 있음"
         },
+        "policy_version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "[PD 추가, Draft v0.2 PROPOSED] 평가에 쓴 Policy 버전. policy.policy_version과 같은 값"
+        },
+        "matched_rule_ids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "[PD 추가, Draft v0.2 PROPOSED] MATCH한 Rule (정렬). policy.matched_rule_ids와 같은 값. Audit용"
+        },
         "policy": {
           "type": "object",
           "description": "[PD 추가] policy_version(Core, Enterprise가 있으면 <core>+<enterprise>), matched_rule_ids(MATCH한 Rule, 정렬)",
@@ -171,6 +181,8 @@
       "evaluation_digest": "sha256:05f24e7aa05cc7bfe269c36476896b7944f32281ceda655049ded7b47aac49f0",
       "decision": "ESCALATE",
       "reason_code": "HELD_DATA_MOVEMENT_CONTROLLED",
+      "policy_version": "core-0.1.0",
+      "matched_rule_ids": ["TRJ-010"],
       "policy": { "policy_version": "core-0.1.0", "matched_rule_ids": ["TRJ-010"] },
       "reason": { "code": "HELD_DATA_MOVEMENT_CONTROLLED", "rule_id": "TRJ-010" },
       "decided_at": "2026-10-17T12:54:40Z",
