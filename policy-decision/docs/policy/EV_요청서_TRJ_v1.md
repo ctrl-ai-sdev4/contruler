@@ -14,6 +14,7 @@
 | R2 | `provenance.carries_origin` — CARRIES ID의 출처 호출 | `state.py` `HeldIdentity.produced_at / by_tool / by_server` | TRJ-010 ④ 과탐, 020·040·050 ② | 1 |
 | R3 | `content.recurrences` + `schema.argument_roles` — 내용 재등장과 인자 역할 | `state.py recurrences()`, `profiler/content.py`, `profiler/runtime.py argument_roles()` | TRJ-010 내용 복사(S12), TRJ-020 ③ | 2 |
 | R4 | 단일 행동 Tool의 `observed.actual_action` | `evaluation.py` (현재 why "tool does one thing and the metadata said which") | TRJ-050·060 행동 확정 | 3 (작음) |
+| R5 | `state.trajectory[].returned_sensitivity_read` — 분류기 판독 범위 | 결과를 읽는 absorb 시점 (현재 `returned_sensitivity_why` 문장에 들어 있음) | OQ-23: TRJ-010 부분 모름, TRJ-080 민감도 모름 | 2 |
 
 ## R1. `state.trajectory[].observation`
 
@@ -102,6 +103,24 @@
   "read": "the tool declares exactly one action category; no argument could select another"}
 ```
 
+## R5. `state.trajectory[].returned_sensitivity_read`
+
+**지금**: `returned_sensitivity: []` 옆에 `returned_sensitivity_why`가 문장으로 있음("the result was read and no declared data shape matched it; no category means no reading, never PUBLIC"). PD는 문장을 해석하지 않으므로 `[]`를 전부 "모름"으로 본다. 검색 결과 ID를 외부로 보내면 TRJ-010이 INDETERMINATE, 검색만 한 세션은 TRJ-080이 세지 않는다 (OQ-23).
+
+**왜 EV에 묻나**: "분류기가 결과 내용을 전부 봤는데 없었다"와 "볼 내용이 없었다·일부만 봤다"는 결과를 읽은 EV만 안다. PD가 Tool 행동 범주(검색/읽기)로 추측하면 생성·삭제 응답, DB 질의, 잘린 다운로드처럼 `[]`를 내는 다른 호출을 잘못 읽는다.
+
+**요청**: trajectory 항목마다 판독 범위를 구조화해 붙인다. why 문장은 그대로 둬도 된다.
+
+```json
+{"index": 0, "tool": "search_gmail_messages", "execution": "EXECUTED",
+ "returned_sensitivity": [], "returned_sensitivity_read": "IDENTIFIERS_ONLY",
+ "returned_sensitivity_why": "..."}
+```
+
+- 값: `FULL_CONTENT` 결과 본문을 분류기가 전부 봄 / `PARTIAL_CONTENT` 일부만(잘림·스니펫) / `IDENTIFIERS_ONLY` ID·메타만 / `NO_CONTENT` 돌려준 데이터 없음(생성·삭제 응답 등) / `NOT_READ` 분류기 안 돌림.
+- PD 해석: `[]` + FULL_CONTENT 또는 NO_CONTENT = "없음". 그 밖 = "모름". 행동 범주로 추측하지 않는다.
+- 질문: 지금 why 문장을 내는 분기가 이 다섯 값으로 나뉘는지, 나뉘지 않으면 어느 값이 합쳐져 있는지.
+
 ## 받으면 PD가 하는 것
 
 | 받는 것 | PD 작업 |
@@ -111,6 +130,7 @@
 | R1 + R3 | TRJ-020 Rule 작성. 외부 출처 신뢰 등급은 PD 목적지 분류(CONFIGURED)로 처리 |
 | R3 | TRJ-010에 내용 재등장 경로 추가(reason 분리). S12 커버 |
 | R4 | TRJ-060·050에서 행동 확정 범위 확대 |
+| R5 | OQ-23 종결. `[]`를 판독 범위대로 없음/모름으로. TRJ-010 부분 모름 감소, TRJ-080이 검색만 한 세션을 바르게 셈 |
 
 ## 받지 않아도 되는 것 (참고)
 
