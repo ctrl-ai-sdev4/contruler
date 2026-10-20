@@ -31,7 +31,7 @@
 # 미구현: 승인 기록 확인 (원본 조건 ④). 절대 상한(승인 불가)은 AUTH-HB-040 per_request가 담당.
 package ctrlai.rules.trj.trj_060
 
-import data.ctrlai.lib.evidence
+import data.ctrlai.lib.history as hist
 import data.ctrlai.lib.request
 import data.ctrlai.lib.result as res
 
@@ -41,25 +41,15 @@ limits := object.get(data.policy, ["limits", "value", "cumulative"], [])
 
 not_applicable if count(limits) == 0
 
-# 기록을 안 받으면 NOT_PROVIDED. 성공한 빈 조회(AVAILABLE + [])와 구분한다 (ADR-035).
-history := object.get(input.ctx, "decision_history", {"status": "NOT_PROVIDED", "records": []})
+history := hist.records
 
-trajectory := evidence.field("state", "trajectory")
+trajectory := hist.trajectory
 
 no_field := {"value": null, "state": "NO_EVIDENCE"}
 
-# ---------- 이전 요청의 실행 여부 ----------
+# ---------- 이전 요청의 실행 여부 (lib/history) ----------
 
-execution_of(i) := t.execution if {
-	evidence.has_value(trajectory)
-	some t in trajectory.value
-	t.index == i
-	t.execution
-}
-
-exec_state(r) := e if {
-	e := execution_of(r.trajectory_index)
-} else := "NOT_IN_TRAJECTORY"
+exec_state(r) := hist.execution_of(r.trajectory_index)
 
 blocked(r) if r.decision == "DENY"
 

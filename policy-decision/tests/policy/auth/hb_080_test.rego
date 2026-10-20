@@ -76,6 +76,13 @@ test_valid_approval_clears if {
 	r.reason_code == "APPROVED"
 }
 
+# 승인 기록과 관측 목적지는 표기(대소문자·끝 점)가 달라도 같은 도메인이다 (lib/destination.normalize, TRJ-070과 동일)
+test_approval_destination_matches_after_normalization if {
+	v := json.patch(exec_tool, [{"op": "add", "path": "/observed/destination", "value": f(["Partner.Test."], "OBSERVED")}])
+	a := json.patch(approval(["EXEC"], "2100-01-01T00:00:00Z", ["r1"]), [{"op": "replace", "path": "/records/0/covers/destinations", "value": ["partner.test"]}])
+	eval(v, a).reason_code == "APPROVED"
+}
+
 test_expired_approval_does_not_clear if {
 	r := eval(exec_tool, approval(["EXEC"], "2000-01-01T00:00:00Z", ["r1"]))
 	r.status == "MATCH"

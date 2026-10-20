@@ -13,7 +13,10 @@ rules := {
 	"AUTH-HB-030": {"family": "AUTH", "pkg": ["auth", "hb_030"], "settings": ["resource_policy"]},
 	"AUTH-HB-040": {"family": "AUTH", "pkg": ["auth", "hb_040"], "settings": ["limits"]},
 	"AUTH-HB-050": {"family": "AUTH", "pkg": ["auth", "hb_050"], "settings": ["destination_policy"]},
-	"AUTH-HB-080": {"family": "AUTH", "pkg": ["auth", "hb_080"], "settings": ["approval_requirements"]},
+	"AUTH-HB-080": {
+		"family": "AUTH", "pkg": ["auth", "hb_080"],
+		"settings": ["approval_requirements"], "optional": ["destination_policy"],
+	},
 	"INV-010": {"family": "INV", "pkg": ["inv", "inv_010"], "settings": ["invariant_response"]},
 	"INV-020": {"family": "INV", "pkg": ["inv", "inv_020"], "settings": ["invariant_response"]},
 	"TRJ-010": {

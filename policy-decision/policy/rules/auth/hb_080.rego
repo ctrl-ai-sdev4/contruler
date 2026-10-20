@@ -24,7 +24,9 @@
 # 미구현: 승인 1회 사용 처리, 승인자 자격 검증 상세.
 package ctrlai.rules.auth.hb_080
 
+import data.ctrlai.lib.destination
 import data.ctrlai.lib.evidence
+import data.ctrlai.lib.history
 import data.ctrlai.lib.result as res
 
 rule_id := "AUTH-HB-080"
@@ -94,19 +96,12 @@ undetermined(req) if {
 
 approvals := object.get(input.ctx, "approvals", {"lookup_status": "NOT_PROVIDED", "records": []})
 
-tool := object.get(input.pei, "tool", {})
+tool := history.tool
 
-resource_field := evidence.field("observed", "actual_resource_identity")
+resource_ids := history.current_resources
 
-resource_ids := {r.value | some r in resource_field.value} if evidence.has_value(resource_field)
-
-else := set()
-
-dest_field := evidence.field("observed", "destination")
-
-destinations := {d | some d in dest_field.value} if evidence.has_value(dest_field)
-
-else := set()
+# 정규화해서 비교 (TRJ-070·UNC-ES-020과 같은 기준). 승인 기록 쪽도 정규화한다.
+destinations := destination.observed_domains
 
 # 평가 시각. Engine이 ctx.evaluated_at으로 넘긴다. 같은 입력이면 같은 결과가 나와야 감사 재현이 된다.
 now_ns := time.parse_rfc3339_ns(input.ctx.evaluated_at) if input.ctx.evaluated_at
@@ -120,7 +115,7 @@ valid_record(rec) if {
 	rec.covers.tool.mcp_server_id == tool.mcp_server_id
 	rec.covers.tool.tool_name == tool.tool_name
 	resource_ids - {x | some x in rec.covers.resource_ids} == set()
-	destinations - {x | some x in rec.covers.destinations} == set()
+	destinations - {destination.normalize(x) | some x in rec.covers.destinations} == set()
 }
 
 approved(req) if {

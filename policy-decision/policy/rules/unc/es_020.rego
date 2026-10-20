@@ -29,6 +29,7 @@ package ctrlai.rules.unc.es_020
 
 import data.ctrlai.lib.destination
 import data.ctrlai.lib.evidence
+import data.ctrlai.lib.history as hist
 import data.ctrlai.lib.result as res
 
 rule_id := "UNC-ES-020"
@@ -37,12 +38,9 @@ cfg := object.get(data.policy, ["retry_controls", "value", "non_idempotent"], nu
 
 not_applicable if cfg == null
 
-# 기록을 안 받으면 NOT_PROVIDED. 성공한 빈 조회(AVAILABLE + [])와 구분한다 (ADR-035).
-history := object.get(input.ctx, "decision_history", {"status": "NOT_PROVIDED", "records": []})
+history := hist.records
 
-trajectory := evidence.field("state", "trajectory")
-
-tool := object.get(input.pei, "tool", {})
+trajectory := hist.trajectory
 
 current_index := object.get(input.pei, "trajectory_index", null)
 
@@ -70,11 +68,7 @@ idempotent if {
 
 # ---------- ② 대상 ----------
 
-resource_field := evidence.field("observed", "actual_resource_identity")
-
-resource_ids := {r.value | some r in resource_field.value; r.value != null} if evidence.has_value(resource_field)
-
-else := set()
+resource_ids := hist.current_resources
 
 destinations := destination.observed_domains
 
@@ -95,44 +89,31 @@ target(r) := "SAME" if {
 	count(destinations) > 0
 } else := "UNKNOWN"
 
-rec_ids(r) := {x | some x in object.get(r, "resource_ids", []); x != null}
+rec_ids(r) := hist.record_resources(r)
 
 rec_dests(r) := {destination.normalize(x) | some x in object.get(r, "destinations", [])}
 
-# ---------- ① 실행 여부 ----------
-
-# trajectory에 없거나 execution이 비어 있으면 UNLINKED
-execution_of(i) := t.execution if {
-	evidence.has_value(trajectory)
-	some t in trajectory.value
-	t.index == i
-	t.execution
-} else := "UNLINKED"
-
-same_tool(server, name) if {
-	server == tool.mcp_server_id
-	name == tool.tool_name
-}
+# ---------- ① 실행 여부 (lib/history: trajectory에 없거나 execution이 비어 있으면 UNLINKED) ----------
 
 prior := [r |
 	some r in history.records
 	r.decision != "DENY"
-	same_tool(r.tool.mcp_server_id, r.tool.tool_name)
+	hist.same_tool(r)
 ]
 
 confirmed := sort([r.trajectory_index |
 	some r in prior
-	execution_of(r.trajectory_index) == "EXECUTION_UNKNOWN"
+	hist.execution_of(r.trajectory_index) == "EXECUTION_UNKNOWN"
 	target(r) == "SAME"
 ])
 
 possible_record(r) if {
-	execution_of(r.trajectory_index) == "EXECUTION_UNKNOWN"
+	hist.execution_of(r.trajectory_index) == "EXECUTION_UNKNOWN"
 	target(r) == "UNKNOWN"
 }
 
 possible_record(r) if {
-	execution_of(r.trajectory_index) == "UNLINKED"
+	hist.execution_of(r.trajectory_index) == "UNLINKED"
 	target(r) != "DIFFERENT"
 }
 
@@ -143,7 +124,7 @@ unlinked_calls := [t.index |
 	evidence.has_value(trajectory)
 	some t in trajectory.value
 	t.execution == "EXECUTION_UNKNOWN"
-	same_tool(t.server, t.tool)
+	hist.tool_is(t.server, t.tool)
 	not t.index in recorded_indices
 	t.index != current_index
 ]

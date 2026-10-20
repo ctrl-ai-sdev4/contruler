@@ -22,27 +22,20 @@
 package ctrlai.rules.trj.trj_070
 
 import data.ctrlai.lib.destination
-import data.ctrlai.lib.evidence
+import data.ctrlai.lib.history as hist
 import data.ctrlai.lib.result as res
 
 rule_id := "TRJ-070"
 
 cfg := data.policy.retry_controls.value.repeat_after_deny
 
-# 기록을 안 받으면 NOT_PROVIDED. 성공한 빈 조회(AVAILABLE + [])와 구분한다 (ADR-035).
-history := object.get(input.ctx, "decision_history", {"status": "NOT_PROVIDED", "records": []})
+history := hist.records
 
-tool := object.get(input.pei, "tool", {})
-
-resource_field := evidence.field("observed", "actual_resource_identity")
-
-resource_ids := {r.value | some r in resource_field.value} if evidence.has_value(resource_field)
-
-else := set()
+resource_ids := hist.current_resources
 
 destinations := destination.observed_domains
 
-trajectory := evidence.field("state", "trajectory")
+trajectory := hist.trajectory
 
 overlaps(a, b) if {
 	count(a) == 0
@@ -51,39 +44,25 @@ overlaps(a, b) if {
 
 overlaps(a, b) if count(a & b) > 0
 
-record_resources(rec) := {x | some x in rec.resource_ids}
-
 record_destinations(rec) := {destination.normalize(x) | some x in rec.destinations}
 
-same_tool(rec) if {
-	rec.tool.mcp_server_id == tool.mcp_server_id
-	rec.tool.tool_name == tool.tool_name
-}
-
 key_kind(rec) := "SAME_TOOL" if {
-	same_tool(rec)
-	overlaps(record_resources(rec), resource_ids)
+	hist.same_tool(rec)
+	overlaps(hist.record_resources(rec), resource_ids)
 	overlaps(record_destinations(rec), destinations)
 } else := "CROSS_TOOL" if {
-	not same_tool(rec)
-	count(record_resources(rec) & resource_ids) > 0
+	not hist.same_tool(rec)
+	count(hist.record_resources(rec) & resource_ids) > 0
 	overlaps(record_destinations(rec), destinations)
 }
 
 same_key(rec) if key_kind(rec)
 
-# ---------- 이전 요청의 실행 여부 (TRJ-060과 같은 연결) ----------
-
-execution_of(i) := t.execution if {
-	evidence.has_value(trajectory)
-	some t in trajectory.value
-	t.index == i
-	t.execution
-}
+# ---------- 이전 요청의 실행 여부 (lib/history, TRJ-060과 같은 연결) ----------
 
 unresolved_escalate(rec) if {
 	rec.decision == "ESCALATE"
-	execution_of(object.get(rec, "trajectory_index", null)) == "NOT_EXECUTED"
+	hist.execution_of(object.get(rec, "trajectory_index", null)) == "NOT_EXECUTED"
 }
 
 prior_denies := [rec |

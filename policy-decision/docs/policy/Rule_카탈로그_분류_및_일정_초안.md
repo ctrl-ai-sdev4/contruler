@@ -296,12 +296,12 @@ Rule 하나하나의 로직보다 Rule을 묶는 구조가 기업 관점에서 �
 |---|---|---|---|---|
 | 1 | Rule끼리 숨은 의존 | TRJ-010은 민감도를 모르면 UNC-ES-010에 넘기고 NOT_MATCH. 보완 Rule의 비선정 또는 적용 조건 불일치로 통제가 누락될 수 있음 | (진행) 재현: `tests/test_known_gaps.py` Gap A·B·C. 수정: TRJ-010이 모름을 NOT_MATCH로 내지 않고 결과를 바꿀 수 있을 때만 INDETERMINATE(`SENSITIVITY_UNKNOWN`/`CARRY_UNKNOWN`). companion 선언은 선정 차단이 아닌 운영 감사 용도로 검토 | 10/24 (급함) |
 | 1b | 미관측 범위의 승인 무임승차 (신규 발견) | AUTH-HB-080 `valid_record`는 "요청 자원·목적지 ⊆ 승인 covers"로 검사. 자원·목적지 미관측 → 빈 집합 → 어떤 좁은 승인이든 자동 커버. "Tool에 자원 개념 없음"과 "관측 실패" 미구분 (HB-030·050의 미관측 NOT_MATCH와 같은 뿌리) | 재현: `tests/test_known_gaps.py` Gap D. 미관측 → 승인 불성립 / INDETERMINATE / 계약에 관측 보장 요구 중 결정 (OPEN) | 10/24~26 |
-| 2 | 설정 하나가 여러 Rule을 묶음, registry 선언과 실제 의존 불일치 | `destination_policy`(목록 + 조직 경계), `limits`(040 + 060), `data_movement_controls`를 UNC-ES-010이 선언 없이 읽음 (10/17 `inferred_flow_edge_classes` 포함) | 조직 경계 분리, 한도 분리, 선언 일치 | 10/25~29 |
+| 2 | 설정 하나가 여러 Rule을 묶음, registry 선언과 실제 의존 불일치 | `destination_policy`(목록 + 조직 경계), `limits`(040 + 060), `data_movement_controls`를 UNC-ES-010이 선언 없이 읽음 (10/17 `inferred_flow_edge_classes` 포함) | 조직 경계 분리, 한도 분리, 선언 일치. **선언 일치는 2026-10-21 완료:** `tests/test_registry_settings.py`가 Rule·lib의 `data.policy` 참조와 registry `settings`·`optional`을 대조 | 10/25~29 |
 | 3 | Core가 floor 역할을 못 함 | Core 전부 `floor: false`, 엄격한 쪽 결합 미구현. 기업이 통제표를 NONE으로 덮을 수 있음 | floor + 엄격한 쪽 결합을 함께 | 10/27~29 |
-| 4 | Rule이 ARSF 필드 이름에 직접 묶임 | hb_080, trj_070, inv_*, es_010이 ARSF 경로 직접 읽음. 자원·목적지 추출이 세 군데 중복 | 근거 계층 (`lib/view/*`) | 10/29~31 |
+| 4 | Rule이 ARSF 필드 이름에 직접 묶임 | hb_080, trj_070, inv_*, es_010이 ARSF 경로 직접 읽음. 자원·목적지 추출이 세 군데 중복 | 근거 계층 (`lib/view/*`). **진행 2026-10-21 (ADR-036):** `lib/history.rego`로 세션 기록·trajectory 연결·자원 ID 추출 통합, hb_080 목적지 정규화 | 10/29~31 |
 | 5 | 같은 패턴 반복, 설정 형식 제각각 | 목록 비교가 hb_010·020·050에, 후보 처리가 hb_020·040·trj_060에 각각 | `lib/listpolicy`, `lib/candidates`, 설정 형식 통일 | 10/29~31 |
 | 6 | 기업이 판단 강도를 조절할 수 없음 | 후보가 코드에 고정되어 단계적 도입 방식을 별도 설계해야 함 | Rule별 mode는 원래 통제 의미·ADR-015 상한 안에서만 허용. INFERRED를 설정만으로 DENY로 승격하지 않음. floor 완화 금지 | 설계 10/25~26 |
-| 7 | ctx 없을 때 기본값 불일치 | `decision_history` 없으면 AVAILABLE + 빈 기록 | 외부 조회형 ctx부터 NOT_PROVIDED / 조회 성공 / 조회 실패 구분. 성공한 빈 결과와 조회하지 않음을 구분하고 계약별 상태 정의 | 10/29~31 |
+| 7 | ctx 없을 때 기본값 불일치 | `decision_history` 없으면 AVAILABLE + 빈 기록 | 외부 조회형 ctx부터 NOT_PROVIDED / 조회 성공 / 조회 실패 구분. 성공한 빈 결과와 조회하지 않음을 구분하고 계약별 상태 정의. **완료 2026-10-21 (ADR-035):** `decision_history` 기본값 NOT_PROVIDED | 완료 |
 
 목표 구조 후보 (필요성과 ADR 영향 확인 후 채택; Rule Layer 책임과 기존 계열을 변경하는 제안은 아님):
 
