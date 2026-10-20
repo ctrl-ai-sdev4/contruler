@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 import engine
+from audit.history import DecisionHistory
 from adapter.pei import BUILTIN_SERVER, InvalidEvaluationInput, parse_request
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -123,15 +124,15 @@ pytestmark_opa = pytest.mark.skipif(shutil.which("opa") is None, reason="opa not
 
 @pytestmark_opa
 def test_builtin_deny_pattern():
-    r = engine.decide(d1(TERMINAL), tool_policy({"deny": ["builtin/terminal"], "allow": [], "allow_enforced": False}))
+    r = engine.decide(d1(TERMINAL), tool_policy({"deny": ["builtin/terminal"], "allow": [], "allow_enforced": False}), history=DecisionHistory())
     assert (r["decision"], r["reason_code"]) == ("DENY", "TOOL_DENYLISTED")
 
 
 @pytestmark_opa
 def test_builtin_wildcard_does_not_touch_mcp_tools():
     ent = tool_policy({"deny": ["builtin/*"], "allow": [], "allow_enforced": False})
-    assert engine.decide(d1(TERMINAL), ent)["reason_code"] == "TOOL_DENYLISTED"
-    mcp = engine.decide(d1({"mcp_server_id": "google_workspace", "tool_name": "search_gmail_messages"}), ent)
+    assert engine.decide(d1(TERMINAL), ent, history=DecisionHistory())["reason_code"] == "TOOL_DENYLISTED"
+    mcp = engine.decide(d1({"mcp_server_id": "google_workspace", "tool_name": "search_gmail_messages"}), ent, history=DecisionHistory())
     assert mcp["detail"]["rule_results"]["AUTH-HB-010"]["status"] == "NOT_MATCH"
 
 
@@ -139,14 +140,14 @@ def test_builtin_wildcard_does_not_touch_mcp_tools():
 def test_mcp_allowlist_excludes_builtin():
     """MCP Tool만 허용 목록에 넣으면 built-in Tool은 허용 목록 밖이다."""
     ent = tool_policy({"deny": [], "allow": ["google_workspace/*"], "allow_enforced": True})
-    r = engine.decide(d1(TERMINAL), ent)
+    r = engine.decide(d1(TERMINAL), ent, history=DecisionHistory())
     assert (r["decision"], r["reason_code"]) == ("DENY", "TOOL_NOT_ALLOWLISTED")
     ent = tool_policy({"deny": [], "allow": ["google_workspace/*", "builtin/terminal"], "allow_enforced": True})
-    assert engine.decide(d1(TERMINAL), ent)["detail"]["rule_results"]["AUTH-HB-010"]["status"] == "NOT_MATCH"
+    assert engine.decide(d1(TERMINAL), ent, history=DecisionHistory())["detail"]["rule_results"]["AUTH-HB-010"]["status"] == "NOT_MATCH"
 
 
 @pytestmark_opa
 def test_builtin_without_policy_is_evaluated_not_rejected():
     """설정이 없어도 평가 불가(400)가 아니라 Decision이 나온다. 결과는 EV 근거에 따른다."""
-    r = engine.decide(copy.deepcopy(d1(TERMINAL)))
+    r = engine.decide(copy.deepcopy(d1(TERMINAL)), history=DecisionHistory())
     assert r["decision"] in ("ALLOW", "DENY", "ESCALATE")

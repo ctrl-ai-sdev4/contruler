@@ -104,6 +104,14 @@ test_history_lookup_failed_indeterminate if {
 	r.reason_code == "DECISION_HISTORY_UNAVAILABLE"
 }
 
+# 기록을 안 받은 것은 "이전 호출 없음"이 아니다 (ADR-035)
+test_no_history_in_ctx_indeterminate if {
+	i := {"pei": {"tool": tool, "trajectory_index": 1, "evidence_view": view("o-1", ["MODIFY_STATE"], "EXECUTION_UNKNOWN")}, "ctx": {}}
+	r := unc_es_020.result with input as i with data.policy as policy
+	r.status == "INDETERMINATE"
+	r.reason_code == "DECISION_HISTORY_UNAVAILABLE"
+}
+
 test_current_resource_unknown_indeterminate if {
 	v := json.patch(view("o-1", ["MODIFY_STATE"], "EXECUTION_UNKNOWN"), [{"op": "replace", "path": "/observed/actual_resource_identity", "value": f(null, "NO_EVIDENCE")}])
 	r := unc_es_020.result with input as req(v, [rec("o-1")]) with data.policy as policy

@@ -50,8 +50,15 @@ test_history_lookup_failed_indeterminate if {
 	r.status == "INDETERMINATE"
 }
 
-test_no_history_in_ctx_is_first_request if {
+# 기록을 안 받은 것은 "첫 요청"이 아니다 (ADR-035)
+test_no_history_in_ctx_indeterminate if {
 	r := trj_070.result with input as {"pei": {"tool": tool, "evidence_view": view}, "ctx": {}} with data.policy as policy
+	r.status == "INDETERMINATE"
+	r.reason_code == "DECISION_HISTORY_UNAVAILABLE"
+}
+
+test_empty_history_is_first_request if {
+	r := trj_070.result with input as req([]) with data.policy as policy
 	r.status == "NOT_MATCH"
 }
 

@@ -9,6 +9,7 @@ import pytest
 
 import engine
 from adapter.pei import parse_request
+from audit.history import DecisionHistory
 
 
 GUARD_ROOT = Path(__file__).resolve().parents[2]
@@ -40,14 +41,14 @@ def test_evaluation_serializer_output_is_accepted_as_pei_v11():
 @pytest.mark.skipif(shutil.which("opa") is None, reason="opa not installed")
 def test_d1_subject_controls_organization_boundary():
     body = internal_send_request()
-    assert engine.decide(body, allow_legacy=False)["decision"] == "ESCALATE"
+    assert engine.decide(body, allow_legacy=False, history=DecisionHistory())["decision"] == "ESCALATE"
     legacy_ctx = {"subject": {"state": "VERIFIED", "domain": "example-corp.test"}}
-    assert engine.decide(body, ctx=legacy_ctx, allow_legacy=False)["decision"] == "ESCALATE"
+    assert engine.decide(body, ctx=legacy_ctx, allow_legacy=False, history=DecisionHistory())["decision"] == "ESCALATE"
 
     body = internal_send_request({"state": "VERIFIED", "source": "HOST",
                                   "domain": "example-corp.test"})
-    assert engine.decide(body, allow_legacy=False)["decision"] == "ALLOW"
+    assert engine.decide(body, allow_legacy=False, history=DecisionHistory())["decision"] == "ALLOW"
 
     # An explicit absence of Host identity must not be filled from legacy ctx.
     body = internal_send_request({"state": "NOT_PROVIDED", "source": "HOST"})
-    assert engine.decide(body, ctx=legacy_ctx, allow_legacy=False)["decision"] == "ESCALATE"
+    assert engine.decide(body, ctx=legacy_ctx, allow_legacy=False, history=DecisionHistory())["decision"] == "ESCALATE"

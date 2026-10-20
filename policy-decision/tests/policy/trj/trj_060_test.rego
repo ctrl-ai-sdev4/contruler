@@ -188,9 +188,16 @@ test_history_lookup_failure_indeterminate if {
 	r.reason_code == "DECISION_HISTORY_UNAVAILABLE"
 }
 
-test_no_history_means_no_prior_calls if {
+# 기록을 안 받은 것은 "기록 없음"이 아니다 (ADR-035)
+test_no_history_in_ctx_indeterminate if {
 	i := {"pei": {"evidence_view": current(150, ["UPDATE"], [])}, "ctx": {}}
 	r := trj_060.result with input as i with data.policy as all_100
+	r.status == "INDETERMINATE"
+	r.reason_code == "DECISION_HISTORY_UNAVAILABLE"
+}
+
+test_empty_history_means_no_prior_calls if {
+	r := trj_060.result with input as req(current(150, ["UPDATE"], []), []) with data.policy as all_100
 	r.status == "MATCH"
 }
 

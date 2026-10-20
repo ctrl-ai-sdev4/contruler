@@ -41,7 +41,8 @@ limits := object.get(data.policy, ["limits", "value", "cumulative"], [])
 
 not_applicable if count(limits) == 0
 
-history := object.get(input.ctx, "decision_history", {"status": "AVAILABLE", "records": []})
+# 기록을 안 받으면 NOT_PROVIDED. 성공한 빈 조회(AVAILABLE + [])와 구분한다 (ADR-035).
+history := object.get(input.ctx, "decision_history", {"status": "NOT_PROVIDED", "records": []})
 
 trajectory := evidence.field("state", "trajectory")
 

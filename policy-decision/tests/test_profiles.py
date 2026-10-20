@@ -121,7 +121,7 @@ def run_profile(profile: str) -> tuple[dict, set[str]]:
             actual[(scenario, s["index"])] = cell(r)
             selected |= set(r["detail"]["rule_results"])
     for name, body in EXTRA.items():
-        r = engine.decide(body, enterprise, allow_legacy=True)
+        r = engine.decide(body, enterprise, history=DecisionHistory(), allow_legacy=True)
         actual[(name, 0)] = cell(r)
         selected |= set(r["detail"]["rule_results"])
     return actual, selected

@@ -69,8 +69,8 @@ def decide(body: Any, enterprise: dict[str, Any] | None = None, *,
            opa_timeout: float = 10.0) -> dict[str, Any]:
     """D1 Request 하나를 처리해 API 응답(성공 또는 error)을 돌려준다.
 
-    history: 세션별 Decision 기록 (TRJ-070). None이면 이전 기록 없는 요청으로 평가하고 기록하지 않는다.
-             운영에서는 항상 넘겨야 한다. 빠뜨리면 TRJ-070이 반복을 보지 못한다.
+    history: 세션별 Decision 기록 (TRJ-060·070, UNC-ES-020). None이면 ctx에 기록을 넣지 않고 기록하지도 않는다.
+             그러면 세 Rule이 INDETERMINATE(ESCALATE)를 낸다 (ADR-035). 운영에서는 항상 넘긴다.
     allow_legacy: ARSF fields[] 형식 허용. 기본은 거부: legacy는 식별자·schema_version이 없어
              요청을 추적·검증할 수 없다. 테스트·trace 도구에서만 켠다.
     verify_digest: digest 직렬화 규칙 합의 전까지 False (adapter/digest.py).

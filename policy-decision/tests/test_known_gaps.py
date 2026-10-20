@@ -26,6 +26,7 @@ import pytest
 
 import engine
 from adapter import config
+from audit.history import DecisionHistory
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -117,7 +118,7 @@ def core_without(*setting_keys: str) -> dict:
 
 
 def decide(view: dict, core: dict | None = None, ctx: dict | None = None) -> dict:
-    r = engine.decide(d1(view), ENTERPRISE, core=core, ctx=ctx)
+    r = engine.decide(d1(view), ENTERPRISE, core=core, ctx=ctx, history=DecisionHistory())
     assert r.get("error") is None, r
     return r
 
