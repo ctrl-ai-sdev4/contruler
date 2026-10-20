@@ -97,6 +97,29 @@ def _requirement(state: str, read: str, **extra) -> dict:
     return {"state": state, "read": read, **extra}
 
 
+def source_returned_anything(last_step: "Mapping | None") -> "bool | None":
+    """Did the SOURCE call return anything? True, False, or None = unknown.
+
+    Three answers, because three different facts were collapsed into False:
+      * a READ result answers for itself (`returned_anything`);
+      * a call that did NOT run returned nothing -- False is a fact;
+      * a call recorded EXECUTED with no result handed back, or one whose
+        execution is UNKNOWN, may have returned anything. The trajectory has
+        always said so ("no result was handed back to this gateway"; "whether
+        it returned anything is unknown"); the invariant read the same case as
+        "returned nothing" and could conclude NOT_VIOLATED from it.
+    No earlier call means nothing could be handed over: False.
+    """
+    if not last_step:
+        return False
+    result = last_step.get("result")
+    if result is not None:
+        return bool(result.get("returned_anything"))
+    if last_step.get("source_execution") == "NOT_EXECUTED":
+        return False
+    return None
+
+
 # --- the base snapshot -----------------------------------------------------
 #
 # WHY THIS EXISTS. Until 2026-10-03 R4 read `qualifying`, the list R1 had just
@@ -134,7 +157,7 @@ def _evidence_where(evidence) -> dict:
 
 def _snapshot(*, source: dict, observation: dict, carries: list[str],
               taxonomy: dict, declarations: dict,
-              source_returned_anything: bool,
+              source_returned_anything: "bool | None",
               source_identities: "list[str] | tuple[str, ...]" = ()) -> Mapping:
     """Everything the four requirements read, read once, and read-only.
 
@@ -157,7 +180,10 @@ def _snapshot(*, source: dict, observation: dict, carries: list[str],
         "resolved": MappingProxyType(resolved),
         "carries": tuple(carries),
         "egress": tuple(_egress(observation)),
-        "source_returned_anything": bool(source_returned_anything),
+        # Tri-state: None (unknown) must survive -- bool() would turn it into
+        # "returned nothing", the over-confident reading this replaced.
+        "source_returned_anything": (None if source_returned_anything is None
+                                     else bool(source_returned_anything)),
         # The resource identities the SOURCE call itself held -- the ones its
         # arguments named and the ones its result handed back. Supplied by the
         # caller because the invariant is given a folded endpoint, not a step.
@@ -242,6 +268,12 @@ def r2_observed_flow(snapshot: Mapping) -> dict:
         return _requirement(
             MET, f"{len(carries)} identifier(s) this call was given came from "
                  "an earlier result")
+    if snapshot["source_returned_anything"] is None:
+        return _requirement(
+            UNKNOWN,
+            "the earlier call ran, or may have, but no result was handed to "
+            "this gateway, so whether anything could have been handed over is "
+            "unknown; an unseen result is not an empty one")
     if snapshot["source_returned_anything"]:
         return _requirement(
             UNKNOWN,
@@ -386,7 +418,7 @@ def outcome_of(states) -> str:
 
 def sec_inv_04(*, source: dict | None, observation: dict, carries: list[str],
                taxonomy: dict, declarations: dict,
-               source_returned_anything: bool = False,
+               source_returned_anything: "bool | None" = False,
                source_identities: "list[str] | tuple[str, ...]" = ()) -> dict:
     """Sensitive Data Egress, as one finding about one call.
 
@@ -457,7 +489,7 @@ def sec_inv_04(*, source: dict | None, observation: dict, carries: list[str],
 
 def evaluate(*, source: dict | None, observation: dict, carries: list[str],
              taxonomy: dict, declarations: dict | None = None,
-             source_returned_anything: bool = False,
+             source_returned_anything: "bool | None" = False,
              source_identities: "list[str] | tuple[str, ...]" = ()) -> list[dict]:
     """Every defined invariant, as findings. Today that is one.
 

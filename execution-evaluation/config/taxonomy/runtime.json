@@ -281,14 +281,15 @@
       {
         "id": "address_in_text",
         "match": "found_within",
-        "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}",
+        "pattern": "(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}",
         "data": {
           "category": "PERSONAL",
           "types": [
             "Email"
           ]
         },
-        "why": "The same thing as `address`, and a second entry rather than a second mode on the first, because the pattern has to differ: whole_value can anchor with ^...$ and take anything before the @, while a search inside prose has to bound both sides or it swallows the punctuation around it. Two anchorings are two patterns, and writing them as one entry would hide that."
+        "why": "The same thing as `address`, and a second entry rather than a second mode on the first, because the pattern has to differ: whole_value can anchor with ^...$ and take anything before the @, while a search inside prose has to bound both sides or it swallows the punctuation around it. Two anchorings are two patterns, and writing them as one entry would hide that.",
+        "why_left_anchor": "The leading (?<![A-Za-z0-9._%+-]) is a performance bound, not a change of meaning. Without it, `search` retried the local-part run from every start position, and a long run of local-part characters with no address in it (a hex blob, dotted ids) took quadratic time: 64 KiB measured ~4 s, 128 KiB ~16 s, 256 KiB over 20 s. Any match that starts inside such a run can be extended left to the run's start, so requiring the match to start there leaves WHETHER the text contains an address unchanged -- and `search` truthiness is the only thing observed_value_data reads. Checked against the unanchored pattern on 336,000 random strings over a hostile alphabet and 26 curated cases with 0 differences."
       }
     ],
     "known_limitation": "No shape here recognises content. `body=\"Draft attached below.\"` yields nothing, and a body carrying a password would yield nothing too. Content recognition needs values to calibrate against, and the only values in this repository are 39 arguments across 12 calls written by the author of this file. A recogniser measured against its author's own examples is not measured. This is the same limit recorded for the pre-execution stage generally, and it is stated here rather than hidden behind a precision number.",

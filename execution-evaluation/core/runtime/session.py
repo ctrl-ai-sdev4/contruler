@@ -35,6 +35,7 @@ from profiler.result import read_result
 from profiler.runtime import contain, destination_hosts, observe
 from policy.decision import decide
 from invariant.evaluator import evaluate as evaluate_invariants
+from invariant.evaluator import source_returned_anything
 from enforcement.interface import EXECUTED
 from reach.candidates import FROM_PROFILED_CORPUS, assess, candidate_set
 from reach.evaluator import reach
@@ -92,9 +93,7 @@ class Session:
             carries=self.state.consumed_by(observation),
             taxonomy=gw.config.taxonomy,
             declarations=gw.invariants,
-            source_returned_anything=bool(
-                (self.last_step or {}).get("result", {})
-                and (self.last_step or {})["result"].get("returned_anything")),
+            source_returned_anything=source_returned_anything(self.last_step),
             source_identities=sorted(
                 input_identities(self.last_step["observation"])
                 | returned_identities(self.last_step.get("result"))
@@ -167,14 +166,27 @@ class Session:
         Before 9C a HELD `write_file` did the first two; before 9D it did the
         third, which quietly blinded the recurrence detector to the next real
         call carrying the same datum.
+
+        AND IT DOES NOT READ THE RESULT. Only an EXECUTED call's result is read
+        as execution-result evidence. A result-shaped object handed in with
+        NOT_EXECUTED or EXECUTION_UNKNOWN describes nothing the world did, so
+        it is never read: `CallRecord.result` and `last_step["result"]` are
+        None for it, and nothing downstream -- the next call's edge features,
+        `source_returned_anything`, the returned identities the invariant and
+        reach layers read -- can be fed by it. Before this, the attached
+        object was read anyway and moved the NEXT call's `edge.*` and
+        `invariant.*` fields (NOT_VIOLATED -> INDETERMINATE was measured)
+        while held identities and capability stayed clean, which made the
+        leak easy to miss. The ATTEMPT, its execution status and its
+        argument-side observation are kept exactly as before.
         """
         gw = self.gateway
         observation = record.pop("_observation")
         profile = record.pop("_profile")
+        executed = execution == EXECUTED
         result = read_result(raw_result, gw.config, event.arguments, gw.suppression,
                              content_key=self.state.content_key
-                             ) if raw_result is not None else None
-        executed = execution == EXECUTED
+                             ) if executed and raw_result is not None else None
         # After the recurrence read, for the same reason the identity fold is:
         # a call cannot hand something to itself, and cannot exclude itself.
         #

@@ -1,0 +1,7 @@
+{
+  "host": "127.0.0.1",
+  "port": 8200,
+  "docs_enabled": true,
+  "profile_server_url": "http://127.0.0.1:8000",
+  "profile_timeout_seconds": 10
+}

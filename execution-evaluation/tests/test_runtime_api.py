@@ -15,8 +15,17 @@ import logging
 import pytest
 from fastapi.testclient import TestClient
 
-from runtime_api import EvaluationStore, create_app
+from runtime_api import EvaluationStore, ProfileSupplier, create_app
 from runtime_api.validation import MAX_BODY_BYTES
+
+
+class _ReceptionOnlySupplier(ProfileSupplier):
+    """P0 harness: keeps records at RECEIVED so RECEPTION semantics are
+    tested in isolation. The P1 supply lifecycle (RESOLVING_PROFILE,
+    PROFILE_READY, FAILED + codes) is tested in test_runtime_api_p1.py."""
+
+    def dispatch(self, store, record):  # noqa: ARG002 - deliberate no-op
+        return
 
 MCP_REQUEST = {
     "request_id": "req-TEST-1",
@@ -45,7 +54,8 @@ def store():
 
 @pytest.fixture()
 def client(store):
-    return TestClient(create_app(store), raise_server_exceptions=True)
+    return TestClient(create_app(store, supplier=_ReceptionOnlySupplier()),
+                      raise_server_exceptions=True)
 
 
 def post(client, body, **kwargs):
@@ -304,7 +314,7 @@ def test_a_bounded_body_is_returned_whole():
 def test_a_full_store_refuses_new_but_still_replays(caplog):
     from runtime_api import EvaluationStore, create_app
     small = EvaluationStore(max_evaluations=2)
-    tiny_client = TestClient(create_app(small))
+    tiny_client = TestClient(create_app(small, supplier=_ReceptionOnlySupplier()))
     first = {**MCP_REQUEST}
     second = {**MCP_REQUEST, "request_id": "req-TEST-B",
               "session_id": "sess-B", "call_id": "call-B"}
@@ -397,7 +407,7 @@ def test_a_body_exactly_at_the_limit_is_still_accepted():
 
 def test_readyz_reports_saturation_and_replay_keeps_its_original_id():
     small = EvaluationStore(max_evaluations=1)
-    tiny_client = TestClient(create_app(small))
+    tiny_client = TestClient(create_app(small, supplier=_ReceptionOnlySupplier()))
     assert tiny_client.get("/readyz").status_code == 200
 
     first = post(tiny_client, MCP_REQUEST)
@@ -408,7 +418,8 @@ def test_readyz_reports_saturation_and_replay_keeps_its_original_id():
     ready = tiny_client.get("/readyz")
     assert ready.status_code == 503
     assert ready.json() == {"status": "NOT_READY",
-                            "dependencies": {"evaluation_store": "SATURATED"}}
+                            "dependencies": {"evaluation_store": "SATURATED",
+                                             "profile_supply": "UNCONFIGURED"}}
 
     # A NEW evaluation is indeed refused while /readyz says NOT_READY...
     new_request = {**MCP_REQUEST, "request_id": "req-TEST-D",

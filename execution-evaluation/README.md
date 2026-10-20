@@ -6,8 +6,12 @@ Core.**
 
 이 저장소는 **판단하지 않는다.** 판단에 필요한 증거를 만들고 거기서 멈춘다.
 
+> **ARSF Runtime API 서버(실행 방법, 설정, 7개 API, `/docs` 화면, 인증, 오류, 테스트)는
+> [`core/README.md`](core/README.md)를 참조한다.** 이 문서는 Evaluation Core 자체를 설명한다
+> (서버 요약은 16절).
+
 ```
-python -m pytest tests -q      # 111 passed, 약 7초
+python -m pytest tests -q
 python examples/run_evaluation.py
 ```
 
@@ -238,7 +242,11 @@ arsf-evaluation-core/
 │   ├─ invariant/               Security Invariant 평가
 │   ├─ evidence/                Field / EvidenceView — 모든 값이 자기 증거 상태를 들고 다님
 │   ├─ enforcement/             실행 사실 어휘 (EXECUTED / NOT_EXECUTED / UNKNOWN)
-│   └─ policy/                  ⛔ 저장소 경계 표식. 호출하면 예외를 던진다
+│   ├─ policy/                  ⛔ 저장소 경계 표식. 호출하면 예외를 던진다
+│   ├─ README.md                ★ Runtime API 서버 안내서
+│   ├─ runtime_api/             Runtime API 개발 서버 (FastAPI)
+│   ├─ capability_supply/       Static Profile Server HTTP 조회·검증
+│   └─ decision_submit/         D1 → Decision HTTP 제출 검증 클라이언트 (명시적 실행)
 │
 ├─ config/
 │   ├─ taxonomy/                Capability / Relation 어휘
@@ -252,7 +260,7 @@ arsf-evaluation-core/
 │   ├─ scenarios/               결정적 합성 trajectory 3개
 │   └─ run_evaluation.py        한 번 돌려보는 예제
 │
-└─ tests/                       111개 테스트
+└─ tests/                       Evaluation Core·Runtime API 테스트
 ```
 
 `core/profiler/`, `core/runtime/`, `core/reach/`, `core/invariant/`,
@@ -278,8 +286,9 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-외부 의존성은 `jsonschema` 하나뿐이다(Static Profile / Runtime Event 스키마
-검증용). 나머지는 표준 라이브러리로 동작한다. 테스트에는 `pytest`가 필요하다.
+Evaluation Core의 외부 의존성은 `jsonschema` 하나뿐이다(Static Profile / Runtime Event
+스키마 검증용). 나머지는 표준 라이브러리로 동작한다. `requirements.txt`에는 테스트용 `pytest`와
+Runtime API 서버용 `fastapi`·`uvicorn`·`httpx`도 들어 있다(서버 실행은 [`core/README.md`](core/README.md)).
 
 패키지로 설치해서 어디서든 `import evaluation` 하고 싶다면:
 
@@ -311,6 +320,8 @@ python -m pytest tests -v
 ```
 
 `pytest.ini`가 `pythonpath = core`를 설정하므로 별도 설치 없이 바로 돌아간다.
+위 목록은 Evaluation Core 테스트다. Runtime API 테스트(`tests/test_runtime_api*.py`,
+`test_decision_submit.py` 등)는 [`core/README.md`](core/README.md) 7절에 정리했다.
 
 ---
 
@@ -332,7 +343,7 @@ python -m pytest tests -v
 
 ## 9. 테스트 결과를 어떻게 읽는가
 
-`111 passed`는 **"ARSF가 안전하다"는 뜻이 아니다.**
+테스트가 모두 통과했다는 것(`N passed`)은 **"ARSF가 안전하다"는 뜻이 아니다.**
 
 이 숫자가 뜻하는 것은 다음 구현 계약이 테스트가 기대하는 바와 일치한다는 것
 뿐이다.
@@ -360,9 +371,12 @@ python -m pytest tests -v
 
 ---
 
-## 10. 테스트 결과 예시
+## 10. 테스트 결과 예시 (최초 공개 기준선)
 
-실제 실행 결과다.
+아래는 커밋 `4555f64`(2026-10-15, ARSF Core를 `execution-evaluation/`으로 옮긴 시점)의
+Evaluation Core 테스트 결과다. 같은 커밋의 `execution-evaluation`을 2026-10-20 Python 3.10
+격리 환경에서 다시 실행해 111개 통과를 확인했다. **현재 결과가 아니다** — 이후 Runtime API
+테스트가 추가되었으므로 현재 수는 직접 실행해 확인한다.
 
 ```
 $ python -m pytest tests -q
@@ -500,8 +514,9 @@ Static Capability는 **Tool의 성질**이라 움직이지 않는다. 나머지�
    선언되어 있고 비어 있다.
 4. **Policy / Decision / Enforcement가 없다.** 설계상 제외다.
 5. **Hermes 등 실제 Agent runtime과의 live 연동은 이번 공개 범위가 아니다.**
-   이 저장소는 MCP 서버를 띄우지 않고, 네트워크를 쓰지 않고, 어떤 Tool도
-   실행하지 않는다.
+   Evaluation Core(`evaluation.py`)는 MCP 서버를 띄우지 않고, 네트워크를 쓰지 않고,
+   어떤 Tool도 실행하지 않는다. 별도 개발 서버인 Runtime API는 HTTP 요청을 받고 Static
+   Profile Server를 호출하지만 역시 Tool을 실행하지 않는다(16절, [`core/README.md`](core/README.md)).
 6. **metadata가 없는 Tool은 프로필을 만들 수 없다.** 이름만으로 추측하지 않고,
    `LookupError`를 던진다.
 7. **분류 정확도가 측정된 적이 없다.** 예제 fixture는 전부 합성(SYNTHETIC)이며,
@@ -550,6 +565,28 @@ attempted                 !=  executed
 - Security Invariant 추가
 - payload 수준 provenance
 - 더 많은 Tool / MCP 서버에 대한 검증
+
+---
+
+## 16. Runtime API 서버 (요약)
+
+> **실행 방법, 설정, 7개 API, `/docs` 화면, 인증, 오류, 테스트는 [`core/README.md`](core/README.md)를 참조한다.**
+> 그 문서가 Runtime API의 상세 기준 문서이며, 이 절은 위치만 알려 주는 요약이다.
+
+`core/runtime_api/`는 위 Evaluation Core를 HTTP로 감싼 **개발용** 서버다. 기본 주소는
+`127.0.0.1:8200`이고, 저장은 프로세스 메모리(재시작 시 소실)·단일 worker이며, TLS와 운영 인증은 없다
+(개발용 Bearer 토큰만 있다). 이 서버도 Decision과 Enforcement는 하지 않는다.
+
+| 단계 | 방향 | 현재 상태 |
+| --- | --- | --- |
+| PRE 접수 | Adapter → ARSF | ARSF 쪽 구현됨(`202`는 접수 확인, 실행 허가 아님). Adapter는 아직 이 응답을 쓰도록 연결되지 않았다 |
+| Static Profile 조회·검증 | ARSF → Static Profile Server(상대 서버 소유 API) | 구현됨. 실제 HTTP로 조회하고 해시·바인딩을 검증한다 |
+| PRE 평가, PEI·D1 조회 | 호출자 → ARSF | 구현됨. 세션의 `S(t)`로 평가하고, PEI와 D1 v1.1 본문을 토큰으로 보호해 제공한다 |
+| D1 → Decision Engine | 검증용 클라이언트 → Decision Engine(상대 서버 소유 API) | 자동 전송 없음. `core/decision_submit`을 사람이 실행할 때만 보내며, `202 ACCEPTED`는 접수 ACK다 |
+| 실행 결과 callback | 실행 확인 구성요소 → ARSF | ARSF 쪽 구현됨(`S(t) → S(t+1)`). 결과를 자동으로 보내는 구성요소는 아직 없다 |
+
+결과 callback 생산자 계약은 [`docs/RESULT_CALLBACK_CONTRACT.md`](docs/RESULT_CALLBACK_CONTRACT.md)에
+있다. 설치형 wheel과 AWS 운영 배포는 아직 준비되지 않았다(`core/README.md` 9절).
 
 ---
 
@@ -637,50 +674,3 @@ ev.begin().run_scenario(load_scenario("gmail_protected_egress_direct"))
 
 `ev.gateway`(분류된 catalogue)와 `ev.session`(ARSF의 `Session`)은 그대로
 노출되어 있으므로, 직접 몰고 싶으면 그렇게 해도 된다.
-
-
-## Runtime API — 1단계(P0): Hook 요청 수신 경계
-
-`core/runtime_api/`는 Adapter의 실행 전(M-0.3) 요청을 받는 **접수 전용** FastAPI 서버다.
-이 단계는 접수·검증·상태 조회까지만 한다: Static Profile 조회, `evaluate_call()`, PEI 생성,
-Decision, Enforcement, 실행 결과 반영은 포함하지 않으며, HTTP `202`는 **수신 확인이지
-실행 허가가 아니다** (응답에 `decision`/`directive` 없음).
-
-| Endpoint | 역할 |
-| --- | --- |
-| `POST /v1/runtime/evaluations` | M-0.3 요청(최상위 6필드) 접수 → `202 {status: RECEIVED, evaluation_id, status_url}` |
-| `GET /v1/runtime/evaluations/{evaluation_id}` | 상태·상관관계 ID만 반환 (Tool 인수 미반환) |
-| `GET /healthz`, `GET /readyz` | 프로세스 생존 / 신규 평가 접수 가능 여부(저장소 포화 시 `503 NOT_READY`, 저장된 요청의 재전송·상태 조회는 계속 응답) |
-
-검증: JSON 문법·UTF-8·Content-Type, 필드 정확 일치, 공백 ID, `tool.origin`(built_in/mcp),
-중복 JSON 키, NaN/Infinity, 본문 256 KiB 상한, 인수 중첩 깊이. 같은 `(session_id, call_id)`의
-동일 본문 재전송은 같은 `evaluation_id`(재접수), 다른 본문은 `409 IDEMPOTENCY_CONFLICT`.
-오류·로그에는 Tool 인수 값을 쓰지 않는다. `context.data_source=LIVE`는 구문으로만 수용하며
-출처 인증·실행 증거로 취급하지 않는다.
-
-**보관·크기 한계(명시):** 평가 보관은 프로세스 메모리다 — 단일 프로세스·단일 worker 전용,
-재시작 시 소실, 다중 worker/인스턴스에서는 idempotency가 깨진다. 본문 상한 256 KiB는
-수신 스트림에서 직접 강제한다(`Content-Length` 헤더만 신뢰하지 않음). 저장 상한은 기본
-10,000건(`EvaluationStore(max_evaluations=...)`)이며, 초과 시 새 평가는
-`503 STATE_STORE_UNAVAILABLE`로 거부된다 — **저장된 접수는 제거하지 않으므로**(idempotency 보존)
-이미 저장된 요청의 재전송은 포화 상태에서도 기존 `evaluation_id`를 돌려받는다.
-운영 배포 전에 공유·영속 상태 저장소 설계가 선행되어야 한다. 설계서의 `SESSION_BUSY`(세션당 미해결 PRE 1개)는
-해소 수명주기(P2/P3)가 생긴 뒤에 함께 켠다 — P0에서 켜면 첫 호출 후 세션이 영구히 막힌다.
-
-Windows 실행 (기존 `.venv` 기준, 저장소 `execution-evaluation/`에서):
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt   # fastapi/uvicorn/httpx 추가됨
-cd core
-..\.venv\Scripts\python.exe -B -m runtime_api                  # 기본 127.0.0.1:8200 (loopback 한정)
-# 종료: Ctrl+C
-```
-
-테스트 (PowerShell 문법):
-
-```powershell
-$env:PYTHONUTF8 = "1"
-.\.venv\Scripts\python.exe -m pytest tests\test_runtime_api.py -q   # 전체는 tests
-```
-import만으로는 소켓이 열리지 않으며, loopback 밖 바인딩은 운영자의 명시적 선택이다.
-AWS 공개 배포용 인증·TLS는 이 단계에 없다.

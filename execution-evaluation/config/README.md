@@ -10,6 +10,7 @@
 | `schema/` | Classifier 출력과 Runtime Event의 JSON Schema. |
 | `policy/invariants.json` | Security Invariant **선언**. 이것은 정책 규칙이 아니라 평가 입력이다. `core/invariant/evaluator.py`가 이 경로로 읽는다. |
 | `ordering.json` | 어떤 relation feature class가 어떤 것보다 상위여야 하는지. **feature class 단위로만** 선언하며 tool 이름으로는 선언하지 않는다 — 벤더의 tool 이름을 적어서 검증을 통과시킬 수 없도록. |
+| `runtime_api.example.json` | Runtime API **시작 설정** 예시(host, port, Swagger 표시, Static Profile Server 주소·시간 초과). `runtime_api.local.json`으로 복사해 수정하며, 그 파일은 `.gitignore`로 제외된다. 토큰은 넣지 않는다 — 평가 동작과 무관한 서버 실행 설정이다. |
 
 ## 여기 없는 것
 
