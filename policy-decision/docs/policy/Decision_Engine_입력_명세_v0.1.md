@@ -56,12 +56,15 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 
 **판정 핵심 입력(decisive input):** 그 값이 바뀌면 MATCH 여부가 바뀌는 입력. 여기 포함되지 않는 보조 필드(표시용 근거 등)가 INFERRED여도 등급을 낮추지 않는다. Rule마다 Bundle 메타데이터에 `decisive_inputs`로 명시한다.
 
-| 판정 핵심 입력의 state | 낼 수 있는 최대 후보 |
-|---|---|
-| OBSERVED / VERIFIED / CONFIGURED | DENY (Rule에 정의된 후보 그대로) |
-| ASSERTED | 위험을 **높이는** 방향일 때만 DENY 가능 (예: 단일 기능 Tool이 스스로 DELETE라고 선언). 위험을 낮추는 방향으로는 사용 불가. Tool이 "할 수 있는" candidates는 이번 요청의 사실이 아니므로 DENY 근거 아님 |
-| INFERRED | ESCALATE (근거 확인 목적) |
-| BELOW_THRESHOLD / DEFERRED / NO_EVIDENCE | MATCH 아님. Rule INDETERMINATE (결과를 바꿀 수 있는 경우) 또는 비적용 |
+| 판정 핵심 입력의 state | 낼 수 있는 최대 후보 | "없음/안전"의 근거로 쓸 수 있나 (ADR-037) |
+|---|---|---|
+| OBSERVED / VERIFIED / CONFIGURED | DENY (Rule에 정의된 후보 그대로) | 예 |
+| ASSERTED | 위험을 **높이는** 방향일 때만 DENY 가능 (예: 단일 기능 Tool이 스스로 DELETE라고 선언). 위험을 낮추는 방향으로는 사용 불가. Tool이 "할 수 있는" candidates는 이번 요청의 사실이 아니므로 DENY 근거 아님 | `side_effect` 후보에서만 예 (Tool 자기 선언 `NONE`. 없으면 모든 호출이 판단 불가라 둔 예외). 그 밖은 아니오 |
+| INFERRED | ESCALATE (근거 확인 목적) | 아니오 |
+| ASSUMED | ESCALATE (근거 확인 목적). ARSF가 직접 근거 없이 ACTION에서 유도한 기본값 | 아니오 |
+| BELOW_THRESHOLD / DEFERRED / NO_EVIDENCE | MATCH 아님. Rule INDETERMINATE (결과를 바꿀 수 있는 경우) 또는 비적용 | 아니오 |
+
+- "없음/안전" 근거로 쓸 수 없는 state의 값은 위험 상승 쪽에만 쓴다. 예: ASSUMED `["DELETE_STATE"]`는 승인 요구 근거, ASSUMED `["NONE"]`은 "부작용 없음"이 아니라 확인 못 한 차원 → INDETERMINATE. 코드: `lib/evidence.rego` `negation_states`.
 
 **상한으로 내려온 ESCALATE의 성격:** 실행 승인이 아니라 **사실 확인**이다 (공통 7절 "정보·기준 보완 목적의 ESCALATE").
 

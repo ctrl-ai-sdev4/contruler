@@ -71,6 +71,39 @@ test_access_change_escalates if {
 	eval(v, not_provided).requirement_ids == ["ACCESS"]
 }
 
+# ADR-037: 부작용 후보의 state별 해석. 위험 상승은 state와 무관, "없음"은 negation_states에서만.
+with_states(st) := {
+	"side_effect": {
+		"execution_effect_candidates": f(["NONE"], st),
+		"access_change_candidates": f(["NONE"], st),
+		"state_change_candidates": f(["NONE"], st),
+		"reversibility_candidates": f(["REVERSIBLE"], st),
+	},
+	"observed": plain.observed,
+}
+
+test_asserted_none_is_no_approval_required if {
+	eval(with_states("ASSERTED"), not_provided).reason_code == "NO_APPROVAL_REQUIRED"
+}
+
+test_assumed_none_is_undetermined if {
+	r := eval(with_states("ASSUMED"), not_provided)
+	r.status == "INDETERMINATE"
+	r.reason_code == "REQUIREMENT_UNDETERMINED"
+}
+
+test_inferred_none_is_undetermined if {
+	eval(with_states("INFERRED"), not_provided).status == "INDETERMINATE"
+}
+
+test_assumed_risky_value_still_escalates if {
+	v := json.patch(with_states("ASSUMED"), [{"op": "replace", "path": "/side_effect/execution_effect_candidates/value", "value": ["NONE", "RUN_CODE"]}])
+	r := eval(v, not_provided)
+	r.status == "MATCH"
+	r.candidate == "ESCALATE"
+	r.requirement_ids == ["EXEC"]
+}
+
 test_valid_approval_clears if {
 	r := eval(exec_tool, approval(["EXEC"], "2100-01-01T00:00:00Z", ["r1"]))
 	r.reason_code == "APPROVED"

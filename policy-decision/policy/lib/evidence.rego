@@ -47,8 +47,19 @@ capped(candidate, decisive) := "ESCALATE" if {
 #   includes_any: [<값>]  후보에 이 값 중 하나라도 있으면 충족
 #   not_only: <값>        후보에 이 값 이외가 있으면 충족
 # 후보는 Tool이 "할 수 있는" 효과다 (ASSERTED). 이번 호출의 사실이 아니므로 DENY 근거로 쓰지 않는다.
+#
+# 위험 상승(candidate_hit)은 값이 있으면 state와 무관하게 쓴다 (ASSUMED DELETE_STATE도 승인 요구 근거).
+# "해당 없음"(candidate_known으로 hit 없음을 확정)은 negation_states일 때만 낸다 (ADR-037).
+# ASSUMED·INFERRED는 추정이라 "부작용 없음"의 근거가 아니다 → 확인 못 한 차원으로 남아 INDETERMINATE.
 
-candidate_known(cond) if has_value(field("side_effect", cond.dimension))
+# "없음/안전"의 근거로 쓸 수 있는 state (ADR-037). ASSERTED는 부작용 후보(Tool 자기 선언)에서만 인정하는 예외.
+negation_states := {"OBSERVED", "VERIFIED", "CONFIGURED", "ASSERTED"}
+
+candidate_known(cond) if {
+	f := field("side_effect", cond.dimension)
+	has_value(f)
+	f.state in negation_states
+}
 
 candidate_hit(cond) if {
 	f := field("side_effect", cond.dimension)
