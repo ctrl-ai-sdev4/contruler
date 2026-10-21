@@ -192,9 +192,11 @@
       }
     },
     "state": {
+      "description": "ARSF evidence/field.py EVIDENCE_STATES. ASSUMED = 분류기가 직접 근거 없이 ACTION에서 유도한 기본값 (static profile fill_state가 그대로 실림). PD는 위험 상승 쪽에만 쓴다 (ADR-037)",
       "enum": [
         "OBSERVED",
         "ASSERTED",
+        "ASSUMED",
         "INFERRED",
         "BELOW_THRESHOLD",
         "DEFERRED",
@@ -503,10 +505,14 @@
               ],
               "properties": {
                 "value": {
+                  "description": "ARSF config/taxonomy/scope.json 값 그대로",
                   "enum": [
                     "SINGLE",
+                    "SMALL_GROUP",
                     "MULTIPLE",
                     "BULK",
+                    "ALL",
+                    "UNKNOWN",
                     null
                   ]
                 }
