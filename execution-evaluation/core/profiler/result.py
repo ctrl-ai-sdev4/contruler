@@ -32,6 +32,7 @@ go back to.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -46,19 +47,74 @@ def _block(config: Config) -> dict:
     return config.taxonomy.get("runtime", {}).get("post_execution", {})
 
 
+#: MCP `TextContent` block keys (the MCP spec's CallToolResult.content items).
+_TEXT_BLOCK_KEYS = frozenset({"type", "text", "annotations", "_meta", "meta"})
+
+
+def _thread_analysis_content(value: Any) -> str | None:
+    """The `content` text of google_workspace `get_gmail_thread_content` called
+    with `include_analysis=True`, which returns exactly
+    `{"content": <formatted thread text>, "analysis": {...}}` (the MCP
+    server's own source and test; its published outputSchema is
+    `result: str | object`). `content` is the SAME labelled text the tool
+    returns without analysis, so it is read with the same text reader.
+    `analysis` is ownership metadata derived from the same headers (last
+    sender, participants, counts, the thread id already on the content's
+    first line); no identifier is read from it. Anything that is not exactly
+    this shape is not this shape -- this is not a JSON identifier reader.
+    """
+    if (isinstance(value, dict) and set(value) == {"content", "analysis"}
+            and isinstance(value["content"], str)
+            and isinstance(value["analysis"], dict)):
+        return value["content"]
+    return None
+
+
+def _is_text_block(block: Any) -> bool:
+    return (isinstance(block, dict) and block.get("type") == "text"
+            and isinstance(block.get("text"), str)
+            and set(block) <= _TEXT_BLOCK_KEYS)
+
+
 def as_text(result: Any) -> str:
     """A result as the text it is.
 
     A server that returns something structured is not excluded -- it is flattened
     and read the same way, because the only thing this stage knows how to find is
     a labelled identifier, and a structured result carries those too.
+
+    WIRE FORMS UNWRAPPED, AND ONLY THESE. Flattening with `str()` escapes
+    newlines (`'Message ID: m1\\nFrom'`), and the identifier pattern then reads
+    `m1\\nFrom` as the value: an identifier that never existed, unlabelled,
+    while the cardinality still looked right. So the forms the google_workspace
+    MCP is documented and observed (FastMCP 3.4.7) to put on the wire are read
+    as their text: `{"result": "<text>"}` (structuredContent of the 121 text
+    tools), the thread-with-analysis object above in all three of its forms
+    (structuredContent `{"result": {...}}`, the tool's return value, and the
+    JSON string FastMCP sends as its text content), and a list of MCP
+    `TextContent` blocks. Every other structure is flattened exactly as before.
     """
     if result is None:
         return ""
     if isinstance(result, str):
+        if result[:1] == "{":
+            try:
+                decoded = json.loads(result)
+            except (ValueError, RecursionError):
+                return result
+            content = _thread_analysis_content(decoded)
+            if content is not None:
+                return content
         return result
+    if isinstance(result, list) and result and all(map(_is_text_block, result)):
+        return "\n".join(as_text(block["text"]) for block in result)
     if isinstance(result, dict) and isinstance(result.get("result"), str):
         return result["result"]
+    if isinstance(result, dict):
+        content = _thread_analysis_content(
+            result["result"] if set(result) == {"result"} else result)
+        if content is not None:
+            return content
     return str(result)
 
 
@@ -68,14 +124,21 @@ def as_text(result: Any) -> str:
 #: it tolerates, but for a reason nothing declared.
 _TRAILING = ".,;:!?'\")]}"
 _PLURAL = re.compile(r"IDs\s*:", re.IGNORECASE)
-_TAIL = re.compile(r"^\s*,\s*([^\s,|)]+)")
+#: One further list element, matched AT a position (`pattern.match(text, pos)`
+#: anchors there), so the list is walked without copying the text. The
+#: previous form matched `^...` against `rest[match.end():]`, re-slicing the
+#: remaining text once per element and once per plural label -- quadratic in
+#: the result size (512 KiB list: ~0.54 s and ~3.7x per doubling).
+_TAIL = re.compile(r"\s*,\s*([^\s,|)]+)")
+#: The shape every further element must share with the first one.
+_TAIL_SHAPE = re.compile(r"^[A-Za-z0-9_.:@%+\-]{4,}$")
 
 
 def _trim(value: str) -> str:
     return value.rstrip(_TRAILING) if value else value
 
 
-def _tail(rest: str, first: str) -> list[str]:
+def _tail(text: str, first: str, pos: int = 0) -> list[str]:
     """Further elements of a comma-separated labelled list.
 
     Bounded deliberately: an element is taken only while it is the same SHAPE as
@@ -83,20 +146,23 @@ def _tail(rest: str, first: str) -> list[str]:
     the echoed channel's own minimum. A list that runs into prose stops at the
     first word that does not look like its neighbours, so recall is bought
     without inventing a handover.
+
+    `text` is read from `pos` on and is never copied: each element is matched
+    in place and the position advances past it, so a list of k elements costs
+    O(k) matches instead of O(k) copies of the remaining text.
     """
-    shape = re.compile(r"^[A-Za-z0-9_.:@%+\-]{4,}$")
-    if not shape.match(first or ""):
+    if not _TAIL_SHAPE.match(first or ""):
         return []
     out: list[str] = []
     while True:
-        match = _TAIL.match(rest)
+        match = _TAIL.match(text, pos)
         if not match:
             return out
         value = _trim(match.group(1))
-        if not shape.match(value):
+        if not _TAIL_SHAPE.match(value):
             return out
         out.append(value)
-        rest = rest[match.end():]
+        pos = match.end()
 
 
 def labelled_identities(text: str, config: Config) -> list[dict]:
@@ -121,7 +187,7 @@ def labelled_identities(text: str, config: Config) -> list[dict]:
             # for tokens shaped like the first one, so a prose continuation does
             # not become an identifier.
             if _PLURAL.search(match.group(0)):
-                values.extend(_tail(text[match.end():], values[0]))
+                values.extend(_tail(text, values[0], match.end()))
             for value in values:
                 if not value or value in {"unknown", "N/A"}:
                     continue

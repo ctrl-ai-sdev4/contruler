@@ -1,4 +1,8 @@
-"""The FastAPI application: four endpoints, receipt semantics, no verdicts.
+"""The FastAPI application: receipt semantics, evidence reads, no verdicts.
+
+`GET .../{id}/d1` serves the SAME PRE's PEI as the D1 v1.1 request body
+(runtime_api/d1.py), under the PEI read token; it is evidence for the caller
+to send, never a decision, and this API does not send it.
 
 Error bodies follow the design doc's one error shape (§8):
 {"request_id", "evaluation_id"?, "status": "FAILED", "error": {code, message,
@@ -12,14 +16,43 @@ truthfully report are RECEIVED (stored) and FAILED (inside an error body).
 
 from __future__ import annotations
 
+import hmac
 import logging
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 
+from . import docs_views
+from . import openapi_docs as docs
+from .d1 import D1ContextError, build_d1
+from .engine import EvaluationEngine, ResultRejected, engine_from_environment
 from .store import (EvaluationStore, IdempotencyConflict, StoreFull,
                     UnknownEvaluation)
-from .validation import MAX_BODY_BYTES, RequestRejected, parse_and_validate
+from .supply import ProfileSupplier
+from .validation import (MAX_BODY_BYTES, MAX_RESULT_BODY_BYTES, RequestRejected,
+                         parse_and_validate, parse_and_validate_result)
+
+#: Trusted internal auth for the PEI read endpoint. The PEI can carry
+#: sensitive observations, so without a configured token the endpoint is
+#: DISABLED (503), never open. With a token, a request must present it as
+#: `Authorization: Bearer <token>`. This is a development guard, not the
+#: team's operational auth contract, which does not exist yet.
+ENV_PEI_TOKEN = "ARSF_PEI_AUTH_TOKEN"
+
+#: Trusted internal auth for the P3 result callback -- a WRITE of execution
+#: facts into session state, so it has its OWN token, separate from (and
+#: required to differ from) the PEI read token: a PEI reader must not be able
+#: to forge what ran. Unset = endpoint DISABLED (503). A development guard: it
+#: authenticates a configured caller, it does not prove the call ran, and it
+#: is not the operational Adapter/Enforcement auth contract (none exists yet).
+ENV_RESULT_TOKEN = "ARSF_RESULT_AUTH_TOKEN"
+
+#: OpenAPI / Swagger UI. DISABLED by default; enabled only for development or
+#: verification with ARSF_API_DOCS=1 (or create_app(enable_docs=True)). The
+#: docs describe the API; they never replace the raw-bytes validator.
+ENV_API_DOCS = "ARSF_API_DOCS"
+_TRUTHY = {"1", "true", "yes", "on"}
 
 logger = logging.getLogger("arsf.runtime_api")
 
@@ -71,17 +104,62 @@ def _error(status: int, code: str, message: str, *, request_id: str | None = Non
     return JSONResponse(body, status_code=status)
 
 
-def create_app(store: EvaluationStore | None = None) -> FastAPI:
+def create_app(store: EvaluationStore | None = None,
+               supplier: ProfileSupplier | None = None,
+               engine: EvaluationEngine | None = None,
+               *, pei_auth_token: str | None = None,
+               result_auth_token: str | None = None,
+               enable_evaluation: bool = True,
+               enable_docs: bool | None = None) -> FastAPI:
+    import os
     store = store if store is not None else EvaluationStore()
-    app = FastAPI(title="ARSF Runtime API (stage P0: reception only)",
-                  docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.store = store
+    supplier = supplier if supplier is not None else ProfileSupplier.from_environment()
+    engine = engine if engine is not None else engine_from_environment()
+    # P1 hands every PROFILE_READY record to P2's engine, unless evaluation is
+    # disabled (supply-only mode, used by the P1-layer tests).
+    if enable_evaluation:
+        supplier.on_profile_ready = engine.on_profile_ready
+    if pei_auth_token is None:
+        pei_auth_token = (os.environ.get(ENV_PEI_TOKEN) or "").strip() or None
+    if result_auth_token is None:
+        result_auth_token = (os.environ.get(ENV_RESULT_TOKEN) or "").strip() or None
+    if (pei_auth_token is not None and result_auth_token is not None
+            and hmac.compare_digest(pei_auth_token, result_auth_token)):
+        raise ValueError(
+            f"{ENV_PEI_TOKEN} and {ENV_RESULT_TOKEN} must differ: reading a "
+            "PEI must not grant the right to record execution facts")
+    if enable_docs is None:
+        enable_docs = (os.environ.get(ENV_API_DOCS) or "").strip().lower() in _TRUTHY
+    app = FastAPI(title="ARSF Runtime API (development: reception, profile "
+                        "supply, PRE evaluation, PEI/D1 reads, result "
+                        "callback; no verdicts)",
+                  version="P3-dev",
+                  description=docs.API_DESCRIPTION,
+                  # /docs is the audience table of contents (docs_views);
+                  # the full /openapi.json stays where it always was.
+                  docs_url=None,
+                  openapi_url="/openapi.json" if enable_docs else None,
+                  redoc_url=None)
 
-    @app.get("/healthz")
+    _generate_openapi = app.openapi
+
+    def openapi() -> dict:
+        if app.openapi_schema is None:
+            app.openapi_schema = docs.finalize_openapi(_generate_openapi())
+        return app.openapi_schema
+
+    app.openapi = openapi
+    if enable_docs:
+        docs_views.install(app, openapi)
+    app.state.store = store
+    app.state.supplier = supplier
+    app.state.engine = engine
+
+    @app.get("/healthz", response_model=None, **docs.HEALTH_DOC)
     def healthz() -> dict:
         return {"status": "UP"}
 
-    @app.get("/readyz")
+    @app.get("/readyz", response_model=None, **docs.READY_DOC)
     def readyz() -> JSONResponse:
         # /readyz answers exactly one question: can a NEW evaluation be
         # received right now? P0's only dependency is the in-memory store,
@@ -90,15 +168,22 @@ def create_app(store: EvaluationStore | None = None) -> FastAPI:
         # evaluation_id) and status reads; only NEW receipts are refused
         # with 503 STATE_STORE_UNAVAILABLE -- and /readyz says so instead
         # of claiming READY.
+        # The profile_supply entry is a DIAGNOSTIC: an unconfigured
+        # Profile Server does not stop reception (new MCP evaluations are
+        # still received -- and then FAIL honestly with
+        # PROFILE_SUPPLY_UNCONFIGURED), so it does not flip readiness.
+        supply_state = "CONFIGURED" if supplier.configured else "UNCONFIGURED"
         if store.accepting_new():
             return JSONResponse({"status": "READY",
-                                 "dependencies": {"evaluation_store": "READY"}})
+                                 "dependencies": {"evaluation_store": "READY",
+                                                  "profile_supply": supply_state}})
         return JSONResponse(
             {"status": "NOT_READY",
-             "dependencies": {"evaluation_store": "SATURATED"}},
+             "dependencies": {"evaluation_store": "SATURATED",
+                              "profile_supply": supply_state}},
             status_code=503)
 
-    @app.post(ENDPOINT, status_code=202)
+    @app.post(ENDPOINT, status_code=202, response_model=None, **docs.POST_DOC)
     async def receive(request: Request) -> JSONResponse:
         try:
             raw = await read_body_limited(request)
@@ -119,6 +204,11 @@ def create_app(store: EvaluationStore | None = None) -> FastAPI:
             logger.warning("evaluation store full: new PRE request refused")
             return _error(503, "STATE_STORE_UNAVAILABLE", str(exc),
                           request_id=body["request_id"])
+        if created:
+            # Exactly one supply job per stored record. A replay returns the
+            # original record (created=False) and never reaches this call.
+            supplier.dispatch(store, record)
+            record = store.get(record.evaluation_id)
         # Server-made values only: evaluation_id, status, created/replayed.
         # Tool names, MCP server ids and every other caller-supplied string
         # stay out of the log -- they can carry anything, newlines included.
@@ -134,7 +224,8 @@ def create_app(store: EvaluationStore | None = None) -> FastAPI:
             "status_url": f"{ENDPOINT}/{record.evaluation_id}",
         }, status_code=202)
 
-    @app.get(ENDPOINT + "/{evaluation_id}")
+    @app.get(ENDPOINT + "/{evaluation_id}", response_model=None,
+             **docs.STATUS_DOC)
     def status(evaluation_id: str) -> JSONResponse:
         try:
             record = store.get(evaluation_id)
@@ -143,4 +234,134 @@ def create_app(store: EvaluationStore | None = None) -> FastAPI:
                           "no evaluation with that id")
         return JSONResponse(record.public_view())
 
+    @app.get(ENDPOINT + "/{evaluation_id}/pei", response_model=None,
+             **docs.PEI_DOC)
+    def pei(evaluation_id: str, request: Request) -> JSONResponse:
+        # Auth FIRST, before confirming the evaluation even exists: an
+        # unauthenticated caller learns nothing, not even existence.
+        if pei_auth_token is None:
+            return _error(503, "PEI_ENDPOINT_DISABLED",
+                          "the PEI endpoint is not enabled; configure an "
+                          "internal auth token to turn it on")
+        if not _bearer_ok(request, pei_auth_token):
+            return _error(401, "UNAUTHORIZED",
+                          "a valid bearer token is required for PEI access")
+        try:
+            record = store.get(evaluation_id)
+        except UnknownEvaluation:
+            return _error(404, "EVALUATION_NOT_FOUND",
+                          "no evaluation with that id")
+        if record.status == "FAILED":
+            return _error(409, "EVALUATION_FAILED",
+                          "this evaluation failed; no PEI was produced",
+                          request_id=record.request_id)
+        if record.status not in ("PEI_READY", "RESULT_RECORDED") \
+                or record.pei is None:
+            # RECEIVED / RESOLVING_PROFILE / PROFILE_READY / EVALUATING: still
+            # in flight. A distinct, safe, retryable "not ready".
+            return _error(409, "PEI_NOT_READY",
+                          "the PEI is not ready yet", request_id=record.request_id,
+                          retryable=True)
+        body = {"request_id": record.request_id,
+                "evaluation_id": record.evaluation_id,
+                "session_id": record.session_id,
+                "call_id": record.call_id,
+                "status": record.status,
+                "stage": (record.evaluation_summary or {}).get("stage"),
+                # The COMPLETE policy_evaluation_input, verbatim. No verdict,
+                # no directive, no execution result is ever added here.
+                "policy_evaluation_input": record.pei}
+        if record.profile_ref is not None:
+            body["profile_ref"] = dict(record.profile_ref)
+        return JSONResponse(body)
+
+    @app.get(ENDPOINT + "/{evaluation_id}/d1", response_model=None,
+             **docs.D1_DOC)
+    def d1(evaluation_id: str, request: Request) -> JSONResponse:
+        # The SAME guard as /pei, in the same order: the body carries the
+        # same evidence. Auth before lookup, so an unauthenticated caller
+        # cannot even learn whether the evaluation exists.
+        if pei_auth_token is None:
+            return _error(503, "PEI_ENDPOINT_DISABLED",
+                          "the PEI endpoint is not enabled; configure an "
+                          "internal auth token to turn it on")
+        if not _bearer_ok(request, pei_auth_token):
+            return _error(401, "UNAUTHORIZED",
+                          "a valid bearer token is required for PEI access")
+        try:
+            record = store.get(evaluation_id)
+        except UnknownEvaluation:
+            return _error(404, "EVALUATION_NOT_FOUND",
+                          "no evaluation with that id")
+        if record.status == "FAILED":
+            return _error(409, "EVALUATION_FAILED",
+                          "this evaluation failed; no PEI was produced",
+                          request_id=record.request_id)
+        if record.status not in ("PEI_READY", "RESULT_RECORDED") \
+                or record.pei is None:
+            return _error(409, "PEI_NOT_READY",
+                          "the PEI is not ready yet", request_id=record.request_id,
+                          retryable=True)
+        try:
+            body = build_d1(record)
+        except D1ContextError:
+            # A value the D1 contract requires was never supplied (e.g. no
+            # original profile reference). Nothing is filled in; not
+            # retryable, because waiting will not supply it.
+            return _error(409, "D1_CONTEXT_INCOMPLETE",
+                          "a value the D1 request requires was not supplied "
+                          "for this evaluation", request_id=record.request_id)
+        # The body IS the D1 v1.1 request -- {request_id,
+        # policy_evaluation_input} -- sendable as is. No status, no decision,
+        # no directive is added around it.
+        return JSONResponse(body, headers={"Cache-Control": "no-store"})
+
+    @app.post(ENDPOINT + "/{evaluation_id}/result", response_model=None,
+              **docs.RESULT_DOC)
+    async def result(evaluation_id: str, request: Request) -> JSONResponse:
+        # Auth FIRST -- before the body is read and before the id is looked
+        # up -- so an unauthenticated caller learns neither existence nor
+        # pending state, and its payload is never processed.
+        if result_auth_token is None:
+            return _error(503, "RESULT_ENDPOINT_DISABLED",
+                          "the result callback endpoint is not enabled; "
+                          "configure an internal auth token to turn it on")
+        if not _bearer_ok(request, result_auth_token):
+            return _error(401, "UNAUTHORIZED",
+                          "a valid bearer token is required for result "
+                          "callbacks")
+        try:
+            raw = await read_body_limited(request, MAX_RESULT_BODY_BYTES)
+            callback = parse_and_validate_result(
+                raw, request.headers.get("content-type"))
+        except RequestRejected as exc:
+            logger.info("rejected result callback: %s (%s)", exc.code, exc)
+            return _error(exc.http_status, exc.code, str(exc))
+        try:
+            # Off the event loop: absorbing a result runs the Core's result
+            # reader under the session lock and can take seconds on adversarial
+            # input (see MAX_RESULT_BODY_BYTES); it must not stall every other
+            # request while it does.
+            response = await run_in_threadpool(engine.apply_result, store,
+                                               evaluation_id, callback)
+        except UnknownEvaluation:
+            return _error(404, "EVALUATION_NOT_FOUND",
+                          "no evaluation with that id")
+        except ResultRejected as exc:
+            logger.info("refused result callback: evaluation %s (%s)",
+                        evaluation_id if evaluation_id.isascii()
+                        and evaluation_id.isprintable() and len(evaluation_id) <= 64
+                        else "<unprintable>", exc.code)
+            return _error(exc.http_status, exc.code, str(exc),
+                          request_id=callback["request_id"],
+                          retryable=exc.retryable)
+        return JSONResponse(response, status_code=200)
+
     return app
+
+
+def _bearer_ok(request: Request, token: str) -> bool:
+    header = request.headers.get("authorization", "")
+    scheme, _, presented = header.partition(" ")
+    return scheme.lower() == "bearer" and hmac.compare_digest(
+        presented.strip().encode("utf-8"), token.encode("utf-8"))

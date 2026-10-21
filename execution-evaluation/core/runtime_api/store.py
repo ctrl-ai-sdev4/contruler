@@ -29,6 +29,30 @@ from datetime import datetime, timezone
 from typing import Any, Mapping
 
 RECEIVED = "RECEIVED"
+RESOLVING_PROFILE = "RESOLVING_PROFILE"
+PROFILE_READY = "PROFILE_READY"
+EVALUATING = "EVALUATING"
+PEI_READY = "PEI_READY"
+RESULT_RECORDED = "RESULT_RECORDED"
+FAILED = "FAILED"
+
+#: Every transition this store will perform. Anything else is a bug, loudly.
+LEGAL_TRANSITIONS = {
+    RECEIVED: {RESOLVING_PROFILE, FAILED},
+    RESOLVING_PROFILE: {PROFILE_READY, FAILED},
+    PROFILE_READY: {EVALUATING, FAILED},
+    EVALUATING: {PEI_READY, FAILED},
+    # P3: the ONLY way out of PEI_READY is a recorded result. A PEI_READY
+    # record never becomes FAILED: its PRE evaluation stands as computed.
+    PEI_READY: {RESULT_RECORDED},
+    RESULT_RECORDED: set(),
+    FAILED: set(),
+}
+
+
+class IllegalTransition(RuntimeError):
+    """A state change the lifecycle does not allow (e.g. two supply jobs
+    racing for one record, or failing an evaluation that is already READY)."""
 
 
 class IdempotencyConflict(ValueError):
@@ -46,10 +70,13 @@ class UnknownEvaluation(KeyError):
     """No evaluation with that id."""
 
 
+def canonical_body(request: Mapping[str, Any]) -> bytes:
+    return json.dumps(request, ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
 def canonical_body_hash(request: Mapping[str, Any]) -> str:
-    canonical = json.dumps(request, ensure_ascii=False, sort_keys=True,
-                           separators=(",", ":"), allow_nan=False)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return hashlib.sha256(canonical_body(request)).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -67,27 +94,94 @@ class EvaluationRecord:
     #: The validated request, kept for stage P1/P2. Never serialized by
     #: `public_view()`; nothing in this package writes it to a log.
     request: Mapping[str, Any] = field(repr=False)
+    #: FAILED only: {"code", "retryable"} -- a fixed, value-free diagnosis.
+    failure: Mapping[str, Any] | None = None
+    #: PROFILE_READY only: safe summary (sizes and server-made hashes).
+    profile_supply: Mapping[str, Any] | None = None
+    #: PROFILE_READY only: the complete verified catalogue, held for the
+    #: stage that will evaluate this request (P2). INTERNAL state: never
+    #: serialized by `public_view()`, never logged. RELEASED (set back to
+    #: None, with `profile_refs` and `supply_valid_until`) when the record
+    #: reaches PEI_READY or FAILED, so terminal records pin no catalogue.
+    catalogue: tuple | None = field(repr=False, default=None)
+    #: PROFILE_READY only: {tool_name: {profile_id, profile_version,
+    #: profile_digest, ...}} -- the ORIGINAL server-sent identifiers each
+    #: profile verified with. INTERNAL; released with `catalogue`.
+    profile_refs: Mapping[str, Any] | None = field(repr=False, default=None)
+    #: PROFILE_READY only: epoch seconds until which the supplied catalogue
+    #: may still be used (cache TTL capped by the earliest profile
+    #: expires_at). INTERNAL; released with `catalogue`.
+    supply_valid_until: float | None = field(repr=False, default=None)
+    #: PEI_READY only: the COMPLETE policy_evaluation_input, verbatim as
+    #: `evaluate_call()` returned it. INTERNAL: served only by the
+    #: authenticated /pei endpoint, never by `public_view()`, never logged.
+    pei: Mapping[str, Any] | None = field(repr=False, default=None)
+    #: PEI_READY only: safe summary {stage, pei_fields, pei_undetermined}.
+    evaluation_summary: Mapping[str, Any] | None = None
+    #: PEI_READY only: the evaluated tool's ORIGINAL profile identifiers
+    #: (profile_id, profile_version, profile_digest), as the Profile Server
+    #: sent and this repository verified them. Safe: server-made values.
+    profile_ref: Mapping[str, Any] | None = None
+    #: PEI_READY only: the PRE-time values a D1 v1.1 request needs beyond
+    #: the PEI and the identifiers above -- {trajectory_index, reach, c_base,
+    #: boundary_id, boundary_version} -- captured from the SAME
+    #: `evaluate_call()` that produced `pei`, so a D1 served after the result
+    #: callback still describes S(t), never S(t+1). INTERNAL: served only
+    #: inside the authenticated /d1 body; never logged.
+    d1_context: Mapping[str, Any] | None = field(repr=False, default=None)
+    #: RESULT_RECORDED only: sha256 of the canonical callback body. The ONLY
+    #: copy of the callback this store keeps -- enough to tell an identical
+    #: retransmission from a conflicting one, and nothing of the result.
+    result_fingerprint: str | None = field(repr=False, default=None)
+    #: RESULT_RECORDED only: the 200 response body of the first (and only)
+    #: application, returned verbatim to identical retransmissions. Holds
+    #: ids, execution, indices and counts -- never the result content.
+    result_response: Mapping[str, Any] | None = field(repr=False, default=None)
 
     def public_view(self) -> dict:
         """What a status lookup may say: correlation and state, no payload."""
-        return {"request_id": self.request_id,
+        view = {"request_id": self.request_id,
                 "evaluation_id": self.evaluation_id,
                 "session_id": self.session_id,
                 "call_id": self.call_id,
                 "status": self.status,
                 "received_at": self.received_at}
+        if self.failure is not None:
+            view["failure"] = dict(self.failure)
+        if self.profile_supply is not None:
+            view["profile_supply"] = dict(self.profile_supply)
+        if self.evaluation_summary is not None:
+            view["evaluation"] = dict(self.evaluation_summary)
+        if self.result_response is not None:
+            view["result"] = {k: self.result_response[k]
+                              for k in ("execution", "call_index",
+                                        "next_state_index")}
+        return view
 
 
-#: Development default. A bound exists so an unauthenticated dev endpoint
-#: cannot grow memory without limit; the value is not production policy.
+#: Development defaults. Bounds exist so an unauthenticated dev endpoint
+#: cannot grow memory without limit; the values are not production policy.
+#: The RECORD COUNT bound alone does not make memory safe: 10,000 bodies of
+#: 256 KiB each would be ~2.4 GiB, so stored request bodies also have a
+#: BYTE budget (canonical-JSON size, ~the wire size). Catalogues do not need
+#: their own per-record budget because PROFILE_READY records share one cached
+#: tuple per (server, snapshot) instead of holding copies. When either bound
+#: is reached, NEW evaluations are refused loudly (503); nothing stored is
+#: ever evicted, so idempotent replays keep answering.
 DEFAULT_MAX_EVALUATIONS = 10_000
+DEFAULT_MAX_REQUEST_BYTES = 256 * 1024 * 1024  # 256 MiB of stored bodies
 
 
 class EvaluationStore:
-    def __init__(self, max_evaluations: int = DEFAULT_MAX_EVALUATIONS) -> None:
+    def __init__(self, max_evaluations: int = DEFAULT_MAX_EVALUATIONS,
+                 max_request_bytes: int = DEFAULT_MAX_REQUEST_BYTES) -> None:
         if max_evaluations < 1:
             raise ValueError("max_evaluations must be at least 1")
+        if max_request_bytes < 1:
+            raise ValueError("max_request_bytes must be at least 1")
         self.max_evaluations = max_evaluations
+        self.max_request_bytes = max_request_bytes
+        self._request_bytes = 0
         self._lock = threading.Lock()
         self._by_evaluation: dict[str, EvaluationRecord] = {}
         self._by_call: dict[tuple[str, str], str] = {}
@@ -100,7 +194,8 @@ class EvaluationStore:
         record is returned unchanged.
         """
         key = (request["session_id"], request["call_id"])
-        body_hash = canonical_body_hash(request)
+        canonical = canonical_body(request)
+        body_hash = hashlib.sha256(canonical).hexdigest()
         with self._lock:
             existing_id = self._by_call.get(key)
             if existing_id is not None:
@@ -115,6 +210,12 @@ class EvaluationStore:
                 raise StoreFull(
                     "the development evaluation store is full; no stored "
                     "receipt is evicted and no new evaluation is accepted")
+            if self._request_bytes + len(canonical) > self.max_request_bytes:
+                raise StoreFull(
+                    "the development evaluation store's request-body byte "
+                    "budget is spent; no stored receipt is evicted and no "
+                    "new evaluation is accepted")
+            self._request_bytes += len(canonical)
             tool = request["tool"]
             record = EvaluationRecord(
                 evaluation_id=f"eval-{uuid.uuid4()}",
@@ -140,15 +241,102 @@ class EvaluationStore:
             except KeyError:
                 raise UnknownEvaluation(evaluation_id) from None
 
+    def _transition(self, evaluation_id: str, new_status: str,
+                    **changes) -> EvaluationRecord:
+        """Replace the record under the lock; refuse illegal state changes."""
+        import dataclasses
+        with self._lock:
+            try:
+                record = self._by_evaluation[evaluation_id]
+            except KeyError:
+                raise UnknownEvaluation(evaluation_id) from None
+            if new_status not in LEGAL_TRANSITIONS[record.status]:
+                raise IllegalTransition(
+                    f"{record.status} -> {new_status} is not a lifecycle "
+                    f"transition this store performs")
+            updated = dataclasses.replace(record, status=new_status, **changes)
+            self._by_evaluation[evaluation_id] = updated
+            return updated
+
+    def begin_profile_supply(self, evaluation_id: str) -> bool:
+        """RECEIVED -> RESOLVING_PROFILE, exactly once.
+
+        True when THIS caller started the (single) supply job; False when the
+        record already left RECEIVED -- a second job must not start.
+        """
+        try:
+            self._transition(evaluation_id, RESOLVING_PROFILE)
+            return True
+        except IllegalTransition:
+            return False
+
+    def complete_profile_supply(self, evaluation_id: str,
+                                catalogue, summary: Mapping[str, Any],
+                                profile_refs: Mapping[str, Any] | None = None,
+                                valid_until: float | None = None) -> EvaluationRecord:
+        """RESOLVING_PROFILE -> PROFILE_READY with the COMPLETE verified
+        catalogue. A partial catalogue never reaches this method: the
+        supplier verifies all-or-nothing before calling it."""
+        return self._transition(evaluation_id, PROFILE_READY,
+                                catalogue=tuple(catalogue),
+                                profile_refs=profile_refs,
+                                supply_valid_until=valid_until,
+                                profile_supply=dict(summary))
+
+    def begin_evaluation(self, evaluation_id: str) -> bool:
+        """PROFILE_READY -> EVALUATING, exactly once (same shape as
+        `begin_profile_supply`)."""
+        try:
+            self._transition(evaluation_id, EVALUATING)
+            return True
+        except IllegalTransition:
+            return False
+
+    def complete_evaluation(self, evaluation_id: str, pei: Mapping[str, Any],
+                            summary: Mapping[str, Any],
+                            profile_ref: Mapping[str, Any] | None,
+                            d1_context: Mapping[str, Any] | None = None
+                            ) -> EvaluationRecord:
+        """EVALUATING -> PEI_READY with the verbatim PEI (and the PRE-time D1
+        context); the catalogue references are RELEASED -- the session's
+        Evaluator holds what the next stage needs, the terminal record does
+        not."""
+        return self._transition(evaluation_id, PEI_READY,
+                                pei=pei, evaluation_summary=dict(summary),
+                                profile_ref=profile_ref, d1_context=d1_context,
+                                catalogue=None, profile_refs=None,
+                                supply_valid_until=None)
+
+    def record_result(self, evaluation_id: str, fingerprint: str,
+                      response: Mapping[str, Any]) -> EvaluationRecord:
+        """PEI_READY -> RESULT_RECORDED. Called by the engine UNDER the
+        session lock, after `absorb_result()` applied the callback once."""
+        return self._transition(evaluation_id, RESULT_RECORDED,
+                                result_fingerprint=fingerprint,
+                                result_response=dict(response))
+
+    def fail_evaluation(self, evaluation_id: str, code: str, *,
+                        retryable: bool = False) -> EvaluationRecord:
+        """Any non-terminal state -> FAILED with a fixed, value-free code.
+        Catalogue references are released: a FAILED record pins nothing."""
+        return self._transition(evaluation_id, FAILED,
+                                failure={"code": code, "retryable": retryable},
+                                catalogue=None, profile_refs=None,
+                                supply_valid_until=None)
+
     def accepting_new(self) -> bool:
         """True while a NEW evaluation can still be stored.
 
-        False is saturation: `receive` refuses new requests with StoreFull,
-        while replays of already-stored requests still answer with the
-        original record.
+        False is saturation (record count reached, or the request-body byte
+        budget spent): `receive` refuses new requests with StoreFull, while
+        replays of already-stored requests still answer with the original
+        record. The byte side is a budget, not a per-request predictor: a
+        READY here means the budget is not yet spent, and one oversized
+        request can still be refused individually.
         """
         with self._lock:
-            return len(self._by_evaluation) < self.max_evaluations
+            return (len(self._by_evaluation) < self.max_evaluations
+                    and self._request_bytes < self.max_request_bytes)
 
     def __len__(self) -> int:
         with self._lock:

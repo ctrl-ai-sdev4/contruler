@@ -23,12 +23,42 @@ import math
 from typing import Any
 
 MAX_BODY_BYTES = 256 * 1024  # a development bound, not production policy
+#: Result callbacks carry tool output. Their own development bound, chosen
+#: from MEASUREMENT (fresh process per case, hard 20-30 s cap):
+#:   * The Core result reader's `address_in_text` search used to backtrack
+#:     quadratically over long runs of local-part characters (64 KiB ~4 s,
+#:     128 KiB ~16 s, 256 KiB > 20 s). The pattern is now left-anchored
+#:     (config/taxonomy/runtime.json) and measures ~3 ms at 256 KiB, with
+#:     identical match results.
+#:   * Whole callback path (validation + fingerprint + absorb_result) at
+#:     256 KiB: <= 0.02 s and <= 2.4 MB RSS growth for hex, mail-list and
+#:     deep/wide JSON results.
+#:   * The plural `Message IDs: a, b, c, ...` reader (profiler/result.py
+#:     `_tail`) re-sliced the remaining text and was ~3.7x per doubling; it now
+#:     walks the text by position (512 KiB list 0.54 s -> 0.08 s, 2 MiB < 0.4 s).
+#:   * With CPU linear, what bounds this is MEMORY RETAINED in session state:
+#:     every identifier an EXECUTED result teaches is held for the session's
+#:     life, with no per-session cap. Measured over HTTP (uvicorn, one
+#:     worker), 16 concurrent callbacks: 256 KiB Gmail-search text +53 MB
+#:     retained, 1 MiB +197 MB; 256 KiB plural ID list +265 MB, 1 MiB
+#:     +987 MB and 9.4 s wall (callbacks serialize on the GIL). Raising this
+#:     bound needs a per-session held-identity budget first.
+#: Beyond the bound a callback is refused (413) and the state is not touched.
+#: Nothing is truncated. `result: null` records only the execution fact and
+#: loses all output evidence; it is not a way to analyse a large result.
+MAX_RESULT_BODY_BYTES = 256 * 1024
 MAX_NESTING = 64
 
 _REQUEST_FIELDS = frozenset(
     {"request_id", "session_id", "call_id", "tool", "arguments", "context"})
 _ORIGINS = ("built_in", "mcp")
 _DATA_SOURCES = ("LIVE", "SYNTHETIC")
+#: The result callback contract (P3) -- deliberately separate from the PRE
+#: contract: five fields, an explicit three-valued `execution`, and a
+#: `result` that may be any JSON value including null.
+_RESULT_FIELDS = frozenset(
+    {"request_id", "session_id", "call_id", "execution", "result"})
+EXECUTION_VALUES = ("EXECUTED", "NOT_EXECUTED", "EXECUTION_UNKNOWN")
 
 
 class RequestRejected(ValueError):
@@ -73,29 +103,29 @@ def _exact_fields(value: object, expected: frozenset[str] | set[str],
         raise _invalid(field, "unexpected_or_missing_fields")
 
 
-def _json_value(value: object, depth: int) -> None:
+def _json_value(value: object, depth: int, field: str = "arguments") -> None:
     if depth > MAX_NESTING:
-        raise _invalid("arguments", "nesting_too_deep")
+        raise _invalid(field, "nesting_too_deep")
     kind = type(value)
     if value is None or kind in (bool, int):
         return
     if kind is str:
-        _utf8(value, "arguments")
+        _utf8(value, field)
         return
     if kind is float:
         if not math.isfinite(value):
-            raise _invalid("arguments", "non_finite_number")
+            raise _invalid(field, "non_finite_number")
         return
     if kind is dict:
         for key, item in value.items():
-            _utf8(key, "arguments")
-            _json_value(item, depth + 1)
+            _utf8(key, field)
+            _json_value(item, depth + 1, field)
         return
     if kind is list:
         for item in value:
-            _json_value(item, depth + 1)
+            _json_value(item, depth + 1, field)
         return
-    raise _invalid("arguments", "unsupported_json_type")
+    raise _invalid(field, "unsupported_json_type")
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict:
@@ -111,9 +141,11 @@ def _reject_constant(_text: str) -> None:
     raise _invalid("body", "non_standard_number")
 
 
-def parse_and_validate(raw: bytes, content_type: str | None) -> dict:
-    """Raw HTTP body -> validated M-0.3 request dict, or RequestRejected."""
-    if len(raw) > MAX_BODY_BYTES:
+def _parse_json_bytes(raw: bytes, content_type: str | None,
+                      limit: int) -> Any:
+    """The raw-bytes rules shared by every JSON body this API accepts:
+    size, Content-Type, UTF-8, duplicate keys, NaN/Infinity."""
+    if len(raw) > limit:
         raise RequestRejected("PAYLOAD_TOO_LARGE", "body", "too_large",
                               http_status=413)
     declared = (content_type or "").split(";", 1)[0].strip().lower()
@@ -124,12 +156,37 @@ def parse_and_validate(raw: bytes, content_type: str | None) -> dict:
     except UnicodeDecodeError:
         raise _invalid("body", "invalid_utf8") from None
     try:
-        body = json.loads(text, object_pairs_hook=_reject_duplicate_keys,
+        return json.loads(text, object_pairs_hook=_reject_duplicate_keys,
                           parse_constant=_reject_constant)
     except RequestRejected:
         raise
     except (json.JSONDecodeError, RecursionError):
         raise _invalid("body", "invalid_json") from None
+
+
+def parse_and_validate_result(raw: bytes, content_type: str | None) -> dict:
+    """Raw HTTP body -> validated P3 result callback, or RequestRejected.
+
+    A DIFFERENT contract from the PRE request: exactly request_id,
+    session_id, call_id, execution and result. `execution` is REQUIRED and
+    never inferred from whether `result` is present; `result` may be any
+    JSON value, null included. The result content is checked for shape
+    (UTF-8, no lone surrogates, finite numbers, nesting) but never echoed.
+    """
+    body = _parse_json_bytes(raw, content_type, MAX_RESULT_BODY_BYTES)
+    _exact_fields(body, _RESULT_FIELDS, "result_callback")
+    for name in ("request_id", "session_id", "call_id"):
+        _text(body[name], name)
+    execution = body["execution"]
+    if type(execution) is not str or execution not in EXECUTION_VALUES:
+        raise _invalid("execution", "unsupported_execution")
+    _json_value(body["result"], 0, "result")
+    return body
+
+
+def parse_and_validate(raw: bytes, content_type: str | None) -> dict:
+    """Raw HTTP body -> validated M-0.3 request dict, or RequestRejected."""
+    body = _parse_json_bytes(raw, content_type, MAX_BODY_BYTES)
 
     _exact_fields(body, _REQUEST_FIELDS, "request")
     for name in ("request_id", "session_id", "call_id"):

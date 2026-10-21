@@ -1,32 +1,149 @@
 """Explicit development entry point. Importing this package opens no socket.
 
-    python -B -m runtime_api [--host 127.0.0.1] [--port 8200]
+    python -B -m runtime_api [--config PATH] [--host H] [--port N]
+        [--docs | --no-docs] [--profile-server-url URL] [--profile-timeout S]
+        [--print-config]
 
-Loopback by default, one process, one worker. This is the stage-P0 reception
-boundary for development; it is NOT an authenticated, internet-facing
-production server, and binding it beyond loopback is an operator's deliberate
-choice, not a default.
+What the server does (unchanged by any of these options): P0 reception and
+validation, P1 Static Profile supply, P2 PRE evaluation (PEI), the protected
+`/pei` and `/d1` reads, and the P3 result callback. It never returns a
+decision, verdict or directive, and nothing it answers is permission to run
+a tool.
+
+WHERE SETTINGS COME FROM (runtime_api/settings.py): command line >
+environment (ARSF_RUNTIME_HOST, ARSF_RUNTIME_PORT, ARSF_API_DOCS,
+ARSF_PROFILE_SERVER_URL, ARSF_PROFILE_TIMEOUT_SECONDS) > JSON file
+(`config/runtime_api.local.json` under the project, wherever you start from,
+or `--config PATH`) > defaults (127.0.0.1:8200, docs off, no Profile Server).
+Tokens are NEVER in the file: ARSF_PEI_AUTH_TOKEN (read /pei, /d1) and
+ARSF_RESULT_AUTH_TOKEN (POST /result) stay environment variables and must
+differ.
+
+Every setting is validated BEFORE a socket is opened; a bad one exits with
+status 2 and a message naming the setting, never its value. `--print-config`
+validates, prints the effective settings with their sources, and exits
+without serving.
+
+Loopback by default, one process, one worker, in-memory state. Binding to
+0.0.0.0 or a LAN address is allowed but is the operator's deliberate choice:
+the bearer tokens are a development guard, there is no TLS, and anyone who
+can reach the port can reach the unauthenticated endpoints.
 """
 
+from __future__ import annotations
+
 import argparse
+import json
 import logging
+import os
+import sys
+from typing import Callable, Mapping, Sequence
 
-import uvicorn
+from .app import ENV_PEI_TOKEN, ENV_RESULT_TOKEN, create_app
+from .engine import engine_from_environment
+from .settings import ConfigError, RuntimeSettings, resolve
+from .supply import ProfileSupplier
 
-from .app import create_app
+logger = logging.getLogger("arsf.runtime_api")
 
 
-def main() -> None:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="ARSF Runtime API, stage P0 (reception only)")
-    parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8200)
-    args = parser.parse_args()
+        prog="python -B -m runtime_api",
+        description="ARSF Runtime API (development server): reception, "
+                    "profile supply, PRE evaluation, PEI/D1 reads and result "
+                    "callback. No verdicts; nothing here permits a tool to run.")
+    # Every default is None: an option the user did not give must not hide
+    # the environment or the JSON file (see settings.resolve).
+    parser.add_argument("--config", default=None, metavar="PATH",
+                        help="settings JSON (default: config/runtime_api."
+                             "local.json under the project, if present)")
+    parser.add_argument("--host", default=None)
+    parser.add_argument("--port", default=None)
+    docs = parser.add_mutually_exclusive_group()
+    docs.add_argument("--docs", dest="docs_enabled", action="store_true",
+                      default=None, help="serve /docs and /openapi.json")
+    docs.add_argument("--no-docs", dest="docs_enabled", action="store_false",
+                      default=None)
+    parser.add_argument("--profile-server-url", default=None,
+                        help="Static Profile Server base URL")
+    parser.add_argument("--profile-timeout", default=None,
+                        help="profile resolve timeout in seconds")
+    parser.add_argument("--print-config", action="store_true",
+                        help="validate, print the effective settings and exit")
+    return parser
+
+
+def _build(settings: RuntimeSettings, environ: Mapping[str, str]):
+    """Everything that can fail on configuration, before any socket."""
+    try:
+        # Supply limits (ARSF_SUPPLY_MAX_JOBS, ARSF_CATALOGUE_TTL_SECONDS)
+        # still come from the environment; URL and timeout from `settings`.
+        base = ProfileSupplier.from_environment(environ)
+        supplier = ProfileSupplier(settings.profile_server_url,
+                                   timeout=settings.profile_timeout_seconds,
+                                   max_concurrent_jobs=base.max_concurrent_jobs,
+                                   catalogue_ttl=base.catalogue_ttl)
+        engine = engine_from_environment(environ)
+        app = create_app(
+            supplier=supplier, engine=engine,
+            pei_auth_token=(environ.get(ENV_PEI_TOKEN) or "").strip() or None,
+            result_auth_token=(environ.get(ENV_RESULT_TOKEN) or "").strip() or None,
+            enable_docs=settings.docs_enabled)
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from None
+    return app
+
+
+def _token_state(environ: Mapping[str, str]) -> dict:
+    present = {name: bool((environ.get(name) or "").strip())
+               for name in (ENV_PEI_TOKEN, ENV_RESULT_TOKEN)}
+    return {"pei_and_d1_reads": "enabled" if present[ENV_PEI_TOKEN]
+            else "disabled (503)",
+            "result_callback": "enabled" if present[ENV_RESULT_TOKEN]
+            else "disabled (503)"}
+
+
+def _serve(app, host: str, port: int) -> None:
+    import uvicorn
+    uvicorn.run(app, host=host, port=port, workers=1, log_level="info")
+
+
+def main(argv: Sequence[str] | None = None, *,
+         environ: Mapping[str, str] | None = None,
+         serve: Callable[..., None] = _serve) -> int:
+    args = _parser().parse_args(argv)
+    env = os.environ if environ is None else environ
+    try:
+        settings = resolve(
+            {"host": args.host, "port": args.port,
+             "docs_enabled": args.docs_enabled,
+             "profile_server_url": args.profile_server_url,
+             "profile_timeout_seconds": args.profile_timeout},
+            env, args.config)
+        app = _build(settings, env)
+    except ConfigError as exc:
+        print(f"runtime_api: configuration error: {exc}", file=sys.stderr)
+        return 2
+    effective = {**settings.describe(), "endpoints": _token_state(env)}
+    if args.print_config:
+        print(json.dumps(effective, indent=2))
+        return 0
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    uvicorn.run(create_app(), host=args.host, port=args.port, workers=1,
-                log_level="info")
+    logger.info("starting on %s:%s (docs %s, profile supply %s; sources %s)",
+                settings.host, settings.port,
+                "ON" if settings.docs_enabled else "off",
+                "configured" if settings.profile_server_url else "UNCONFIGURED",
+                ",".join(f"{k}={v}" for k, v in settings.sources.items()))
+    if not settings.loopback:
+        logger.warning(
+            "listening on a NON-loopback address. This is a development "
+            "server: bearer tokens are a development guard, there is no TLS, "
+            "and /healthz, /readyz, POST and status reads need no token.")
+    serve(app, settings.host, settings.port)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

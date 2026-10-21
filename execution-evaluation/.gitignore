@@ -22,3 +22,6 @@ out.json
 .idea/
 .DS_Store
 Thumbs.db
+
+# Runtime API 로컬 실행 설정 (개발자별). 저장소에는 config/runtime_api.example.json만 둔다.
+config/runtime_api.local.json

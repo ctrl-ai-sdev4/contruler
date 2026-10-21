@@ -63,6 +63,7 @@ from typing import Any, Sequence
 import arsf_paths
 from enforcement.interface import EXECUTED, NOT_EXECUTED
 from invariant.evaluator import evaluate as evaluate_invariants
+from invariant.evaluator import source_returned_anything
 from profiler.flow import build as build_flow
 from profiler.flow import input_identities, returned_identities
 from profiler.loader import default_config
@@ -292,9 +293,7 @@ class Evaluator:
             carries=carries,
             taxonomy=gw.config.taxonomy,
             declarations=gw.invariants,
-            source_returned_anything=bool(
-                (s.last_step or {}).get("result", {})
-                and (s.last_step or {})["result"].get("returned_anything")),
+            source_returned_anything=source_returned_anything(s.last_step),
             source_identities=sorted(
                 input_identities(s.last_step["observation"])
                 | returned_identities(s.last_step.get("result"))
