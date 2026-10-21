@@ -1,0 +1,65 @@
+{
+  "_status": "TEST_ONLY_NOT_PRODUCTION",
+  "_comment": "Synthetic isolated terminal PRE: explicit approval_requirements=[] override (Core floor=false); no fabricated approvals, Evidence unchanged.",
+  "policy": {
+    "enterprise_version": "terminal-pre-allow-test-v1",
+    "tool_policy": {
+      "status": "AVAILABLE",
+      "source": "enterprise",
+      "version": "demo-1",
+      "floor": true,
+      "value": {
+        "deny": [
+          "shell_server/*"
+        ],
+        "allow": [],
+        "allow_enforced": false
+      }
+    },
+    "operation_policy": {
+      "status": "AVAILABLE",
+      "source": "enterprise",
+      "version": "demo-1",
+      "floor": true,
+      "value": {
+        "rules": [
+          {
+            "tools": [
+              "google_workspace/*"
+            ],
+            "deny": [
+              "DELETE"
+            ]
+          }
+        ]
+      }
+    },
+    "destination_policy": {
+      "status": "AVAILABLE",
+      "source": "enterprise",
+      "version": "demo-1",
+      "floor": true,
+      "value": {
+        "org_boundary": {
+          "domains": [
+            "example-corp.test"
+          ],
+          "source": "CONFIGURED"
+        },
+        "unknown_classification": "EXTERNAL",
+        "deny": [
+          "evil.test"
+        ],
+        "allow": [],
+        "allow_enforced": false
+      }
+    },
+    "approval_requirements": {
+      "status": "AVAILABLE",
+      "source": "enterprise",
+      "version": "terminal-pre-test-v1",
+      "floor": false,
+      "value": []
+    }
+  }
+}

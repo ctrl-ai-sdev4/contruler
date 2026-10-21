@@ -12,7 +12,10 @@ from dataclasses import dataclass
 from hashlib import sha256
 import re
 import sys
+from types import MappingProxyType
 from types import CodeType, FunctionType, ModuleType
+
+from .builtin_identity import BuiltinIdentityObservation
 
 from .terminal_identity import (
     ScopedToolRegistration, TerminalIdentityObservation, observe_terminal_identity,
@@ -31,34 +34,45 @@ def _loaded_namespace(name):
     return namespace
 
 
-def observe_loaded_terminal_identity() -> TerminalIdentityObservation:
-    """Observe current-scope terminal registration using only loaded Hermes.
+# Names select candidates only. Acceptance also requires the current Registry,
+# expected toolset and an independent loaded module's exact Handler reference.
+_BUILTIN_SPECS = MappingProxyType({
+    "terminal": ("terminal", "tools.terminal_tool", "_handle_terminal"),
+    "read_file": ("file", "tools.file_tools", "_handle_read_file"),
+})
+BUILTIN_TOOLSETS = MappingProxyType({name: spec[0] for name, spec in _BUILTIN_SPECS.items()})
+SUPPORTED_BUILTIN_TOOLS = frozenset(_BUILTIN_SPECS)
 
-    The independent reference is tools.terminal_tool._handle_terminal, never
-    entry.handler. Its defining globals and Registry alias must match the
-    loaded module objects. Neither check certifies the installed source bytes.
-    The short Registry RLock covers scope/entry reads and field copying only;
-    get_entry keeps overlay/global fallback semantics. No live entry escapes.
-    Subsequent replacement/mutation/scope changes can change actual dispatch.
-    No Hook, request generation, transport or execution policy is connected.
+
+def observe_loaded_builtin_identity(tool_name) -> BuiltinIdentityObservation:
+    """Read a supported builtin in the current scope; never import/run Hermes.
+
+    The lock covers lookup only. Source bytes, later Handler/Arguments, remote
+    identity and arbitrary same-process mutation are not attested.
     """
+    def failure(reason):
+        return BuiltinIdentityObservation(False, reason)
+
+    if type(tool_name) is not str or tool_name not in _BUILTIN_SPECS:
+        return failure("unsupported_builtin")
+    toolset, module_name, handler_name = _BUILTIN_SPECS[tool_name]
     try:
         registry_ns = _loaded_namespace("tools.registry")
-        terminal_ns = _loaded_namespace("tools.terminal_tool")
-        if registry_ns is None or terminal_ns is None:
-            return TerminalIdentityObservation(False, "hermes_modules_unavailable")
+        tool_ns = _loaded_namespace(module_name)
+        if registry_ns is None or tool_ns is None:
+            return failure("hermes_modules_unavailable")
         registry = registry_ns.get("registry")
         registry_type = registry_ns.get("ToolRegistry")
         entry_type = registry_ns.get("ToolEntry")
         if (not isinstance(registry_type, type) or type(registry) is not registry_type
                 or not isinstance(entry_type, type)):
-            return TerminalIdentityObservation(False, "registry_unavailable")
-        reference = terminal_ns.get("_handle_terminal")
-        if (type(reference) is not FunctionType or reference.__globals__ is not terminal_ns
-                or terminal_ns.get("registry") is not registry):
-            return TerminalIdentityObservation(False, "reference_handler_unavailable")
+            return failure("registry_unavailable")
+        reference = tool_ns.get(handler_name)
+        if (type(reference) is not FunctionType or reference.__globals__ is not tool_ns
+                or tool_ns.get("registry") is not registry):
+            return failure("reference_handler_unavailable")
         if not callable(registry.current_scope_key) or not callable(registry.get_entry):
-            return TerminalIdentityObservation(False, "registry_unavailable")
+            return failure("registry_unavailable")
         with registry._lock:
             scope = registry.current_scope_key()
 
@@ -70,11 +84,36 @@ def observe_loaded_terminal_identity() -> TerminalIdentityObservation:
                     raise TypeError("invalid registration")
                 return ScopedToolRegistration(scope, entry.name, entry.toolset, entry.handler)
 
-            return observe_terminal_identity(
-                lookup_entry=lookup_entry, scope=scope, reference_handler=reference,
-            )
+            if tool_name == "terminal":
+                # Preserve the existing pure terminal validator and diagnostics.
+                observed = observe_terminal_identity(
+                    lookup_entry=lookup_entry, scope=scope, reference_handler=reference)
+                if observed.matches_at_lookup is not True:
+                    return failure(observed.reason)
+            else:
+                if not _mcp_text(scope):
+                    return failure("invalid_scope")
+                try:
+                    entry = registry.get_entry(tool_name, scope=scope)
+                except Exception:
+                    return failure("lookup_failed")
+                if entry is None:
+                    return failure("not_registered")
+                if (type(entry) is not entry_type or type(entry.name) is not str
+                        or entry.name != tool_name or type(entry.toolset) is not str
+                        or entry.toolset != toolset or entry.is_async is not False):
+                    return failure("invalid_registration")
+                if entry.handler is not reference:
+                    return failure("handler_mismatch")
+            return BuiltinIdentityObservation(True, "matched_at_lookup", tool_name, toolset, scope)
     except Exception:
-        return TerminalIdentityObservation(False, "registry_read_failed")
+        return failure("registry_read_failed")
+
+
+def observe_loaded_terminal_identity() -> TerminalIdentityObservation:
+    """Compatibility wrapper; preserve the terminal observation contract."""
+    observed = observe_loaded_builtin_identity("terminal")
+    return TerminalIdentityObservation(observed.matches_at_lookup, observed.reason)
 
 
 @dataclass(frozen=True, repr=False)

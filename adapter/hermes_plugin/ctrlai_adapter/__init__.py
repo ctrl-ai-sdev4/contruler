@@ -104,21 +104,21 @@ def _on_allow_pre_tool_call(
     api_request_id: object = _NOT_PROVIDED,
     **kwargs,
 ) -> dict | None:
-    """Terminal/pwd and native MCP policy entry; a trusted caller binds port.
+    """Supported builtin and native MCP policy entry; a trusted caller binds port.
 
     Never call G3 here: a Mock ACK cannot bypass policy. register() selects
     this path only through validated local development settings.
     """
     try:
-        from .allow_hook import run_terminal_allow
+        from .allow_hook import SUPPORTED_BUILTIN_TOOLS, run_builtin_allow
 
         adapter_entry(
             tool_name=tool_name, tool_call_id=tool_call_id, args=args,
             task_id=task_id, session_id=session_id, turn_id=turn_id,
             api_request_id=api_request_id,
         )
-        if type(tool_name) is str and tool_name == "terminal":
-            return run_terminal_allow(
+        if type(tool_name) is str and tool_name in SUPPORTED_BUILTIN_TOOLS:
+            return run_builtin_allow(
                 tool_name=tool_name, session_id=session_id,
                 tool_call_id=tool_call_id, args=args, port=port,
             )

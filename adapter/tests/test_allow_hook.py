@@ -90,11 +90,16 @@ class AllowHookTests(unittest.TestCase):
     def test_normal_deny_blocks_without_mutating_inputs(self):
         self.sender.side_effect = lambda request, **kw: {
             **normal_result(request), "decision": "DENY", "directive": "BLOCK"}
-        inputs = fixture()
-        before = copy.deepcopy(inputs)
-        self.assert_block(adapter._on_allow_pre_tool_call(port=12345, **inputs))
-        self.assertEqual(before, inputs)
-        self.assertEqual(1, self.sender.call_count)
+        for args in ({"command": "pwd"}, {"command": "ls"},
+                     {"command": "ls", "workdir": "/synthetic", "timeout": 30}):
+            with self.subTest(args=args):
+                self.sender.reset_mock()
+                inputs = {**fixture(), "args": args}
+                before = copy.deepcopy(inputs)
+                self.assert_block(adapter._on_allow_pre_tool_call(port=12345, **inputs))
+                self.assertEqual(before, inputs)
+                self.assertEqual(1, self.sender.call_count)
+                self.assertEqual(args, self.sender.call_args.args[0]["arguments"])
 
     def test_transport_and_validation_errors_block_without_retry_or_disclosure(self):
         errors = [transport.PolicyResponseError(stage, processing_unknown=True)
@@ -157,14 +162,52 @@ class AllowHookTests(unittest.TestCase):
             self.assert_block(self.call())
         self.sender.assert_not_called()
 
-    def test_scope_is_exact_terminal_pwd_only(self):
-        for overrides in ({"tool_name": "mcp__server__terminal"}, {"tool_name": " terminal "},
-                          {"tool_name": "read_file"}, {"args": {"command": "pwd "}},
-                          {"args": {"command": "pwd", "workdir": "/synthetic"}}, {"args": []}):
-            with self.subTest(overrides=overrides):
-                self.assert_block(self.call(**overrides))
+    def test_terminal_bridge_rejects_other_tool_names_before_identity_or_send(self):
+        for tool_name in ("mcp__server__terminal", " terminal ", "read_file", None, True):
+            with self.subTest(tool_name=tool_name):
+                self.assert_block(allow.run_terminal_allow(
+                    tool_name=tool_name, session_id="session_fixture",
+                    tool_call_id="call_fixture", args={"command": "ls"}, port=12345))
         self.identity.assert_not_called()
         self.sender.assert_not_called()
+
+    def test_commands_and_optional_arguments_reach_guard_unchanged(self):
+        cases = ({"command": "pwd"}, {"command": "ls"}, {"command": "pwd "},
+                 {"command": "ls", "workdir": "/synthetic", "timeout": 30,
+                  "background": False, "pty": False},
+                 {"command": "printf '안녕'", "background": True, "notify": ["ready"]})
+        for args in cases:
+            with self.subTest(args=args):
+                self.sender.reset_mock()
+                before = copy.deepcopy(args)
+                self.assertIsNone(self.call(args=args))
+                self.assertEqual(before, args)
+                self.sender.assert_called_once()
+                request = self.sender.call_args.args[0]
+                self.assertEqual(before, request["arguments"])
+                self.assertIsNot(args, request["arguments"])
+
+    def test_invalid_json_arguments_block_before_identity_or_send(self):
+        circular = {}
+        circular["self"] = circular
+        cases = (None, [], "pwd", {1: "invalid key"}, {"command": object()},
+                 {"timeout": float("nan")}, {"timeout": float("inf")},
+                 {"command": "\ud800"}, {"notify": ("ready",)}, circular)
+        for index, args in enumerate(cases):
+            with self.subTest(index=index):
+                self.assert_block(self.call(args=args))
+        self.identity.assert_not_called()
+        self.sender.assert_not_called()
+
+    def test_nested_request_snapshot_is_independent_of_source_arguments(self):
+        args = {"command": "ls", "background": True, "notify": ["ready"]}
+        before = copy.deepcopy(args)
+        self.assertIsNone(self.call(args=args))
+        request = self.sender.call_args.args[0]
+        self.assertIsNot(args["notify"], request["arguments"]["notify"])
+        args["command"] = "pwd"
+        args["notify"].append("changed_after_return")
+        self.assertEqual(before, request["arguments"])
 
     def test_invalid_source_ids_block_before_send(self):
         for key in ("session_id", "tool_call_id"):
@@ -187,6 +230,40 @@ class AllowHookTests(unittest.TestCase):
         self.identity.side_effect = mutate
         self.assert_block(self.call(args=args))
         self.sender.assert_not_called()
+
+    def test_lookup_changes_to_optional_or_nested_arguments_block_before_send(self):
+        cases = (
+            ({"command": "ls"}, lambda args: args.update(workdir="/changed")),
+            ({"command": "ls", "workdir": "/synthetic"}, lambda args: args.pop("workdir")),
+            ({"command": "ls", "background": True, "notify": ["ready"]},
+             lambda args: args["notify"].append("changed")),
+            ({"command": "ls", "timeout": 1}, lambda args: args.update(timeout=True)),
+            ({"command": "ls", "timeout": 1}, lambda args: args.update(timeout=1.0)),
+            ({"command": "ls"}, lambda args: args.update(command=object())),
+        )
+        for index, (args, change) in enumerate(cases):
+            with self.subTest(index=index):
+                def mutate():
+                    change(args)
+                    return identity.TerminalIdentityObservation(True, "matched_at_lookup")
+                self.identity.side_effect = mutate
+                self.assert_block(self.call(args=args))
+        self.sender.assert_not_called()
+
+    def test_http_202_is_rejected_with_mock_connection_without_retry(self):
+        connection = Mock()
+        response = connection.getresponse.return_value
+        response.status = 202
+        self.sender.side_effect = transport.send_policy_request
+        with patch.object(transport, "HTTPConnection", return_value=connection) as factory:
+            self.assert_block(self.call(args={"command": "ls"}))
+        factory.assert_called_once_with("127.0.0.1", 12345, timeout=2.0)
+        connection.connect.assert_called_once_with()
+        connection.request.assert_called_once()
+        connection.getresponse.assert_called_once_with()
+        response.read.assert_not_called()
+        connection.close.assert_called_once_with()
+        self.sender.assert_called_once()
 
     def test_each_call_sends_once_with_independent_request_id(self):
         self.assertIsNone(self.call(tool_call_id="call_a"))

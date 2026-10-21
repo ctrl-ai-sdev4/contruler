@@ -1,7 +1,24 @@
 # CTRL+AI Guard 통합 테스트 — 재현 가이드 및 결과
 
-> **기준:** 2026-10-20 · Jira `CTRLAI-120` · `test/guard-integration` 브랜치 · 커밋 `8384eec`
-> **현재 상태:** 로컬 테스트·커밋 완료, **GitHub Push 전**. 팀원은 브랜치 Push 이후부터 따라 할 수 있습니다.
+> **과거 검증 기준:** 2026-10-20 · Jira `CTRLAI-120` · `test/guard-integration` 브랜치 · 테스트 코드 커밋 `8384eec`
+> **기록 당시 상태:** 로컬 테스트·커밋 완료, GitHub Push 전이었습니다. 현재 원격의 상태를 나타내는 문장은 아닙니다.
+> **2026-10-22 문서 보완:** 로컬 HEAD는 안내 문서 커밋 `e763c438`입니다. 아래 41 PASS는 과거 결과이며 이번 문서 갱신에서 재실행하지 않았습니다. 이후 별도 승인으로 실행한 경로·Bridge·Dispatch 회귀는 아래에 분리했습니다. 원격 HEAD는 이번 문서 작업에서 조회하지 않았습니다.
+
+**이 문서는 합성 MCP 요청 기반 통합 테스트 안내입니다.** 이후 개발한 두 내장 Tool Bridge와 실제 Hermes 자연어 비교 데모는 **[Hermes 실행 전 통제 재현 안내](HERMES_REPRODUCTION.md)**를 참고하세요. 해당 재현에는 함께 공유할 Adapter·Bridge 및 PD `ASSUMED` Schema 변경이 필요합니다. Metadata 소스는 사용자 홈 기본값 또는 import 전 `CTRLAI_HERMES_SOURCE_ROOT`로 지정합니다. `HERMES_HOME`과는 별개이며, 다른 팀원 PC 전체 재현은 아직 미검증입니다. 이 문서의 합성 MCP 결과와 실제 Hermes 실증을 하나의 E2E 검증으로 합치지 않습니다.
+
+## 2026-10-22 경로 변경 후 별도 회귀
+
+| 구간 | 실제 최종 결과 | 범위 |
+|---|---:|---|
+| Hermes 소스 경로 | 13 PASS | 경로 규칙, Metadata 이동·해시 보존, 격리 child의 환경 초기화 후 경로·builtin_identity 로딩 |
+| Bridge 5개 파일 재검증 | 51 PASS | 합성 요청과 실제 EV·D1·PD/OPA·EN 및 loopback HTTP |
+| 독립 Hermes Dispatch | 3 PASS | 실제 Hermes Dispatch 소스와 메모리 Guard 응답·Handler |
+| 위 세 구간 합계 | 67 PASS | 서로 다른 검증 단계의 사례 수이며 E2E 수가 아님 |
+| HTTP Dispatch — 별도 기록 | 2 PASS | 실제 loopback HTTP·EN, 합성 PD DENY, 메모리 Handler |
+
+각 최종 실행은 FAIL/ERROR/SKIP 0, 종료 코드 0입니다. HTTP 관련 최초 샌드박스 실행에는 소켓 생성 `PermissionError: [Errno 1] Operation not permitted`가 있었고, 해당 파일/메서드별 권한 승인 후 같은 명령을 재실행해 통과했습니다. 최초 오류를 삭제하거나 재시도를 중복 합산하지 않습니다.
+
+과거 Adapter 206 PASS·PD 47 PASS는 변경 후 재실행 결과가 아닙니다. **변경 후 Adapter 전체 회귀는 미실행**입니다. 이번 문서 작업에서도 추가 테스트는 실행하지 않았습니다. 명령과 최초 오류·재실행 구분은 [Hermes 재현 안내 10절](HERMES_REPRODUCTION.md#10-기존-테스트-명령과-과거-결과) 및 [경로 변경 이력](HERMES_SOURCE_PATH_CHANGELOG.md)을 참고하세요. 아래 기존 합성 MCP 절차와 41 PASS 기록은 보존합니다.
 
 ## 1. 무엇을 테스트했나요?
 
@@ -48,10 +65,10 @@ cd ~/projects/guard
 git status --short --branch          # 미커밋 변경이 없을 때 진행
 git fetch origin
 git switch --track origin/test/guard-integration
-git rev-parse --short HEAD            # 예상: 8384eec
+git rev-parse --short HEAD            # 받은 커밋을 기록. 8384eec는 과거 테스트 코드 기준
 ```
 
-로컬에 같은 브랜치가 이미 있다면 `git switch test/guard-integration`을 사용합니다. **아직 Push 전이라면 위 원격 브랜치 전환은 불가능**합니다. 다른 경로에 Clone했다면 `cd` 경로만 바꿔 주세요.
+로컬에 같은 브랜치가 이미 있다면 `git switch test/guard-integration`을 사용합니다. 위 Fetch·브랜치 전환은 팀원이 자신의 작업 상태를 확인한 뒤 수행하는 준비 절차이며, 이번 문서 작성에서는 실행하지 않았습니다. 원격 브랜치의 존재와 실제 HEAD는 접근 권한을 갖춘 환경에서 확인하세요. `8384eec`는 테스트 코드, `e763c438`은 기존 안내 문서가 추가된 커밋입니다. 이후 공유 후보가 반영되면 HEAD는 달라질 수 있습니다. 다른 경로에 Clone했다면 `cd` 경로만 바꿔 주세요.
 
 ### ② OPA 설치 및 검증
 
@@ -161,6 +178,8 @@ opa version
 
 ## 4. 어디까지 검증된 건가요?
 
+아래는 2026-10-20 합성 MCP 시험의 검증 범위입니다. 이후 Hermes 현장 실증과 현재 남은 한계는 [Hermes 재현 안내](HERMES_REPRODUCTION.md)에서 별도로 구분합니다.
+
 **검증됨:** 합성 MCP의 **단일 실행 전 요청**에 대해 실제 EV→PD·OPA→EN과 Adapter HTTP Transport가 연결되고, 허용·차단·PD 준비 실패를 구분했습니다. 원본 `request_id`, `session_id`, `call_id` 일치와 실행 후 상태 미반영도 확인했습니다.
 
 **아직 아님:** 실제 Hermes Hook 등록·실제 Gmail Tool 실행 및 차단, Static Profile Server/AWS DB 조회(이번에는 **로컬 Metadata 분류**), 연속 호출 상태 관리, 실제 POST Commit, ESCALATE/TRANSFORM 집행, 운영용 Failure API 및 실제 인증·권한 경계 검증. Profile·Boundary 식별자는 **테스트용 값**입니다.
@@ -175,7 +194,7 @@ opa version
 | `No module named pytest/jsonschema` | `"$PY"`가 별도 가상환경의 Python인지, 패키지 설치가 되었는지 확인 |
 | HTTP 테스트에서 `PermissionError: [Errno 1]` | 실제로 제한된 Codex 샌드박스에서 소켓 생성이 막힌 적 있음. 일반 WSL 터미널에서 재확인 |
 | `__missing_guard_integration_policy__.json` 출력 | ⑥의 PD 장애 테스트가 의도적으로 발생시킨 로그인지 확인 |
-| `integration_tests`가 없음 | 브랜치/커밋 확인. **Push 전에는 원격에서 받을 수 없음** |
+| `integration_tests`가 없음 | 받은 브랜치/커밋과 파일 포함 여부 확인. 미추적·미커밋인 신규 Hermes 파일은 원격 반영 전까지 GitHub에서 받을 수 없음 |
 
 **테스트 소스:** `enforcement/tests/test_allow_deny.py`, `adapter/tests/test_allow_receiver_integration.py`, `policy-decision/tests/test_enforcement_compat.py`, `policy-decision/tests/test_demo_integration.py`, `integration_tests/temporary_guard_processor.py`, `integration_tests/test_guard_processor_integration.py`
 **공식 참고:** [OPA v1.21.2 릴리스](https://github.com/open-policy-agent/opa/releases/tag/v1.21.2) · [OPA 문서](https://www.openpolicyagent.org/docs) · [uv 공식 설치](https://docs.astral.sh/uv/getting-started/installation/)

@@ -113,8 +113,11 @@ class MCPAllowHookTests(unittest.TestCase):
 
     def test_non_mcp_builtin_cannot_fall_back_to_allow(self):
         self.lookup.return_value = allow.MCPIdentityObservation(False, "server_mapping_missing")
-        self.assert_block(self.invoke(tool_name="read_file"))
-        self.lookup.assert_called_once_with("read_file")
+        with patch.object(allow, "observe_loaded_builtin_identity",
+                          return_value=allow.BuiltinIdentityObservation(False, "handler_mismatch")) as builtin:
+            self.assert_block(self.invoke(tool_name="read_file"))
+        builtin.assert_called_once_with("read_file")
+        self.lookup.assert_not_called()
         self.terminal.assert_not_called()
         self.sender.assert_not_called()
 

@@ -2,7 +2,7 @@
 
 KISIA **S-개발자 4기**에서 4인 팀으로 진행하는 **업무용 AI Agent의 Tool 실행 평가 및 통제** 프로젝트입니다.
 
-> **명칭 및 범위:** 이 저장소는 CTRL+AI 프로젝트의 코드를 관리합니다. `guard`는 GitHub Repository 이름입니다. 이 문서는 2026-10-14 기준 팀 설계 합의와 현재 저장소 구성에 기반합니다.
+> **명칭 및 범위:** 이 저장소는 CTRL+AI 프로젝트의 코드를 관리합니다. `guard`는 GitHub Repository 이름입니다. 아키텍처 설명은 2026-10-14 기준 팀 설계 합의를 유지하며, 코드·통합 테스트 현황은 2026-10-22의 `test/guard-integration` 로컬 작업 트리를 기준으로 보완했습니다. Hermes 연동 코드와 PD Schema 의존성을 시험 브랜치 공유 대상으로 준비 중이며, Commit·Push는 아직 완료하지 않았습니다.
 
 ## 프로젝트 개요
 
@@ -51,8 +51,8 @@ Guard는 Tool을 직접 실행하거나 MCP Proxy로 중계하지 않습니다. 
 
 - **우선 대상:** [`taylorwilsdon/google_workspace_mcp`](https://github.com/taylorwilsdon/google_workspace_mcp)의 Gmail MCP Tool
 - **최초 검증:** LLM 없이 사전에 정의된 Gmail Tool 실행 시나리오로 Runtime Observation → Evaluation → Decision → Enforcement 흐름 확인
-- **이후 방향:** Hermes Agent 연동 검토 및 다른 MCP·내장 Tool로 확장
-- **추가 결정 필요:** Hermes 연동을 1차 PoC에 포함할지 여부와 단계별 실제 구현·검증 범위
+- **후속 구현·과거 실증:** 시험용 Bridge를 통해 Hermes의 내장 `read_file` 허용과 `terminal` 차단을 확인했고, 일반 Hermes와 Guard 적용 Hermes의 `free -h` 비교 데모를 촬영했습니다. 상세 근거와 한계는 [Hermes 재현 안내](integration_tests/HERMES_REPRODUCTION.md)를 참고하세요.
+- **추가 확인 필요:** 다른 팀원 PC에서의 재현, 운영용 Profile·Boundary·출처 인증, 실행 후 POST 및 Runtime State Commit, 다른 Tool로의 통제 범위 확장
 
 Gmail MCP의 전체 Tool은 **분석 대상**이지만 모든 Tool 조합을 전수 테스트한다는 뜻은 아닙니다.
 
@@ -64,7 +64,15 @@ guard/
 ├── CONTRIBUTING.md
 ├── .gitignore
 ├── adapter/
-│   └── .gitkeep
+│   ├── README.md
+│   ├── hermes_plugin/ctrlai_adapter/
+│   └── tests/
+├── guard_api/
+│   └── receiver.py
+├── integration_tests/
+│   ├── README.md
+│   ├── HERMES_REPRODUCTION.md
+│   └── ...
 ├── execution-evaluation/
 │   ├── README.md
 │   ├── .gitignore
@@ -74,7 +82,7 @@ guard/
 │   ├── tests/
 │   └── ...
 ├── profile-management/
-│   └── .gitkeep
+│   └── Static Capability Server/
 ├── policy-decision/
 │   ├── README.md
 │   ├── engine.py
@@ -82,12 +90,24 @@ guard/
 │   ├── tests/
 │   └── ...
 ├── enforcement/
-│   └── .gitkeep
+│   ├── README.md
+│   ├── ctrlai_enforcement.py
+│   └── tests/
 └── admin-console/
     └── .gitkeep
 ```
 
-`execution-evaluation/`에는 기존 **ARSF Evaluation Core** 코드와 설정, 예제, 테스트가 이전되어 있습니다. 기존 Git 이력과 ARSF 자체 문서는 유지합니다. **이 코드가 CTRL+AI 전체 시스템 또는 최종 통합된 Execution Evaluation Module의 구현 완료를 의미하지는 않습니다.** [`policy-decision/`](policy-decision/README.md)에는 Decision Engine 프로토타입과 정책·테스트가 있습니다. 나머지 4개 모듈의 디렉터리는 현재 기본 구조만 마련한 상태이며, 각 디렉터리에는 `.gitkeep` 파일만 있습니다. 실제 코드는 모듈별 개발 과정에서 추가합니다.
+`execution-evaluation/`에는 기존 **ARSF Evaluation Core** 코드와 설정, 예제, 테스트가 이전되어 있습니다. 기존 Git 이력과 ARSF 자체 문서는 유지합니다. **이 코드가 CTRL+AI 전체 시스템 또는 최종 통합된 Execution Evaluation Module의 구현 완료를 의미하지는 않습니다.** [`policy-decision/`](policy-decision/README.md)에는 Decision Engine 프로토타입과 정책·테스트가 있습니다. [`adapter/`](adapter/README.md)에는 Hermes Plugin·HTTP Transport·테스트, [`enforcement/`](enforcement/README.md)에는 내부 Decision 연결과 ALLOW/DENY 통제 결과 생성 코드가 있습니다. [`profile-management/Static Capability Server/`](profile-management/Static%20Capability%20Server/README.md)에는 Profile 서버 코드가 있으며, `admin-console/`은 기본 구조입니다. `guard_api/`와 `integration_tests/`의 개발용 연결 코드는 정식 운영 Guard 서비스나 확정된 추가 물리 모듈을 의미하지 않습니다. 위 트리에는 현재 미커밋 공유 후보도 포함됩니다.
+
+### Hermes Agent 실행 전 통제 통합 테스트
+
+현재 로컬 구현은 Hermes `pre_tool_call` → Adapter → HTTP Receiver → 시험용 TwoToolPreBridge → 실제 EV → D1 Schema 검증 → 실제 PD/OPA → EN → Adapter 응답·ID 검증을 연결합니다. 시험용 terminal 차단 Policy에서 `read_file`은 `NO_MATCHING_RULE / ALLOW / CONTINUE`, `terminal`은 `TOOL_DENYLISTED / DENY / BLOCK`을 확인한 과거 기록이 있습니다. `free -h` 자체의 위험성을 판정해 차단한 것은 아닙니다.
+
+**재현 전제:** PD의 `ASSUMED` Schema 지원 변경과 관련 코드가 함께 필요합니다. Hermes 소스 루트는 기본 `Path.home() / ".hermes" / "hermes-agent"` 또는 import 전에 지정한 `CTRLAI_HERMES_SOURCE_ROOT`를 사용합니다. 설정·세션 홈인 `HERMES_HOME`과는 별개입니다. HEAD `e763c438`만으로 최신 공유 후보가 포함된다고 가정하지 않습니다.
+
+**경로 변경 후 검증:** 경로 회귀 13 PASS + Bridge 재검증 51 PASS + 독립 Dispatch 3 PASS = 67개 사례 통과. HTTP Dispatch 2 PASS는 별도 실행 기록으로 구분하며, HTTP 관련 최초 샌드박스 소켓 권한 오류와 승인 후 재실행 이력도 보존합니다. 변경 후 Adapter 전체 회귀는 미실행입니다. 다른 팀원 PC 전체 재현을 완료했다는 의미는 아닙니다.
+
+PD 변경 근거는 [PD 변경 이력](integration_tests/PD_ASSUMED_EVIDENCE_CHANGELOG.md), 경로 규칙과 실제 회귀 결과는 [경로 변경 이력](integration_tests/HERMES_SOURCE_PATH_CHANGELOG.md), 상세 준비·실행·비교 방법은 **[Hermes 재현 안내](integration_tests/HERMES_REPRODUCTION.md)**를 참고하세요. 기존 [합성 MCP 통합 안내](integration_tests/README.md)도 유지합니다. 이번 최종 문서 갱신에서는 추가 테스트를 실행하지 않았습니다.
 
 ### 기존 ARSF 코드 테스트 예시
 

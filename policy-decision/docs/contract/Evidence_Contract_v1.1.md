@@ -5,6 +5,7 @@
 - 갱신: 2026-10-17 — 4.3 Decision Engine 해석(TRJ-060 단위 변경, ADR-029), 6절 경로, 8절 질문 상태, 9절 반영 상태. ARSF는 4절 필드를 PEI v1.1로 이미 내보냄 (`execution-evaluation/core/runtime/state.py`, `pei_d1.py`)
 - 갱신: 2026-10-19 — 코드에 맞춤. legacy 기본 거부(1절, 3.1, 4.7, 6절), 3.2 응답 받는 쪽(CTRLAI-112 이후 Decision은 EN에만, `Decision_API_계약_v0.1.md`), 9절 반영 상태. 동작 변경 없음
 - 갱신: 2026-10-20 — built-in Tool 입력 (3절 `tool.origin`, PROPOSED). `origin`이 없는 기존 입력은 그대로 받음. 새로 거부하는 입력: `mcp_server_id`·`tool_name`에 `/`가 있음, MCP 서버 이름 `"builtin"`
+- 갱신: 2026-10-21 — `test/guard-integration`의 1차 통합 검증용으로 일반 Evidence state에 `ASSUMED` 추가. 정책 로직·Schema 버전 변경 없음. 팀 최종 계약 확정이 아니며 main 반영은 EV·PD 담당자와 별도 검토.
 - 대상: ARSF 담당. `[Decision Engine → ARSF] PEI 요청 및 공유 사항`(Notion, 2026-10-15 기준)의 요청 필드를 **어떤 JSON 형태로 주면 되는지**와 그 의미를 정한다. 요청서 1-1의 수정 방법과 출력 형태가 같다.
 - 기준 문서: "Decision Engine API Requirements v0.1" (D1, §13, §20. 팀 문서, 이 저장소에 없음), `policy/Decision_Engine_입력_명세_v0.1.md` (필드 의미)
 - 기계 검증용: `pei-1.1.schema.json` (JSON Schema 2020-12), 예시 `examples/d1_send_external.json`
@@ -16,7 +17,7 @@
 
 | 항목 | 체크리스트 예시 | 이 문서 | 위치 |
 |---|---|---|---|
-| `state` 값 | `"known"` | 현재 ARSF state 값 그대로 (`OBSERVED / ASSERTED / INFERRED / BELOW_THRESHOLD / DEFERRED / NO_EVIDENCE`) | 2.2절 |
+| `state` 값 | `"known"` | 현재 ARSF state 값 그대로 (`OBSERVED / ASSERTED / ASSUMED / INFERRED / BELOW_THRESHOLD / DEFERRED / NO_EVIDENCE`) | 2.2절 |
 | enum 표기 | 소문자 (`"completed"`, `"write"`, `"high"`) | `UPPER_SNAKE_CASE` (`EXECUTED`, `SINGLE`) | 2.1절 |
 | `state.trajectory` 중첩 | 방식 B (항목 안 키까지 껍데기) | 바깥은 B, **항목 안은 A** (값 그대로). 항목 안까지 감싸면 "모름" 표현이 두 가지가 됨 | 4.1절 |
 | `field` 키 | 모든 필드에 있음 | legacy `fields[]`에서만 씀. D1에서는 객체 키가 이름 | 2.2절 |
@@ -75,10 +76,18 @@ ARSF는 Evidence 생산자로 유지한다. 이 문서는 ARSF의 계산 방식�
 
 | 키 | 필수 | 규칙 |
 |---|---|---|
-| `state` | O | `OBSERVED / ASSERTED / INFERRED / BELOW_THRESHOLD / DEFERRED / NO_EVIDENCE` |
+| `state` | O | `OBSERVED / ASSERTED / ASSUMED / INFERRED / BELOW_THRESHOLD / DEFERRED / NO_EVIDENCE` |
 | `value` | O | `state`가 `NO_EVIDENCE`이면 `null`. 나머지는 4절에 정한 형태 |
 | `source` | 권장 | 현재 값 유지 (`OBSERVED / ASSERTED / INFERRED / DEFAULT`) |
 | `read`, `why` | 선택 | 사람이 읽는 설명. **Decision Engine은 이 문장을 해석하지 않는다.** Rule이 쓸 값은 반드시 `value`에 있어야 한다 |
+
+**일반 Evidence의 `ASSUMED` (test 브랜치 1차 통합 검증용)**
+
+- 추정 또는 가정에 기초한 Evidence 상태다. EV가 계산한 `value`·`state`·`source`를 그대로 보존하며, `OBSERVED`·`ASSERTED`·`INFERRED` 등으로 자동 변환하거나 승격하지 않는다.
+- 확정된 실행 사실을 뜻하지 않는다. Schema 수용은 ALLOW/DENY 또는 실제 Tool 실행을 보장하지 않는다.
+- 기존 `policy/lib/evidence.rego`의 `supports_deny()`·`capped()` 근거 등급 제한을 유지한다. `ASSUMED` 자체를 DENY의 확정 근거로 승격하지 않지만, 요청 전체의 Decision은 다른 근거와 Rule에도 달려 있다. 무조건 ESCALATE 또는 DENY 불가라고 일반화하지 않는다.
+- 4.4절 `returned_sensitivity[]` 내부 항목 state는 별도 enum이다. 그 항목에서 이미 허용하던 `ASSUMED`를 변경한 것이 아니며, 이번에는 일반 Evidence 필드 껍데기의 수용 범위를 확장한다.
+- 이 변경은 팀 전체의 최종 합의가 아니다. 문서의 PROPOSED 상태를 유지하고, main·공통 계약 반영 여부는 EV·PD 담당자와 별도 검토한다.
 
 **껍데기를 쓰는 범위**
 
@@ -324,7 +333,7 @@ Decision Engine은 실행 중에 4절 필드의 **내부 형태**(예: `returned
 - `null`: 결과가 없음 (`returned_cardinality`의 `null`과 같은 경우).
 - `[]`: 결과는 있지만 범주를 하나도 찾지 못함. Decision Engine은 "민감도 모름"으로 본다. `PUBLIC`으로 보지 않는다.
 - `PERSONAL` 같은 범주 이름을 `level`에 넣지 않는다. `level`에 6단계 밖의 값이 오면 Decision Engine은 민감도 모름으로 처리한다.
-- `ASSUMED`는 이 항목 안에서만 쓰는 state다. 2.2절의 필드 state 목록에는 없다.
+- 이 항목의 state는 별도 enum(`OBSERVED / ASSUMED / NO_EVIDENCE`)을 유지한다. 일반 Evidence 필드도 test 브랜치에서는 `ASSUMED`를 수용한다(2.2절). 두 위치의 허용 목록과 의미를 혼동하지 않는다.
 
 **Decision Engine 해석 (TRJ-010, UNC-ES-010)**
 

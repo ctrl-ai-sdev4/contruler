@@ -195,6 +195,7 @@
       "enum": [
         "OBSERVED",
         "ASSERTED",
+        "ASSUMED",
         "INFERRED",
         "BELOW_THRESHOLD",
         "DEFERRED",

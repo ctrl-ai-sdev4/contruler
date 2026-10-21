@@ -30,8 +30,22 @@ import unittest
 from unittest.mock import Mock, patch
 
 
+def _hermes_source_root():
+    """Resolve configuration only; do not inspect or load a Hermes installation."""
+    value = os.environ.get("CTRLAI_HERMES_SOURCE_ROOT")
+    if value is None:
+        return Path.home() / ".hermes" / "hermes-agent"
+    if not value.strip():
+        raise ValueError("CTRLAI_HERMES_SOURCE_ROOT must not be empty")
+    root = Path(value).expanduser()
+    if not root.is_absolute():
+        raise ValueError("CTRLAI_HERMES_SOURCE_ROOT must be an absolute source root")
+    return root
+
+
 ROOT = Path(__file__).resolve().parents[2]
-HERMES_SOURCE = Path('/home/yeong/.hermes/hermes-agent')
+# Capture before prepare_sources() clears the process environment.
+HERMES_SOURCE = _hermes_source_root()
 SYNTHETIC_HOME = '/__ctrlai_allow_dispatch_test_home__'
 STANDALONE = __name__ == '__main__'
 VIOLATIONS = []
@@ -51,6 +65,7 @@ HERMES_MODULES = (
 )
 ADAPTER_MODULES = (
     'allow_hook', 'hermes_registry', 'terminal_identity', 'request', 'policy_transport',
+    'builtin_identity',
 )
 
 
