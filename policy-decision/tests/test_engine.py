@@ -697,6 +697,22 @@ def test_core_bulk_change_needs_approval():
 
 
 @needs_opa
+@pytest.mark.parametrize("candidates, required", [
+    (["EVENT_DRIVEN", "ONE_TIME"], True),   # ARSF manage_gmail_filter 실측 후보
+    (["NONE", "ONE_TIME"], False),
+])
+def test_core_persistent_automation_needs_approval(candidates, required):
+    """Core만으로도 계속 동작하는 자동화를 만드는 호출은 승인 대상 (ADR-038)."""
+    body = extra("label_delete")
+    field = next(f for f in body["policy_evaluation_input"]["fields"]
+                 if f["field"] == "side_effect.automation_effect_candidates")
+    field.update(value=candidates, state="ASSERTED")
+    r = decide(body)
+    ids = r["detail"]["rule_results"]["AUTH-HB-080"].get("requirement_ids", [])
+    assert ("CORE-APR-AUTOMATION" in ids) is required
+
+
+@needs_opa
 def test_absolute_limit_denies_bulk():
     ent = enterprise_with(limits={"per_request": [
         {"actions": ["*"], "max_targets": 100, "kind": "ABSOLUTE", "on_unknown_count": "NOT_APPLICABLE"}]})

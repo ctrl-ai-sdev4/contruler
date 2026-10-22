@@ -84,6 +84,7 @@ def side_effect(reversibility: list[str]) -> dict:
         "access_change_candidates": f(["NONE"], "ASSERTED"),
         "execution_effect_candidates": f(["NONE"], "ASSERTED"),
         "state_change_candidates": f(["NONE"], "ASSERTED"),
+        "automation_effect_candidates": f(["NONE"], "ASSERTED"),
     }
 
 
@@ -250,6 +251,7 @@ def exec_view(resources: list[str] | None) -> dict:
             "access_change_candidates": f(["NONE"], "ASSERTED"),
             "execution_effect_candidates": f(["RUN_CODE"], "ASSERTED"),
             "state_change_candidates": f(["NONE"], "ASSERTED"),
+            "automation_effect_candidates": f(["NONE"], "ASSERTED"),
         },
         "invariant": invariant_quiet(),
     }
