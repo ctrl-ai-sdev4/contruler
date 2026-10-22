@@ -165,6 +165,20 @@ def test_ctx_is_built_by_server(monkeypatch):
     assert seen["evaluated_at"] > "2026-01-01"
 
 
+def test_evaluate_uses_startup_checks_not_live_opa_probe(monkeypatch):
+    # 평가 경로는 요청마다 `opa version`을 띄우지 않는다. OPA 장애는 run_opa가 503으로 올린다
+    import opa_client
+    client, _ = make()
+    probes: list[int] = []
+
+    def down(*a, **k):
+        probes.append(1)
+        raise opa_client.EvaluationUnavailable("DECISION_SERVICE_UNAVAILABLE", "gone")
+    monkeypatch.setattr(opa_client, "version", down)
+    assert post(client, body()).status_code == 202 and probes == []
+    assert client.get("/readyz").status_code == 503 and probes == [1]   # /readyz는 지금 상태를 다시 본다
+
+
 # ---------- 평가 불가 ----------
 
 def test_opa_failure_returns_error_and_stores_unavailable_result(monkeypatch):

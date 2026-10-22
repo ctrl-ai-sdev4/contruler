@@ -131,6 +131,9 @@ class DecisionService:
         self.enterprise: dict[str, Any] | None = None
         self.policy_version: str | None = None
         self.checks: dict[str, str] = {}
+        # 시작 때 한 번 결합해 쓴 OPA data 파일. 요청마다 다시 결합하거나 쓰지 않는다
+        # shortcut: 프로세스가 끝나도 파일이 남는다, OPA 서버 모드(OQ-13)로 갈 때 없앤다
+        self._policy_path: Path | None = None
         self._load()
 
     # ---------- 시작 시 Policy 로드와 준비 상태 (계약 1.2) ----------
@@ -166,9 +169,10 @@ class DecisionService:
             merged = config.merge(self.core, self.enterprise)
             p = merged["policy"]
             self.policy_version = response.policy_version(p.get("bundle_version"), p.get("enterprise_version"))
+            self._policy_path = opa_client.write_data(merged)
             if checks["opa"] == "OK":
                 try:
-                    errors = opa_client.selection_errors(merged, s.opa_bin, timeout=10.0)
+                    errors = opa_client.selection_errors(self._policy_path, s.opa_bin, timeout=10.0)
                 except opa_client.EvaluationUnavailable as e:
                     log.error("시작 시 점검 평가 실패: %s", e)
                     errors, checks["opa"] = [], "UNAVAILABLE"
@@ -181,14 +185,19 @@ class DecisionService:
             checks["policy_settings"] = "UNAVAILABLE"
         self.checks = checks
 
+    @staticmethod
+    def _ready(checks: dict[str, str]) -> bool:
+        return all(v in ("OK", "NOT_CONFIGURED") for v in checks.values())
+
     def readiness(self) -> tuple[bool, dict[str, Any]]:
+        """/readyz용. OPA 실행 가능 여부를 지금 다시 본다. 평가 경로는 시작 점검 결과만 쓴다 (OPA 장애는 run_opa가 503으로 올림)."""
         checks = dict(self.checks)
         if checks["opa"] == "OK":
             try:
                 opa_client.version(self.settings.opa_bin)
             except opa_client.EvaluationUnavailable:
                 checks["opa"] = "UNAVAILABLE"
-        ready = all(v in ("OK", "NOT_CONFIGURED") for v in checks.values())
+        ready = self._ready(checks)
         return ready, {"status": "READY" if ready else "NOT_READY", "policy_version": self.policy_version,
                        "supported_schema_versions": list(SUPPORTED_SCHEMA_VERSIONS), "checks": checks}
 
@@ -202,8 +211,7 @@ class DecisionService:
         if extra:
             # ctx 등 판단 문맥은 서버가 만든다. 받은 척하지 않고 거부한다 (계약 3.1, 4절)
             return self._error("INVALID_EVALUATION_INPUT", f"허용되지 않는 최상위 키: {extra}", ids)
-        ready, _ = self.readiness()
-        if not ready:
+        if not self._ready(self.checks) or self._policy_path is None:
             return self._error("DECISION_SERVICE_UNAVAILABLE", "Decision Engine 준비 안 됨 (/readyz)", ids)
 
         session_id, evaluation_id = ids["session_id"], ids["evaluation_id"]
@@ -262,9 +270,9 @@ class DecisionService:
                 "authorization": copy.deepcopy(AUTHORIZATION_NOT_PROVIDED),
             }
             # decision_history는 engine.decide가 history.lookup()으로 넣는다 (history를 항상 넘김)
-            r = engine.decide(body, self.enterprise, core=self.core, ctx=ctx, history=self.history,
+            r = engine.decide(body, ctx=ctx, history=self.history, policy_data=self._policy_path,
                               allow_legacy=False, verify_digest=False,
-                              opa_timeout=self.settings.opa_timeout)
+                              opa_timeout=self.settings.opa_timeout, opa_bin=self.settings.opa_bin)
         finally:
             self._opa_slots.release()
 

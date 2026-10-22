@@ -66,9 +66,12 @@ def decide(body: Any, enterprise: dict[str, Any] | None = None, *,
            core: dict[str, Any] | None = None, ctx: dict[str, Any] | None = None,
            history: DecisionHistory | None = None,
            allow_legacy: bool = False, verify_digest: bool = False,
-           opa_timeout: float = 10.0) -> dict[str, Any]:
+           opa_timeout: float = 10.0, opa_bin: str = "opa",
+           policy_data: dict[str, Any] | Path | None = None) -> dict[str, Any]:
     """D1 Request 하나를 처리해 API 응답(성공 또는 error)을 돌려준다.
 
+    policy_data: 이미 결합·검증된 Policy 설정 (dict 또는 opa_client.write_data() 파일). 주면 enterprise·core는
+             보지 않는다. 서비스가 시작 때 한 번 결합해 넘긴다. 없으면 여기서 결합한다 (CLI·테스트).
     history: 세션별 Decision 기록 (TRJ-060·070, UNC-ES-020). None이면 ctx에 기록을 넣지 않고 기록하지도 않는다.
              그러면 세 Rule이 INDETERMINATE(ESCALATE)를 낸다 (ADR-035). 운영에서는 항상 넘긴다.
     allow_legacy: ARSF fields[] 형식 허용. 기본은 거부: legacy는 식별자·schema_version이 없어
@@ -89,13 +92,14 @@ def decide(body: Any, enterprise: dict[str, Any] | None = None, *,
                 raise InvalidEvaluationInput("evaluation_digest 없음")
             if not digest.matches(body["policy_evaluation_input"], request.evaluation_digest):
                 raise InvalidEvaluationInput("evaluation_digest 불일치", code="EVALUATION_DIGEST_MISMATCH")
-        policy_data = load_policy(enterprise, core)
+        if policy_data is None:
+            policy_data = load_policy(enterprise, core)
         full_ctx = dict(ctx or {})
         full_ctx.setdefault("evaluated_at", response._now())
         session_id = session_of(request, body)
         if history is not None:
             full_ctx["decision_history"] = history.lookup(session_id)
-        output = run_opa(request.rego_input(full_ctx), policy_data, timeout=opa_timeout)
+        output = run_opa(request.rego_input(full_ctx), policy_data, opa_bin=opa_bin, timeout=opa_timeout)
         check_selection(output)
     except InvalidEvaluationInput as e:
         return response.error(e.code, str(e), **ids)
