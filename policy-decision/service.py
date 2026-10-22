@@ -16,8 +16,6 @@ HTTP D1(server.py)은 PD 단독 테스트용이며 접수 확인만 돌려준다
 from __future__ import annotations
 
 import copy
-import hashlib
-import json
 import logging
 import os
 import threading
@@ -30,7 +28,7 @@ from typing import Any
 
 import engine
 import opa_client
-from adapter import config
+from adapter import config, digest
 from adapter.pei import SUPPORTED_SCHEMA_VERSIONS
 from audit.history import DecisionHistory
 from resolver import response
@@ -110,12 +108,6 @@ def _digest(body: Any) -> str | None:
 def error_body(code: str, message: str, ids: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     status, retryable = response.ERRORS[code]
     return status, {**ids, "error": {"code": code, "message": message, "retryable": retryable}}
-
-
-def _pei_hash(body: dict[str, Any]) -> str:
-    raw = json.dumps(body.get("policy_evaluation_input"), sort_keys=True, separators=(",", ":"),
-                     ensure_ascii=False)
-    return hashlib.sha256(raw.encode()).hexdigest()
 
 
 class DecisionService:
@@ -218,7 +210,8 @@ class DecisionService:
         if session_id is None or evaluation_id is None:
             return self._decide(body, ids)                  # 필수 키 누락: engine이 400으로 거부
         with self._session_lock(session_id):
-            key, pei_hash = (session_id, evaluation_id), _pei_hash(body)
+            # 같은 evaluation_id 재시도 판별용. 요청의 evaluation_digest와 같은 규칙 (adapter/digest.py)
+            key, pei_hash = (session_id, evaluation_id), digest.compute(body["policy_evaluation_input"])
             with self._guard:
                 cached = self._evaluations.get(key)
             if cached is not None:
