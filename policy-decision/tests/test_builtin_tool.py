@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import copy
 import json
-import shutil
 from pathlib import Path
 
 import pytest
@@ -119,7 +118,7 @@ def _tool_schema() -> dict:
 
 # ---------- Rule (AUTH-HB-010) ----------
 
-pytestmark_opa = pytest.mark.skipif(shutil.which("opa") is None, reason="opa not installed")
+pytestmark_opa = pytest.mark.opa
 
 
 @pytestmark_opa

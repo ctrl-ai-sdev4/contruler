@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import copy
 import json
-import shutil
 from pathlib import Path
 
 import pytest
@@ -23,7 +22,7 @@ EXAMPLE = json.loads((ROOT / "docs" / "contract" / "examples" / "d1_send_externa
 FIXTURES = ROOT / "tests" / "fixtures" / "arsf"
 ENTERPRISE = ROOT / "data" / "enterprise.sample.json"
 
-needs_opa = pytest.mark.skipif(shutil.which("opa") is None, reason="opa not installed")
+needs_opa = pytest.mark.opa
 VALIDATOR = jsonschema.Draft202012Validator(SCHEMA)
 
 ALLOW = {"request_id": "req-001", "decision_id": "dec-001", "decision": "ALLOW", "reason_code": "POLICY_CLEAR"}

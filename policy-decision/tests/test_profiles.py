@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 from pathlib import Path
 
 import pytest
@@ -27,7 +26,7 @@ PROFILES = {"core": None, **{p: config.load(PROFILE_DIR / f"{p}.json") for p in 
 SCENARIOS = ("gmail_normal", "gmail_protected_egress", "gmail_protected_egress_direct")
 EXTRA = json.loads((FIXTURES / "arsf" / "extra_calls.json").read_text())
 
-pytestmark = pytest.mark.skipif(shutil.which("opa") is None, reason="opa not installed")
+pytestmark = pytest.mark.opa
 
 A = ("ALLOW", [])
 

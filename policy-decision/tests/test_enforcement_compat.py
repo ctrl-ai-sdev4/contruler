@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import copy
 import json
-import shutil
-import sys
 from pathlib import Path
 
 import pytest
@@ -18,9 +16,8 @@ import pytest
 from service import DecisionService, Settings
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.append(str(ROOT.parent / "enforcement"))      # 폴더 이름 때문에 guard-app/paths.py와 같은 방식
 
-from ctrlai_enforcement import (  # noqa: E402
+from ctrlai_enforcement import (  # 경로는 conftest.py
     DecisionLinkError,
     PDDecisionError,
     UnsupportedEnforcementDecision,
@@ -28,7 +25,7 @@ from ctrlai_enforcement import (  # noqa: E402
     link_decision,
 )
 
-pytestmark = pytest.mark.skipif(shutil.which("opa") is None, reason="opa not installed")
+pytestmark = pytest.mark.opa
 
 FIXTURES = ROOT / "tests" / "fixtures" / "arsf"
 EXAMPLE = json.loads((ROOT / "docs" / "contract" / "examples" / "d1_send_external.json").read_text())

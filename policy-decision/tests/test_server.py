@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import copy
 import json
-import shutil
 import threading
 from pathlib import Path
 
@@ -20,7 +19,7 @@ EXAMPLE = json.loads((ROOT / "docs" / "contract" / "examples" / "d1_send_externa
 TOKEN = "test-token"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
-pytestmark = pytest.mark.skipif(shutil.which("opa") is None, reason="opa not installed")
+pytestmark = pytest.mark.opa
 
 
 def make(**overrides) -> tuple[TestClient, DecisionService]:

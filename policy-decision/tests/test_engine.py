@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import copy
 import json
-import shutil
 from pathlib import Path
 
 import pytest
@@ -22,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures" / "arsf"
 ENTERPRISE = config.load(ROOT / "data" / "enterprise.sample.json")
 
-needs_opa = pytest.mark.skipif(shutil.which("opa") is None, reason="opa not installed")
+needs_opa = pytest.mark.opa
 
 
 def decide(body, *args, allow_legacy: bool = True, **kwargs):

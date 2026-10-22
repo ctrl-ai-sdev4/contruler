@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -20,7 +19,7 @@ POLICY = Path(__file__).resolve().parents[1] / "policy"
 RULES = POLICY / "rules"
 LIB = POLICY / "lib"
 
-needs_opa = pytest.mark.skipif(shutil.which("opa") is None, reason="opa not installed")
+needs_opa = pytest.mark.opa
 
 IMPORT = re.compile(r"^import data\.ctrlai\.lib\.(\w+)", re.M)
 DOTTED = re.compile(r"\bdata\.policy\.(\w+)")

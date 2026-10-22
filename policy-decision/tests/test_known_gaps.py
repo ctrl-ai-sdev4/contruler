@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import copy
 import json
-import shutil
 from pathlib import Path
 
 import pytest
@@ -30,7 +29,7 @@ from audit.history import DecisionHistory
 
 ROOT = Path(__file__).resolve().parent.parent
 
-needs_opa = pytest.mark.skipif(shutil.which("opa") is None, reason="opa not installed")
+needs_opa = pytest.mark.opa
 
 ORG = "hanbit-corp.example"          # 조직 경계 (기업 설정 CONFIGURED)
 OUTSIDE = "dropzone-partner.example"  # 경계 밖 목적지

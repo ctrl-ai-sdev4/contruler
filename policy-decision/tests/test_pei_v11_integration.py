@@ -1,20 +1,16 @@
 """Exercise the real Evaluation D1 serializer against the Decision Engine."""
 
 import json
-import shutil
-import sys
 from pathlib import Path
 
 import pytest
+from runtime.pei_d1 import D1Context, to_d1   # 경로는 conftest.py
 
 import engine
 from adapter.pei import parse_request
 from audit.history import DecisionHistory
 
 
-GUARD_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(GUARD_ROOT / "execution-evaluation" / "core"))
-from runtime.pei_d1 import D1Context, to_d1  # noqa: E402
 
 
 def internal_send_request(subject=None):
@@ -38,7 +34,7 @@ def test_evaluation_serializer_output_is_accepted_as_pei_v11():
     assert request.pei["evidence_view"]["observed"]["destination"]["value"] == ["example-corp.test"]
 
 
-@pytest.mark.skipif(shutil.which("opa") is None, reason="opa not installed")
+@pytest.mark.opa
 def test_d1_subject_controls_organization_boundary():
     body = internal_send_request()
     assert engine.decide(body, allow_legacy=False, history=DecisionHistory())["decision"] == "ESCALATE"

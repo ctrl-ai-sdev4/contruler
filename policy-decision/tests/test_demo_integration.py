@@ -13,23 +13,18 @@ from __future__ import annotations
 
 import copy
 import json
-import shutil
-import sys
 from pathlib import Path
 
 import pytest
+from ctrlai_enforcement import build_allow_deny_result   # 경로는 conftest.py
+from runtime.pei_d1 import D1Context, to_d1
 
 from service import DecisionService, Settings
 
 ROOT = Path(__file__).resolve().parent.parent
 GUARD_ROOT = ROOT.parent
-sys.path.insert(0, str(GUARD_ROOT / "execution-evaluation" / "core"))
-sys.path.append(str(GUARD_ROOT / "enforcement"))      # test_enforcement_compat.py와 같은 방식
 
-from ctrlai_enforcement import build_allow_deny_result  # noqa: E402
-from runtime.pei_d1 import D1Context, to_d1  # noqa: E402
-
-pytestmark = pytest.mark.skipif(shutil.which("opa") is None, reason="opa not installed")
+pytestmark = pytest.mark.opa
 
 DEMO_PROFILE = ROOT / "data" / "enterprise.demo-1.json"
 FIXTURES = ROOT / "tests" / "fixtures" / "arsf"
