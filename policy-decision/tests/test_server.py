@@ -266,6 +266,18 @@ def test_decide_for_enforcement_returns_decision_result():
     assert result == svc.result_for("session-1", "call-1")
 
 
+def test_decide_for_enforcement_retry_returns_stored_result():
+    # 같은 evaluation_id 재시도는 다시 평가하지 않고 같은 decision_id의 저장 결과를 받는다 (계약 5.1, 7.3)
+    _, svc = make()
+    first = svc.decide_for_enforcement(body())
+    retry = body()
+    retry["request_id"] = "req-retry"
+    second = svc.decide_for_enforcement(retry)
+    assert second["decision_id"] == first["decision_id"]
+    assert second["request_id"] == "req-retry"
+    assert len(svc.history.lookup("session-1")["records"]) == 1
+
+
 def test_decide_for_enforcement_does_not_need_api_token():
     # 토큰은 HTTP 계층 인증용이다. 같은 프로세스 호출은 토큰 없이 평가한다
     svc = DecisionService(Settings(api_token=""))

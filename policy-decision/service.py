@@ -81,8 +81,10 @@ class Outcome:
 
 @dataclass
 class _Cached:
+    """같은 evaluation_id 재시도에 돌려줄 접수 확인과 그때 저장한 DecisionResult (7.3)."""
     pei_hash: str
     ack: dict[str, Any]
+    result: dict[str, Any]
 
 
 def _ids(body: Any) -> dict[str, Any]:
@@ -218,10 +220,10 @@ class DecisionService:
                 if cached.pei_hash != pei_hash:
                     return self._error("EVALUATION_DIGEST_MISMATCH",
                                        "같은 evaluation_id에 다른 policy_evaluation_input", ids)
-                return Outcome(202, {**cached.ack, "request_id": ids["request_id"]})
+                return Outcome(202, {**cached.ack, "request_id": ids["request_id"]}, cached.result)
             outcome = self._decide(body, ids)
             if outcome.status == 202:
-                self._remember(key, _Cached(pei_hash, outcome.body))
+                self._put(self._evaluations, key, _Cached(pei_hash, outcome.body, outcome.result))
             return outcome
 
     def result_for(self, session_id: str, call_id: str) -> dict[str, Any] | None:
@@ -234,22 +236,15 @@ class DecisionService:
         """같은 프로세스 호출용 (Guard 연결 계층). evaluate()를 거치고 항상 DecisionResult(5.0.1)를 돌려준다.
 
         Decision이 없으면 저장 error 형식과 같은 {ids, decision_id, decision: None, error}다 (6.2).
-        저장 결과는 같은 evaluation_id의 재시도(202 캐시 분기)일 때만 꺼낸다. 거부된 요청에
-        같은 (session_id, call_id)의 예전 결과를 돌려주면 이번 입력과 무관한 Decision이 EN에 간다.
+        같은 evaluation_id의 재시도는 그때 저장한 결과를 그대로 받는다 (재시도 캐시가 결과를 함께 든다).
+        거부된 요청에 같은 (session_id, call_id)의 예전 결과를 돌려주지 않는다 (이번 입력과 무관한 Decision).
         """
         ids = _ids(body)
         outcome = self.evaluate(body)
         if outcome.result is not None:
-            return copy.deepcopy(outcome.result)
-        if outcome.status == 202 and ids["session_id"] and ids["call_id"]:
-            stored = self.result_for(ids["session_id"], ids["call_id"])
-            if stored is not None and stored.get("evaluation_id") == ids["evaluation_id"]:
-                return {**stored, "request_id": ids["request_id"]}
-            error = error_body("DECISION_SERVICE_UNAVAILABLE", "접수한 평가의 저장 결과 없음", ids)[1]["error"]
-        else:
-            error = outcome.body["error"]
+            return {**copy.deepcopy(outcome.result), "request_id": ids["request_id"]}
         return {**ids, "decision_id": f"dec-{uuid.uuid4().hex}", "evaluation_digest": _digest(body),
-                "decision": None, "error": error}
+                "decision": None, "error": outcome.body["error"]}
 
     # ---------- 내부 ----------
 
@@ -273,7 +268,8 @@ class DecisionService:
         result.update(decision_id=f"dec-{uuid.uuid4().hex}",
                       session_id=ids["session_id"], call_id=ids["call_id"])
         result.setdefault("evaluation_digest", _digest(body))   # error 결과에도 키를 둔다 (5.1, 6절)
-        self._store(result)
+        if ids["session_id"] and ids["call_id"]:
+            self._put(self._results, (ids["session_id"], ids["call_id"]), result)   # 저장 키 (5.0)
         if result.get("decision") is None:
             status = r.get("http_status", 503)
             return Outcome(status, {**ids, "error": result["error"]}, result)
@@ -286,21 +282,13 @@ class DecisionService:
         status, body = error_body(code, message, ids)
         return Outcome(status, body)
 
-    def _store(self, result: dict[str, Any]) -> None:
-        if not (result.get("session_id") and result.get("call_id")):
-            return
+    def _put(self, store: OrderedDict, key: tuple[str, str], value: Any) -> None:
+        """상한 있는 저장 (7.1). 가장 오래된 것부터 버린다."""
         with self._guard:
-            key = (result["session_id"], result["call_id"])
-            self._results[key] = result
-            self._results.move_to_end(key)
-            while len(self._results) > self.settings.max_cached_evaluations:
-                self._results.popitem(last=False)
-
-    def _remember(self, key: tuple[str, str], cached: _Cached) -> None:
-        with self._guard:
-            self._evaluations[key] = cached
-            while len(self._evaluations) > self.settings.max_cached_evaluations:
-                self._evaluations.popitem(last=False)
+            store[key] = value
+            store.move_to_end(key)
+            while len(store) > self.settings.max_cached_evaluations:
+                store.popitem(last=False)
 
     def _session_lock(self, session_id: str) -> threading.Lock:
         with self._guard:
