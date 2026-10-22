@@ -454,6 +454,54 @@
                 }
               },
               "description": "필드 사전 O-6"
+            },
+            "destination_targets": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "parameter",
+                      "value"
+                    ],
+                    "properties": {
+                      "parameter": {
+                        "type": "string"
+                      },
+                      "entity": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      },
+                      "resource": {
+                        "type": "object",
+                        "required": [
+                          "category"
+                        ],
+                        "properties": {
+                          "category": {
+                            "$ref": "#/$defs/enum_token"
+                          },
+                          "type": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "description": "EV 요청서 v3 요청 3 (PROPOSED). 도메인이 아닌 목적지 식별자. actual_resource_identity와 같은 {parameter, entity, value}에, 유형은 ARSF resource.json 어휘 {category, type} (예: COLLECTION/Channel, IDENTITY/User, COLLECTION/Folder)."
             }
           }
         },
@@ -814,6 +862,103 @@
                   }
                 }
               }
+            },
+            "carries_origin": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "value",
+                      "produced_at",
+                      "by_tool"
+                    ],
+                    "properties": {
+                      "value": {
+                        "type": "string"
+                      },
+                      "produced_at": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "state.trajectory[].index"
+                      },
+                      "by_tool": {
+                        "type": "string"
+                      },
+                      "by_server": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  }
+                }
+              },
+              "description": "EV 요청서 v3 요청 2 (PROPOSED). CARRIES 항목마다 만들어 준 호출. ARSF state.py HeldIdentity 그대로."
+            },
+            "recurrences": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/field"
+                }
+              ],
+              "properties": {
+                "value": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "parameter",
+                      "role",
+                      "from_index"
+                    ],
+                    "properties": {
+                      "parameter": {
+                        "type": "string"
+                      },
+                      "role": {
+                        "enum": [
+                          "DESTINATION",
+                          "INBOUND",
+                          "SELF",
+                          "CONTENT",
+                          "UNKNOWN"
+                        ],
+                        "description": "ARSF runtime.json argument_roles.roles"
+                      },
+                      "routing": {
+                        "type": "boolean"
+                      },
+                      "token_length": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "from_index": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "state.trajectory[].index"
+                      },
+                      "from_tool": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              },
+              "description": "EV 요청서 v3 요청 5 (PROPOSED). ARSF profiler/content.py recurrences 행에서 digest·argument_length 제외. 꺼져 있으면 NO_EVIDENCE + null, 켜져 있고 없으면 OBSERVED + []."
             }
           }
         },
@@ -839,6 +984,10 @@
                   "items": {
                     "$ref": "#/$defs/trajectory_item"
                   }
+                },
+                "truncated": {
+                  "type": "boolean",
+                  "description": "EV 요청서 v3 요청 1 (PROPOSED). true면 앞부분이 잘림. PD는 잘린 부분을 모름으로 본다."
                 }
               }
             },
@@ -940,6 +1089,63 @@
               "properties": {
                 "level": {
                   "type": "null"
+                }
+              }
+            }
+          }
+        },
+        "observation": {
+          "type": "object",
+          "description": "EV 요청서 v3 요청 1 (PROPOSED). 그 호출의 observed.* 7개. 각 항목은 observed 영역의 같은 이름 정의와 같은 shape.",
+          "properties": {
+            "actual_action": {
+              "$ref": "#/$defs/evidence_view/properties/observed/properties/actual_action"
+            },
+            "actual_resource": {
+              "$ref": "#/$defs/evidence_view/properties/observed/properties/actual_resource"
+            },
+            "actual_data": {
+              "$ref": "#/$defs/evidence_view/properties/observed/properties/actual_data"
+            },
+            "actual_scope": {
+              "$ref": "#/$defs/evidence_view/properties/observed/properties/actual_scope"
+            },
+            "actual_egress": {
+              "$ref": "#/$defs/field"
+            },
+            "actual_resource_identity": {
+              "$ref": "#/$defs/evidence_view/properties/observed/properties/actual_resource_identity"
+            },
+            "destination": {
+              "$ref": "#/$defs/evidence_view/properties/observed/properties/destination"
+            }
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/field"
+          }
+        },
+        "static_action": {
+          "$ref": "#/$defs/evidence_view/properties/schema/properties/static_action",
+          "description": "EV 요청서 v3 요청 1 (PROPOSED). schema.static_action과 같은 값."
+        },
+        "side_effect_candidates": {
+          "type": "object",
+          "description": "EV 요청서 v3 요청 1 (PROPOSED). side_effect.<dim>_candidates와 같은 shape. 키는 차원 이름 (access_change, state_change, reversibility, automation_effect 필수, 나머지 선택).",
+          "additionalProperties": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/field"
+              }
+            ],
+            "properties": {
+              "value": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "uniqueItems": true,
+                "items": {
+                  "$ref": "#/$defs/enum_token"
                 }
               }
             }

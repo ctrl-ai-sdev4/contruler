@@ -59,7 +59,7 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 | 판정 핵심 입력의 state | 낼 수 있는 최대 후보 | "없음/안전"의 근거로 쓸 수 있나 (ADR-037) |
 |---|---|---|
 | OBSERVED / VERIFIED / CONFIGURED | DENY (Rule에 정의된 후보 그대로) | 예 |
-| ASSERTED | 위험을 **높이는** 방향일 때만 DENY 가능 (예: 단일 기능 Tool이 스스로 DELETE라고 선언). 위험을 낮추는 방향으로는 사용 불가. Tool이 "할 수 있는" candidates는 이번 요청의 사실이 아니므로 DENY 근거 아님 | `side_effect` 후보에서만 예 (Tool 자기 선언 `NONE`. 없으면 모든 호출이 판단 불가라 둔 예외). 그 밖은 아니오 |
+| ASSERTED | 위험을 **높이는** 방향일 때만 DENY 가능 (예: 단일 기능 Tool이 스스로 DELETE라고 선언). 위험을 낮추는 방향으로는 사용 불가. Tool이 "할 수 있는" candidates는 이번 요청의 사실이 아니므로 DENY 근거 아님 | `side_effect` 후보에서만 예 (Tool 자기 선언 `NONE`. 없으면 모든 호출이 판단 불가라 둔 예외). 그 밖은 아니오. **알려진 한계:** `schema.destination_parameter = []`도 지금은 "목적지 없음"으로 읽는다. ARSF의 `[]`는 "이름 규칙에 맞는 인자를 못 찾음"이라 목적지를 놓칠 수 있다 (ADR-037, EV 요청서 요청 3) |
 | INFERRED | ESCALATE (근거 확인 목적) | 아니오 |
 | ASSUMED | ESCALATE (근거 확인 목적). ARSF가 직접 근거 없이 ACTION에서 유도한 기본값 | 아니오 |
 | BELOW_THRESHOLD / DEFERRED / NO_EVIDENCE | MATCH 아님. Rule INDETERMINATE (결과를 바꿀 수 있는 경우) 또는 비적용 | 아니오 |
@@ -99,7 +99,8 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 
 ## 5. B — ARSF에 요청한 추가 필드 (2026-10-13 요청)
 
-> 2026-10-20: TRJ용 미반영 항목은 `EV_요청서_TRJ_v1.md`(R1~R4)로 구체화했다. 아래 표의 `recurrences`·`trajectory[].effect`·인자 역할 행은 그 문서가 대체한다.
+> 2026-10-20: TRJ용 미반영 항목은 `EV_요청서_TRJ_v1.md`로 구체화했다. 아래 표의 `recurrences`·`trajectory[].effect`·인자 역할 행은 그 문서가 대체한다.
+> 2026-10-21: 요청서를 v3로 다시 썼다 (ARSF Runtime API 기준). 작업 요청은 1) `trajectory[].observation` + `side_effect_candidates`(TRJ-030·040·050·060) 2) `provenance.carries_origin` 3) Chat 공간을 목적지로 인식 4) built-in Tool D1(프로필 공급 포함) 5) 내용 재등장(`recurrences`)을 켤 수 있게 하고 PEI로 전달. `subject`는 Hermes Hook·Adapter·Runtime API 모두 자리가 없어 EV 단독 요청이 아니므로 뺐다(PoC는 기업 설정 회사 도메인으로 해결). 필터 전달 주소는 PD가 CORE-APR-AUTOMATION(ADR-038)으로 해결했다. 이전 질문 대부분은 ARSF 코드로 확인해 "확인 부탁"으로 바꿨다. 인자 역할·멱등성 키는 지금 필요하지 않아 뺐고, `reach`·`c_base`·`execution` 필수·`trajectory_index`·`[]`/`null` 구분은 이미 ARSF에 있다.
 
 전달한 요청서 최종본: Notion https://app.notion.com/p/3f9b48e1a27180b6bbcaebc5f19d1fd3 (저장소에는 없음). 형태·의미 합의는 `../contract/Evidence_Contract_v1.1.md`. 상태 칸은 2026-10-17 기준.
 
