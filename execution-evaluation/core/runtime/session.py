@@ -40,7 +40,8 @@ from enforcement.interface import EXECUTED
 from reach.candidates import FROM_PROFILED_CORPUS, assess, candidate_set
 from reach.evaluator import reach
 from reach.projection import current_capability, project
-from runtime.state import CallRecord, RuntimeState, build_evaluation_input
+from runtime.state import (CallRecord, RuntimeState, build_evaluation_input,
+                           pre_call_evidence)
 
 
 class Session:
@@ -99,11 +100,14 @@ class Session:
                 | returned_identities(self.last_step.get("result"))
             ) if self.last_step else [])
 
+        # EV request 5: read once, against S(t), and handed to the input.
+        recurrences = self.state.recurrences(
+            event.arguments, gw.config, roles=observation.get("argument_roles"))
         view = build_evaluation_input(
             self.state, observation=observation, arguments=event.arguments,
             profile=profile, tool=metadata, config=gw.config,
             containment=rows, edge=edge, suppression=gw.suppression,
-            note=self.note, invariants=findings)
+            note=self.note, invariants=findings, recurrences=recurrences)
         verdict = decide(view, gw.policy, mode=gw.mode, overlay=overlay,
                          call={"server": profile.get("server"), "tool": event.tool,
                                "index": self.index})
@@ -124,12 +128,13 @@ class Session:
                 "edge_source_execution": (self.last_step or {}).get("source_execution"),
                 "invariants": findings,
                 # R2b. Evidence beside the requirements, never inside them.
-                "recurrences": self.state.recurrences(
-                    event.arguments, gw.config,
-                    roles=observation.get("argument_roles")),
+                "recurrences": recurrences,
                 # Carried for `absorb()`; stripped before the record is returned
                 # to a caller, so the record's shape is what it always was.
-                "_observation": observation, "_profile": profile}
+                # `_pre_evidence` is this call's PRE evidence for its future
+                # trajectory entry (EV request 1), taken from THIS view.
+                "_observation": observation, "_profile": profile,
+                "_pre_evidence": pre_call_evidence(view)}
 
     # -- after the call ran, or did not --------------------------------------
 
@@ -183,6 +188,9 @@ class Session:
         gw = self.gateway
         observation = record.pop("_observation")
         profile = record.pop("_profile")
+        # The PRE evidence travels as captured; it is not recomputed here. A
+        # record built by an older caller has none, and the trajectory says so.
+        pre_evidence = record.pop("_pre_evidence", None)
         executed = execution == EXECUTED
         result = read_result(raw_result, gw.config, event.arguments, gw.suppression,
                              content_key=self.state.content_key
@@ -203,7 +211,8 @@ class Session:
             self.state.note_arguments(event.arguments, gw.config)
         self.state.advance(CallRecord(index=self.index, tool=event.tool,
                                       server=event.server, observation=observation,
-                                      result=result, execution=execution))
+                                      result=result, execution=execution,
+                                      pre_evidence=pre_evidence))
         # PHASE 9D: the edge's source carries its own execution status, so a
         # relation drawn from an ATTEMPT is never reported as one the runtime
         # experienced. `reach/evaluator._belief` reads it.

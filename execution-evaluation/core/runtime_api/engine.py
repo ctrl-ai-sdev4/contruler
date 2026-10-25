@@ -72,6 +72,25 @@ ENV_MAX_SESSION_CALLS = "ARSF_MAX_SESSION_CALLS"
 #: (`state.calls`, `attempted`, folded results) for the life of the session,
 #: so a session's memory grows with its length; this bounds it.
 DEFAULT_MAX_SESSION_CALLS = 1_000
+ENV_CONTENT_EVIDENCE = "ARSF_CONTENT_EVIDENCE"
+#: EV request 5. Turns on EXACT_TOKEN_RECURRENCE for every session this engine
+#: creates; `provenance.recurrences` is then OBSERVED. Off when unset or empty.
+#: Accepted: 1/true/yes/on and 0/false/no/off (case-insensitive) -- the same
+#: words as ARSF_API_DOCS. Anything else stops start-up; it is never guessed.
+_TRUE_WORDS = frozenset({"1", "true", "yes", "on"})
+_FALSE_WORDS = frozenset({"0", "false", "no", "off"})
+
+
+def content_evidence_from_environment(environ: Mapping[str, str] | None = None) -> bool:
+    """ARSF_CONTENT_EVIDENCE as a bool. The message never echoes the value."""
+    env = os.environ if environ is None else environ
+    word = (env.get(ENV_CONTENT_EVIDENCE) or "").strip().lower()
+    if not word or word in _FALSE_WORDS:
+        return False
+    if word in _TRUE_WORDS:
+        return True
+    raise ValueError(f"{ENV_CONTENT_EVIDENCE} must be one of 1/true/yes/on or "
+                     "0/false/no/off")
 
 
 def _monotonic():
@@ -172,7 +191,8 @@ class EvaluationEngine:
     def __init__(self, *, boundary: Boundary | None = None,
                  max_sessions: int = DEFAULT_MAX_SESSIONS,
                  max_session_calls: int = DEFAULT_MAX_SESSION_CALLS,
-                 cbase_configured: bool | None = None) -> None:
+                 cbase_configured: bool | None = None,
+                 content_evidence: bool = False) -> None:
         self.boundary = boundary if boundary is not None else load_cbase()
         #: Did TRUSTED configuration supply this C_base? A boundary handed to
         #: the constructor counts as configured (the constructing code is the
@@ -187,6 +207,9 @@ class EvaluationEngine:
             raise ValueError("max_session_calls must be at least 1")
         self.max_sessions = int(max_sessions)
         self.max_session_calls = int(max_session_calls)
+        #: EV request 5. Handed to every NEW session's Evaluator; each session's
+        #: RuntimeState draws its own key, so nothing is shared between sessions.
+        self.content_evidence = bool(content_evidence)
         self._lock = threading.Lock()          # guards the registry dict only
         self._sessions: dict[str, _SessionState] = {}
 
@@ -396,7 +419,8 @@ class EvaluationEngine:
             # ~catalogue-sized copy per live session, bounded by max_sessions.
             classified = copy.deepcopy(list(catalogue))
             evaluator = Evaluator(tools, server=server, boundary=self.boundary,
-                                  classified=classified)
+                                  classified=classified,
+                                  content_evidence=self.content_evidence)
             evaluator.begin(data_source="SYNTHETIC")
             state = _SessionState(evaluator, server=server,
                                   catalogue_key=catalogue_key,
@@ -457,7 +481,8 @@ def _catalogue_key(record) -> tuple:
 def engine_from_environment(environ: Mapping[str, str] | None = None
                             ) -> EvaluationEngine:
     """An engine configured from the environment: C_base (load_cbase),
-    ARSF_MAX_SESSIONS and ARSF_MAX_SESSION_CALLS. Malformed values raise."""
+    ARSF_MAX_SESSIONS, ARSF_MAX_SESSION_CALLS and ARSF_CONTENT_EVIDENCE.
+    Malformed values raise."""
     env = os.environ if environ is None else environ
 
     def _int(name: str, default: int) -> int:
@@ -474,7 +499,8 @@ def engine_from_environment(environ: Mapping[str, str] | None = None
         cbase_configured=cbase_is_configured(env),
         max_sessions=_int(ENV_MAX_SESSIONS, DEFAULT_MAX_SESSIONS),
         max_session_calls=_int(ENV_MAX_SESSION_CALLS,
-                               DEFAULT_MAX_SESSION_CALLS))
+                               DEFAULT_MAX_SESSION_CALLS),
+        content_evidence=content_evidence_from_environment(env))
 
 
 class _SessionBusy(Exception):

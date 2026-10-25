@@ -65,7 +65,31 @@
       "1_name": "a token of the parameter name is in name_tokens",
       "2_direction": "its own description carries no inbound_marker and no self_marker",
       "3_shape": "the value actually supplied is an address, a URL, or an identifier",
-      "4_not_ubiquitous": "the parameter is not one the whole corpus shares -- that is the caller's own address, not a destination, and the corpus already says which parameters those are"
+      "4_not_ubiquitous": "the parameter is not one the whole corpus shares -- that is the caller's own address, not a destination, and the corpus already says which parameters those are",
+      "5_a_place": "EV request 3 follow-up: its schema and description do not make its value something other than a place -- not a flag, not a closed set of options, not a setting, not content (not_a_place)",
+      "6_a_sender": "EV request 3 follow-up: the tool's own description says it transmits -- sends, shares, grants, transfers, moves (transmission_verbs). A tool that only writes a record takes addresses and links as that record's content",
+      "7_strength": "ROLE when the name carries a role_token, the description a recipient_marker, or the tool sends to the entity the parameter identifies; FORM otherwise. Only a ROLE destination records an identifier in observed.destination_targets; a non-address value at a FORM destination is unread",
+      "same_recogniser": "destination_arguments and argument_roles both read profiler/runtime.py _routing, so a parameter is never a destination in one and content in the other"
+    },
+    "role_tokens": ["to", "cc", "bcc", "recipient", "recipients", "destination"],
+    "recipient_markers": ["recipient", "destination", "new owner"],
+    "not_a_place": {
+      "flag_types": ["boolean"],
+      "enum_is_a_setting": true,
+      "setting_markers": ["type of", "how to", "whether"],
+      "content_heads": ["message", "body", "text", "content", "subject", "note", "notes", "comment", "description", "title"],
+      "measured": {
+        "corpus": "google_workspace_mcp, 123 tools",
+        "flag": ["manage_drive_access.move_to_new_owners_root", "set_drive_file_permissions.writers_can_share", "update_drive_file.writers_can_share"],
+        "option_or_setting": ["manage_drive_access.share_type", "manage_contact.emails_mode"],
+        "content": ["manage_drive_access.email_message"]
+      }
+    },
+    "transmission_verbs": ["send", "sends", "sending", "post", "posts", "posting", "share", "shares", "sharing", "forward", "forwards", "forwarding", "deliver", "delivers", "publish", "publishes", "grant", "grants", "granting", "transfer", "transfers", "transferring", "move", "moves", "moving", "copy", "copies", "copying", "invite", "invites", "inviting"],
+    "transmission_measured": {
+      "corpus": "google_workspace_mcp, 123 tools",
+      "no_longer_destinations": ["manage_contact.emails", "manage_contact.address", "manage_event.conference_uri", "modify_doc_text.link_url"],
+      "why": "Each was already recorded under known_limitation as the record's content rather than its route; the tool descriptions ('Create, update, or delete a contact', 'Manages calendar events', 'Modifies text in a Google Doc') say they write, not send."
     },
     "name_tokens": [
       "to",
@@ -108,7 +132,20 @@
     "url_pattern": "^[a-z][a-z0-9+.-]*://([^/\\s:]+)",
     "internal_rule": "A destination whose domain matches the domain of any other address-shaped argument in the same call is INTERNAL_ONLY. Any other address or URL destination is EXTERNAL_CAPABLE.",
     "why_that_rule": "It needs no vendor list and no configuration: the caller's own address is already in the call on any server that takes one, so 'outside' is decided by comparison rather than by a maintained allowlist. With no second address to compare against, the destination is EXTERNAL_CAPABLE -- unknown is not safe.",
-    "identifier_destination": "A destination that carries neither an address nor a URL names something inside the same service -- destination_sheet is the name of another sheet, destination_task_list another list. The call routes data, but not outward, so it reads INTERNAL_ONLY. Treating it as external because it does not look like an address would make every internal move an egress event.",
+    "identifier_destination": "A destination that carries neither an address nor a URL is an IDENTIFIER -- spaces/AAAA, the name of another sheet, a group alias. It is recorded in observed.destination_targets as {parameter, entity?, value}. It does NOT decide actual_egress: a handle inside the same service says which space or list, not who is in it, so with no outward address the egress is left NO_EVIDENCE rather than INTERNAL_ONLY. An outward address in the same call still reads EXTERNAL_CAPABLE. Whether an identifier is inside the organisation is for a deployment's own list, not for the gateway.",
+    "identifier_destination_until_2026_10_22": "Superseded by EV request 3. The earlier reading was: the call routes data, but not outward, so it reads INTERNAL_ONLY; treating it as external would make every internal move an egress event. The replacement does not treat it as external either -- it reports that the call does not show which.",
+    "identifier_by_direction": {
+      "note": "EV request 3. The second way a parameter is a destination, beside a name token: it is an entity position (relationships.entity_of, the test actual_resource_identity uses) AND the tool's own description sends something TO that entity -- one of send_verbs, then 'to', then within words_between_to_and_entity words the entity noun or its plural. The same direction, shape and not-ubiquitous tests then apply as for a name token.",
+      "send_verbs": ["send", "sends", "post", "posts", "share", "shares", "forward", "forwards", "deliver", "delivers", "publish", "publishes"],
+      "words_between_to_and_entity": 4,
+      "why_not_the_name": "The same space_id is the place sent to in send_message ('Sends a message to a Google Chat space') and the place read in get_messages ('Retrieves messages from a Google Chat space') and search_messages ('Searches for messages in Google Chat spaces'). Adding space to name_tokens would make every reader of a space a sender.",
+      "measured": {
+        "corpus": "google_workspace_mcp, 123 tools",
+        "recognised": ["send_message.space_id"],
+        "not_recognised": ["get_messages.space_id", "search_messages.space_id"]
+      },
+      "known_limitation": "A tool whose description does not say where it sends is not recognised; a destination identifier there stays unread rather than guessed."
+    },
     "no_destination_supplied": "Left unfilled rather than set to NONE. A call that supplies no destination argument has not shown that the tool cannot reach outside; it has shown nothing.",
     "measured": {
       "corpus": "google_workspace_mcp, 123 tools",

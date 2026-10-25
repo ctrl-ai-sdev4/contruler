@@ -72,7 +72,7 @@ from reach.authorization import Boundary
 from reach.projection import current_capability
 from runtime.gateway import Gateway
 from runtime.session import Session
-from runtime.state import build_evaluation_input
+from runtime.state import build_evaluation_input, pre_call_evidence
 from runtime.trace import RuntimeEvent
 
 __all__ = [
@@ -142,7 +142,8 @@ class Evaluator:
     def __init__(self, tools: Sequence[dict], *, server: str | None = None,
                  config=None, boundary: Boundary | None = None,
                  mode: str = "SHADOW",
-                 classified: Sequence[dict] | None = None) -> None:
+                 classified: Sequence[dict] | None = None,
+                 content_evidence: bool = False) -> None:
         self.config = config if config is not None else default_config()
         self.server = server
         #: `policy={}` and nothing ever reads it: this repository never calls
@@ -159,8 +160,13 @@ class Evaluator:
         #: without it, local classification remains the default. The raw
         #: `tools` metadata stays REQUIRED either way: runtime observation
         #: and corpus suppression read the metadata, not the profiles.
+        #: `content_evidence` (EV request 5) switches on EXACT_TOKEN_RECURRENCE
+        #: for every session this Evaluator begins: OFF by default, so a caller
+        #: that does not ask sees no change. Each `begin()` builds a fresh
+        #: RuntimeState, and with it a fresh per-trajectory key.
         self.gateway = Gateway(list(tools), self.config, {}, mode=mode,
-                               server=server, classified=classified)
+                               server=server, classified=classified,
+                               content_evidence=bool(content_evidence))
         #: C_base. SUPPLIED, never derived from a server, a catalogue or a
         #: runtime state. `Boundary(tools=None, capability={})` constrains
         #: nothing and says so; it is a real configuration, not an absent one.
@@ -298,15 +304,19 @@ class Evaluator:
                 input_identities(s.last_step["observation"])
                 | returned_identities(s.last_step.get("result"))
             ) if s.last_step else [])
+        # EV request 5: read ONCE, against S(t) -- before this call's arguments
+        # are folded into the exclusion set (absorb) and before any result of
+        # this call exists -- and handed to the input as computed. The rows
+        # carry digests for the internal record; the input projects them.
+        recurrences = s.state.recurrences(event.arguments, gw.config,
+                                          roles=observation.get("argument_roles"))
         view = build_evaluation_input(
             s.state, observation=observation, arguments=event.arguments,
             profile=profile, tool=metadata, config=gw.config,
             containment=containment, edge=edge, suppression=gw.suppression,
-            note=s.note, invariants=findings)
+            note=s.note, invariants=findings, recurrences=recurrences)
         hosts, _ = destination_hosts(metadata, event.arguments, gw.config,
                                      gw.suppression)
-        recurrences = s.state.recurrences(event.arguments, gw.config,
-                                          roles=observation.get("argument_roles"))
 
         # ---- the candidate space, as the agent was choosing from it --------
         projection = s.project_candidates(self.boundary, None, selected=event.tool)
@@ -326,7 +336,10 @@ class Evaluator:
             "edge_spoke": (edge or {}).get("speaking_features", []),
             "edge_source_execution": (s.last_step or {}).get("source_execution"),
             "invariants": findings, "recurrences": recurrences,
-            "_observation": observation, "_profile": profile}
+            "_observation": observation, "_profile": profile,
+            # EV request 1: this call's PRE evidence, for its trajectory entry
+            # once it is absorbed. From THIS evaluation's view, never rebuilt.
+            "_pre_evidence": pre_call_evidence(view)}
 
         evaluation = {
             "stage": PRE_EXECUTION,

@@ -117,6 +117,7 @@ cd C:\guard\execution-evaluation\core
 **포트를 열기 전에** 종료 코드 2로 거부되고, 메시지에는 항목 이름만 나온다(값은 출력 안 함).
 설정 파일 밖의 기존 환경 변수(`ARSF_SUPPLY_MAX_JOBS`, `ARSF_CATALOGUE_TTL_SECONDS`,
 `ARSF_CBASE_JSON`/`ARSF_CBASE_PATH`, `ARSF_MAX_SESSIONS`, `ARSF_MAX_SESSION_CALLS`)도 그대로 쓰인다.
+내용 재등장 증거는 `ARSF_CONTENT_EVIDENCE`(환경 변수만, 기본 꺼짐)로 켠다 — 8.3절 참고.
 
 **Static Profile Server 없이 vs 실제 PRE 평가**
 
@@ -352,6 +353,28 @@ RECEIVED → RESOLVING_PROFILE → PROFILE_READY → EVALUATING → PEI_READY �
 - C_base(권한 경계)는 신뢰된 설정 `ARSF_CBASE_JSON` 또는 `ARSF_CBASE_PATH`에서만 받는다. 없으면
   "아무것도 제한하지 않음"을 명시한 경계를 쓰며, 제한이 있는 것처럼 표시하지 않는다.
 - `context.data_source: "LIVE"`는 형식상 받지만 출처 인증이나 실행 증거로 쓰지 않는다.
+
+**내용 재등장 증거 (`provenance.recurrences`, EV 요청 5, PROPOSED)**
+
+- 켜기: 환경 변수 `ARSF_CONTENT_EVIDENCE`에 `1`/`true`/`yes`/`on`(대소문자 무관). 비어 있거나
+  `0`/`false`/`no`/`off`면 꺼짐(기본). 그 밖의 값은 **포트를 열기 전에** 종료 코드 2로 거부하며 값은
+  출력하지 않는다. `--print-config`의 `evaluation.content_evidence`가 `on`/`off`를 보여 준다.
+  Core를 직접 쓸 때는 `Evaluator(..., content_evidence=True)`이며 기본은 `False`다.
+- 무엇을 보나: 앞선 `EXECUTED` 결과에 있던 특징적인 토큰(숫자나 내부 대문자를 가진 8자 이상,
+  `config/taxonomy/runtime.json content_evidence`)이 이번 호출의 인자 값에 **정확히** 다시 나오는지.
+  PRE 시점 `S(t)`에서 한 번 계산하므로 이번 호출의 결과는 들어가지 않는다. 실행되지 않았거나 실행 여부가
+  불명인 호출의 결과에서는 배우지 않고, 앞서 **실행된** 호출의 인자에 이미 있던 토큰은 증거로 치지 않는다.
+- 값: 꺼짐 → `NO_EVIDENCE`/`null`(이유 포함). 켜졌고 일치 없음 → `OBSERVED`/`[]` — 이 채널이 못 찾았다는
+  뜻일 뿐 복사가 없었다는 증명이 아니다. 일치 → `OBSERVED`와 행 배열
+  `{parameter, role, routing, token_length, from_index, from_tool}`. `from_index`는 `state.trajectory[].index`.
+  행은 (인자, 서로 다른 토큰)마다 하나이며 인자 → `from_index` → 토큰 길이 순이다.
+- 공개하지 않는 것: 토큰 원문, 내부 비교용 keyed digest, 인자 길이(`argument_length`), 세션 키.
+  키는 세션(trajectory)마다 OS 난수로 새로 만들고 저장·직렬화하지 않으므로 세션끼리 비교되지 않는다.
+  digest는 Core 내부에만 있다(`RuntimeState`의 비교 표, 흡수된 결과의 `content_digests`,
+  `evaluate_call()` 반환값의 `provenance.recurrences` 행). Runtime API는 PEI만 저장하므로 이 값들이
+  `/pei`·`/d1`·상태·callback 응답·로그로 나가지 않는다.
+- 한계: 같은 문자열을 우연히 따로 만든 경우도 일치로 나오고, 말을 바꿔 옮긴 내용은 잡지 못한다.
+  ARSF는 이 증거로 판정하지 않으며 불변식(R2)에도 넣지 않는다.
 
 ### 8.4 결과 callback (P3)
 
