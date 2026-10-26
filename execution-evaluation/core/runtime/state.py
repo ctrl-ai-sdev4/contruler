@@ -102,6 +102,14 @@ class CallRecord:
     #: it so that a new caller cannot silently claim a call ran. Every caller
     #: says what it knows.
     execution: str = None  # type: ignore[assignment]
+    #: EV request 1 (PROPOSED). The evidence THIS call's own PRE evaluation
+    #: produced -- `observed.*` (7), `schema.static_action` and four
+    #: `side_effect.*_candidates` -- as field shells, copied out of that
+    #: evaluation's EvidenceView by `pre_call_evidence()`. Captured before the
+    #: call ran and never recomputed: not at absorb time, not at the next PRE.
+    #: None when a caller recorded the call without it; `trajectory()` then
+    #: says so with NO_EVIDENCE rather than inventing a reading.
+    pre_evidence: dict | None = None
 
     def __post_init__(self) -> None:
         if self.execution not in EXECUTION_STATES:
@@ -398,6 +406,7 @@ class RuntimeState:
                     "extracted_unique_identity_count_lower_bound",
                 "returned_sensitivity": sensitivity,
                 "returned_sensitivity_why": sens_why,
+                **_trajectory_pre_evidence(c.pre_evidence),
             })
         return out
 
@@ -413,6 +422,12 @@ class RuntimeState:
 
     def produced_so_far(self) -> list[str]:
         return sorted(self.held)
+
+    def _origin_of(self, value: str) -> dict:
+        """One `provenance.carries_origin` entry: the HeldIdentity, as recorded."""
+        held = self.held[value]
+        return {"value": held.value, "produced_at": held.produced_at,
+                "by_tool": held.by_tool, "by_server": held.by_server}
 
     # -- namespaces for the evaluation input --------------------------------
 
@@ -443,7 +458,12 @@ class RuntimeState:
                      "EXECUTED call only -- what its result was read to carry. "
                      "OBSERVED is the state of the RECORD: that these calls were "
                      "seen. Each per-call reading carries its own state, and a "
-                     "null carries the reason beside it"),
+                     "null carries the reason beside it. `observation`, "
+                     "`static_action` and `side_effect_candidates` are that "
+                     "call's own PRE-execution evidence, kept as it was produced "
+                     "before the call ran, for every execution status: what the "
+                     "call's arguments showed and what its tool could do, never "
+                     "a reading of what the call did"),
             "capability": Field(
                 value={axis: sorted(values) for axis, values in self.capability.items()},
                 state=OBSERVED, source=self.data_source,
@@ -456,7 +476,46 @@ class RuntimeState:
             fields[name] = missing(self._slot_reason(name))
         return fields
 
-    def provenance_namespace(self, observation: dict) -> dict[str, Field]:
+    #: The only keys of a recurrence row the evaluation input may carry (EV
+    #: request 5). The internal row also holds `digest` (the keyed HMAC of the
+    #: token) and `argument_length`; neither leaves the Core.
+    RECURRENCE_PUBLIC_KEYS = ("parameter", "role", "routing", "token_length",
+                              "from_index", "from_tool")
+    _RECURRENCES_OFF_WHY = (
+        "the content-evidence channel (EXACT_TOKEN_RECURRENCE) is off for this "
+        "evaluation, so no earlier result token was looked for in these arguments")
+    _RECURRENCES_NOT_READ_WHY = (
+        "the content-evidence channel is on, but this evaluation input was "
+        "assembled without its recurrence read")
+
+    def _recurrences_field(self, recurrences: list[dict] | None) -> Field:
+        """`provenance.recurrences`: the R2b rows of THIS PRE read, projected.
+
+        OFF -> NO_EVIDENCE/null. ON -> OBSERVED with one row per (parameter,
+        distinct token), without the token, its digest or the argument's
+        length, ordered by parameter, producing call and token length. Two
+        different tokens can project to identical rows; both are kept, because
+        each is a separate match.
+        """
+        if not self._content_key:
+            return missing(self._RECURRENCES_OFF_WHY)
+        if recurrences is None:
+            return missing(self._RECURRENCES_NOT_READ_WHY)
+        rows = [{key: row.get(key) for key in self.RECURRENCE_PUBLIC_KEYS}
+                for row in recurrences]
+        rows.sort(key=lambda r: (r["parameter"], r["from_index"], r["token_length"],
+                                 r["role"], r["from_tool"] or ""))
+        return Field(
+            value=rows, state=OBSERVED, source=self.data_source,
+            read="distinctive tokens from earlier EXECUTED results that reappear "
+                 "exactly inside an argument value of this call, one row per "
+                 "parameter and distinct token, the token itself withheld; "
+                 "`from_index` is the producing call's `state.trajectory[].index`. "
+                 "A recurrence is not a handover, and an empty list means this "
+                 "exact-match channel found none -- not that nothing was copied")
+
+    def provenance_namespace(self, observation: dict,
+                             recurrences: list[dict] | None = None) -> dict[str, Field]:
         """`provenance.*` for the call being decided.
 
         Five of the seven relations are declared and empty. They stay in the
@@ -477,9 +536,10 @@ class RuntimeState:
             # Nothing precedes this call, so there is no handover to have seen.
             why = "no call precedes this one, so nothing could have been handed over"
             fields = {name: missing(why)
-                      for name in ("CONSUMED", "PRODUCED", "CARRIES")}
+                      for name in ("CONSUMED", "PRODUCED", "CARRIES", "carries_origin")}
             for name, unobservable in UNOBSERVABLE_RELATIONS.items():
                 fields[name] = missing(unobservable)
+            fields["recurrences"] = self._recurrences_field(recurrences)
             return fields
         carries_read = (
             "an identifier an earlier result made available is an argument of this call"
@@ -495,9 +555,25 @@ class RuntimeState:
             # independent confirmations of a handover.
             "CARRIES": Field(value=consumed, state=OBSERVED, source=self.data_source,
                              read=carries_read + " (the flow graph's CARRIES basis)"),
+            # EV request 2 (PROPOSED). The HeldIdentity behind each CARRIES entry,
+            # in CARRIES order, exactly as `advance()` recorded it: the first
+            # EXECUTED call whose result returned that identifier. Nothing is
+            # re-read here, and a held identifier this call did not carry is
+            # not listed.
+            "carries_origin": Field(
+                value=[self._origin_of(value) for value in consumed],
+                state=OBSERVED, source=self.data_source,
+                read="for each CARRIES identifier, in CARRIES order, the call whose "
+                     "EXECUTED result first made it available, as recorded when it "
+                     "was held; `produced_at` is that call's `state.trajectory[]."
+                     "index`, and `by_server` is null when the call was recorded "
+                     "without a server. It names the call that returned the "
+                     "identifier; a reading recorded for that call's result "
+                     "describes that whole result, not this identifier"),
         }
         for name, why in UNOBSERVABLE_RELATIONS.items():
             fields[name] = missing(why)
+        fields["recurrences"] = self._recurrences_field(recurrences)
         return fields
 
 
@@ -535,7 +611,8 @@ class RuntimeState:
 #       project having taken the weaker reading on its behalf.
 
 from profiler.runtime import (  # noqa: E402  -- kept beside the code that needs it
-    declared_destination_parameters, destination_hosts)
+    declared_destination_parameters, destination_arguments, destination_hosts,
+    destination_targets, supplied)
 
 from evidence.field import (ASSERTED, BELOW_THRESHOLD, EVIDENCE_STATES,  # noqa: E402
                        SRC_ASSERTED, SRC_INFERRED, EvidenceView)
@@ -568,10 +645,20 @@ def observed_namespace(observation: dict, *, arguments: dict, tool: dict, config
             value=hosts, state=OBSERVED, source=data_source,
             read="the domains named by this call's destination arguments")
     else:
+        # The reason used to say "identifier" whenever the tool DECLARED a
+        # destination, including when the call supplied none. It now says which.
         fields["destination"] = missing(
-            "a destination argument carried an identifier rather than an address"
-            if shaped is False and declared_destination_parameters(tool, config, suppression)
+            "a destination argument carried no address or URL"
+            if destination_arguments(tool, supplied(arguments), config, suppression)
             else "this call supplied no destination argument")
+    # EV request 3 (PROPOSED). The identifier half of the same arguments:
+    # `destination` keeps domains only, and a destination named by identifier is
+    # recorded here as supplied -- never as a domain, never with an inside/outside
+    # reading.
+    targets, targets_read = destination_targets(tool, arguments, config, suppression)
+    fields["destination_targets"] = (
+        missing(targets_read) if targets is None else
+        Field(value=targets, state=OBSERVED, source=data_source, read=targets_read))
     return fields
 
 
@@ -661,6 +748,16 @@ def side_effect_namespace(profile: dict, data_source: str) -> dict[str, Field]:
     for dimension in SIDE_EFFECT_DIMENSIONS:
         seen = sorted({c.get(dimension) for c in candidates
                        if isinstance(c, dict) and c.get(dimension) is not None})
+        if seen and fill == NO_EVIDENCE:
+            # The same defect containment_namespace had: a NO_EVIDENCE fill
+            # stamped onto a value, which the evidence contract refuses. A
+            # profile that holds vectors yet asserts nothing on the axis is
+            # carried as asserting nothing -- never promoted to a candidate.
+            why = ("the static profile holds side-effect vectors but its fill state "
+                   "for side_effect is NO_EVIDENCE, so none is carried as a candidate")
+            fields[f"{dimension}_candidates"] = missing(why)
+            fields[dimension] = missing(why)
+            continue
         if seen:
             fields[f"{dimension}_candidates"] = Field(
                 value=seen, state=fill, source=SRC_ASSERTED,
@@ -713,11 +810,24 @@ def containment_namespace(rows, profile: dict) -> dict[str, Field]:
         # unpredicted action is a gap IN, and it is the field an ASK rule has to
         # name if it wants to ask because the prior missed.
         cover = fill.get(axis)
-        fields[f"{axis}_profile_cover"] = (
-            Field(value=cover, state=cover, source=SRC_ASSERTED,
-                  read=f"what the static stage could stand behind on {axis}")
-            if cover else
-            missing(f"the static profile has no fill state for {axis}"))
+        # A profile whose fill state for this axis is NO_EVIDENCE asserted
+        # nothing on it. That cover is carried as what it is -- NO_EVIDENCE with
+        # a null value and its reason -- never as the string "NO_EVIDENCE"
+        # stamped NO_EVIDENCE with no reason, which the evidence contract
+        # refuses and which stopped the whole evaluation of every call that
+        # observed an axis such a profile was silent on. The containment verdict
+        # beside it is kept: what the call showed is still a fact.
+        if not cover:
+            fields[f"{axis}_profile_cover"] = missing(
+                f"the static profile has no fill state for {axis}")
+        elif cover == NO_EVIDENCE:
+            fields[f"{axis}_profile_cover"] = missing(
+                f"the static profile asserts nothing on {axis}: its fill state is "
+                "NO_EVIDENCE")
+        else:
+            fields[f"{axis}_profile_cover"] = Field(
+                value=cover, state=cover, source=SRC_ASSERTED,
+                read=f"what the static stage could stand behind on {axis}")
     return fields
 
 
@@ -881,10 +991,73 @@ def invariant_namespace(findings) -> dict[str, Field]:
     }
 
 
+#: EV request 1 (PROPOSED). Which fields of a call's PRE evaluation the
+#: trajectory keeps for that call, and under which keys. The source paths are
+#: the namespaces above; nothing here computes a value of its own.
+TRAJECTORY_OBSERVATION_SLOTS = OBSERVED_SLOTS + ("destination",)
+TRAJECTORY_SIDE_EFFECT_CANDIDATES = {
+    "access_change": "side_effect.access_change_candidates",
+    "state_change": "side_effect.state_change_candidates",
+    "reversibility": "side_effect.reversibility_candidates",
+    "automation_effect": "side_effect.automation_effect_candidates",
+}
+_NO_PRE_EVIDENCE_WHY = (
+    "this call was recorded without its PRE-execution evaluation evidence; it is "
+    "not reconstructed afterwards from the arguments or the metadata")
+
+
+def _shell(field_: Field) -> dict:
+    """A field as the PEI carries it, minus its path: value/state/source and,
+    when present, read/why. A deep copy, so nothing later can reach back into
+    the evaluation that produced it."""
+    record = field_.as_record("_")
+    record.pop("field", None)
+    return copy.deepcopy(record)
+
+
+def pre_call_evidence(view: EvidenceView) -> dict:
+    """The part of ONE call's PRE evaluation its trajectory entry will carry.
+
+    Called right after `build_evaluation_input()` for that call, before the
+    call runs. The fields are read from the view's own table rather than
+    through `view.get()`, which would record a read no policy made. Each shell
+    is copied exactly -- value, state, source, read, why -- so an unknown stays
+    NO_EVIDENCE/null and a candidate stays a candidate.
+    """
+    table = view._fields
+
+    def shell(path: str) -> dict:
+        found = table.get(path)
+        return _shell(found if found is not None else missing(
+            f"`{path}` was not filled when this call was evaluated"))
+
+    return {
+        "observation": {slot: shell(f"observed.{slot}")
+                        for slot in TRAJECTORY_OBSERVATION_SLOTS},
+        "static_action": shell("schema.static_action"),
+        "side_effect_candidates": {key: shell(path) for key, path
+                                   in TRAJECTORY_SIDE_EFFECT_CANDIDATES.items()},
+    }
+
+
+def _trajectory_pre_evidence(pre_evidence: dict | None) -> dict:
+    """The three EV-request-1 keys of one trajectory entry."""
+    if pre_evidence is not None:
+        return copy.deepcopy(pre_evidence)
+    absent = _shell(missing(_NO_PRE_EVIDENCE_WHY))
+    return {
+        "observation": {slot: dict(absent) for slot in TRAJECTORY_OBSERVATION_SLOTS},
+        "static_action": dict(absent),
+        "side_effect_candidates": {key: dict(absent)
+                                   for key in TRAJECTORY_SIDE_EFFECT_CANDIDATES},
+    }
+
+
 def build_evaluation_input(state: "RuntimeState", *, observation: dict, arguments: dict,
                            profile: dict, tool: dict, config, containment=(),
                            edge: dict | None = None, suppression=None,
-                           note: str = "", invariants=()) -> EvidenceView:
+                           note: str = "", invariants=(),
+                           recurrences: list[dict] | None = None) -> EvidenceView:
     """Assemble the namespaces one call's decision may read.
 
     `invariants` defaults to empty, and the namespace then reports that no
@@ -900,6 +1073,6 @@ def build_evaluation_input(state: "RuntimeState", *, observation: dict, argument
         "containment": containment_namespace(containment, profile),
         "edge": edge_namespace(edge),
         "invariant": invariant_namespace(invariants),
-        "provenance": state.provenance_namespace(observation),
+        "provenance": state.provenance_namespace(observation, recurrences=recurrences),
         "state": state.state_namespace(),
     }, data_source=state.data_source, note=note)

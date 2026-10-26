@@ -150,40 +150,31 @@ def _name_tokens(name: str) -> set[str]:
     return set(re.split(r"[^a-z0-9]+", name.lower())) | {name.lower()}
 
 
-def destination_arguments(tool: dict, args: dict, config: Config,
-                          suppression: "Suppression | None" = None) -> dict[str, Any]:
-    """Which supplied arguments are places this call sends something TO.
+def _sends_to_entity(tool: dict, name: str, rt: dict) -> bool:
+    """Does the TOOL say it sends something to the entity `name` identifies?
 
-    Four tests, all declared in taxonomy/runtime.json: the name carries a
-    destination token, the parameter's own description does not mark it inbound
-    or self, it carries a value, and it is not the parameter the whole corpus
-    shares -- which is the caller's address, not a destination.
-
-    The direction test is the one that earns its place. `file_url` is "Remote URL
-    to fetch the file from"; reading it as a destination would repeat the mistake
-    that once made every content reader an egress sink.
+    The second way a parameter becomes a destination, beside a name token:
+    taxonomy/runtime.json destination.identifier_by_direction. The parameter
+    must be an entity position -- `entity_of`, the test actual_resource_identity
+    already uses -- and the tool's own description must send something TO that
+    entity. "Sends a message to a Google Chat space" makes `space_id` the place
+    sent to; "Retrieves messages from a Google Chat space" and "Searches for
+    messages in Google Chat spaces" name the same `space_id` as the thing read.
+    The parameter name alone never decides it, and a tool whose description
+    does not say it sends to that entity is not guessed about.
     """
-    rt = _rt(config).get("destination", {})
-    tokens = {t.lower() for t in rt.get("name_tokens", [])}
-    inbound = [m.lower() for m in rt.get("inbound_markers", [])]
-    selfish = [m.lower() for m in rt.get("self_markers", [])]
-    ubiquitous = set(getattr(suppression, "params", ()) or ())
-    descriptions = _param_descriptions(tool)
+    from .relationships import entity_of
 
-    out: dict[str, Any] = {}
-    for name, value in args.items():
-        if not (_name_tokens(name) & tokens):
-            continue
-        # The whole name, never its tokens. `email` is a ubiquitous TOKEN on this
-        # server because every tool takes user_google_email, and testing tokens
-        # threw away new_owner_email -- a real destination -- along with it.
-        if name.lower() in ubiquitous:
-            continue
-        prose = descriptions.get(name, "").lower().replace("\n", " ")
-        if any(m in prose for m in inbound) or any(m in prose for m in selfish):
-            continue
-        out[name] = value
-    return out
+    rule = rt.get("identifier_by_direction") or {}
+    verbs = [v.lower() for v in rule.get("send_verbs", [])]
+    entity = entity_of(name)
+    if not verbs or entity is None:
+        return False
+    window = int(rule.get("words_between_to_and_entity", 4))
+    pattern = re.compile(
+        r"\b(?:" + "|".join(re.escape(v) for v in verbs) + r")\b[^.\n]{0,80}?\bto\s+"
+        + r"(?:[a-z0-9-]+\s+){0," + str(window) + r"}?" + re.escape(entity) + r"s?\b")
+    return bool(pattern.search((tool.get("description") or "").lower()))
 
 
 DESTINATION = "DESTINATION"
@@ -191,6 +182,150 @@ INBOUND = "INBOUND"
 SELF = "SELF"
 CONTENT = "CONTENT"
 PROSE_UNPOSITIONED = "PROSE_UNPOSITIONED"
+
+#: How strongly a DESTINATION parameter is known to name a receiving end.
+#: ROLE: its name or description says it IS the recipient / destination, or the
+#: tool says it sends to the entity it identifies -- a value that is not an
+#: address is then recorded as an identifier. FORM: only the FORM of its name
+#: points outward (`email`, `url`, `share`, `owner`) -- an address or URL there
+#: is read as before, but anything else is unread rather than called a target.
+ROLE = "ROLE"
+FORM = "FORM"
+
+
+def _declared_types(spec: dict) -> set[str]:
+    types: set[str] = set()
+    for one in [spec, *(spec.get("anyOf") or []), *(spec.get("oneOf") or [])]:
+        if not isinstance(one, dict):
+            continue
+        declared = one.get("type")
+        types |= set(declared if isinstance(declared, list) else [declared] if declared else [])
+    return types - {"null"}
+
+
+def _declares_enum(spec: dict) -> bool:
+    return any(isinstance(one, dict) and "enum" in one
+               for one in [spec, *(spec.get("anyOf") or []), *(spec.get("oneOf") or [])])
+
+
+def _names_no_place(name: str, spec: dict, prose: str, rule: dict) -> bool:
+    """The parameter's own schema or description says its value is not a place.
+
+    taxonomy/runtime.json destination.not_a_place: a flag (boolean-only type),
+    a closed set of options (enum), a setting the description introduces as one
+    ("Type of sharing", "How to update", "Whether editors can share"), or text
+    whose name's head noun is content (`email_message` is a message).
+    """
+    types = _declared_types(spec)
+    if types and types <= set(rule.get("flag_types", [])):
+        return True
+    if rule.get("enum_is_a_setting") and _declares_enum(spec):
+        return True
+    if any(m in prose for m in rule.get("setting_markers", [])):
+        return True
+    head = [t for t in re.split(r"[^a-z0-9]+", name.lower()) if t]
+    return bool(head) and head[-1] in set(rule.get("content_heads", []))
+
+
+def _transmits(tool: dict, rt: dict) -> bool:
+    """Does the TOOL say it sends, shares, grants, transfers or moves something?
+
+    A tool that only writes a record -- a contact, an event, a document's text
+    -- takes addresses and links as the record's content, not as a route.
+    taxonomy/runtime.json destination.transmission_verbs.
+    """
+    verbs = [v.lower() for v in rt.get("transmission_verbs", [])]
+    if not verbs:
+        return True
+    pattern = re.compile(r"\b(?:" + "|".join(re.escape(v) for v in verbs) + r")\b")
+    return bool(pattern.search((tool.get("description") or "").lower()))
+
+
+def _routing(tool: dict, args, config: Config,
+             suppression: "Suppression | None" = None) -> dict[str, tuple[str, str | None]]:
+    """name -> (role, strength) for every name in `args`. THE one recogniser.
+
+    `destination_arguments` and `argument_roles` both read this, so a parameter
+    cannot be a destination in one and content in the other.
+
+      1. position   a name token, or the tool sends TO the entity it identifies
+                    (`_sends_to_entity`); otherwise CONTENT
+      2. not self   not the parameter the whole corpus shares, no self_marker
+      3. direction  no inbound_marker in its description
+      4. a place    not a flag, an option, a setting or content (`_names_no_place`)
+      5. a sender   the tool's description says it transmits (`_transmits`)
+
+    Failing 4 or 5 makes it CONTENT, not a routing role: its value is then read
+    on the DATA axis like any other content, instead of being excluded as the
+    address of the call.
+    """
+    rt = _rt(config).get("destination", {})
+    tokens = {t.lower() for t in rt.get("name_tokens", [])}
+    roles = {t.lower() for t in rt.get("role_tokens", [])}
+    recipient = [m.lower() for m in rt.get("recipient_markers", [])]
+    inbound = [m.lower() for m in rt.get("inbound_markers", [])]
+    selfish = [m.lower() for m in rt.get("self_markers", [])]
+    not_a_place = rt.get("not_a_place") or {}
+    ubiquitous = set(getattr(suppression, "params", ()) or ())
+    descriptions = _param_descriptions(tool)
+    props = (tool.get("inputSchema") or tool.get("input_schema") or {}).get("properties") or {}
+    sends = None
+
+    out: dict[str, tuple[str, str | None]] = {}
+    for name in args:
+        named = _name_tokens(name) & tokens
+        directional = _sends_to_entity(tool, name, rt)
+        if not named and not directional:
+            out[name] = (CONTENT, None)
+            continue
+        # The whole name, never its tokens. `email` is a ubiquitous TOKEN on this
+        # server because every tool takes user_google_email, and testing tokens
+        # threw away new_owner_email -- a real destination -- along with it.
+        if name.lower() in ubiquitous:
+            out[name] = (SELF, None)
+            continue
+        prose = descriptions.get(name, "").lower().replace("\n", " ")
+        if any(m in prose for m in selfish):
+            out[name] = (SELF, None)
+            continue
+        if any(m in prose for m in inbound):
+            out[name] = (INBOUND, None)
+            continue
+        if _names_no_place(name, props.get(name) or {}, prose, not_a_place):
+            out[name] = (CONTENT, None)
+            continue
+        if sends is None:
+            sends = _transmits(tool, rt)
+        if not sends:
+            out[name] = (CONTENT, None)
+            continue
+        strong = (directional or (_name_tokens(name) & roles)
+                  or any(m in prose for m in recipient))
+        out[name] = (DESTINATION, ROLE if strong else FORM)
+    return out
+
+
+def destination_arguments(tool: dict, args: dict, config: Config,
+                          suppression: "Suppression | None" = None) -> dict[str, Any]:
+    """Which supplied arguments are places this call sends something TO.
+
+    The parameters `_routing` reads as DESTINATION -- taxonomy/runtime.json
+    destination.recognition. The direction test is the one that first earned its
+    place: `file_url` is "Remote URL to fetch the file from"; reading it as a
+    destination would repeat the mistake that once made every content reader an
+    egress sink. The not-a-place and transmits tests (EV request 3 follow-up)
+    do the same for a setting, a message body or a contact record's address.
+    """
+    routing = _routing(tool, args, config, suppression)
+    return {name: value for name, value in args.items()
+            if routing[name][0] == DESTINATION}
+
+
+def destination_strengths(tool: dict, args: dict, config: Config,
+                          suppression: "Suppression | None" = None) -> dict[str, str]:
+    """ROLE or FORM for each destination argument -- see ROLE / FORM above."""
+    return {name: strength for name, (role, strength)
+            in _routing(tool, args, config, suppression).items() if role == DESTINATION}
 
 
 def argument_roles(tool: dict, args: dict, config: Config,
@@ -202,38 +337,14 @@ def argument_roles(tool: dict, args: dict, config: Config,
     `taxonomy/data.json` axis_meaning excludes a value at ANY routing position,
     and the position a parameter was rejected FROM is what says which one it is.
 
-    No new recogniser: the same three declared lists decide all four roles. A
-    parameter carrying no destination name token at all is CONTENT, which is
-    most of them -- a body, a subject, a query.
+    No new recogniser: `_routing` decides all four roles for both. A parameter
+    with no destination position at all is CONTENT, which is most of them -- a
+    body, a subject, a query -- and so is one that fails the not-a-place or
+    transmits test.
 
     taxonomy/runtime.json argument_roles.
     """
-    rt = _rt(config).get("destination", {})
-    tokens = {t.lower() for t in rt.get("name_tokens", [])}
-    inbound = [m.lower() for m in rt.get("inbound_markers", [])]
-    selfish = [m.lower() for m in rt.get("self_markers", [])]
-    ubiquitous = set(getattr(suppression, "params", ()) or ())
-    descriptions = _param_descriptions(tool)
-
-    out: dict[str, str] = {}
-    for name in args:
-        if not (_name_tokens(name) & tokens):
-            out[name] = CONTENT
-            continue
-        # Whole name, never its tokens -- the same reason destination_arguments
-        # gives: `email` is a ubiquitous token on this server and testing tokens
-        # threw away new_owner_email with it.
-        if name.lower() in ubiquitous:
-            out[name] = SELF
-            continue
-        prose = descriptions.get(name, "").lower().replace("\n", " ")
-        if any(m in prose for m in selfish):
-            out[name] = SELF
-        elif any(m in prose for m in inbound):
-            out[name] = INBOUND
-        else:
-            out[name] = DESTINATION
-    return out
+    return {name: role for name, (role, _) in _routing(tool, args, config, suppression).items()}
 
 
 def routing_roles(config: Config) -> set[str]:
@@ -315,10 +426,17 @@ def observed_egress(tool: dict, args: dict, config: Config,
         return None, rt.get("no_destination_supplied", "no destination argument supplied")
 
     out_hosts, shaped = _hosts(list(dest.values()), address, url)
-    if not shaped:
-        # An identifier rather than an address: another sheet, another task list.
-        # The call routes data, but not outward.
-        return ["INTERNAL_ONLY"], f"{sorted(dest)} names a target inside the service"
+    targets, unread = _identifier_values(
+        dest, address, url, destination_strengths(tool, args, config, suppression))
+    # EV request 3. A destination named by an IDENTIFIER (`spaces/AAAA`, a list
+    # name, a group alias) used to read INTERNAL_ONLY because it is not an
+    # address. Being a handle inside the same service says nothing about who is
+    # in that space or list, so it no longer reads as internal: with no outward
+    # address it is left undetermined. A parse failure -- a value that is
+    # neither address, URL nor identifier -- is not internal either.
+    undetermined = sorted({t["parameter"] for t in targets} | unread)
+    if not shaped and not undetermined:
+        return None, f"{sorted(dest)} carried no usable destination value"
 
     # The comparison is against the CALLER'S OWN address, which is the parameter
     # the whole corpus shares -- user_google_email here. Subtracting the hosts
@@ -334,7 +452,108 @@ def observed_egress(tool: dict, args: dict, config: Config,
         how = ("not the caller's domain" if mine else
                "no caller address was supplied, so nothing was subtracted")
         return ["EXTERNAL_CAPABLE"], f"{sorted(dest)} -> {external} ({how})"
+    if undetermined:
+        return None, (
+            f"{undetermined} name a destination by identifier, or by a value that is "
+            "not an address; whether it is inside the organisation is not something "
+            "this call shows" + (f", although {sorted(out_hosts)} is the caller's own "
+                                 "domain" if out_hosts else ""))
     return ["INTERNAL_ONLY"], f"{sorted(dest)} -> {sorted(out_hosts)} (the caller's own domain)"
+
+
+def _identifier_values(dest: dict[str, Any], address: re.Pattern, url: re.Pattern,
+                       strengths: dict[str, str] | None = None) -> tuple[list[dict], set[str]]:
+    """Destination values that are identifiers, and parameters nothing could read.
+
+    A string or integer that is neither an address nor a URL is an identifier,
+    recorded as given with its parameter -- and its entity when `entity_of`
+    names one, never a type guessed from the value's shape. Blank values are
+    not values, and neither is a boolean flag. A structured recipient with an
+    address in it belongs to the address reading. Everything else that is not
+    an address -- a structured recipient without one, text containing
+    whitespace (prose, or "Name <address>"), a value of any other kind -- is
+    UNREAD: neither an address nor one identifier, so it is reported rather
+    than dropped. One entry per (parameter, value), sorted by both.
+
+    Only a ROLE-strength destination records an identifier. At a FORM-strength
+    one (`share_with`, `new_owner_email` read by name form alone) a value that is
+    not an address or URL is UNREAD: the name says what an address there looks
+    like, not that any other value names a recipient.
+    """
+    from .relationships import entity_of
+
+    seen: set[tuple[str, str]] = set()
+    unread: set[str] = set()
+    for name, value in dest.items():
+        for item in (value if isinstance(value, list) else [value]):
+            if item is None:
+                continue
+            if isinstance(item, dict):
+                texts = [str(x).strip() for x in item.values()
+                         if isinstance(x, (str, int)) and not isinstance(x, bool)]
+                if not any(address.match(t) or url.match(t.lower()) for t in texts):
+                    unread.add(name)
+                continue
+            if isinstance(item, bool):
+                continue        # a flag names no place: not a destination value
+            if not isinstance(item, (str, int)):
+                unread.add(name)
+                continue
+            text = str(item)
+            if not text.strip() or address.match(text.strip()) or url.match(text.strip().lower()):
+                continue
+            if any(ch.isspace() for ch in text.strip()):
+                # Prose, or a display name around an address ("Bob <b@x>"): not
+                # one handle. Not recorded as an identifier, and not dropped.
+                unread.add(name)
+                continue
+            if strengths is not None and strengths.get(name) != ROLE:
+                unread.add(name)
+                continue
+            seen.add((name, text))
+    out = []
+    for name, text in sorted(seen):
+        entity = entity_of(name)
+        out.append({"parameter": name, **({"entity": entity} if entity else {}),
+                    "value": text})
+    return out, unread
+
+
+def destination_targets(tool: dict, args: dict, config: Config,
+                        suppression: "Suppression | None" = None) -> tuple[list[dict] | None, str]:
+    """The destinations this call names by IDENTIFIER rather than by address.
+
+    EV request 3, `observed.destination_targets`. The same destination
+    arguments `destination_hosts` reads, the other half of their values: what
+    `destination` drops because it is not a domain. It says that this argument
+    points where the call sends and what it was given -- nothing about whether
+    that place is inside the organisation.
+
+    None (NO_EVIDENCE) when no destination argument carried a usable value, or
+    when one carried a value nothing could read. [] (OBSERVED) when destination
+    arguments were read and every value was an address or a URL.
+    """
+    rt = _rt(config).get("destination", {})
+    address = re.compile(rt.get("address_pattern", r"^[^@\s]+@([^@\s]+)$"))
+    url = re.compile(rt.get("url_pattern", r"^[a-z][a-z0-9+.-]*://([^/\s:]+)"))
+    dest = destination_arguments(tool, supplied(args), config, suppression)
+    if not dest:
+        return None, "this call supplied no destination argument"
+    targets, unread = _identifier_values(
+        dest, address, url, destination_strengths(tool, supplied(args), config, suppression))
+    if unread:
+        return None, (f"{sorted(unread)} carried a destination value that is neither "
+                      "an address, a URL nor an identifier")
+    _, shaped = _hosts(list(dest.values()), address, url)
+    if not targets and not shaped:
+        return None, f"{sorted(dest)} carried no usable destination value"
+    return targets, (
+        "destination arguments of this call whose value is an identifier rather than "
+        "an address or URL, each as supplied with its parameter; it names where the "
+        "call sends, not whether that place is inside the organisation"
+        if targets else
+        "every value this call's destination arguments carried was an address or URL; "
+        "the domains are in observed.destination")
 
 
 # --- ②③ the rules, re-run over what was supplied ---------------------------
@@ -408,10 +627,12 @@ def observed_axes(tool: dict, args: dict, config: Config,
     # as inbound must not come back through a rule. `file_url` is "Remote URL to
     # fetch the file from"; letting egr.uri_param fire on it would restore, one
     # door further along, the very reading the direction test exists to stop.
-    inbound = {n for n in args
-               if (_name_tokens(n) & {t.lower() for t in
-                   _rt(config).get("destination", {}).get("name_tokens", [])})
-               and n not in destination_arguments(tool, args, config, suppression)}
+    # The rejected set is the routing roles that are not DESTINATION -- exactly
+    # what "a name token, but not a destination" meant before the not-a-place
+    # test existed. A setting or a message body (CONTENT) is not rejected: it is
+    # ordinary content, and rules may read it like any other.
+    inbound = {n for n, role in argument_roles(tool, args, config, suppression).items()
+               if role in (INBOUND, SELF)}
     out.update(run(_reduced(tool, args, suppression, inbound), ("potential_egress",)))
     out["_direction_rejected"] = sorted(inbound)
     return out
@@ -570,7 +791,11 @@ def observe(call: dict, tool: dict, config: Config,
     # too. Failing both, the slot stays empty: a call with no destination has not
     # shown that the tool cannot reach outside, it has shown nothing.
     from_rules = axes["potential_egress"]["value"] or None
-    if egress is None and from_rules:
+    # Only when no destination argument was supplied at all. A destination that
+    # was read and left undetermined (an identifier, request 3) must not be
+    # filled back in by a rule firing on some other parameter.
+    if egress is None and from_rules and not destination_arguments(
+            tool, args, config, suppression):
         egress, egress_detail = from_rules, "no destination argument; read from the supplied parameters"
 
     # DATA has two channels now that the static stage asserts none: which

@@ -17,7 +17,9 @@ ARSF_PROFILE_SERVER_URL, ARSF_PROFILE_TIMEOUT_SECONDS) > JSON file
 or `--config PATH`) > defaults (127.0.0.1:8200, docs off, no Profile Server).
 Tokens are NEVER in the file: ARSF_PEI_AUTH_TOKEN (read /pei, /d1) and
 ARSF_RESULT_AUTH_TOKEN (POST /result) stay environment variables and must
-differ.
+differ. ARSF_CONTENT_EVIDENCE (1/true/yes/on, default off) turns on the
+EXACT_TOKEN_RECURRENCE channel for every new session (EV request 5); like the
+session limits it is environment-only, and `--print-config` shows on/off.
 
 Every setting is validated BEFORE a socket is opened; a bad one exits with
 status 2 and a message naming the setting, never its value. `--print-config`
@@ -40,7 +42,7 @@ import sys
 from typing import Callable, Mapping, Sequence
 
 from .app import ENV_PEI_TOKEN, ENV_RESULT_TOKEN, create_app
-from .engine import engine_from_environment
+from .engine import content_evidence_from_environment, engine_from_environment
 from .settings import ConfigError, RuntimeSettings, resolve
 from .supply import ProfileSupplier
 
@@ -125,16 +127,21 @@ def main(argv: Sequence[str] | None = None, *,
     except ConfigError as exc:
         print(f"runtime_api: configuration error: {exc}", file=sys.stderr)
         return 2
-    effective = {**settings.describe(), "endpoints": _token_state(env)}
+    effective = {**settings.describe(), "endpoints": _token_state(env),
+                 # EV request 5: on/off only -- no key, token or digest exists here.
+                 "evaluation": {"content_evidence":
+                                "on" if content_evidence_from_environment(env) else "off"}}
     if args.print_config:
         print(json.dumps(effective, indent=2))
         return 0
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
-    logger.info("starting on %s:%s (docs %s, profile supply %s; sources %s)",
+    logger.info("starting on %s:%s (docs %s, profile supply %s, content evidence %s;"
+                " sources %s)",
                 settings.host, settings.port,
                 "ON" if settings.docs_enabled else "off",
                 "configured" if settings.profile_server_url else "UNCONFIGURED",
+                effective["evaluation"]["content_evidence"],
                 ",".join(f"{k}={v}" for k, v in settings.sources.items()))
     if not settings.loopback:
         logger.warning(
