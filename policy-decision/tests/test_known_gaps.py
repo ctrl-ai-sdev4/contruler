@@ -90,7 +90,9 @@ def side_effect(reversibility: list[str]) -> dict:
 def unknown_sensitivity_trajectory() -> dict:
     """결과를 읽었지만(EXECUTED) 민감도 범주를 하나도 못 찾은 이전 호출 ([] = 모름, PUBLIC 아님)."""
     return {"trajectory": f([{"index": 0, "tool": "fetch_report", "execution": "EXECUTED",
-                              "returned_sensitivity": []}], "OBSERVED")}
+                              "returned_sensitivity": [],
+                              "observation": {"actual_action": f([{"category": "READ", "types": []}], "OBSERVED")}}],
+                           "OBSERVED")}
 
 
 def exfil_view(*, carries, reversibility: list[str]) -> dict:

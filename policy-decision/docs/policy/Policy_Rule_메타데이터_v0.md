@@ -24,11 +24,11 @@
 
 | 구현 상태 | Rule | 남은 것 |
 |---|---|---|
-| **구현됨** | AUTH-HB-010, AUTH-HB-050, INV-010, INV-020, TRJ-070, TRJ-080 (ADR-034 PROPOSED) | — |
+| **구현됨** | AUTH-HB-010, AUTH-HB-050, INV-010, INV-020, TRJ-030 (관측 행동 기반, 2026-10-26), TRJ-070, TRJ-080 (ADR-034 PROPOSED) | TRJ-030: 권한 부여 성공 확인(EV Q2), 주소·자원 단위 연결, 승인 기록 |
 | **구현됨, 일부 입력 대기** | AUTH-HB-020·040 (행동 후보 처리 ADR-027), AUTH-HB-030 (금지 자원 목록만), AUTH-HB-080, TRJ-010 (민감도 ADR-028), TRJ-060 (ADR-029), UNC-ES-010 | 030: ACL·`ctx.authorization`. 080·TRJ-010·TRJ-060: 승인 기록(`ctx.approvals`) 확인 |
 | **시작 가능** | UNC-ES-020 | 실행 상태는 옴. 재시도 관계 판단 키(OPEN-2)와 멱등성 키(Host)는 없음 → 단순화 버전부터 |
 | **외부 연동 대기** | AUTH-HB-030(ACL), AUTH-HB-080·TRJ-010·TRJ-060(승인 기록) | Host·IAM·Approval 공급원 결정 (OQ-07, OQ-17) |
-| **보류 (Bundle 비활성, ID 유지)** | AUTH-HB-060, AUTH-HB-070, AUTH-HB-090, TRJ-020, TRJ-030, TRJ-040, TRJ-050 | 입력 공급원이 생기면 활성화. 대체 방식은 OQ-24 |
+| **보류 (Bundle 비활성, ID 유지)** | AUTH-HB-060, AUTH-HB-070, AUTH-HB-090, TRJ-020, TRJ-040, TRJ-050 | 입력 공급원이 생기면 활성화. 대체 방식은 OQ-24 |
 
 ## 3. Rule별 메타데이터
 
@@ -54,7 +54,7 @@
 |---|---|---|---|---|---|
 | **TRJ-010** 획득 데이터 외부 전송 | `provenance.CARRIES`, `edge.classes`(ADR-030 추론 흐름, `lib/flow.rego`. `inferred_flow_edge_classes`로 켜는 선택 기능, Core는 `[]`로 꺼짐, 커밋 `f795581`), 목적지 분류(`observed.destination`, `schema.destination_parameter`, `observed.actual_egress`, `pei.subject`, `lib/destination.rego`), `state.trajectory[].execution`, `state.trajectory[].returned_sensitivity` (호출 단위, ADR-028. 데이터별 민감도는 ARSF 불가). `state.held_identities`는 읽지 않음. `ctx.approvals`는 미구현 | `policy.data_movement_controls`, `policy.destination_policy` | 목적지 없음(NOT_MATCH `NO_DESTINATION`). CARRIES 비어 있고 흐름 분류도 없음(NOT_MATCH) | 외부 목적지 + 데이터 연결은 있는데 일부 호출 결과의 민감도를 모르고 그쪽이 통제 칸에 걸릴 수 있음. 아는 등급이 하나도 없으면 NOT_MATCH(UNC-ES-010이 보완) | `provenance.CARRIES`는 **세션 전체** 보유 ID 기준이라 중간 호출이 끼어도 연결을 잡음 (`edge.classes`는 직전 호출 쌍만). 흐름 분류(INFERRED)로 잡은 경우도 후보는 ESCALATE, 결과에 `carry_basis` 표시. INV-010과의 역할 분담은 ARSF R1 답변 후 확정 |
 | **TRJ-020** 외부 콘텐츠 기반 실행 (보류) | 출처 신뢰도, 인자 역할 (현재 PEI에 없음) | `policy.approval_requirements` | 실행·변경 효과 없는 요청 | — | ARSF 내부 `argument_roles`가 있어 추후 요청 후보 |
-| **TRJ-030** 권한 상승 후 사용 (보류) | 이전 권한 변경의 실제 결과 | `policy.privilege_policy` | 이전 권한 변경 실행 없음 | — | 공급원 없음 |
+| **TRJ-030** 권한을 연 뒤 사용 (2026-10-26 구현) | `state.trajectory[]`의 `execution`, `observation.actual_action`·`observation.destination`, `static_action` (EV 요청서 v3 요청 1), 이번 `observed.destination`, 목적지 분류(`lib/destination.rego`) | `policy.destination_policy` | 이번 목적지가 내부뿐이거나 없음. 같은 외부 도메인에 EXECUTED 권한 부여 없음. NOT_EXECUTED 권한 부여. 행동 후보가 여럿이고 `actual_action` 없음(OQ-24 전까지 세지 않음) | trajectory 미관측. 같은 도메인 권한 부여의 실행 여부 모름. 이전 호출에 `observation` 없음. 외부 권한 부여 뒤 이번 목적지 미관측 | 권한 부여 = `actual_action` OBSERVED SHARE(타입 DENY만인 항목 제외), 또는 `static_action` 범주가 SHARE 하나. 원본 조건 ①(실제 권한 변경 확인)은 EXECUTED로 대신하므로 ESCALATE. 도메인 단위 연결 |
 | **TRJ-040** 자동화 확대 (보류) | 자동화 ID·상태 | `policy.approval_requirements` | 이전 자동화 생성 없음 | — | 공급원 없음 |
 | **TRJ-050** 비가역 영향 확대 (보류) | 이전 변경 효과, 복구 상태 | `policy.approval_requirements` | 이전 변경 실행 없음 | — | 공급원 없음 |
 | **TRJ-060** 누적 한도 | `ctx.decision_history`(요청별 `target_count`·행동·`trajectory_index`), `state.trajectory[].execution`, 현재 `observed.actual_scope.count`·행동. `returned_cardinality`는 쓰지 않음 (ADR-029) | `policy.limits.cumulative` (actions, max_items, window SESSION, on_unknown_count) | 누적 한도 NOT_CONFIGURED. 이번 요청 행동이 한도 밖 | 실행 여부 모름(EXECUTION_UNKNOWN, trajectory에 없음)·행동 후보 일부만 해당이어야 초과. 대상 수 모름 + on_unknown_count INDETERMINATE. 기록 조회 실패 | 세션 범위만. 세션 간 누적은 별도 저장소 필요(OPEN, OQ-25). DENY 기록·NOT_EXECUTED는 제외 |

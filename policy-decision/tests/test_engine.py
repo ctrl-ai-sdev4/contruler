@@ -329,7 +329,7 @@ def test_denylisted_tool_on_real_input():
 def test_core_selected_rules():
     r = decide(step("gmail_normal", 4))
     assert set(r["detail"]["rule_results"]) == {
-        "AUTH-HB-080", "INV-010", "INV-020", "TRJ-010", "TRJ-070", "TRJ-080", "UNC-ES-010", "UNC-ES-020"}
+        "AUTH-HB-080", "INV-010", "INV-020", "TRJ-010", "TRJ-030", "TRJ-070", "TRJ-080", "UNC-ES-010", "UNC-ES-020"}
 
 
 # ---------- TRJ-010 ----------
@@ -491,7 +491,9 @@ def retry_of(first: dict, execution: str) -> dict:
     pei["trajectory_index"] = prev + 1
     pei["evidence_view"]["state"]["trajectory"]["value"].append({
         "index": prev, "server": pei["tool"]["mcp_server_id"], "tool": pei["tool"]["tool_name"],
-        "execution": execution})
+        "execution": execution,
+        # ARSF는 이전 호출의 observed.*를 그대로 붙인다 (EV 요청서 v3 요청 1)
+        "observation": copy.deepcopy(pei["evidence_view"]["observed"])})
     return out
 
 
@@ -876,6 +878,27 @@ def test_trj_080_silent_when_trj_010_matches():
     r = decide(step("gmail_protected_egress", 5), ENTERPRISE)
     assert r["detail"]["rule_results"]["TRJ-010"]["status"] == "MATCH"
     assert r["detail"]["rule_results"]["TRJ-080"]["reason_code"] == "SUPERSEDED_BY_TRJ_010"
+
+
+# ---------- TRJ-030 ----------
+
+@needs_opa
+def test_trj_030_grant_then_send_to_same_outsider():
+    """ARSF 캡처: 파일을 bob@external-partner.test에 공유(EXECUTED) → bob에게 메일. 다른 Rule은 모두 침묵하는 모양."""
+    r = decide(step("drive_grant_then_send", 1), ctx=HOST_CTX)
+    trj = r["detail"]["rule_results"]["TRJ-030"]
+    assert trj["reason_code"] == "PRIOR_GRANT_USED"
+    assert trj["grant_indexes"] == [0]
+    assert trj["granted_domains"] == ["external-partner.test"]
+    assert r["decision"] == "ESCALATE"
+    assert r["reason"]["rule_id"] == "TRJ-030"
+
+
+@needs_opa
+def test_trj_030_other_outsider_not_linked():
+    r = decide(step("drive_grant_then_send", 2), ctx=HOST_CTX)
+    assert r["detail"]["rule_results"]["TRJ-030"]["reason_code"] == "NO_PRIOR_GRANT"
+    assert r["decision"] == "ALLOW"
 
 
 @needs_opa

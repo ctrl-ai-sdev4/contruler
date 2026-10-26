@@ -23,6 +23,7 @@ rules := {
 		"family": "TRJ", "pkg": ["trj", "trj_010"],
 		"settings": ["data_movement_controls", "destination_policy"],
 	},
+	"TRJ-030": {"family": "TRJ", "pkg": ["trj", "trj_030"], "settings": ["destination_policy"]},
 	"TRJ-060": {"family": "TRJ", "pkg": ["trj", "trj_060"], "settings": ["limits"]},
 	"TRJ-070": {
 		"family": "TRJ", "pkg": ["trj", "trj_070"],
