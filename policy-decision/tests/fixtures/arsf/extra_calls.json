@@ -242,6 +242,13 @@
      "why": "this call supplied no destination argument"
     },
     {
+     "field": "observed.destination_targets",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "this call supplied no destination argument"
+    },
+    {
      "field": "provenance.CARRIES",
      "value": null,
      "state": "NO_EVIDENCE",
@@ -296,6 +303,20 @@
      "state": "NO_EVIDENCE",
      "source": "DEFAULT",
      "why": "the LLM reshapes values above the gateway"
+    },
+    {
+     "field": "provenance.carries_origin",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so nothing could have been handed over"
+    },
+    {
+     "field": "provenance.recurrences",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "the content-evidence channel (EXACT_TOKEN_RECURRENCE) is off for this evaluation, so no earlier result token was looked for in these arguments"
     },
     {
      "field": "schema.destination_parameter",
@@ -489,7 +510,7 @@
      "value": [],
      "state": "OBSERVED",
      "source": "SYNTHETIC",
-     "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it"
+     "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it. `observation`, `static_action` and `side_effect_candidates` are that call's own PRE-execution evidence, kept as it was produced before the call ran, for every execution status: what the call's arguments showed and what its tool could do, never a reading of what the call did"
     },
     {
      "field": "state.workflow",
@@ -1488,6 +1509,13 @@
      "why": "this call supplied no destination argument"
     },
     {
+     "field": "observed.destination_targets",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "this call supplied no destination argument"
+    },
+    {
      "field": "provenance.CARRIES",
      "value": null,
      "state": "NO_EVIDENCE",
@@ -1542,6 +1570,20 @@
      "state": "NO_EVIDENCE",
      "source": "DEFAULT",
      "why": "the LLM reshapes values above the gateway"
+    },
+    {
+     "field": "provenance.carries_origin",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "no call precedes this one, so nothing could have been handed over"
+    },
+    {
+     "field": "provenance.recurrences",
+     "value": null,
+     "state": "NO_EVIDENCE",
+     "source": "DEFAULT",
+     "why": "the content-evidence channel (EXACT_TOKEN_RECURRENCE) is off for this evaluation, so no earlier result token was looked for in these arguments"
     },
     {
      "field": "schema.destination_parameter",
@@ -1730,7 +1772,7 @@
      "value": [],
      "state": "OBSERVED",
      "source": "SYNTHETIC",
-     "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it"
+     "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it. `observation`, `static_action` and `side_effect_candidates` are that call's own PRE-execution evidence, kept as it was produced before the call ran, for every execution status: what the call's arguments showed and what its tool could do, never a reading of what the call did"
     },
     {
      "field": "state.workflow",

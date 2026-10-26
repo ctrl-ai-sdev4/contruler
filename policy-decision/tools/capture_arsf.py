@@ -2,7 +2,7 @@
 """ARSF 시나리오를 실행해 호출별 PEI를 고정 파일(fixture)로 저장한다.
 
     python tools/capture_arsf.py --arsf ../execution-evaluation --out tests/fixtures/arsf \
-        [--extra tests/fixtures/extra_calls.json]
+        [--extra tests/fixtures/extra_calls.json] [--scenarios tests/fixtures/scenarios]
 
 ARSF는 같은 저장소의 execution-evaluation/에 있으며 경로로 참조한다.
 저장하는 것은 Decision Engine이 실제로 받는 값(tool, server, PEI fields)뿐이다.
@@ -26,6 +26,7 @@ def main() -> None:
     ap.add_argument("--arsf", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--extra", type=Path, help="시나리오에 없는 단일 호출 목록 (새 세션에서 하나씩 평가)")
+    ap.add_argument("--scenarios", type=Path, help="ARSF 예제 외에 함께 돌릴 PD 시나리오 폴더 (같은 형식)")
     args = ap.parse_args()
 
     root = args.arsf.resolve()
@@ -36,7 +37,10 @@ def main() -> None:
     tools = load_metadata(root / "examples/metadata/google_workspace_tools.json")
     args.out.mkdir(parents=True, exist_ok=True)
 
-    for path in sorted((root / "examples/scenarios").glob("*.json")):
+    paths = sorted((root / "examples/scenarios").glob("*.json"))
+    if args.scenarios:
+        paths += sorted(args.scenarios.glob("*.json"))
+    for path in paths:
         scenario = load_scenario(path)
         server = scenario.get("server")
         ev = Evaluator(tools, server=server or "google_workspace",

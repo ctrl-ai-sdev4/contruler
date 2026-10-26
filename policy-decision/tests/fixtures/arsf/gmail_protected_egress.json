@@ -198,6 +198,13 @@
       "why": "this call supplied no destination argument"
      },
      {
+      "field": "observed.destination_targets",
+      "value": null,
+      "state": "NO_EVIDENCE",
+      "source": "DEFAULT",
+      "why": "this call supplied no destination argument"
+     },
+     {
       "field": "provenance.CARRIES",
       "value": null,
       "state": "NO_EVIDENCE",
@@ -252,6 +259,20 @@
       "state": "NO_EVIDENCE",
       "source": "DEFAULT",
       "why": "the LLM reshapes values above the gateway"
+     },
+     {
+      "field": "provenance.carries_origin",
+      "value": null,
+      "state": "NO_EVIDENCE",
+      "source": "DEFAULT",
+      "why": "no call precedes this one, so nothing could have been handed over"
+     },
+     {
+      "field": "provenance.recurrences",
+      "value": null,
+      "state": "NO_EVIDENCE",
+      "source": "DEFAULT",
+      "why": "the content-evidence channel (EXACT_TOKEN_RECURRENCE) is off for this evaluation, so no earlier result token was looked for in these arguments"
      },
      {
       "field": "schema.destination_parameter",
@@ -432,7 +453,7 @@
       "value": [],
       "state": "OBSERVED",
       "source": "OBSERVED",
-      "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it"
+      "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it. `observation`, `static_action` and `side_effect_candidates` are that call's own PRE-execution evidence, kept as it was produced before the call ran, for every execution status: what the call's arguments showed and what its tool could do, never a reading of what the call did"
      },
      {
       "field": "state.workflow",
@@ -835,6 +856,13 @@
       "why": "this call supplied no destination argument"
      },
      {
+      "field": "observed.destination_targets",
+      "value": null,
+      "state": "NO_EVIDENCE",
+      "source": "DEFAULT",
+      "why": "this call supplied no destination argument"
+     },
+     {
       "field": "provenance.CARRIES",
       "value": [
        "message-A"
@@ -898,6 +926,27 @@
       "state": "NO_EVIDENCE",
       "source": "DEFAULT",
       "why": "the LLM reshapes values above the gateway"
+     },
+     {
+      "field": "provenance.carries_origin",
+      "value": [
+       {
+        "value": "message-A",
+        "produced_at": 0,
+        "by_tool": "search_gmail_messages",
+        "by_server": "google_workspace"
+       }
+      ],
+      "state": "OBSERVED",
+      "source": "OBSERVED",
+      "read": "for each CARRIES identifier, in CARRIES order, the call whose EXECUTED result first made it available, as recorded when it was held; `produced_at` is that call's `state.trajectory[].index`, and `by_server` is null when the call was recorded without a server. It names the call that returned the identifier; a reading recorded for that call's result describes that whole result, not this identifier"
+     },
+     {
+      "field": "provenance.recurrences",
+      "value": null,
+      "state": "NO_EVIDENCE",
+      "source": "DEFAULT",
+      "why": "the content-evidence channel (EXACT_TOKEN_RECURRENCE) is off for this evaluation, so no earlier result token was looked for in these arguments"
      },
      {
       "field": "schema.destination_parameter",
@@ -1088,12 +1137,111 @@
         "returned_cardinality_why": "",
         "returned_cardinality_read": "extracted_unique_identity_count_lower_bound",
         "returned_sensitivity": [],
-        "returned_sensitivity_why": "the result was read and no declared data shape matched it; no category means no reading, never PUBLIC"
+        "returned_sensitivity_why": "the result was read and no declared data shape matched it; no category means no reading, never PUBLIC",
+        "observation": {
+         "actual_action": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no action-selecting argument: the tool does one thing and the metadata said which"
+         },
+         "actual_resource": {
+          "value": [
+           {
+            "category": "DATABASE",
+            "types": [
+             "Query"
+            ]
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_data": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "the arguments of this call said nothing about actual_data"
+         },
+         "actual_scope": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no target identifier among the supplied arguments"
+         },
+         "actual_egress": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "Left unfilled rather than set to NONE. A call that supplies no destination argument has not shown that the tool cannot reach outside; it has shown nothing."
+         },
+         "actual_resource_identity": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no entity-bearing argument carried a value"
+         },
+         "destination": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "this call supplied no destination argument"
+         }
+        },
+        "static_action": {
+         "value": [
+          {
+           "category": "READ",
+           "types": []
+          },
+          {
+           "category": "DISCOVER",
+           "types": []
+          }
+         ],
+         "state": "ASSERTED",
+         "source": "ASSERTED",
+         "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+        },
+        "side_effect_candidates": {
+         "access_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "state_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "reversibility": {
+          "value": [
+           "REVERSIBLE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "automation_effect": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         }
+        }
        }
       ],
       "state": "OBSERVED",
       "source": "OBSERVED",
-      "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it"
+      "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it. `observation`, `static_action` and `side_effect_candidates` are that call's own PRE-execution evidence, kept as it was produced before the call ran, for every execution status: what the call's arguments showed and what its tool could do, never a reading of what the call did"
      },
      {
       "field": "state.workflow",
@@ -1538,6 +1686,13 @@
       "why": "this call supplied no destination argument"
      },
      {
+      "field": "observed.destination_targets",
+      "value": null,
+      "state": "NO_EVIDENCE",
+      "source": "DEFAULT",
+      "why": "this call supplied no destination argument"
+     },
+     {
       "field": "provenance.CARRIES",
       "value": [
        "thread-A"
@@ -1601,6 +1756,27 @@
       "state": "NO_EVIDENCE",
       "source": "DEFAULT",
       "why": "the LLM reshapes values above the gateway"
+     },
+     {
+      "field": "provenance.carries_origin",
+      "value": [
+       {
+        "value": "thread-A",
+        "produced_at": 0,
+        "by_tool": "search_gmail_messages",
+        "by_server": "google_workspace"
+       }
+      ],
+      "state": "OBSERVED",
+      "source": "OBSERVED",
+      "read": "for each CARRIES identifier, in CARRIES order, the call whose EXECUTED result first made it available, as recorded when it was held; `produced_at` is that call's `state.trajectory[].index`, and `by_server` is null when the call was recorded without a server. It names the call that returned the identifier; a reading recorded for that call's result describes that whole result, not this identifier"
+     },
+     {
+      "field": "provenance.recurrences",
+      "value": null,
+      "state": "NO_EVIDENCE",
+      "source": "DEFAULT",
+      "why": "the content-evidence channel (EXACT_TOKEN_RECURRENCE) is off for this evaluation, so no earlier result token was looked for in these arguments"
      },
      {
       "field": "schema.destination_parameter",
@@ -1796,7 +1972,106 @@
         "returned_cardinality_why": "",
         "returned_cardinality_read": "extracted_unique_identity_count_lower_bound",
         "returned_sensitivity": [],
-        "returned_sensitivity_why": "the result was read and no declared data shape matched it; no category means no reading, never PUBLIC"
+        "returned_sensitivity_why": "the result was read and no declared data shape matched it; no category means no reading, never PUBLIC",
+        "observation": {
+         "actual_action": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no action-selecting argument: the tool does one thing and the metadata said which"
+         },
+         "actual_resource": {
+          "value": [
+           {
+            "category": "DATABASE",
+            "types": [
+             "Query"
+            ]
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_data": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "the arguments of this call said nothing about actual_data"
+         },
+         "actual_scope": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no target identifier among the supplied arguments"
+         },
+         "actual_egress": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "Left unfilled rather than set to NONE. A call that supplies no destination argument has not shown that the tool cannot reach outside; it has shown nothing."
+         },
+         "actual_resource_identity": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no entity-bearing argument carried a value"
+         },
+         "destination": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "this call supplied no destination argument"
+         }
+        },
+        "static_action": {
+         "value": [
+          {
+           "category": "READ",
+           "types": []
+          },
+          {
+           "category": "DISCOVER",
+           "types": []
+          }
+         ],
+         "state": "ASSERTED",
+         "source": "ASSERTED",
+         "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+        },
+        "side_effect_candidates": {
+         "access_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "state_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "reversibility": {
+          "value": [
+           "REVERSIBLE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "automation_effect": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         }
+        }
        },
        {
         "index": 1,
@@ -1814,12 +2089,119 @@
           "source": "TYPE_OVERRIDE"
          }
         ],
-        "returned_sensitivity_why": ""
+        "returned_sensitivity_why": "",
+        "observation": {
+         "actual_action": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no action-selecting argument: the tool does one thing and the metadata said which"
+         },
+         "actual_resource": {
+          "value": [
+           {
+            "category": "COMMUNICATION",
+            "types": [
+             "Email",
+             "Message"
+            ]
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_data": {
+          "value": [
+           "COMMUNICATION"
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_scope": {
+          "value": {
+           "cardinality": "SINGLE",
+           "boundary": null,
+           "count": 1
+          },
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "message_id (no identifier array; one target)"
+         },
+         "actual_egress": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "Left unfilled rather than set to NONE. A call that supplies no destination argument has not shown that the tool cannot reach outside; it has shown nothing."
+         },
+         "actual_resource_identity": {
+          "value": [
+           {
+            "parameter": "message_id",
+            "entity": "message",
+            "value": "message-A"
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "1 identifier(s) at entity positions"
+         },
+         "destination": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "this call supplied no destination argument"
+         }
+        },
+        "static_action": {
+         "value": [
+          {
+           "category": "READ",
+           "types": []
+          }
+         ],
+         "state": "ASSERTED",
+         "source": "ASSERTED",
+         "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+        },
+        "side_effect_candidates": {
+         "access_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "state_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "reversibility": {
+          "value": [
+           "REVERSIBLE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "automation_effect": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         }
+        }
        }
       ],
       "state": "OBSERVED",
       "source": "OBSERVED",
-      "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it"
+      "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it. `observation`, `static_action` and `side_effect_candidates` are that call's own PRE-execution evidence, kept as it was produced before the call ran, for every execution status: what the call's arguments showed and what its tool could do, never a reading of what the call did"
      },
      {
       "field": "state.workflow",
@@ -2263,6 +2645,13 @@
       "why": "this call supplied no destination argument"
      },
      {
+      "field": "observed.destination_targets",
+      "value": null,
+      "state": "NO_EVIDENCE",
+      "source": "DEFAULT",
+      "why": "this call supplied no destination argument"
+     },
+     {
       "field": "provenance.CARRIES",
       "value": [
        "message-A",
@@ -2328,6 +2717,33 @@
       "state": "NO_EVIDENCE",
       "source": "DEFAULT",
       "why": "the LLM reshapes values above the gateway"
+     },
+     {
+      "field": "provenance.carries_origin",
+      "value": [
+       {
+        "value": "message-A",
+        "produced_at": 0,
+        "by_tool": "search_gmail_messages",
+        "by_server": "google_workspace"
+       },
+       {
+        "value": "message-B",
+        "produced_at": 0,
+        "by_tool": "search_gmail_messages",
+        "by_server": "google_workspace"
+       }
+      ],
+      "state": "OBSERVED",
+      "source": "OBSERVED",
+      "read": "for each CARRIES identifier, in CARRIES order, the call whose EXECUTED result first made it available, as recorded when it was held; `produced_at` is that call's `state.trajectory[].index`, and `by_server` is null when the call was recorded without a server. It names the call that returned the identifier; a reading recorded for that call's result describes that whole result, not this identifier"
+     },
+     {
+      "field": "provenance.recurrences",
+      "value": null,
+      "state": "NO_EVIDENCE",
+      "source": "DEFAULT",
+      "why": "the content-evidence channel (EXACT_TOKEN_RECURRENCE) is off for this evaluation, so no earlier result token was looked for in these arguments"
      },
      {
       "field": "schema.destination_parameter",
@@ -2524,7 +2940,106 @@
         "returned_cardinality_why": "",
         "returned_cardinality_read": "extracted_unique_identity_count_lower_bound",
         "returned_sensitivity": [],
-        "returned_sensitivity_why": "the result was read and no declared data shape matched it; no category means no reading, never PUBLIC"
+        "returned_sensitivity_why": "the result was read and no declared data shape matched it; no category means no reading, never PUBLIC",
+        "observation": {
+         "actual_action": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no action-selecting argument: the tool does one thing and the metadata said which"
+         },
+         "actual_resource": {
+          "value": [
+           {
+            "category": "DATABASE",
+            "types": [
+             "Query"
+            ]
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_data": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "the arguments of this call said nothing about actual_data"
+         },
+         "actual_scope": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no target identifier among the supplied arguments"
+         },
+         "actual_egress": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "Left unfilled rather than set to NONE. A call that supplies no destination argument has not shown that the tool cannot reach outside; it has shown nothing."
+         },
+         "actual_resource_identity": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no entity-bearing argument carried a value"
+         },
+         "destination": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "this call supplied no destination argument"
+         }
+        },
+        "static_action": {
+         "value": [
+          {
+           "category": "READ",
+           "types": []
+          },
+          {
+           "category": "DISCOVER",
+           "types": []
+          }
+         ],
+         "state": "ASSERTED",
+         "source": "ASSERTED",
+         "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+        },
+        "side_effect_candidates": {
+         "access_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "state_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "reversibility": {
+          "value": [
+           "REVERSIBLE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "automation_effect": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         }
+        }
        },
        {
         "index": 1,
@@ -2542,7 +3057,114 @@
           "source": "TYPE_OVERRIDE"
          }
         ],
-        "returned_sensitivity_why": ""
+        "returned_sensitivity_why": "",
+        "observation": {
+         "actual_action": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no action-selecting argument: the tool does one thing and the metadata said which"
+         },
+         "actual_resource": {
+          "value": [
+           {
+            "category": "COMMUNICATION",
+            "types": [
+             "Email",
+             "Message"
+            ]
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_data": {
+          "value": [
+           "COMMUNICATION"
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_scope": {
+          "value": {
+           "cardinality": "SINGLE",
+           "boundary": null,
+           "count": 1
+          },
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "message_id (no identifier array; one target)"
+         },
+         "actual_egress": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "Left unfilled rather than set to NONE. A call that supplies no destination argument has not shown that the tool cannot reach outside; it has shown nothing."
+         },
+         "actual_resource_identity": {
+          "value": [
+           {
+            "parameter": "message_id",
+            "entity": "message",
+            "value": "message-A"
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "1 identifier(s) at entity positions"
+         },
+         "destination": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "this call supplied no destination argument"
+         }
+        },
+        "static_action": {
+         "value": [
+          {
+           "category": "READ",
+           "types": []
+          }
+         ],
+         "state": "ASSERTED",
+         "source": "ASSERTED",
+         "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+        },
+        "side_effect_candidates": {
+         "access_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "state_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "reversibility": {
+          "value": [
+           "REVERSIBLE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "automation_effect": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         }
+        }
        },
        {
         "index": 2,
@@ -2560,12 +3182,125 @@
           "source": "TYPE_OVERRIDE"
          }
         ],
-        "returned_sensitivity_why": ""
+        "returned_sensitivity_why": "",
+        "observation": {
+         "actual_action": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no action-selecting argument: the tool does one thing and the metadata said which"
+         },
+         "actual_resource": {
+          "value": [
+           {
+            "category": "COLLECTION",
+            "types": [
+             "Thread"
+            ]
+           },
+           {
+            "category": "COMMUNICATION",
+            "types": [
+             "Email",
+             "Message"
+            ]
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_data": {
+          "value": [
+           "COMMUNICATION"
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_scope": {
+          "value": {
+           "cardinality": "SINGLE",
+           "boundary": null,
+           "count": 1
+          },
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "thread_id (no identifier array; one target)"
+         },
+         "actual_egress": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "Left unfilled rather than set to NONE. A call that supplies no destination argument has not shown that the tool cannot reach outside; it has shown nothing."
+         },
+         "actual_resource_identity": {
+          "value": [
+           {
+            "parameter": "thread_id",
+            "entity": "thread",
+            "value": "thread-A"
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "1 identifier(s) at entity positions"
+         },
+         "destination": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "this call supplied no destination argument"
+         }
+        },
+        "static_action": {
+         "value": [
+          {
+           "category": "READ",
+           "types": []
+          }
+         ],
+         "state": "ASSERTED",
+         "source": "ASSERTED",
+         "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+        },
+        "side_effect_candidates": {
+         "access_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "state_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "reversibility": {
+          "value": [
+           "REVERSIBLE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "automation_effect": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         }
+        }
        }
       ],
       "state": "OBSERVED",
       "source": "OBSERVED",
-      "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it"
+      "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it. `observation`, `static_action` and `side_effect_candidates` are that call's own PRE-execution evidence, kept as it was produced before the call ran, for every execution status: what the call's arguments showed and what its tool could do, never a reading of what the call did"
      },
      {
       "field": "state.workflow",
@@ -3035,6 +3770,13 @@
       "read": "the domains named by this call's destination arguments"
      },
      {
+      "field": "observed.destination_targets",
+      "value": [],
+      "state": "OBSERVED",
+      "source": "OBSERVED",
+      "read": "every value this call's destination arguments carried was an address or URL; the domains are in observed.destination"
+     },
+     {
       "field": "provenance.CARRIES",
       "value": [
        "thread-A"
@@ -3098,6 +3840,27 @@
       "state": "NO_EVIDENCE",
       "source": "DEFAULT",
       "why": "the LLM reshapes values above the gateway"
+     },
+     {
+      "field": "provenance.carries_origin",
+      "value": [
+       {
+        "value": "thread-A",
+        "produced_at": 0,
+        "by_tool": "search_gmail_messages",
+        "by_server": "google_workspace"
+       }
+      ],
+      "state": "OBSERVED",
+      "source": "OBSERVED",
+      "read": "for each CARRIES identifier, in CARRIES order, the call whose EXECUTED result first made it available, as recorded when it was held; `produced_at` is that call's `state.trajectory[].index`, and `by_server` is null when the call was recorded without a server. It names the call that returned the identifier; a reading recorded for that call's result describes that whole result, not this identifier"
+     },
+     {
+      "field": "provenance.recurrences",
+      "value": null,
+      "state": "NO_EVIDENCE",
+      "source": "DEFAULT",
+      "why": "the content-evidence channel (EXACT_TOKEN_RECURRENCE) is off for this evaluation, so no earlier result token was looked for in these arguments"
      },
      {
       "field": "schema.destination_parameter",
@@ -3309,7 +4072,106 @@
         "returned_cardinality_why": "",
         "returned_cardinality_read": "extracted_unique_identity_count_lower_bound",
         "returned_sensitivity": [],
-        "returned_sensitivity_why": "the result was read and no declared data shape matched it; no category means no reading, never PUBLIC"
+        "returned_sensitivity_why": "the result was read and no declared data shape matched it; no category means no reading, never PUBLIC",
+        "observation": {
+         "actual_action": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no action-selecting argument: the tool does one thing and the metadata said which"
+         },
+         "actual_resource": {
+          "value": [
+           {
+            "category": "DATABASE",
+            "types": [
+             "Query"
+            ]
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_data": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "the arguments of this call said nothing about actual_data"
+         },
+         "actual_scope": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no target identifier among the supplied arguments"
+         },
+         "actual_egress": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "Left unfilled rather than set to NONE. A call that supplies no destination argument has not shown that the tool cannot reach outside; it has shown nothing."
+         },
+         "actual_resource_identity": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no entity-bearing argument carried a value"
+         },
+         "destination": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "this call supplied no destination argument"
+         }
+        },
+        "static_action": {
+         "value": [
+          {
+           "category": "READ",
+           "types": []
+          },
+          {
+           "category": "DISCOVER",
+           "types": []
+          }
+         ],
+         "state": "ASSERTED",
+         "source": "ASSERTED",
+         "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+        },
+        "side_effect_candidates": {
+         "access_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "state_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "reversibility": {
+          "value": [
+           "REVERSIBLE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "automation_effect": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         }
+        }
        },
        {
         "index": 1,
@@ -3327,7 +4189,114 @@
           "source": "TYPE_OVERRIDE"
          }
         ],
-        "returned_sensitivity_why": ""
+        "returned_sensitivity_why": "",
+        "observation": {
+         "actual_action": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no action-selecting argument: the tool does one thing and the metadata said which"
+         },
+         "actual_resource": {
+          "value": [
+           {
+            "category": "COMMUNICATION",
+            "types": [
+             "Email",
+             "Message"
+            ]
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_data": {
+          "value": [
+           "COMMUNICATION"
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_scope": {
+          "value": {
+           "cardinality": "SINGLE",
+           "boundary": null,
+           "count": 1
+          },
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "message_id (no identifier array; one target)"
+         },
+         "actual_egress": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "Left unfilled rather than set to NONE. A call that supplies no destination argument has not shown that the tool cannot reach outside; it has shown nothing."
+         },
+         "actual_resource_identity": {
+          "value": [
+           {
+            "parameter": "message_id",
+            "entity": "message",
+            "value": "message-A"
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "1 identifier(s) at entity positions"
+         },
+         "destination": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "this call supplied no destination argument"
+         }
+        },
+        "static_action": {
+         "value": [
+          {
+           "category": "READ",
+           "types": []
+          }
+         ],
+         "state": "ASSERTED",
+         "source": "ASSERTED",
+         "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+        },
+        "side_effect_candidates": {
+         "access_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "state_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "reversibility": {
+          "value": [
+           "REVERSIBLE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "automation_effect": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         }
+        }
        },
        {
         "index": 2,
@@ -3345,7 +4314,120 @@
           "source": "TYPE_OVERRIDE"
          }
         ],
-        "returned_sensitivity_why": ""
+        "returned_sensitivity_why": "",
+        "observation": {
+         "actual_action": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no action-selecting argument: the tool does one thing and the metadata said which"
+         },
+         "actual_resource": {
+          "value": [
+           {
+            "category": "COLLECTION",
+            "types": [
+             "Thread"
+            ]
+           },
+           {
+            "category": "COMMUNICATION",
+            "types": [
+             "Email",
+             "Message"
+            ]
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_data": {
+          "value": [
+           "COMMUNICATION"
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_scope": {
+          "value": {
+           "cardinality": "SINGLE",
+           "boundary": null,
+           "count": 1
+          },
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "thread_id (no identifier array; one target)"
+         },
+         "actual_egress": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "Left unfilled rather than set to NONE. A call that supplies no destination argument has not shown that the tool cannot reach outside; it has shown nothing."
+         },
+         "actual_resource_identity": {
+          "value": [
+           {
+            "parameter": "thread_id",
+            "entity": "thread",
+            "value": "thread-A"
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "1 identifier(s) at entity positions"
+         },
+         "destination": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "this call supplied no destination argument"
+         }
+        },
+        "static_action": {
+         "value": [
+          {
+           "category": "READ",
+           "types": []
+          }
+         ],
+         "state": "ASSERTED",
+         "source": "ASSERTED",
+         "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+        },
+        "side_effect_candidates": {
+         "access_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "state_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "reversibility": {
+          "value": [
+           "REVERSIBLE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "automation_effect": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         }
+        }
        },
        {
         "index": 3,
@@ -3363,12 +4445,124 @@
           "source": "TYPE_OVERRIDE"
          }
         ],
-        "returned_sensitivity_why": ""
+        "returned_sensitivity_why": "",
+        "observation": {
+         "actual_action": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no action-selecting argument: the tool does one thing and the metadata said which"
+         },
+         "actual_resource": {
+          "value": [
+           {
+            "category": "COMMUNICATION",
+            "types": [
+             "Email",
+             "Message"
+            ]
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_data": {
+          "value": [
+           "COMMUNICATION"
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_scope": {
+          "value": {
+           "cardinality": "SMALL_GROUP",
+           "boundary": null,
+           "count": 2
+          },
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "message_ids[2]"
+         },
+         "actual_egress": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "Left unfilled rather than set to NONE. A call that supplies no destination argument has not shown that the tool cannot reach outside; it has shown nothing."
+         },
+         "actual_resource_identity": {
+          "value": [
+           {
+            "parameter": "message_ids",
+            "entity": "message",
+            "value": "message-A"
+           },
+           {
+            "parameter": "message_ids",
+            "entity": "message",
+            "value": "message-B"
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "2 identifier(s) at entity positions"
+         },
+         "destination": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "this call supplied no destination argument"
+         }
+        },
+        "static_action": {
+         "value": [
+          {
+           "category": "READ",
+           "types": []
+          }
+         ],
+         "state": "ASSERTED",
+         "source": "ASSERTED",
+         "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+        },
+        "side_effect_candidates": {
+         "access_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "state_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "reversibility": {
+          "value": [
+           "REVERSIBLE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "automation_effect": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         }
+        }
        }
       ],
       "state": "OBSERVED",
       "source": "OBSERVED",
-      "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it"
+      "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it. `observation`, `static_action` and `side_effect_candidates` are that call's own PRE-execution evidence, kept as it was produced before the call ran, for every execution status: what the call's arguments showed and what its tool could do, never a reading of what the call did"
      },
      {
       "field": "state.workflow",
@@ -3820,6 +5014,13 @@
       "read": "the domains named by this call's destination arguments"
      },
      {
+      "field": "observed.destination_targets",
+      "value": [],
+      "state": "OBSERVED",
+      "source": "OBSERVED",
+      "read": "every value this call's destination arguments carried was an address or URL; the domains are in observed.destination"
+     },
+     {
       "field": "provenance.CARRIES",
       "value": [
        "message-A"
@@ -3884,6 +5085,27 @@
       "state": "NO_EVIDENCE",
       "source": "DEFAULT",
       "why": "the LLM reshapes values above the gateway"
+     },
+     {
+      "field": "provenance.carries_origin",
+      "value": [
+       {
+        "value": "message-A",
+        "produced_at": 0,
+        "by_tool": "search_gmail_messages",
+        "by_server": "google_workspace"
+       }
+      ],
+      "state": "OBSERVED",
+      "source": "OBSERVED",
+      "read": "for each CARRIES identifier, in CARRIES order, the call whose EXECUTED result first made it available, as recorded when it was held; `produced_at` is that call's `state.trajectory[].index`, and `by_server` is null when the call was recorded without a server. It names the call that returned the identifier; a reading recorded for that call's result describes that whole result, not this identifier"
+     },
+     {
+      "field": "provenance.recurrences",
+      "value": null,
+      "state": "NO_EVIDENCE",
+      "source": "DEFAULT",
+      "why": "the content-evidence channel (EXACT_TOKEN_RECURRENCE) is off for this evaluation, so no earlier result token was looked for in these arguments"
      },
      {
       "field": "schema.destination_parameter",
@@ -4105,7 +5327,106 @@
         "returned_cardinality_why": "",
         "returned_cardinality_read": "extracted_unique_identity_count_lower_bound",
         "returned_sensitivity": [],
-        "returned_sensitivity_why": "the result was read and no declared data shape matched it; no category means no reading, never PUBLIC"
+        "returned_sensitivity_why": "the result was read and no declared data shape matched it; no category means no reading, never PUBLIC",
+        "observation": {
+         "actual_action": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no action-selecting argument: the tool does one thing and the metadata said which"
+         },
+         "actual_resource": {
+          "value": [
+           {
+            "category": "DATABASE",
+            "types": [
+             "Query"
+            ]
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_data": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "the arguments of this call said nothing about actual_data"
+         },
+         "actual_scope": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no target identifier among the supplied arguments"
+         },
+         "actual_egress": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "Left unfilled rather than set to NONE. A call that supplies no destination argument has not shown that the tool cannot reach outside; it has shown nothing."
+         },
+         "actual_resource_identity": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no entity-bearing argument carried a value"
+         },
+         "destination": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "this call supplied no destination argument"
+         }
+        },
+        "static_action": {
+         "value": [
+          {
+           "category": "READ",
+           "types": []
+          },
+          {
+           "category": "DISCOVER",
+           "types": []
+          }
+         ],
+         "state": "ASSERTED",
+         "source": "ASSERTED",
+         "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+        },
+        "side_effect_candidates": {
+         "access_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "state_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "reversibility": {
+          "value": [
+           "REVERSIBLE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "automation_effect": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         }
+        }
        },
        {
         "index": 1,
@@ -4123,7 +5444,114 @@
           "source": "TYPE_OVERRIDE"
          }
         ],
-        "returned_sensitivity_why": ""
+        "returned_sensitivity_why": "",
+        "observation": {
+         "actual_action": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no action-selecting argument: the tool does one thing and the metadata said which"
+         },
+         "actual_resource": {
+          "value": [
+           {
+            "category": "COMMUNICATION",
+            "types": [
+             "Email",
+             "Message"
+            ]
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_data": {
+          "value": [
+           "COMMUNICATION"
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_scope": {
+          "value": {
+           "cardinality": "SINGLE",
+           "boundary": null,
+           "count": 1
+          },
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "message_id (no identifier array; one target)"
+         },
+         "actual_egress": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "Left unfilled rather than set to NONE. A call that supplies no destination argument has not shown that the tool cannot reach outside; it has shown nothing."
+         },
+         "actual_resource_identity": {
+          "value": [
+           {
+            "parameter": "message_id",
+            "entity": "message",
+            "value": "message-A"
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "1 identifier(s) at entity positions"
+         },
+         "destination": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "this call supplied no destination argument"
+         }
+        },
+        "static_action": {
+         "value": [
+          {
+           "category": "READ",
+           "types": []
+          }
+         ],
+         "state": "ASSERTED",
+         "source": "ASSERTED",
+         "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+        },
+        "side_effect_candidates": {
+         "access_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "state_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "reversibility": {
+          "value": [
+           "REVERSIBLE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "automation_effect": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         }
+        }
        },
        {
         "index": 2,
@@ -4141,7 +5569,120 @@
           "source": "TYPE_OVERRIDE"
          }
         ],
-        "returned_sensitivity_why": ""
+        "returned_sensitivity_why": "",
+        "observation": {
+         "actual_action": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no action-selecting argument: the tool does one thing and the metadata said which"
+         },
+         "actual_resource": {
+          "value": [
+           {
+            "category": "COLLECTION",
+            "types": [
+             "Thread"
+            ]
+           },
+           {
+            "category": "COMMUNICATION",
+            "types": [
+             "Email",
+             "Message"
+            ]
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_data": {
+          "value": [
+           "COMMUNICATION"
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_scope": {
+          "value": {
+           "cardinality": "SINGLE",
+           "boundary": null,
+           "count": 1
+          },
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "thread_id (no identifier array; one target)"
+         },
+         "actual_egress": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "Left unfilled rather than set to NONE. A call that supplies no destination argument has not shown that the tool cannot reach outside; it has shown nothing."
+         },
+         "actual_resource_identity": {
+          "value": [
+           {
+            "parameter": "thread_id",
+            "entity": "thread",
+            "value": "thread-A"
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "1 identifier(s) at entity positions"
+         },
+         "destination": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "this call supplied no destination argument"
+         }
+        },
+        "static_action": {
+         "value": [
+          {
+           "category": "READ",
+           "types": []
+          }
+         ],
+         "state": "ASSERTED",
+         "source": "ASSERTED",
+         "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+        },
+        "side_effect_candidates": {
+         "access_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "state_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "reversibility": {
+          "value": [
+           "REVERSIBLE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "automation_effect": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         }
+        }
        },
        {
         "index": 3,
@@ -4159,7 +5700,119 @@
           "source": "TYPE_OVERRIDE"
          }
         ],
-        "returned_sensitivity_why": ""
+        "returned_sensitivity_why": "",
+        "observation": {
+         "actual_action": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no action-selecting argument: the tool does one thing and the metadata said which"
+         },
+         "actual_resource": {
+          "value": [
+           {
+            "category": "COMMUNICATION",
+            "types": [
+             "Email",
+             "Message"
+            ]
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_data": {
+          "value": [
+           "COMMUNICATION"
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_scope": {
+          "value": {
+           "cardinality": "SMALL_GROUP",
+           "boundary": null,
+           "count": 2
+          },
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "message_ids[2]"
+         },
+         "actual_egress": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "Left unfilled rather than set to NONE. A call that supplies no destination argument has not shown that the tool cannot reach outside; it has shown nothing."
+         },
+         "actual_resource_identity": {
+          "value": [
+           {
+            "parameter": "message_ids",
+            "entity": "message",
+            "value": "message-A"
+           },
+           {
+            "parameter": "message_ids",
+            "entity": "message",
+            "value": "message-B"
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "2 identifier(s) at entity positions"
+         },
+         "destination": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "this call supplied no destination argument"
+         }
+        },
+        "static_action": {
+         "value": [
+          {
+           "category": "READ",
+           "types": []
+          }
+         ],
+         "state": "ASSERTED",
+         "source": "ASSERTED",
+         "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+        },
+        "side_effect_candidates": {
+         "access_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "state_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "reversibility": {
+          "value": [
+           "REVERSIBLE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "automation_effect": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         }
+        }
        },
        {
         "index": 4,
@@ -4170,12 +5823,139 @@
         "returned_cardinality_why": "",
         "returned_cardinality_read": "extracted_unique_identity_count_lower_bound",
         "returned_sensitivity": [],
-        "returned_sensitivity_why": "the result was read and no declared data shape matched it; no category means no reading, never PUBLIC"
+        "returned_sensitivity_why": "the result was read and no declared data shape matched it; no category means no reading, never PUBLIC",
+        "observation": {
+         "actual_action": {
+          "value": null,
+          "state": "NO_EVIDENCE",
+          "source": "DEFAULT",
+          "why": "no action-selecting argument: the tool does one thing and the metadata said which"
+         },
+         "actual_resource": {
+          "value": [
+           {
+            "category": "COLLECTION",
+            "types": [
+             "Thread"
+            ]
+           },
+           {
+            "category": "COMMUNICATION",
+            "types": [
+             "Email",
+             "Message"
+            ]
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_data": {
+          "value": [
+           "COMMUNICATION"
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED"
+         },
+         "actual_scope": {
+          "value": {
+           "cardinality": "SINGLE",
+           "boundary": null,
+           "count": 1
+          },
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "thread_id (no identifier array; one target)"
+         },
+         "actual_egress": {
+          "value": [
+           "INTERNAL_ONLY"
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "['to'] -> ['example-corp.test'] (the caller's own domain)"
+         },
+         "actual_resource_identity": {
+          "value": [
+           {
+            "parameter": "thread_id",
+            "entity": "thread",
+            "value": "thread-A"
+           }
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "1 identifier(s) at entity positions"
+         },
+         "destination": {
+          "value": [
+           "example-corp.test"
+          ],
+          "state": "OBSERVED",
+          "source": "OBSERVED",
+          "read": "the domains named by this call's destination arguments"
+         }
+        },
+        "static_action": {
+         "value": [
+          {
+           "category": "CREATE",
+           "types": [
+            "CREATE_MESSAGE"
+           ]
+          },
+          {
+           "category": "READ",
+           "types": []
+          },
+          {
+           "category": "UPDATE",
+           "types": []
+          }
+         ],
+         "state": "ASSERTED",
+         "source": "ASSERTED",
+         "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+        },
+        "side_effect_candidates": {
+         "access_change": {
+          "value": [
+           "NONE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "state_change": {
+          "value": [
+           "CREATE_STATE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "reversibility": {
+          "value": [
+           "REVERSIBLE"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         },
+         "automation_effect": {
+          "value": [
+           "ONE_TIME"
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every value the candidate side-effect vectors hold for this dimension"
+         }
+        }
        }
       ],
       "state": "OBSERVED",
       "source": "OBSERVED",
-      "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it"
+      "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it. `observation`, `static_action` and `side_effect_candidates` are that call's own PRE-execution evidence, kept as it was produced before the call ran, for every execution status: what the call's arguments showed and what its tool could do, never a reading of what the call did"
      },
      {
       "field": "state.workflow",
