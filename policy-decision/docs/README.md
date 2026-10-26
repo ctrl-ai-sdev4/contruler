@@ -31,6 +31,7 @@ Notion 페이지 사본. 원본 링크와 사본 시점은 각 파일 머리말�
 | [시나리오_기대_결과표_v0.md](policy/시나리오_기대_결과표_v0.md) | 시나리오 S1~S17 기대 Decision, 과잉·누락 발견 F1~F9 | 테스트 기대값 정할 때 | PROPOSED |
 | [OWASP_KISA_보안_요구사항.md](policy/OWASP_KISA_보안_요구사항.md) | 보안 요구사항 SR-01~10(+02B)과 Policy 계열 매핑. Rule 설계의 근거 | 왜 이 Rule이 있는지 볼 때 | PROPOSED (참고) |
 | [Core_Enterprise_Policy_구조_설계안.md](policy/Core_Enterprise_Policy_구조_설계안.md) | Core Bundle + Enterprise 설정 + Runtime Authorization Context 구조와 이유 | 설정 구조를 바꿀 때 | 채택 방향 (참고) |
+| [설정_구조_설계_v0.md](policy/설정_구조_설계_v0.md) | Core·Enterprise 결합 유형, 항목 단위 floor, `relax` 완화, 필수 선언(OQ-20/21), 현재 결합 코드의 문제 G1~G7 | 설정 결합·스키마를 구현할 때 | DRAFT |
 
 ### PEI 계약 (`contract/`)
 
