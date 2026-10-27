@@ -103,7 +103,7 @@ test_public_only_session_not_match if {
 }
 
 test_unknown_sensitivity_is_not_counted if {
-	# 검색만 한 세션 ([] = 모름). 모름으로 전환을 올리지 않는다 (OQ-23 전까지).
+	# 검색만 한 세션 ([] = 모름). 모름으로 전환을 올리지 않는다 (ADR-040).
 	r := eval(view(["outside.test"], [], [read(0, [])], []))
 	r.status == "NOT_MATCH"
 	r.reason_code == "SENSITIVITY_UNKNOWN_NOT_COUNTED"

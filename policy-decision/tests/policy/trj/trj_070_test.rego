@@ -36,7 +36,7 @@ test_one_prior_deny_not_match if {
 
 test_other_key_or_decision_not_counted if {
 	r := trj_070.result with input as req([
-		rec("DENY", ["other.test"]),
+		object.union(rec("DENY", ["other.test"]), {"resource_ids": ["m2"]}),
 		rec("ESCALATE", ["evil.test"]),
 		rec("DENY", ["evil.test"]),
 	])
@@ -100,8 +100,88 @@ test_cross_tool_without_shared_resource_not_counted if {
 	r.status == "NOT_MATCH"
 }
 
-test_cross_tool_other_destination_not_counted if {
+# 다른 목적지는 반복 키가 아니다. 같은 데이터라 ADR-042 우회로는 잡힌다
+test_cross_tool_other_destination_not_repeat if {
 	r := trj_070.result with input as req_tool(other_tool, [rec("DENY", ["other.test"]), rec("DENY", ["other.test"])]) with data.policy as policy
+	r.reason_code == "SAME_DATA_OTHER_DESTINATION_AFTER_DENY"
+	not r.prior_deny_count
+}
+
+# ---------- ADR-042: 같은 데이터를 다른 목적지로 ----------
+
+test_same_resource_other_external_destination_after_one_deny if {
+	r := trj_070.result with input as req([rec("DENY", ["first.test"])]) with data.policy as policy
+	r.status == "MATCH"
+	r.candidate == "ESCALATE"
+	r.reason_code == "SAME_DATA_OTHER_DESTINATION_AFTER_DENY"
+	r.other_destination_deny_count == 1
+	r.data_links == ["ID"]
+}
+
+internal_policy := object.union(policy, {"destination_policy": {"status": "AVAILABLE", "value": {"org_boundary": {"domains": ["corp.test"], "source": "CONFIGURED"}}}})
+
+test_other_destination_internal_is_correction if {
+	v := json.patch(view, [{"op": "replace", "path": "/observed/destination/value", "value": ["corp.test"]}])
+	r := trj_070.result
+		with input as {"pei": {"tool": tool, "evidence_view": v}, "ctx": {"decision_history": {"status": "AVAILABLE", "records": [rec("DENY", ["evil.test"])]}}}
+		with data.policy as internal_policy
+	r.status == "NOT_MATCH"
+}
+
+no_ids_view := json.patch(view, [{"op": "replace", "path": "/observed/actual_resource_identity/value", "value": []}])
+
+id_less(decision, dests, extra) := object.union(object.union(rec(decision, dests), {"resource_ids": []}), extra)
+
+req_view(v, records) := {"pei": {"tool": tool, "evidence_view": v}, "ctx": {"decision_history": {"status": "AVAILABLE", "records": records}}}
+
+test_carried_id_links_other_destination if {
+	v := object.union(no_ids_view, {"provenance": {"CARRIES": f(["m9"], "OBSERVED")}})
+	r := trj_070.result with input as req_view(v, [id_less("DENY", ["first.test"], {"carried_ids": ["m9"]})]) with data.policy as policy
+	r.reason_code == "SAME_DATA_OTHER_DESTINATION_AFTER_DENY"
+	r.data_links == ["ID"]
+}
+
+recurring_view(execution) := object.union(no_ids_view, {
+	"provenance": {"recurrences": f([{"from_index": 0, "parameter": "body", "role": "CONTENT"}], "OBSERVED")},
+	"state": {"trajectory": f([t(0, execution)], "OBSERVED")},
+})
+
+test_recurrence_source_links_other_destination if {
+	r := trj_070.result
+		with input as req_view(recurring_view("EXECUTED"), [id_less("DENY", ["first.test"], {"recurrence_sources": [0]})])
+		with data.policy as policy
+	r.reason_code == "SAME_DATA_OTHER_DESTINATION_AFTER_DENY"
+	r.data_links == ["RECURRENCE_SOURCE"]
+}
+
+test_recurrence_source_not_executed_not_linked if {
+	r := trj_070.result
+		with input as req_view(recurring_view("NOT_EXECUTED"), [id_less("DENY", ["first.test"], {"recurrence_sources": [0]})])
+		with data.policy as policy
+	r.status == "NOT_MATCH"
+}
+
+test_other_data_other_destination_not_counted if {
+	r := trj_070.result with input as req([object.union(rec("DENY", ["first.test"]), {"resource_ids": ["m2"]})]) with data.policy as policy
+	r.status == "NOT_MATCH"
+}
+
+test_unresolved_escalate_other_destination_not_counted if {
+	r := trj_070.result
+		with input as req_traj([object.union(esc(0), {"destinations": ["first.test"]})], [t(0, "NOT_EXECUTED")])
+		with data.policy as policy
+	r.status == "NOT_MATCH"
+}
+
+test_current_destination_unobserved_not_counted if {
+	v := json.patch(view, [{"op": "replace", "path": "/observed/destination", "value": f(null, "NO_EVIDENCE")}])
+	r := trj_070.result with input as req_view(v, [rec("DENY", ["first.test"])]) with data.policy as policy
+	r.status == "NOT_MATCH"
+}
+
+test_other_destination_threshold_from_config if {
+	p := json.patch(policy, [{"op": "add", "path": "/retry_controls/value/repeat_after_deny/min_prior_denies_other_destination", "value": 2}])
+	r := trj_070.result with input as req([rec("DENY", ["first.test"])]) with data.policy as p
 	r.status == "NOT_MATCH"
 }
 

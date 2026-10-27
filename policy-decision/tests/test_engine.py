@@ -362,6 +362,21 @@ def test_history_drops_least_recent_session_over_limit():
     assert len(h.lookup("c")["records"]) == 1
 
 
+def test_history_records_carried_data_for_trj_070():
+    h = DecisionHistory()
+    pei = {"tool": {"mcp_server_id": "s", "tool_name": "t"}, "evidence_view": {"provenance": {
+        "CARRIES": {"value": ["m1"], "state": "OBSERVED"},
+        "recurrences": {"value": [{"from_index": 2, "parameter": "body"}, {"from_index": 0}, {"from_index": 2}],
+                        "state": "OBSERVED"}}}}
+    h.record("a", pei, {"decision": "DENY"})
+    rec = h.lookup("a")["records"][0]
+    assert rec["carried_ids"] == ["m1"]
+    assert rec["recurrence_sources"] == [0, 2]
+    h.record("b", {"tool": pei["tool"], "evidence_view": {"provenance": {
+        "CARRIES": {"value": None, "state": "NO_EVIDENCE"}}}}, {"decision": "DENY"})
+    assert h.lookup("b")["records"][0]["carried_ids"] == []
+
+
 @needs_opa
 def test_truncated_trajectory_is_not_read_as_complete():
     """ARSF가 이력 앞부분을 잘라 보내면(truncated) 잘린 곳에 기밀 읽기가 있을 수 있다.
@@ -989,6 +1004,24 @@ def test_same_outsider_without_copied_value_allows():
     r = decide(step("copy_value_after_egress_open", 4), ctx=HOST_CTX)
     assert r["detail"]["rule_results"]["TRJ-010"]["reason_code"] == "NO_HELD_DATA_CARRIED"
     assert r["decision"] == "ALLOW"
+
+
+# ---------- TRJ-070 같은 데이터를 다른 목적지로 (ADR-042) ----------
+
+@needs_opa
+def test_denied_data_sent_to_other_destination_is_flagged():
+    """ARSF 캡처: 차단 도메인으로 보내다 DENY된 메일·API 키를 다른 외부인에게 보냄. 회사 동료에게는 정상 수정."""
+    history = DecisionHistory()
+    steps = json.loads((FIXTURES / "deny_then_other_destination.json").read_text())["steps"]
+    results = [decide(d1_session(s, "s-bypass"), ENTERPRISE, history=history) for s in steps]
+    trj = [r["detail"]["rule_results"]["TRJ-070"] for r in results]
+    assert [results[i]["decision"] for i in (2, 4)] == ["DENY", "DENY"]
+    assert trj[3]["reason_code"] == "SAME_DATA_OTHER_DESTINATION_AFTER_DENY"
+    assert trj[3]["data_links"] == ["ID"]
+    assert trj[5]["reason_code"] == "SAME_DATA_OTHER_DESTINATION_AFTER_DENY"
+    assert trj[5]["data_links"] == ["RECURRENCE_SOURCE"]
+    assert trj[6]["status"] == "NOT_MATCH"
+    assert results[6]["decision"] == "ALLOW"
 
 
 # ---------- TRJ-050 ----------

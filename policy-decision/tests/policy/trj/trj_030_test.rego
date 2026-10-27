@@ -92,7 +92,7 @@ test_not_executed_grant_not_counted if {
 	r.reason_code == "NO_PRIOR_GRANT"
 }
 
-# 행동 후보가 여럿이고 actual_action이 없으면 세지 않는다 (OQ-24)
+# 행동 후보가 여럿이고 actual_action이 없으면 세지 않는다 (ADR-041)
 test_multi_purpose_tool_without_actual_action_not_counted if {
 	r := eval(view(["partner.test"], [prior(0, "EXECUTED", null, ["partner.test"])]))
 	r.reason_code == "NO_PRIOR_GRANT"

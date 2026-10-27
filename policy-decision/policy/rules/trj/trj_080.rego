@@ -23,7 +23,7 @@
 #     observed.actual_egress를 목적지 분류에는 쓰지 않지만(공통 규칙 4), capability와 같은 어휘의 "전환" 신호로는 쓴다.
 #   민감도를 아는 읽기 결과가 하나도 없음           → NOT_MATCH (SENSITIVITY_UNKNOWN_NOT_COUNTED)
 #     모름을 INDETERMINATE로 올리면 검색만 한 세션의 모든 첫 외부 전송이 승인행이 된다 (OQ-19 과잉 통제).
-#     이 Rule은 "아는 것"이 있을 때만 전환을 올린다. 검색 결과 `[]`의 해석은 OQ-23.
+#     이 Rule은 "아는 것"이 있을 때만 전환을 올린다. `[]`는 모름으로 둔다 (ADR-040).
 #   알려진 최고 등급이 이 목적지에서 통제 칸에 안 걸림 → NOT_MATCH (MOVEMENT_PERMITTED)
 #   목적지 파라미터는 있는데 값을 못 읽음            → INDETERMINATE (DESTINATION_UNOBSERVED)
 #   capability를 못 읽음                           → INDETERMINATE (CAPABILITY_UNKNOWN) 첫 전환인지 알 수 없음

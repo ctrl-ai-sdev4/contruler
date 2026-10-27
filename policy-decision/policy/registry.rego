@@ -28,7 +28,7 @@ rules := {
 	"TRJ-060": {"family": "TRJ", "pkg": ["trj", "trj_060"], "settings": ["limits"]},
 	"TRJ-070": {
 		"family": "TRJ", "pkg": ["trj", "trj_070"],
-		"settings": ["retry_controls"], "optional": ["destination_policy"],
+		"settings": ["retry_controls"], "optional": ["destination_policy", "data_movement_controls"],
 	},
 	"TRJ-080": {
 		"family": "TRJ", "pkg": ["trj", "trj_080"],
@@ -42,6 +42,6 @@ rules := {
 	},
 	"UNC-ES-020": {
 		"family": "UNC", "pkg": ["unc", "es_020"],
-		"settings": ["retry_controls"], "optional": ["destination_policy"],
+		"settings": ["retry_controls"], "optional": ["destination_policy", "data_movement_controls"],
 	},
 }

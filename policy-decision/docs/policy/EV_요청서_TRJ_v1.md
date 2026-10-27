@@ -121,6 +121,8 @@ PD가 그 호출을 평가할 때 한 번 받은 값이지만, PD 세션 기록�
 
 **PD가 할 것**: `trajectory[produced_at].returned_sensitivity`로 그 호출의 민감도를 봅니다.
 
+> 2026-10-27 (ADR-039, CTRLAI-126 종료): 이 용도는 쓰지 않습니다. `produced_at`은 ID를 처음 준 호출(보통 검색, `[]`)이라 뒤에 본문을 읽은 호출의 민감도를 놓칩니다. 받은 값은 감사·설명용으로만 둡니다. ARSF 쪽 추가 작업은 필요 없습니다.
+
 ### 요청 3. Chat 공간 ID를 목적지로 (`observed.destination_targets`)
 
 **지금**: 목적지는 최상위 인자 이름이 `name_tokens`(`to, recipient, recipients, cc, bcc, destination, owner, share, webhook, callback, url, uri, address, email, emails`)에 있을 때만 찾습니다. 그래서 Chat `send_message`의 `space_id`는 목적지로 안 잡히고 `destination_parameter = []`가 됩니다. PD는 `[]`를 "목적지 없는 Tool"로 읽어 외부 전송 검사를 건너뜁니다.

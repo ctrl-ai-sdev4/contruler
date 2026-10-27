@@ -18,10 +18,17 @@
 #
 # 같은 요청은 원래 DENY 사유로 다시 DENY되므로 최종 결과가 바뀌는 일은 드물다.
 # 이 Rule은 "막힌 요청을 계속 시도 중"이라는 신호를 남기는 것이 주목적이다.
-# 우회 패턴 중 "같은 데이터를 다른 목적지로"는 OPEN (ARSF recurrences 회신 후).
+#
+# 우회: 같은 데이터를 다른 목적지로 (ADR-042)
+#   이전 DENY 기록과 이번 요청이 같은 데이터를 싣고(자원 ID·CARRIES ID가 겹치거나, recurrences 출처 호출이 같음)
+#   목적지가 서로 겹치지 않고(둘 다 관측됨), 이번 목적지가 INTERNAL뿐이 아니면 차단 1회로 MATCH
+#   (min_prior_denies_other_destination, Core 1). 내부로 바꿔 보내는 것은 정상 수정으로 본다.
+#   DENY만 센다. 미해결 ESCALATE 뒤 다른 곳으로 보내는 것은 승인 대기와 구분이 안 돼 세지 않는다.
+#   재등장 출처 호출이 NOT_EXECUTED면 연결로 쓰지 않는다 (lib/flow와 같음). 목적지는 도메인 단위다.
 package ctrlai.rules.trj.trj_070
 
 import data.ctrlai.lib.destination
+import data.ctrlai.lib.flow
 import data.ctrlai.lib.history as hist
 import data.ctrlai.lib.result as res
 
@@ -81,6 +88,43 @@ blocked_total := count(prior_denies) + count(prior_unresolved_escalates)
 
 key_kinds := sort({key_kind(rec) | some rec in array.concat(prior_denies, prior_unresolved_escalates)})
 
+# ---------- 같은 데이터를 다른 목적지로 ----------
+
+min_other_destination := object.get(cfg, "min_prior_denies_other_destination", 1)
+
+executed_sources(indices) := {i | some i in indices; hist.execution_of(i) != "NOT_EXECUTED"}
+
+record_data(rec) := hist.record_resources(rec) | {id | some id in object.get(rec, "carried_ids", []); id != null}
+
+current_data := resource_ids | flow.carried
+
+current_sources := {r.from_index | some r in flow.recurred}
+
+data_link(rec) := "ID" if {
+	count(record_data(rec) & current_data) > 0
+} else := "RECURRENCE_SOURCE" if {
+	count(executed_sources({i | some i in object.get(rec, "recurrence_sources", [])}) & current_sources) > 0
+}
+
+leaves_internal if {
+	some c in destination.request_classes
+	c != "INTERNAL"
+}
+
+other_destination(rec) if {
+	count(destinations) > 0
+	count(record_destinations(rec)) > 0
+	count(record_destinations(rec) & destinations) == 0
+	leaves_internal
+}
+
+other_destination_denies := [rec |
+	some rec in history.records
+	rec.decision == "DENY"
+	other_destination(rec)
+	data_link(rec)
+]
+
 decisive_history := [{"path": "ctx.decision_history", "state": "VERIFIED"}]
 
 decisive_with_trajectory := array.concat(decisive_history, [{"path": "pei.evidence_view.state.trajectory", "state": trajectory.state}])
@@ -103,4 +147,12 @@ result := res.indeterminate(rule_id, "DECISION_HISTORY_UNAVAILABLE", ["ctx.decis
 	counts,
 ) if {
 	blocked_total >= cfg.min_prior_denies
+} else := object.union(
+	res.match(rule_id, "ESCALATE", decisive_with_trajectory, "SAME_DATA_OTHER_DESTINATION_AFTER_DENY"),
+	{
+		"other_destination_deny_count": count(other_destination_denies),
+		"data_links": sort({data_link(rec) | some rec in other_destination_denies}),
+	},
+) if {
+	count(other_destination_denies) >= min_other_destination
 } else := res.not_match(rule_id, "NO_REPEATED_DENY")

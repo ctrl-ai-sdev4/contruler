@@ -15,7 +15,7 @@
 # 권한 부여로 보는 이전 호출:
 #   observation.actual_action OBSERVED에 SHARE 범주 (타입이 DENY뿐인 항목 제외. 권한 회수는 ARSF가 DELETE로 분류)
 #   또는 actual_action이 없고 static_action 범주가 SHARE 하나뿐 (한 가지 일만 하는 Tool, AUTH-HB-020 ②와 같은 해석)
-#   static_action 범주가 여럿이고 actual_action이 없으면 세지 않는다 (후보만으로 판단할지는 OQ-24).
+#   static_action 범주가 여럿이고 actual_action이 없으면 세지 않는다 (ADR-041: 확정된 행동만 셈).
 # 연결: 이전 호출 목적지 도메인 중 INTERNAL이 아닌 것과 이번 목적지 도메인이 같음. 주소 단위가 아니라 도메인 단위다.
 #
 # 결과:

@@ -1,7 +1,8 @@
 """세션별 Decision 기록 (TRJ-070 입력 ctx.decision_history).
 
 프로토타입: 메모리 저장. 운영에서는 Decision Audit 저장소로 바꾼다 (입력 명세 6.1).
-기록하는 것은 비교 키(Tool, 자원 ID, 목적지), 처리 대상 수·행동(TRJ-060), trajectory 위치, Decision뿐이다.
+기록하는 것은 비교 키(Tool, 자원 ID, 목적지, 싣고 간 ID·재등장 출처 index), 처리 대상 수·행동(TRJ-060),
+trajectory 위치, Decision뿐이다.
 원문 인자는 남기지 않는다. 실행 여부는 기록하지 않는다: 다음 요청의 state.trajectory[].execution을
 trajectory_index로 연결해 Rule이 판단한다 (Decision ALLOW가 실행을 뜻하지 않음).
 """
@@ -36,6 +37,10 @@ class DecisionHistory:
             f = observed.get(name) or {}
             return list(f.get("value") or []) if f.get("state") == "OBSERVED" else []
 
+        def provenance(name: str) -> list:
+            f = (view.get("provenance") or {}).get(name) or {}
+            return list(f.get("value") or []) if f.get("state") == "OBSERVED" else []
+
         def record_of(area: str, name: str) -> dict:
             f = (view.get(area) or {}).get(name) or {}
             return {"value": f.get("value"), "state": f.get("state", "NO_EVIDENCE")}
@@ -56,6 +61,10 @@ class DecisionHistory:
             "static_action": record_of("schema", "static_action"),
             "resource_ids": [r.get("value") for r in values("actual_resource_identity")],
             "destinations": values("destination"),
+            # TRJ-070 "같은 데이터를 다른 목적지로" 비교용 (ADR-042): 싣고 간 보유 ID, 재등장 값의 출처 호출 index
+            "carried_ids": provenance("CARRIES"),
+            "recurrence_sources": sorted({r["from_index"] for r in provenance("recurrences")
+                                          if isinstance(r, dict) and isinstance(r.get("from_index"), int)}),
             "decision": response["decision"],
             "policy_version": (response.get("policy") or {}).get("policy_version"),
         })

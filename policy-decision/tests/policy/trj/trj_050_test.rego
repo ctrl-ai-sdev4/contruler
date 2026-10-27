@@ -66,7 +66,7 @@ test_current_not_delete_not_match if {
 	r.reason_code == "NOT_IRREVERSIBLE_CHANGE"
 }
 
-# 현재 행동이 후보뿐이면 세지 않는다 (OQ-24)
+# 현재 행동이 후보뿐이면 세지 않는다 (ADR-041)
 test_current_action_candidates_only_not_match if {
 	r := eval(view(null, rid("L1"), [prior(0, "EXECUTED", act("UPDATE"), rid("L1"))]))
 	r.reason_code == "NOT_IRREVERSIBLE_CHANGE"

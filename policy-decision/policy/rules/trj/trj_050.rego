@@ -15,7 +15,7 @@
 #   observed.actual_action, schema.static_action, observed.actual_resource_identity  이번 호출
 #
 # 행동 판정은 lib/request.rego와 같다 (ADR-020): actual_action, 없으면 static_action 범주가 하나일 때만 확정.
-#   static_action 범주가 여럿이고 actual_action이 없으면 세지 않는다 (후보만으로 판단할지는 OQ-24).
+#   static_action 범주가 여럿이고 actual_action이 없으면 세지 않는다 (ADR-041: 확정된 행동만 셈).
 #
 # 결과:
 #   이번 호출이 확정된 current_actions가 아님      → NOT_MATCH (NOT_IRREVERSIBLE_CHANGE)

@@ -445,7 +445,7 @@ Decision Engine은 실행 중에 4절 필드의 **내부 형태**(예: `returned
 8. 공동 fixture와 schema 파일을 어느 저장소에 둘지. → 2026-10-17: 같은 저장소(`guard`)가 됨. fixture는 `policy-decision/tests/fixtures/arsf/`(`tools/capture_arsf.py`로 생성), schema는 이 폴더. 팀 공용 위치로 옮길지는 미정.
 9. `returned_cardinality`: identity를 어떻게 세는지 (같은 ID가 두 번 나오면 1개인지). 정확한 처리 건수를 줄 수 있는 Tool이 있는지. → TRJ-060이 이 값을 쓰지 않게 되어(4.3) 급하지 않음.
 10. `EXECUTION_UNKNOWN`인데 결과(`returned_*`)가 있는 경우가 생길 수 있는지. 생긴다면 Decision Engine은 위험 쪽으로 계산에 넣는다.
-11. `returned_sensitivity`가 `[]`(결과는 있는데 범주 없음)로 나오는 경우가 있는지. → 2026-10-17: 검색 결과에서 실제로 나옴. 이것을 "모름"으로 볼지 "민감 내용 없음"으로 볼지 확인 필요 (OQ-23).
+11. `returned_sensitivity`가 `[]`(결과는 있는데 범주 없음)로 나오는 경우가 있는지. → 2026-10-17: 검색 결과에서 실제로 나옴. 이것을 "모름"으로 볼지 "민감 내용 없음"으로 볼지 확인 필요 (OQ-23). → 2026-10-27 PD는 "모름"으로 확정 (ADR-040).
 12. `held_identities`와 `trajectory`의 예상 최대 크기 (세션당 항목 수).
 13. ARSF 응답 검증(3.2)을 `ALLOW / DENY / ESCALATE / TRANSFORM`과 모르는 필드 무시로 바꿀 수 있는지. TRANSFORM을 아직 처리하지 못하면 막는 쪽으로 둘 수 있는지. → 2026-10-19: ARSF는 Decision을 받지 않게 되어(3.2) ARSF 질문으로는 불필요. 같은 요구는 EN 쪽 계약 9.1에 있음.
 14. `필드_사전_v1.1.md`의 "ARSF 확인" 칸.
