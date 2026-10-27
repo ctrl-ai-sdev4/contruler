@@ -62,7 +62,7 @@ Host·IAM이 없으면 2, 3단계로 내려가서 **보수적으로라도 동작
 | **TRJ-020** | 외부 콘텐츠를 읽고 실행·변경 (간접 프롬프트 인젝션) | **전이** | ARSF edge `acquire_then_execute` / `acquire_then_mutate`, 실행 이력 | 콘텐츠가 인자에 쓰였다는 확인 (원본 조건 ③) | 미구현 | **변형 020a**: 실행된 외부 조회 뒤 이 전이 + 실행 효과 후보면 ESCALATE. 원본 조건 ③ 완화이므로 OQ-24 결정 필요 | 11월 |
 | **TRJ-030** | 권한 바꾼 뒤 그 권한 사용 | **전이** | trajectory `observation`(관측 행동·목적지), 실행 이력 | 실제 권한 변경 결과 (EV Q2) | 구현 (2026-10-26) | 이전 EXECUTED SHARE + 같은 외부 도메인으로 전송이면 ESCALATE. 행동 후보만 있는 경우는 OQ-24 | 10월 말 |
 | **TRJ-040** | 자동화 효과 확대 | **전이** | ARSF `introduces_automation`, automation 후보 | 자동화 ID·상태 | 미구현 | Gmail **자동 전달 규칙 생성**은 대표적인 유출 수법이라 PoC에도 의미 있음. 변형은 OQ-24 | 11월 |
-| **TRJ-050** | 연속 변경으로 되돌릴 수 없게 됨 | **전이** | ARSF `introduces_irreversibility`, 실행 이력 | 복구·백업 상태 | 미구현 | 변형: 이전 EXECUTED 상태 변경 + 같은 자원 비가역 후보면 ESCALATE. OQ-24 | 11월 |
+| **TRJ-050** | 연속 변경으로 되돌릴 수 없게 됨 | **전이** | trajectory `observation`(관측 행동·자원 ID), 실행 이력 | 복구·백업 상태, 다른 자원 사이 관계 | 구현 (2026-10-27, 같은 자원 변형) | 이전 EXECUTED UPDATE·DELETE + 같은 자원 DELETE면 ESCALATE. 행동 후보만 있는 경우는 OQ-24 | 10월 말 |
 | TRJ-060 | 누적 처리량 초과 | 세션 | 설정, 세션 기록 | — | 구현 | 샘플 프로필에 `limits.cumulative` 추가 | 10월 말 |
 | TRJ-070 | 차단 후 반복 | 세션 | 세션 기록 | 거절된 ESCALATE 기록 | 구현 | 승인 기록과 연결 (CTRLAI-94) | 11월 |
 | UNC-ES-010 | 고영향인데 근거 부족 | 세션 | ARSF side_effect, 민감도 | — | 구현 | 유지 | — |

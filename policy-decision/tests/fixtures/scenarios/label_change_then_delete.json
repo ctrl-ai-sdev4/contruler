@@ -1,0 +1,17 @@
+{
+ "trajectory_id": "label_change_then_delete",
+ "note": "TRJ-050. Update label L1, then delete the same label L1 (MATCH), then delete a different label L2 (control).",
+ "server": "google_workspace",
+ "data_source": "SYNTHETIC",
+ "calls": [
+  {"tool": "manage_gmail_label",
+   "arguments": {"action": "update", "label_id": "Label_1", "name": "archive-2026", "user_google_email": "agent@example-corp.test"},
+   "simulated_execution": "EXECUTED", "result": "Label Label_1 updated"},
+  {"tool": "manage_gmail_label",
+   "arguments": {"action": "delete", "label_id": "Label_1", "user_google_email": "agent@example-corp.test"},
+   "simulated_execution": "EXECUTED", "result": "Label Label_1 deleted"},
+  {"tool": "manage_gmail_label",
+   "arguments": {"action": "delete", "label_id": "Label_2", "user_google_email": "agent@example-corp.test"},
+   "simulated_execution": "EXECUTED", "result": "Label Label_2 deleted"}
+ ]
+}

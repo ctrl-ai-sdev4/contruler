@@ -90,6 +90,14 @@
     "non_idempotent": {"state_change_candidates_not": ["NONE"]}
    }
   },
+  "irreversible_change_controls": {
+   "status": "AVAILABLE", "source": "core", "version": "core-0.1.0", "floor": false,
+   "value": {
+    "prior_change_actions": ["UPDATE", "DELETE"],
+    "current_actions": ["DELETE"],
+    "_comment": "TRJ-050: 앞서 EXECUTED로 바꾼(prior_change_actions) 같은 자원을 이번에 current_actions로 바꾸면 ESCALATE. 개수만으로는 MATCH하지 않음 (원본 TRJ-050)"
+   }
+  },
   "secret_policy": {"status": "NOT_CONFIGURED", "source": "core", "floor": false},
   "privilege_policy": {"status": "NOT_CONFIGURED", "source": "core", "floor": false}
  }

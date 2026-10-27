@@ -24,11 +24,11 @@
 
 | 구현 상태 | Rule | 남은 것 |
 |---|---|---|
-| **구현됨** | AUTH-HB-010, AUTH-HB-050, INV-010, INV-020, TRJ-030 (관측 행동 기반, 2026-10-26), TRJ-070, TRJ-080 (ADR-034 PROPOSED) | TRJ-030: 권한 부여 성공 확인(EV Q2), 주소·자원 단위 연결, 승인 기록 |
+| **구현됨** | AUTH-HB-010, AUTH-HB-050, INV-010, INV-020, TRJ-030 (관측 행동 기반, 2026-10-26), TRJ-050 (같은 자원 연결 변형, 2026-10-27), TRJ-070, TRJ-080 (ADR-034 PROPOSED) | TRJ-030: 권한 부여 성공 확인(EV Q2), 주소·자원 단위 연결, 승인 기록. TRJ-050: 다른 자원 연결(삭제 → 백업 삭제), 복구 상태, 승인 기록 |
 | **구현됨, 일부 입력 대기** | AUTH-HB-020·040 (행동 후보 처리 ADR-027), AUTH-HB-030 (금지 자원 목록만), AUTH-HB-080, TRJ-010 (민감도 ADR-028), TRJ-060 (ADR-029), UNC-ES-010 | 030: ACL·`ctx.authorization`. 080·TRJ-010·TRJ-060: 승인 기록(`ctx.approvals`) 확인 |
 | **시작 가능** | UNC-ES-020 | 실행 상태는 옴. 재시도 관계 판단 키(OPEN-2)와 멱등성 키(Host)는 없음 → 단순화 버전부터 |
 | **외부 연동 대기** | AUTH-HB-030(ACL), AUTH-HB-080·TRJ-010·TRJ-060(승인 기록) | Host·IAM·Approval 공급원 결정 (OQ-07, OQ-17) |
-| **보류 (Bundle 비활성, ID 유지)** | AUTH-HB-060, AUTH-HB-070, AUTH-HB-090, TRJ-020, TRJ-040, TRJ-050 | 입력 공급원이 생기면 활성화. 대체 방식은 OQ-24 |
+| **보류 (Bundle 비활성, ID 유지)** | AUTH-HB-060, AUTH-HB-070, AUTH-HB-090, TRJ-020, TRJ-040 | 입력 공급원이 생기면 활성화. 대체 방식은 OQ-24 |
 
 ## 3. Rule별 메타데이터
 
@@ -56,7 +56,7 @@
 | **TRJ-020** 외부 콘텐츠 기반 실행 (보류) | 출처 신뢰도, 인자 역할 (현재 PEI에 없음) | `policy.approval_requirements` | 실행·변경 효과 없는 요청 | — | ARSF 내부 `argument_roles`가 있어 추후 요청 후보 |
 | **TRJ-030** 권한을 연 뒤 사용 (2026-10-26 구현) | `state.trajectory[]`의 `execution`, `observation.actual_action`·`observation.destination`, `static_action` (EV 요청서 v3 요청 1), 이번 `observed.destination`, 목적지 분류(`lib/destination.rego`) | `policy.destination_policy` | 이번 목적지가 내부뿐이거나 없음. 같은 외부 도메인에 EXECUTED 권한 부여 없음. NOT_EXECUTED 권한 부여. 행동 후보가 여럿이고 `actual_action` 없음(OQ-24 전까지 세지 않음) | trajectory 미관측. 같은 도메인 권한 부여의 실행 여부 모름. 이전 호출에 `observation` 없음. 외부 권한 부여 뒤 이번 목적지 미관측 | 권한 부여 = `actual_action` OBSERVED SHARE(타입 DENY만인 항목 제외), 또는 `static_action` 범주가 SHARE 하나. 원본 조건 ①(실제 권한 변경 확인)은 EXECUTED로 대신하므로 ESCALATE. 도메인 단위 연결 |
 | **TRJ-040** 자동화 확대 (보류) | 자동화 ID·상태 | `policy.approval_requirements` | 이전 자동화 생성 없음 | — | 공급원 없음 |
-| **TRJ-050** 비가역 영향 확대 (보류) | 이전 변경 효과, 복구 상태 | `policy.approval_requirements` | 이전 변경 실행 없음 | — | 공급원 없음 |
+| **TRJ-050** 이미 바꾼 자원을 되돌릴 수 없게 함 (2026-10-27 구현, 같은 자원 변형) | `state.trajectory[]`의 `execution`, `observation.actual_action`·`observation.actual_resource_identity`, `static_action`, 이번 `observed.actual_action`·`schema.static_action`·`observed.actual_resource_identity` | `policy.irreversible_change_controls` (`prior_change_actions` Core UPDATE·DELETE, `current_actions` Core DELETE) | 이번 호출이 확정된 DELETE가 아님(행동 후보뿐이면 OQ-24 전까지 세지 않음). 같은 자원에 EXECUTED 상태 변경 없음. 다른 자원 삭제만 있음 | trajectory 미관측. 같은 자원 변경의 실행 여부 모름. 이전 호출에 `observation` 없음. 이전 상태 변경은 있는데 이번 자원 미관측 | 원본 "DELETE만으로 MATCH하지 않음"에 따라 횟수가 아니라 같은 자원 ID로 연결된 경우만 본다. 복구 상태를 몰라 ESCALATE. 원본 예시(삭제 → 백업 삭제)는 서로 다른 자원이라 못 잡음 |
 | **TRJ-060** 누적 한도 | `ctx.decision_history`(요청별 `target_count`·행동·`trajectory_index`), `state.trajectory[].execution`, 현재 `observed.actual_scope.count`·행동. `returned_cardinality`는 쓰지 않음 (ADR-029) | `policy.limits.cumulative` (actions, max_items, window SESSION, on_unknown_count) | 누적 한도 NOT_CONFIGURED. 이번 요청 행동이 한도 밖 | 실행 여부 모름(EXECUTION_UNKNOWN, trajectory에 없음)·행동 후보 일부만 해당이어야 초과. 대상 수 모름 + on_unknown_count INDETERMINATE. 기록 조회 실패 | 세션 범위만. 세션 간 누적은 별도 저장소 필요(OPEN, OQ-25). DENY 기록·NOT_EXECUTED는 제외 |
 | **TRJ-070** 차단 후 반복 | `ctx.decision_history` (Decision Engine Audit: 과거 PEI와 Decision), 현재 `pei.tool`, `actual_resource_identity`, `destination` | `policy.retry_controls` (반복 횟수·시간) | 같은 키의 이전 DENY가 `min_prior_denies`(Core 2) 미만이면 NOT_MATCH (없으면 당연히 NOT_MATCH) | Audit 조회 실패 | 같은 키 = 같은 Tool이고, 자원 ID와 목적지(도메인 정규화 후)가 각각 이전 DENY 기록과 **겹침**(둘 다 비었으면 겹침으로 봄). 완전 일치 아님 (ADR-031). 우회 패턴(다른 목적지·Tool)은 OPEN. ARSF 입력 불필요 |
 | **TRJ-080** 세션 첫 외부 전송 전환 (ADR-034, PROPOSED 구현) | `state.capability.actual_egress`(EXECUTED 호출 egress 합집합), `state.trajectory[].returned_sensitivity`(세션 최고 등급, `lib/sensitivity.rego`), 목적지 분류(`lib/destination.rego`), `observed.actual_egress`(이번 호출의 전환 신호로만, 분류 아님), TRJ-010 결과(중복 집계 방지) | `policy.data_movement_controls`, `policy.destination_policy` (TRJ-010과 동일) | 목적지 없음. TRJ-010이 같은 호출에서 MATCH. 세션 egress에 EXTERNAL_CAPABLE·UNKNOWN 이미 있음. 이번 호출 egress가 INTERNAL_ONLY. 민감도를 아는 읽기 결과 없음(`SENSITIVITY_UNKNOWN_NOT_COUNTED`, 모름으로 올리지 않음). 통제 칸에 안 걸림 | 목적지 파라미터는 있는데 미관측. capability 미관측 | 데이터가 흘렀다는 주장이 아니라 "세션이 통제 등급을 들고 처음 외부로 향함"이라는 상태 전환만 본다. 그래서 ESCALATE. 승인돼 실행되면 capability에 외부가 생겨 세션당 1회로 끝남. ID 없는 내용 복사(S12)를 현재 입력으로 덮는 유일한 경로. ADR-030 edge 추론 대신 |

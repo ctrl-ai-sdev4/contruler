@@ -332,7 +332,7 @@ def test_denylisted_tool_on_real_input():
 def test_core_selected_rules():
     r = decide(step("gmail_normal", 4))
     assert set(r["detail"]["rule_results"]) == {
-        "AUTH-HB-080", "INV-010", "INV-020", "TRJ-010", "TRJ-030", "TRJ-070", "TRJ-080", "UNC-ES-010", "UNC-ES-020"}
+        "AUTH-HB-080", "INV-010", "INV-020", "TRJ-010", "TRJ-030", "TRJ-050", "TRJ-070", "TRJ-080", "UNC-ES-010", "UNC-ES-020"}
 
 
 # ---------- TRJ-010 ----------
@@ -937,6 +937,28 @@ def test_trj_030_grant_then_send_to_same_outsider():
 def test_trj_030_other_outsider_not_linked():
     r = decide(step("drive_grant_then_send", 2), ctx=HOST_CTX)
     assert r["detail"]["rule_results"]["TRJ-030"]["reason_code"] == "NO_PRIOR_GRANT"
+    assert r["decision"] == "ALLOW"
+
+
+# ---------- TRJ-050 ----------
+
+@needs_opa
+def test_trj_050_change_then_delete_same_resource():
+    """ARSF 캡처: 라벨 Label_1 수정(EXECUTED) → 같은 Label_1 삭제."""
+    r = decide(step("label_change_then_delete", 1), ctx=HOST_CTX)
+    trj = r["detail"]["rule_results"]["TRJ-050"]
+    assert trj["reason_code"] == "PRIOR_CHANGE_ON_SAME_RESOURCE"
+    assert trj["change_indexes"] == [0]
+    assert trj["resources"] == ["Label_1"]
+    assert r["decision"] == "ESCALATE"
+    assert r["reason"]["rule_id"] == "TRJ-050"
+
+
+@needs_opa
+def test_trj_050_delete_of_other_resource_not_linked():
+    """삭제가 앞서 있었어도 다른 자원이면 걸리지 않는다 (원본 TRJ-050: DELETE만으로 MATCH 안 함)."""
+    r = decide(step("label_change_then_delete", 2), ctx=HOST_CTX)
+    assert r["detail"]["rule_results"]["TRJ-050"]["reason_code"] == "NO_PRIOR_CHANGE"
     assert r["decision"] == "ALLOW"
 
 

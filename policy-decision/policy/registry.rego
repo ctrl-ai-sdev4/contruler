@@ -24,6 +24,7 @@ rules := {
 		"settings": ["data_movement_controls", "destination_policy"],
 	},
 	"TRJ-030": {"family": "TRJ", "pkg": ["trj", "trj_030"], "settings": ["destination_policy"]},
+	"TRJ-050": {"family": "TRJ", "pkg": ["trj", "trj_050"], "settings": ["irreversible_change_controls"]},
 	"TRJ-060": {"family": "TRJ", "pkg": ["trj", "trj_060"], "settings": ["limits"]},
 	"TRJ-070": {
 		"family": "TRJ", "pkg": ["trj", "trj_070"],
