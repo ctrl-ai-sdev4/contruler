@@ -108,7 +108,21 @@ now_ns := time.parse_rfc3339_ns(input.ctx.evaluated_at) if input.ctx.evaluated_a
 
 else := time.now_ns()
 
+# 이번 요청의 목적지·자원을 못 읽었으면 승인 범위 안인지 확인할 수 없다. 빈 집합은 어떤 승인에도 "덮여" 보인다.
+destination_unverified if {
+	evidence.has_value(destination.dest_param)
+	count(destination.dest_param.value) > 0
+	count(destinations) == 0
+}
+
+resources_unverified(rec) if {
+	count(rec.covers.resource_ids) > 0
+	not evidence.has_value(history.resource_field)
+}
+
 valid_record(rec) if {
+	not destination_unverified
+	not resources_unverified(rec)
 	rec.status == "APPROVED"
 	rec.approver_verified == true
 	time.parse_rfc3339_ns(rec.expires_at) > now_ns

@@ -352,6 +352,32 @@ def level(name: str, state: str = "OBSERVED") -> dict:
     return {"category": "PERSONAL", "level": name, "state": state, "source": "test"}
 
 
+def test_history_drops_least_recent_session_over_limit():
+    h = DecisionHistory(max_sessions=2)
+    pei = {"tool": {"mcp_server_id": "s", "tool_name": "t"}, "evidence_view": {}}
+    for s in ("a", "b", "a", "c"):
+        h.record(s, pei, {"decision": "ALLOW"})
+    assert h.lookup("b")["records"] == []
+    assert len(h.lookup("a")["records"]) == 2
+    assert len(h.lookup("c")["records"]) == 1
+
+
+@needs_opa
+def test_truncated_trajectory_is_not_read_as_complete():
+    """ARSF가 이력 앞부분을 잘라 보내면(truncated) 잘린 곳에 기밀 읽기가 있을 수 있다.
+    보이는 결과가 모두 PUBLIC이어도 TRJ-010은 허용하지 않는다. Adapter가 truncated 키를 보존해야 성립한다."""
+    body = with_returned_sensitivity(step("gmail_protected_egress", 5), [level("PUBLIC")])
+    assert decide(body)["decision"] == "ALLOW"
+    for f in body["policy_evaluation_input"]["fields"]:
+        if f["field"] == "state.trajectory":
+            f["truncated"] = True
+    r = decide(body)
+    trj = r["detail"]["rule_results"]["TRJ-010"]
+    assert trj["reason_code"] == "SENSITIVITY_PARTIALLY_UNKNOWN"
+    assert trj["trajectory_truncated"] is True
+    assert r["decision"] == "ESCALATE"
+
+
 @needs_opa
 def test_trj_010_reads_arsf_returned_sensitivity():
     """실제 ARSF 출력: step 1~3 결과가 CONFIDENTIAL. 외부 전송은 TRJ-010이 ESCALATE, UNC-ES-010은 근거 있음."""

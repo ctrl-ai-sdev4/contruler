@@ -18,6 +18,7 @@
 package ctrlai.lib.sensitivity
 
 import data.ctrlai.lib.evidence
+import data.ctrlai.lib.history
 
 # Rule 결과·필수 근거 설정에서 이 계산값을 가리키는 경로
 path := "state.trajectory[].returned_sensitivity"
@@ -67,6 +68,11 @@ unknown_calls := sort([object.get(t, "index", null) |
 	some t in read_calls
 	count([i | some i in items(t); usable(i)]) == 0
 ])
+
+# 등급을 모르는 결과가 있음. trajectory 앞부분이 잘렸으면 잘린 호출의 결과도 모름이다 (최고 등급이 더 높을 수 있음).
+unknown_present if count(unknown_calls) > 0
+
+unknown_present if history.truncated
 
 known if count(known_items) > 0
 

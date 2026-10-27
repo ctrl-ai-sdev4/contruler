@@ -8,13 +8,16 @@ trajectory_index로 연결해 Rule이 판단한다 (Decision ALLOW가 실행을 
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import OrderedDict
 from typing import Any
 
 
 class DecisionHistory:
-    def __init__(self) -> None:
-        self._by_session: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    # shortcut: 프로세스 메모리 저장이라 재시작·다른 worker에서는 기록이 비어 "AVAILABLE + []"로 보이고,
+    # 상한을 넘으면 오래된 세션부터 버린다. 그때 TRJ-060·070, UNC-ES-020이 이전 요청을 못 본다. OQ-25 저장소 결정 후 교체.
+    def __init__(self, max_sessions: int = 10_000) -> None:
+        self._by_session: OrderedDict[str, list[dict[str, Any]]] = OrderedDict()
+        self.max_sessions = max_sessions
         self.available = True   # 테스트에서 조회 실패를 흉내 낼 때 False
 
     def lookup(self, session_id: str | None) -> dict[str, Any]:
@@ -40,7 +43,11 @@ class DecisionHistory:
         scope = observed.get("actual_scope") or {}
         count = (scope.get("value") or {}).get("count") if scope.get("state") == "OBSERVED" else None
 
-        self._by_session[session_id].append({
+        records = self._by_session.setdefault(session_id, [])
+        self._by_session.move_to_end(session_id)
+        while len(self._by_session) > self.max_sessions:
+            self._by_session.popitem(last=False)
+        records.append({
             "tool": {"mcp_server_id": pei["tool"]["mcp_server_id"],
                      "tool_name": pei["tool"]["tool_name"]},
             "trajectory_index": pei.get("trajectory_index"),

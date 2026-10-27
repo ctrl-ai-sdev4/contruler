@@ -122,3 +122,14 @@ test_unobserved_destination_after_external_grant_indeterminate if {
 	r := eval(v)
 	r.reason_code == "DESTINATION_UNOBSERVED"
 }
+
+test_truncated_trajectory_without_grant_indeterminate if {
+	v := json.patch(view(["partner.test"], []), [{"op": "add", "path": "/state/trajectory/truncated", "value": true}])
+	r := eval(v)
+	r.reason_code == "PRIOR_CALLS_TRUNCATED"
+}
+
+test_truncated_trajectory_with_visible_grant_still_matches if {
+	v := json.patch(view(["partner.test"], [prior(0, "EXECUTED", grant, ["partner.test"])]), [{"op": "add", "path": "/state/trajectory/truncated", "value": true}])
+	eval(v).reason_code == "PRIOR_GRANT_USED"
+}

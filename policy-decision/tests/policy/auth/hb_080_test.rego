@@ -204,3 +204,13 @@ test_approvals_not_provided_recorded_as_no_evidence if {
 	i.path == "ctx.approvals"
 	i.state == "NO_EVIDENCE"
 }
+
+# 목적지 파라미터가 있는데 값을 못 읽으면 승인 범위 안인지 확인할 수 없다 (빈 집합이 승인에 "덮이지" 않게)
+test_unobserved_destination_does_not_ride_on_approval if {
+	v := json.patch(exec_tool, [
+		{"op": "add", "path": "/schema", "value": {"destination_parameter": f(["to"], "ASSERTED")}},
+		{"op": "add", "path": "/observed/destination", "value": f(null, "NO_EVIDENCE")},
+	])
+	a := json.patch(approval(["EXEC"], "2100-01-01T00:00:00Z", ["r1"]), [{"op": "replace", "path": "/records/0/covers/destinations", "value": ["partner.test"]}])
+	eval(v, a).reason_code == "APPROVAL_REQUIRED"
+}

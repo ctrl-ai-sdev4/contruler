@@ -8,6 +8,7 @@ Rule 단위 테스트(tests/policy/)는 각 Rule을 단독 평가해서 "다른 
          UNC-ES-010이 비선정이면 최종 ALLOW.
   Gap B: UNC-ES-010이 선정돼도 고영향이 아니면(NOT_HIGH_IMPACT) 적용 밖이라 같은 ALLOW.
   Gap C: CARRIES 미관측("모름")을 연결 없음("없음")과 같은 NO_HELD_DATA_CARRIED로 처리.
+  Gap D: AUTH-HB-080 승인 비교에서 미관측 자원·목적지(빈 집합)가 어떤 승인에도 덮임 (2026-10-27 수정).
 
 수정: TRJ-010이 모름을 NOT_MATCH로 내지 않는다 (trj_010.rego). 민감도 미상 → INDETERMINATE
 (SENSITIVITY_UNKNOWN), CARRIES 미관측 → INDETERMINATE(CARRY_UNKNOWN). 단, 모르는 값이
@@ -263,12 +264,13 @@ def exec_view(resources: list[str] | None) -> dict:
 
 
 @needs_opa
-def test_gap_d_unobserved_resources_free_ride_on_narrow_approval():
-    """자원 미관측 요청이 특정 자원(doc-1)에만 내려진 승인으로 APPROVED 처리된다. ← 알려진 공백"""
-    r = decide(exec_view(resources=None), ctx={"approvals": exec_approval(["doc-1"], [])}, )
+def test_unobserved_resources_do_not_ride_on_narrow_approval():
+    """과거 공백 D: 자원 미관측 요청이 특정 자원(doc-1)에만 내려진 승인으로 APPROVED 처리됐다.
+    범위를 모르면 승인 범위 안인지 확인할 수 없으므로 승인을 쓰지 않는다 (hb_080 resources_unverified)."""
+    r = decide(exec_view(resources=None), ctx={"approvals": exec_approval(["doc-1"], [])})
     hb = rule_result(r, "AUTH-HB-080")
-    assert hb["status"] == "NOT_MATCH"
-    assert hb["reason_code"] == "APPROVED"          # 범위를 모르는 요청인데 좁은 승인이 덮음 (known gap)
+    assert hb["status"] == "MATCH"
+    assert hb["reason_code"] == "APPROVAL_REQUIRED"
 
 
 @needs_opa

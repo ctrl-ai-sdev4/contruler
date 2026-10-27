@@ -14,6 +14,29 @@ records := object.get(input.ctx, "decision_history", {"status": "NOT_PROVIDED", 
 
 trajectory := evidence.field("state", "trajectory")
 
+# ---------- 이전 호출 (state.trajectory[]) ----------
+# TRJ-030·050이 공유한다. observation은 그 호출의 observed.* (EV 요청서 v3 요청 1).
+
+calls := trajectory.value if evidence.has_value(trajectory)
+
+else := []
+
+# ARSF가 앞부분을 잘라 보냄 (EV 요청서 v3 요청 1). 잘린 호출은 모름으로 본다.
+truncated := object.get(trajectory, "truncated", false) == true
+
+no_evidence := {"value": null, "state": "NO_EVIDENCE"}
+
+observation(c, name) := object.get(object.get(c, "observation", {}), name, no_evidence)
+
+call_execution(c) := object.get(c, "execution", "NOT_PROVIDED")
+
+# 실행됐을 수 있는 이전 호출에 observation이 없음 (요청 1 이전 ARSF)
+observation_missing if {
+	some c in calls
+	call_execution(c) != "NOT_EXECUTED"
+	not is_object(object.get(c, "observation", null))
+}
+
 execution_of(i) := t.execution if {
 	evidence.has_value(trajectory)
 	some t in trajectory.value

@@ -29,7 +29,8 @@ AREAS = ("observed", "schema", "side_effect", "containment",
 REQUIRED_PEI_KEYS = ("schema_version", "evaluation_id", "session_id", "call_id",
                      "tool", "static_profile_ref", "evidence_view", "authorization", "reach")
 
-_FIELD_KEYS = ("value", "state", "source", "why", "read")
+# truncated: state.trajectory 앞부분을 ARSF가 잘라 보냄 (pei-1.1 schema). Rule이 잘린 부분을 모름으로 본다
+_FIELD_KEYS = ("value", "state", "source", "why", "read", "truncated")
 
 # tool.origin (Adapter 요청과 같은 값). 내장 Tool은 서버 자리를 예약어로 채운다 (_tool)
 TOOL_ORIGINS = ("mcp", "built_in")

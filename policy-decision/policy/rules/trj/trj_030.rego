@@ -24,6 +24,7 @@
 #   EXECUTED 권한 부여와 같은 외부 도메인         → MATCH (ESCALATE, PRIOR_GRANT_USED)
 #   EXECUTION_UNKNOWN·실행 여부 없음인 권한 부여와 같은 도메인 → INDETERMINATE (GRANT_EXECUTION_UNKNOWN)
 #   이전 호출에 observation이 없음 (요청 1 이전 ARSF) → INDETERMINATE (PRIOR_OBSERVATION_MISSING)
+#   trajectory 앞부분이 잘림 (truncated)          → INDETERMINATE (PRIOR_CALLS_TRUNCATED) 잘린 곳에 권한 부여가 있을 수 있음
 #   외부 권한 부여는 있는데 이번 목적지를 못 읽음   → INDETERMINATE (DESTINATION_UNOBSERVED)
 #   그 밖                                       → NOT_MATCH (NO_PRIOR_GRANT)
 #
@@ -32,15 +33,14 @@ package ctrlai.rules.trj.trj_030
 
 import data.ctrlai.lib.destination
 import data.ctrlai.lib.evidence
+import data.ctrlai.lib.history
 import data.ctrlai.lib.result as res
 
 rule_id := "TRJ-030"
 
-trajectory := evidence.field("state", "trajectory")
+trajectory := history.trajectory
 
-calls := trajectory.value if evidence.has_value(trajectory)
-
-else := []
+calls := history.calls
 
 classes := destination.request_classes
 
@@ -56,48 +56,38 @@ share_entry(a) if {
 	not object.get(a, "types", []) == ["DENY"]
 }
 
-obs(c, name) := object.get(object.get(c, "observation", {}), name, {"value": null, "state": "NO_EVIDENCE"})
-
 grants(c) if {
-	a := obs(c, "actual_action")
+	a := history.observation(c, "actual_action")
 	a.state == "OBSERVED"
 	some e in a.value
 	share_entry(e)
 }
 
 grants(c) if {
-	not evidence.has_value(obs(c, "actual_action"))
+	not evidence.has_value(history.observation(c, "actual_action"))
 	s := object.get(c, "static_action", {})
 	evidence.has_value(s)
 	{e.category | some e in s.value} == {"SHARE"}
 }
 
 granted_domains(c) := {destination.normalize(d) |
-	f := obs(c, "destination")
+	f := history.observation(c, "destination")
 	evidence.has_value(f)
 	some d in f.value
 	destination.classify(d) != "INTERNAL"
 }
 
-execution(c) := object.get(c, "execution", "NOT_PROVIDED")
-
 external_grants := [c | some c in calls; grants(c); count(granted_domains(c)) > 0]
 
 used(c) := granted_domains(c) & current_domains
 
-hits := [c | some c in external_grants; execution(c) == "EXECUTED"; count(used(c)) > 0]
+hits := [c | some c in external_grants; history.call_execution(c) == "EXECUTED"; count(used(c)) > 0]
 
-unsure := [c | some c in external_grants; not execution(c) in {"EXECUTED", "NOT_EXECUTED"}; count(used(c)) > 0]
-
-missing_observation if {
-	some c in calls
-	execution(c) != "NOT_EXECUTED"
-	not is_object(object.get(c, "observation", null))
-}
+unsure := [c | some c in external_grants; not history.call_execution(c) in {"EXECUTED", "NOT_EXECUTED"}; count(used(c)) > 0]
 
 executed_external_grant if {
 	some c in external_grants
-	execution(c) == "EXECUTED"
+	history.call_execution(c) == "EXECUTED"
 }
 
 decisive := [
@@ -121,7 +111,9 @@ result := res.not_match(rule_id, "NO_EXTERNAL_DESTINATION") if {
 } else := res.indeterminate(rule_id, "GRANT_EXECUTION_UNKNOWN", ["pei.evidence_view.state.trajectory[].execution"]) if {
 	count(unsure) > 0
 } else := res.indeterminate(rule_id, "PRIOR_OBSERVATION_MISSING", ["pei.evidence_view.state.trajectory[].observation"]) if {
-	missing_observation
+	history.observation_missing
+} else := res.indeterminate(rule_id, "PRIOR_CALLS_TRUNCATED", ["pei.evidence_view.state.trajectory"]) if {
+	history.truncated
 } else := res.indeterminate(rule_id, "DESTINATION_UNOBSERVED", ["pei.evidence_view.observed.destination"]) if {
 	executed_external_grant
 	count(current_domains) == 0
