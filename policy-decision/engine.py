@@ -10,7 +10,7 @@
     digest 불일치, Policy Bundle 없음, Rule이 쓰는 설정의 LOAD_FAILED, OPA 장애·시간 초과.
     실행 차단은 호출 측(Guard)이 fail-closed로 한다. Decision Engine이 DENY를 지어내지 않는다.
 
-  평가 문제 → Decision DENY (원본 Policy 공통 5절)
+  평가 문제 → Decision DENY (원본 Policy 1.5절)
     Policy를 적용했지만 결과를 믿을 수 없는 경우. 선정 0개, Rule ERROR,
     Rule 결과 누락·형식 오류. resolver/resolve.py가 처리한다.
 

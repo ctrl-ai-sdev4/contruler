@@ -1,6 +1,6 @@
 # Rule 결과 공통 형식. 모든 Rule은 이 함수로만 결과를 만든다.
 #
-# status: MATCH | NOT_MATCH | INDETERMINATE | ERROR (원본 공통 3절)
+# status: MATCH | NOT_MATCH | INDETERMINATE | ERROR (원본 1.3절)
 # candidate: MATCH일 때만. 근거 등급 상한 적용 후 값
 package ctrlai.lib.result
 

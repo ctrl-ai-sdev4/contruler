@@ -167,7 +167,7 @@ def test_scenario_live_arsf(scenario):
 
 
 def test_retry_returns_same_decision(service):
-    """같은 evaluation_id 재시도는 다시 평가하지 않고 같은 decision_id를 돌려준다 (계약 3.2, 5.5)."""
+    """같은 evaluation_id 재시도는 다시 평가하지 않고 같은 decision_id를 돌려준다 (계약 3.2, 7.3)."""
     body = d1_body(load_step("gmail_normal", 0), "demo-retry", 0)
     first = service.decide_for_enforcement(body)
     again = service.decide_for_enforcement(copy.deepcopy(body))

@@ -1,4 +1,4 @@
-# 평가 대상 Rule 선정 (원본 공통 4절).
+# 평가 대상 Rule 선정 (원본 1.4절).
 #
 # - 설정이 NOT_CONFIGURED인 Rule은 선정하지 않는다.
 # - 설정이 LOAD_FAILED면 선정 오류. 가상의 Rule ERROR로 바꾸지 않는다.

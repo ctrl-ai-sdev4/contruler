@@ -32,7 +32,7 @@ legacy는 식별자·schema_version이 없어 요청을 추적·검증할 수 �
 | 구분 | 언제 | 결과 |
 |---|---|---|
 | 평가 불가 | Policy를 요청에 적용하지 못함: 입력 형식 오류, schema_version 불일치, digest 불일치, Core Bundle 없음, Rule이 쓰는 설정의 LOAD_FAILED, OPA 장애·시간 초과 | error 응답 (`decision: null`, API v0.1 §13 코드·HTTP status). 실행 차단은 Guard가 fail-closed로 |
-| 평가 문제 | Policy는 적용했지만 결과를 믿을 수 없음: 선정 0개, Rule ERROR, 결과 누락·형식 오류 | Decision DENY (`detail.fail_closed: true`, 원본 Policy 공통 5절) |
+| 평가 문제 | Policy는 적용했지만 결과를 믿을 수 없음: 선정 0개, Rule ERROR, 결과 누락·형식 오류 | Decision DENY (`detail.fail_closed: true`, 원본 Policy 1.5절) |
 
 ## 구조
 
@@ -111,6 +111,6 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 - 목적지 정규화: 비교 전 공백·대소문자·끝의 점 제거 (`evil.test.` = `evil.test`). IDN punycode 변환은 하지 않음 (ARSF가 ASCII로 넘겨야 함, OPEN).
 - AUTH-HB-030 자원 패턴: `glob.match(..., null, ...)`로 구분자 없이 비교. `*`가 `.`·`@`·`/`도 넘음.
 - INV-010: 설정에 없는 불변식 위반도 기본 대응(`invariant_response.value["*"].on_violated`, 없으면 ESCALATE)으로 처리. `unconfigured_invariant_ids`에 남김. INV-020은 설정 없는 불변식의 INDETERMINATE를 아직 NOT_MATCH로 둠 (OPEN).
-- TRJ-070: 같은 Tool이고 자원 ID·목적지가 이전 DENY 기록과 하나라도 겹치면 같은 키 (완전 일치 아님). 수신자 추가로 회피하지 못하게 함. 거절된 ESCALATE는 아직 세지 않음 (승인 결과 기록 대기).
+- TRJ-070: 자원 ID·목적지가 이전 차단 기록과 각각 겹치면 같은 키 (완전 일치 아님, ADR-031). 같은 Tool은 둘 다 비어도 겹침, 다른 Tool은 자원 ID가 하나 이상 겹쳐야 함 (ADR-033). 차단 기록 = DENY, 또는 ESCALATE 뒤 NOT_EXECUTED (ADR-033). 같은 데이터를 다른 외부 목적지로 보내면 DENY 1회로 MATCH (ADR-042). 거절과 대기 중인 ESCALATE는 아직 구분하지 못함 (승인 결과 기록 대기).
 - UNC-ES-020: 세션 기록과 `state.trajectory[].execution`을 `trajectory_index`로 연결. 이전 같은 Tool 호출이 `EXECUTION_UNKNOWN`이고 대상이 겹치며 현재 요청이 비멱등(`retry_controls.non_idempotent`)이면 ESCALATE (ADR-032). 대상은 양쪽 다 자원 ID가 있으면 자원 ID, 둘 다 없으면 목적지로 비교. 목적지는 도메인 단위라 같은 도메인의 다른 수신자에게 보내도 재시도로 봄(과잉 쪽). 멱등성 키 필드가 PEI에 없어 중복 방지 근거는 항상 확인 불가(`duplicate_protection: NOT_PROVIDED`). 재시도 관계·실행 여부·멱등 여부를 판단 못 하면 INDETERMINATE.
 - AUTH-HB-080: 승인 만료는 `ctx.evaluated_at`(Engine이 넣음) 기준이라 같은 입력이면 같은 결과. 승인 기록을 조회하지 못했으면 decisive_inputs의 `ctx.approvals`를 `NO_EVIDENCE`로 남김.

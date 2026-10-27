@@ -1,4 +1,4 @@
-"""최종 Decision 결정 (원본 공통 5~8절).
+"""최종 Decision 결정 (원본 1.5~1.8절).
 
 Resolver는 Rule 근거를 다시 평가하지 않는다. 선정 결과와 Rule 결과만으로 결정한다.
 
@@ -14,7 +14,7 @@ Resolver는 Rule 근거를 다시 평가하지 않는다. 선정 결과와 Rule 
 
 TRANSFORM: Enforcement가 아직 요청 변경을 지원하지 않으므로(TransformSpec 미확정, 메타데이터 v0)
 TRANSFORM 후보는 ESCALATE(kind TRANSFORM_REQUIRED)로 내보내고 transform_spec을 함께 전달한다.
-TRANSFORM_ENABLED를 켜면 최종 TRANSFORM을 낸다 (원본 공통 5.1: TRANSFORM을 승인보다 먼저 처리).
+TRANSFORM_ENABLED를 켜면 최종 TRANSFORM을 낸다 (원본 1.5.1: TRANSFORM을 승인보다 먼저 처리).
 승인 기록은 AUTH-HB-080이 Rule 안에서 확인한다.
 """
 
@@ -36,7 +36,7 @@ def _sort_key(families: dict[str, str]):
 
 
 def _escalation_kind(r: dict[str, Any]) -> str:
-    """ESCALATE의 성격 (원본 공통 7절). 승인 흐름이 무엇을 받아야 하는지 구분한다."""
+    """ESCALATE의 성격 (원본 1.7절). 승인 흐름이 무엇을 받아야 하는지 구분한다."""
     if r.get("candidate") == "TRANSFORM":
         return "TRANSFORM_REQUIRED"   # 요청 변경이 필요하지만 자동 변경을 아직 지원하지 않음
     if r.get("escalation_kind"):

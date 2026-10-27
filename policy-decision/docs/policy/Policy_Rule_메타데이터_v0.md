@@ -106,7 +106,7 @@
 - [x] 시나리오 기대 결과표
 - [x] Rego 프로토타입: AUTH-HB-010, AUTH-HB-050, INV-010, INV-020 (이후 12개로 확장)
 - [x] ARSF 답변 후: TRJ-010 범위 확정 (호출 단위 민감도, ADR-028), TRJ-060 활성화 (ADR-029)
-- [ ] UNC-ES-020 활성화
+- [x] UNC-ES-020 활성화 (2026-10-20, ADR-032)
 - [ ] 원본 Policy rule 페이지에 "추론 근거면 ESCALATE" 상한과 비적용 조건 반영
 - [ ] ADR-018: CORE-APR-BULK 개수 모름 경로를 `schema.static_cardinality` MULTIPLE/BULK Tool로 한정 (필드는 PEI v1.1로 수신, 미구현)
 - [ ] ADR-026 (PROPOSED): Enterprise 배포의 필수 설정(`tool_policy` 명시 선언) 확인. 없으면 평가 불가(NOT_READY/503). 미구현, 필수 키 범위는 OQ-20~22

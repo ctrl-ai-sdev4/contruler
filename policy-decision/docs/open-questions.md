@@ -1,6 +1,6 @@
 # Policy Decision Engine — Open Questions
 
-> Status: ACTIVE | Updated: 2026-10-17
+> Status: ACTIVE | Updated: 2026-10-27
 > Scope: questions that affect Policy rules or the Decision Engine. System-wide questions (interception, state ordering, audit schema, second framework) are tracked by the team (OQ-01–04, 14–16, 18; numbers kept).
 > Owners (ADR-025): A = Adapter + Enforcement, B = Profile Server + DB, C = Execution Evaluation (ARSF), D = Policy Decision Engine + Admin Console. "Risk" / "Context" below = C.
 > An unresolved item must not be silently treated as an approved design by an AI assistant.
