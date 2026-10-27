@@ -57,11 +57,14 @@ def to_d1(legacy: dict, request_id: str = "req-1") -> dict:
     }
 
 
-def with_destination(body: dict, domains: list[str]) -> dict:
+def with_destination(body: dict, domains: list[str], egress: list[str] | None = None) -> dict:
+    """egress: 함께 바꿀 observed.actual_egress (None이면 원래 값 유지)."""
     out = copy.deepcopy(body)
     for f in out["policy_evaluation_input"]["fields"]:
         if f["field"] == "observed.destination":
             f["value"] = domains
+        if f["field"] == "observed.actual_egress" and egress is not None:
+            f["value"] = egress
     return out
 
 
@@ -532,12 +535,22 @@ HOST_CTX = {"subject": {"state": "VERIFIED", "domain": "example-corp.test"}}
 
 @needs_opa
 def test_internal_send_of_held_data_depends_on_org_boundary():
-    body = with_destination(step("gmail_protected_egress", 5), ["example-corp.test"])
+    body = with_destination(step("gmail_protected_egress", 5), ["example-corp.test"], ["INTERNAL_ONLY"])
     # 경계를 모름 → 모름 = 외부 취급 (ADR-016 Q2)
     assert decide(body)["decision"] == "ESCALATE"
     # Host가 인증한 사용자 도메인 또는 기업 설정 경계가 있으면 내부 전송
     assert decide(body, ctx=HOST_CTX)["decision"] == "ALLOW"
     assert decide(body, ENTERPRISE)["decision"] == "ALLOW"
+
+
+@needs_opa
+def test_internal_address_with_external_egress_is_not_internal():
+    """share_type="anyone" + 사내 share_with 모양: 관측 주소는 내부뿐인데 ARSF가 외부로 나갈 수 있다고 봄.
+    INTERNAL로 통과시키지 않고 UNKNOWN을 더한다 (lib/destination.rego)."""
+    body = with_destination(step("gmail_protected_egress", 5), ["example-corp.test"], ["EXTERNAL_CAPABLE"])
+    r = decide(body, ctx=HOST_CTX)
+    assert r["decision"] == "ESCALATE"
+    assert r["detail"]["rule_results"]["TRJ-010"]["destination_classes"] == ["INTERNAL", "UNKNOWN"]
 
 
 @needs_opa

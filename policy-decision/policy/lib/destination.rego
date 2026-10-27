@@ -1,5 +1,7 @@
 # 목적지 비교와 분류. ARSF observed.actual_egress는 목적지 값·분류로 쓰지 않는다 (Rule 메타데이터 공통 규칙 4).
-# 예외: Tool의 "목적지 파라미터 없음" 자기 선언을 반박하는 근거로만 쓴다 (declared_no_destination).
+# 예외: Tool의 "목적지 파라미터 없음" 자기 선언을 반박하는 근거로만 쓴다 (declared_no_destination),
+#   그리고 관측 주소가 전부 내부일 때 "내부뿐"이라는 결론을 반박하는 근거로 쓴다 (request_classes에 UNKNOWN 추가).
+#   egress는 분류를 더 위험한 쪽으로만 바꾼다. 내부로 낮추는 데는 쓰지 않는다.
 package ctrlai.lib.destination
 
 import data.ctrlai.lib.evidence
@@ -83,12 +85,23 @@ declared_no_destination if {
 #   목적지 관측됨          → 도메인별 분류
 #   목적지 파라미터 없음    → 빈 집합 (목적지가 없는 Tool, declared_no_destination)
 #   그 밖 (파라미터는 있는데 미관측, 파라미터 여부 모름, 선언이 관측과 어긋남) → {"UNKNOWN"}
-request_classes := {classify(d) | some d in dest.value} if {
+#   관측된 목적지가 전부 INTERNAL인데 ARSF가 외부로 나갈 수 있다고 관측함 → UNKNOWN 추가.
+#     관측한 주소 밖으로 나가는 경로가 있다는 뜻이다 (예: share_type="anyone" + 사내 share_with).
+request_classes := observed_classes | {"UNKNOWN"} if {
+	evidence.has_value(dest)
+	count(dest.value) > 0
+	observed_classes == {"INTERNAL"}
+	egress_may_leave
+} else := observed_classes if {
 	evidence.has_value(dest)
 	count(dest.value) > 0
 } else := set() if {
 	declared_no_destination
 } else := {"UNKNOWN"}
+
+observed_classes := {classify(d) | some d in dest.value} if evidence.has_value(dest)
+
+else := set()
 
 # 관측된 목적지 (정규화). 기록 비교용 (AUTH-HB-080, TRJ-070)
 observed_domains := {normalize(d) | some d in dest.value} if evidence.has_value(dest)

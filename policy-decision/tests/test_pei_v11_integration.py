@@ -20,6 +20,8 @@ def internal_send_request(subject=None):
     for field in fields:
         if field["field"] == "observed.destination":
             field["value"] = ["example-corp.test"]
+        if field["field"] == "observed.actual_egress":   # ARSF는 사내 주소만이면 INTERNAL_ONLY
+            field["value"] = ["INTERNAL_ONLY"]
     context = D1Context(
         request_id="req-1", evaluation_id="eval-1", session_id="session-1",
         call_id="call-1", mcp_server_id=legacy["server"], tool_name=legacy["tool"],
