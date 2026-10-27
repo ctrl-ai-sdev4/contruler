@@ -50,6 +50,85 @@ class PostToolObservation:
     capture_errors: Mapping[str, str]
 
 
+@dataclass(frozen=True, repr=False, eq=False, slots=True)
+class PostToolExecutionAssessment:
+    """Local interpretation, not a Guard report or an execution receipt.
+
+    ``observation`` is the same record, not another snapshot. Its original IDs,
+    values and capture states remain the evidence; do not log this raw record.
+    ``evidence`` contains value-free descriptions of what was observed, and
+    ``evidence_scope`` says what those descriptions actually establish.
+    ``execution_states`` separates Handler entry, external request execution and
+    external effect completion. Each requires evidence beyond a generic POST.
+    """
+
+    observation: PostToolObservation
+    execution_states: Mapping[str, str]
+    evidence: tuple[str, ...]
+    evidence_scope: str
+    unknown_reasons: tuple[str, ...]
+
+
+def assess_post_tool_execution(observation: PostToolObservation) -> PostToolExecutionAssessment:
+    """Interpret one existing POST without I/O, Result parsing, copying or taking.
+
+    The supported input proves only reception/capture. Hermes derives ok/error
+    from Result; execution middleware may return without calling a Handler.
+    In model_tools._pre_dispatch_guards / handle_function_call, a plugin block
+    returns before _execute_tool. But even blocked + plugin_block in a generic
+    record does not independently verify that branch or its cause (policy DENY
+    and PRE failures can both block). Report the markers, not a proven veto.
+
+    EXECUTED means a scoped execution fact was confirmed; NOT_EXECUTED means
+    scoped non-execution was confirmed. Neither is established by this input
+    contract, so all three scopes remain EXECUTION_UNKNOWN. This also covers
+    MCP outcome_uncertain results: raw rendered JSON/text is retained, never
+    promoted to an external execution receipt. No missing POST is synthesized;
+    None is a caller error, not an observation or proof of non-execution.
+    """
+    if not isinstance(observation, PostToolObservation):
+        raise TypeError("execution assessment requires a PostToolObservation")
+
+    evidence = ["POST_RECEIVED"]
+    reasons = ["HANDLER_ENTRY_UNCONFIRMED", "EXTERNAL_REQUEST_UNCONFIRMED",
+               "EXTERNAL_EFFECT_UNCONFIRMED"]
+    for name in _POST_FIELD_TYPES:
+        capture_state = observation.capture_states[name]
+        if capture_state == "CAPTURE_FAILED":
+            reasons.append(f"{name}:CAPTURE_FAILED")
+        elif name in ("status", "result", "session_id", "tool_call_id"):
+            if capture_state == "NOT_PROVIDED":
+                reasons.append(f"{name}:NOT_PROVIDED")
+            elif observation.field_states[name] != "PRESENT":
+                reasons.append(f"{name}:{observation.field_states[name]}")
+
+    def present(name):
+        return (observation.capture_states[name] == "CAPTURED"
+                and observation.field_states[name] == "PRESENT")
+
+    if present("status"):
+        status = observation.fields["status"]
+        evidence.append({"ok": "STATUS_OK_REPORTED", "error": "STATUS_ERROR_REPORTED",
+                         "blocked": "STATUS_BLOCKED_REPORTED"}.get(status, "OTHER_STATUS_REPORTED"))
+        reasons.append("STATUS_IS_NOT_EXECUTION_PROOF")
+        if status == "blocked" and present("error_type") and observation.fields["error_type"] == "plugin_block":
+            evidence.append("PRE_DISPATCH_BLOCK_REPORTED")
+            reasons.extend(("PRE_BLOCK_BRANCH_UNVERIFIED", "BLOCK_CAUSE_UNCONFIRMED"))
+    if observation.capture_states["result"] == "CAPTURED":
+        evidence.append("RESULT_CAPTURED")
+        reasons.append("RESULT_IS_NOT_EXECUTION_PROOF")
+    if present("duration_ms"):
+        evidence.append("DURATION_REPORTED")
+
+    return PostToolExecutionAssessment(
+        observation=observation,
+        execution_states=MappingProxyType(dict.fromkeys(
+            ("handler_entry", "external_request", "external_effect"), "EXECUTION_UNKNOWN")),
+        evidence=tuple(evidence), evidence_scope="POST_OBSERVATION_ONLY",
+        unknown_reasons=tuple(reasons),
+    )
+
+
 @dataclass(frozen=True)
 class PostToolObservationLimits:
     """Local capture/storage budgets, also injectable for individual buffers.

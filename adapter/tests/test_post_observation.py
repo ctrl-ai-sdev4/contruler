@@ -178,6 +178,157 @@ class PostObservationTests(unittest.TestCase):
         second = self.capture(fixture(status="error", result=None))
         self.assertEqual(dict(first.fields), dict(second.fields))
 
+    def assert_execution_unknown(self, assessment):
+        self.assertEqual({
+            "handler_entry": "EXECUTION_UNKNOWN",
+            "external_request": "EXECUTION_UNKNOWN",
+            "external_effect": "EXECUTION_UNKNOWN",
+        }, dict(assessment.execution_states))
+        self.assertEqual("POST_OBSERVATION_ONLY", assessment.evidence_scope)
+        self.assertIn("POST_RECEIVED", assessment.evidence)
+        self.assertTrue(assessment.unknown_reasons)
+
+    def test_execution_assessment_status_result_and_duration_do_not_prove_execution(self):
+        for status in ("ok", "error", "timeout", "cancelled", "future_status"):
+            for result in ('{"success":true}', '{"error":"SYNTHETIC_ERROR"}',
+                           {"success": True}, {"error": "SYNTHETIC_ERROR"}):
+                with self.subTest(status=status, result=result):
+                    observation = self.capture(fixture(status=status, result=result, duration_ms=9000))
+                    assessment = adapter.assess_post_tool_execution(observation)
+                    self.assert_execution_unknown(assessment)
+                    self.assertIs(observation, assessment.observation)
+                    self.assertIn("RESULT_IS_NOT_EXECUTION_PROOF", assessment.unknown_reasons)
+                    self.assertIn("STATUS_IS_NOT_EXECUTION_PROOF", assessment.unknown_reasons)
+                    self.assertIn("DURATION_REPORTED", assessment.evidence)
+        self.assert_execution_unknown(adapter.assess_post_tool_execution(
+            self.capture({"duration_ms": 9000})))
+
+    def test_execution_assessment_distinguishes_missing_null_empty_and_invalid_result(self):
+        for state, value in (("NOT_PROVIDED", adapter._NOT_PROVIDED), ("NULL", None),
+                             ("EMPTY", ""), ("EMPTY", {}), ("INVALID_TYPE", 42)):
+            with self.subTest(state=state, value=value):
+                payload = fixture()
+                if state == "NOT_PROVIDED":
+                    del payload["result"]
+                else:
+                    payload["result"] = value
+                observation = self.capture(payload)
+                assessment = adapter.assess_post_tool_execution(observation)
+                self.assert_execution_unknown(assessment)
+                self.assertEqual(state, assessment.observation.field_states["result"])
+                self.assertIn(f"result:{state}", assessment.unknown_reasons)
+                self.assertEqual(state != "NOT_PROVIDED", "RESULT_CAPTURED" in assessment.evidence)
+
+    def test_execution_assessment_capture_failure_is_partial_observation_not_partial_execution(self):
+        for field in ("result", "args", "status", "error_type", "session_id", "tool_call_id"):
+            with self.subTest(field=field):
+                payload = fixture(status="blocked", error_type="plugin_block")
+                original = adapter._snapshot_post_field
+
+                def fail_one(value, **budget):
+                    if value is payload[field]:
+                        raise RuntimeError("SYNTHETIC_COPY_FAILURE")
+                    return original(value, **budget)
+
+                with patch.object(adapter, "_snapshot_post_field", side_effect=fail_one):
+                    observation = self.capture(payload)
+                assessment = adapter.assess_post_tool_execution(observation)
+                self.assert_execution_unknown(assessment)
+                self.assertEqual("PRESENT", observation.field_states[field])
+                self.assertEqual("CAPTURE_FAILED", observation.capture_states[field])
+                self.assertNotIn(field, observation.fields)
+                self.assertIn(f"{field}:CAPTURE_FAILED", assessment.unknown_reasons)
+                if field in ("status", "error_type"):
+                    self.assertNotIn("PRE_DISPATCH_BLOCK_REPORTED", assessment.evidence)
+
+    def test_execution_assessment_mcp_uncertain_result_is_not_non_execution(self):
+        for result in (
+            '{"error":"SYNTHETIC_TRANSPORT_ERROR","outcome_uncertain":true}',
+            {"error": "SYNTHETIC_TRANSPORT_ERROR", "outcome_uncertain": True},
+        ):
+            observation = self.capture(fixture(tool_name="mcp__fixture__write", status="error", result=result))
+            assessment = adapter.assess_post_tool_execution(observation)
+            self.assert_execution_unknown(assessment)
+            self.assertIs(observation.fields["result"], assessment.observation.fields["result"])
+            self.assertEqual(result, assessment.observation.fields["result"])
+            self.assertIn("STATUS_ERROR_REPORTED", assessment.evidence)
+
+    def test_execution_assessment_block_markers_do_not_verify_branch_or_policy_cause(self):
+        for status, error_type, reported in (
+            ("blocked", "plugin_block", True), ("blocked", None, False),
+            ("error", "plugin_block", False), ("ok", "plugin_block", False),
+        ):
+            for message in ("SYNTHETIC_POLICY_DENY", "SYNTHETIC_PRE_TRANSPORT_FAILURE"):
+                with self.subTest(status=status, error_type=error_type, message=message):
+                    observation = self.capture(fixture(status=status, error_type=error_type,
+                                                       error_message=message))
+                    assessment = adapter.assess_post_tool_execution(observation)
+                    self.assert_execution_unknown(assessment)
+                    self.assertEqual(reported, "PRE_DISPATCH_BLOCK_REPORTED" in assessment.evidence)
+                    if reported:
+                        self.assertIn("PRE_BLOCK_BRANCH_UNVERIFIED", assessment.unknown_reasons)
+                        self.assertIn("BLOCK_CAUSE_UNCONFIRMED", assessment.unknown_reasons)
+
+    def test_execution_assessment_missing_or_unusable_status_and_ids_explain_insufficient_evidence(self):
+        observation = self.capture({})
+        assessment = adapter.assess_post_tool_execution(observation)
+        self.assert_execution_unknown(assessment)
+        for field in ("status", "result", "session_id", "tool_call_id"):
+            self.assertIn(f"{field}:NOT_PROVIDED", assessment.unknown_reasons)
+        for field in ("status", "session_id", "tool_call_id"):
+            for value, state in ((None, "NULL"), (" ", "EMPTY"), ({}, "INVALID_TYPE")):
+                with self.subTest(field=field, value=value):
+                    assessment = adapter.assess_post_tool_execution(self.capture(fixture(**{field: value})))
+                    self.assert_execution_unknown(assessment)
+                    self.assertIn(f"{field}:{state}", assessment.unknown_reasons)
+
+    def test_execution_assessment_does_not_copy_mutate_consume_or_log(self):
+        shared = ["SYNTHETIC_PRIVATE_RESULT"]
+        result = {"first": shared, "second": shared}
+        shared.append(result)
+        observation = self.capture(fixture(result=result))
+        self.buffer.capture(fixture(tool_call_id="pending"))
+        before = dict(adapter.read_post_tool_observation_diagnostics())
+        mappings = (observation.fields, observation.field_states,
+                    observation.capture_states, observation.capture_errors)
+        metadata_before = tuple(dict(mapping) for mapping in mappings[1:])
+        field_names_before = tuple(observation.fields)
+        args_before = dict(observation.fields["args"])
+        output = io.StringIO()
+        with patch.object(adapter, "_snapshot_post_field", side_effect=AssertionError("no copy")), \
+                patch.object(adapter, "take_post_tool_observation", side_effect=AssertionError("no take")), \
+                patch.object(adapter.logger, "handle", side_effect=AssertionError("no log")), \
+                redirect_stdout(output), redirect_stderr(output):
+            first = adapter.assess_post_tool_execution(observation)
+            second = adapter.assess_post_tool_execution(observation)
+            output.write(repr(first))
+        self.assertNotIn("SYNTHETIC_PRIVATE_RESULT", output.getvalue())
+        self.assertIs(observation, first.observation)
+        self.assertEqual(first.execution_states, second.execution_states)
+        self.assertEqual(first.evidence, second.evidence)
+        self.assertEqual(first.unknown_reasons, second.unknown_reasons)
+        self.assertTrue(all(original is current for original, current in zip(mappings, (
+            observation.fields, observation.field_states, observation.capture_states, observation.capture_errors))))
+        self.assertEqual(metadata_before, tuple(dict(mapping) for mapping in mappings[1:]))
+        self.assertEqual(field_names_before, tuple(observation.fields))
+        self.assertEqual(args_before, observation.fields["args"])
+        captured = observation.fields["result"]
+        self.assertEqual("SYNTHETIC_PRIVATE_RESULT", captured["first"][0])
+        self.assertIs(captured["first"], captured["second"])
+        self.assertIs(captured, captured["first"][1])
+        self.assertEqual(before, dict(adapter.read_post_tool_observation_diagnostics()))
+        self.assertEqual("pending", adapter.take_post_tool_observation().fields["tool_call_id"])
+        with self.assertRaises(TypeError):
+            first.execution_states["handler_entry"] = "EXECUTED"
+
+    def test_execution_assessment_rejects_absent_record_without_fabricating_post(self):
+        before = dict(adapter.read_post_tool_observation_diagnostics())
+        self.assertIsNone(adapter.take_post_tool_observation())
+        with self.assertRaises(TypeError):
+            adapter.assess_post_tool_execution(None)
+        self.assertEqual(before, dict(adapter.read_post_tool_observation_diagnostics()))
+        self.assertIsNone(adapter.take_post_tool_observation())
+
     def test_empty_queue_and_pre_without_post_do_not_fabricate_observations(self):
         self.assertIsNone(adapter.take_post_tool_observation())
         with patch.object(adapter, "adapter_entry"), patch.object(adapter.os.environ, "get", return_value=None):
