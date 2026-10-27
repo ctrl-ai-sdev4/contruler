@@ -73,7 +73,7 @@ def running_server(app_root, metadata, repository, log_path):
     env.pop("PYTHONPATH", None)
     with log_path.open("w", encoding="utf-8") as log:
         process = subprocess.Popen([sys.executable, "-B", "-s", "-c", GUARDED_ENTRY, "--port", "0",
-                                    "--metadata", str(metadata), "--fixture-repository", str(repository)],
+                                    "--metadata", str(metadata), "--fixture-repository", str(repository), "--legacy-fixture"],
                                    cwd=app_root, env=env, stdout=log, stderr=subprocess.STDOUT,
                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         try:

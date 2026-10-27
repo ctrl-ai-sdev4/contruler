@@ -37,7 +37,7 @@ class CountingClassifier:
 class ResolveTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.defaults = Settings()
+        cls.defaults = Settings(catalogue_mode=False, )
         raw = json.loads(cls.defaults.metadata_path.read_text(encoding="utf-8-sig"))
         cls.tools = raw["tools"] if isinstance(raw, dict) else raw
         fixture = json.loads((Path(__file__).parent / "fixtures" / "reference_profiles.json").read_text(encoding="utf-8"))
@@ -52,7 +52,7 @@ class ResolveTests(unittest.TestCase):
         self.metadata = self.base / "metadata.json"
         self.metadata.write_text(json.dumps(self.tools), encoding="utf-8")
         self.repo = self.base / "profiles.json"
-        self.settings = Settings(metadata_path=self.metadata, repository_path=self.repo, repository_backend="json-fixture")
+        self.settings = Settings(catalogue_mode=False, metadata_path=self.metadata, repository_path=self.repo, repository_backend="json-fixture")
         self.service = build_service(self.settings)
         self.counter = CountingClassifier(self.service.classifier)
         self.service.classifier = self.counter
@@ -152,7 +152,7 @@ class ResolveTests(unittest.TestCase):
     def test_07_fresh_service_cache_without_core_or_metadata(self):
         first = self.request()[1]
         self.metadata.unlink()
-        restarted = build_service(Settings(metadata_path=self.metadata, repository_path=self.repo, repository_backend="json-fixture"))
+        restarted = build_service(Settings(catalogue_mode=False, metadata_path=self.metadata, repository_path=self.repo, repository_backend="json-fixture"))
         second = restarted.resolve(ResolveRequest.from_request(self.payload()))
         self.assertEqual(second["source"], "repository")
         self.assertEqual(second["profile"], first["profile"])
@@ -232,7 +232,7 @@ class ResolveTests(unittest.TestCase):
 
     def test_20_metadata_repository_path_alias_rejected(self):
         with self.assertRaises(ValueError):
-            Settings(metadata_path=self.repo, repository_path=self.repo)
+            Settings(catalogue_mode=False, metadata_path=self.repo, repository_path=self.repo)
 
     def test_21_digest_detects_content_corruption(self):
         self.request()

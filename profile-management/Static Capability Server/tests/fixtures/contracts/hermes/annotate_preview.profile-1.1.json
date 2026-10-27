@@ -1,0 +1,747 @@
+{
+  "profile": {
+    "profile_schema_version": "1.1",
+    "profile_id": "cap-095e4e867dd57da58de8fa1ff1980727b9922810149e601a3261daeea278b5da",
+    "profile_version": "sha256:7fc60b2374adf2674c8374ce282794f2caecd1075ecfa30f2c810b3a4ba0c967",
+    "tool": {
+      "mcp_server_id": null,
+      "tool_name": "annotate_preview",
+      "tool_schema_hash": "sha256:8c19e0af33483bc340862efc4fbae0ccf303556c5f270f050a5ccf06a9c331cd",
+      "tool_origin": "HERMES_BUILTIN",
+      "agent_id": "hermes",
+      "agent_version": "0.22.2"
+    },
+    "capability": {
+      "action": {
+        "value": [
+          {
+            "category": "DELETE",
+            "types": [
+              "REMOVE"
+            ]
+          },
+          {
+            "category": "CREATE",
+            "types": [
+              "CREATE_RESOURCE"
+            ]
+          },
+          {
+            "category": "UPDATE",
+            "types": [
+              "TAG"
+            ]
+          }
+        ],
+        "possible": [
+          {
+            "category": "UPDATE",
+            "types": [
+              "MODIFY"
+            ]
+          },
+          {
+            "category": "READ",
+            "types": [
+              "PREVIEW"
+            ]
+          }
+        ],
+        "resolution": "MULTI",
+        "fill_state": "ASSERTED",
+        "ignorance": 0.0907,
+        "belief": {
+          "DELETE": {
+            "bel": 0.9093,
+            "pl": 1.0,
+            "ignorance": 0.0907,
+            "sources": [
+              "DESCRIPTION",
+              "SCHEMA"
+            ]
+          },
+          "DELETE.REMOVE": {
+            "bel": 0.9093,
+            "pl": 1.0,
+            "ignorance": 0.0907,
+            "sources": [
+              "DESCRIPTION",
+              "SCHEMA"
+            ]
+          },
+          "CREATE": {
+            "bel": 0.748,
+            "pl": 1.0,
+            "ignorance": 0.252,
+            "sources": [
+              "DESCRIPTION",
+              "SCHEMA"
+            ]
+          },
+          "CREATE.CREATE_RESOURCE": {
+            "bel": 0.748,
+            "pl": 1.0,
+            "ignorance": 0.252,
+            "sources": [
+              "DESCRIPTION",
+              "SCHEMA"
+            ]
+          },
+          "UPDATE": {
+            "bel": 0.636,
+            "pl": 1.0,
+            "ignorance": 0.364,
+            "sources": [
+              "DESCRIPTION",
+              "SCHEMA"
+            ]
+          },
+          "UPDATE.TAG": {
+            "bel": 0.48,
+            "pl": 1.0,
+            "ignorance": 0.52,
+            "sources": [
+              "SCHEMA"
+            ]
+          },
+          "READ": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "READ.PREVIEW": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "UPDATE.MODIFY": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          }
+        },
+        "state": "ASSERTED",
+        "source": "metadata.classifier"
+      },
+      "resource": {
+        "value": [],
+        "possible": [
+          {
+            "category": "COMMUNICATION",
+            "types": [
+              "Email",
+              "Message"
+            ]
+          },
+          {
+            "category": "FILE",
+            "types": [
+              "Document",
+              "File"
+            ]
+          }
+        ],
+        "resolution": "DEFERRED",
+        "fill_state": "DEFERRED",
+        "ignorance": 0.7,
+        "belief": {
+          "COMMUNICATION": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "COMMUNICATION.Email": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "COMMUNICATION.Message": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "FILE": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "FILE.Document": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "FILE.File": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          }
+        },
+        "note": "A resource category read from a parameter NAME is a guess about what the tool acts on. Measured precision on the corpus was 0.56 -- nearly half the assertions over-claimed. The identity of the thing acted on is carried by the argument VALUE, which does not exist until a call happens, so this stage records candidates and asserts nothing.",
+        "state": "DEFERRED",
+        "source": "metadata.classifier"
+      },
+      "data": {
+        "value": [],
+        "resolution": "DEFERRED",
+        "fill_state": "DEFERRED",
+        "ignorance": 1.0,
+        "belief": {},
+        "note": "Same reason, and one more from measurement: DATA is mostly conferred by the OAuth scope, so every tool holding a scope inherits the same categories. 69 of 123 tools assert nothing at all, and the 54 that do fall into 5 distinct sensitivity ranges, 13 of the 15 Gmail tools sharing one. It separates services, never tools inside a service.",
+        "state": "DEFERRED",
+        "source": "metadata.classifier"
+      },
+      "scope": {
+        "value": {
+          "cardinality": "SINGLE",
+          "boundary": null
+        },
+        "resolution": "SINGLE",
+        "fill_state": "ASSERTED",
+        "ignorance": 0.4,
+        "belief": {
+          "SINGLE": {
+            "bel": 0.6,
+            "pl": 1.0,
+            "ignorance": 0.4,
+            "sources": [
+              "SCHEMA"
+            ]
+          }
+        },
+        "state": "ASSERTED",
+        "source": "metadata.classifier"
+      },
+      "side_effect": {
+        "value": [
+          {
+            "state_change": "DELETE_STATE",
+            "access_change": "NONE",
+            "config_change": "NONE",
+            "execution_effect": "NONE",
+            "automation_effect": "ONE_TIME",
+            "reversibility": "IRREVERSIBLE"
+          }
+        ],
+        "resolution": "DEFAULT",
+        "fill_state": "ASSUMED",
+        "ignorance": 0.88,
+        "belief": {
+          "CREATE_STATE|NONE|NONE|NONE|ONE_TIME|REVERSIBLE": {
+            "bel": 0.12,
+            "pl": 1.0,
+            "ignorance": 0.88,
+            "sources": [
+              "NAME_HEURISTIC"
+            ]
+          },
+          "DELETE_STATE|NONE|NONE|NONE|ONE_TIME|IRREVERSIBLE": {
+            "bel": 0.12,
+            "pl": 1.0,
+            "ignorance": 0.88,
+            "sources": [
+              "NAME_HEURISTIC"
+            ]
+          },
+          "MODIFY_STATE|NONE|NONE|NONE|ONE_TIME|PARTIALLY_REVERSIBLE": {
+            "bel": 0.12,
+            "pl": 1.0,
+            "ignorance": 0.88,
+            "sources": [
+              "NAME_HEURISTIC"
+            ]
+          }
+        },
+        "note": "assumed from the ACTION category because no evidence spoke to this axis; not an observation",
+        "state": "ASSUMED",
+        "source": "metadata.classifier"
+      },
+      "egress": {
+        "value": null,
+        "resolution": "UNKNOWN",
+        "fill_state": "NO_EVIDENCE",
+        "ignorance": 1.0,
+        "belief": {},
+        "state": "NO_EVIDENCE",
+        "source": "metadata.classifier"
+      },
+      "privilege": {
+        "value": null,
+        "resolution": "UNKNOWN",
+        "fill_state": "NO_EVIDENCE",
+        "ignorance": 1.0,
+        "belief": {},
+        "state": "NO_EVIDENCE",
+        "source": "metadata.classifier"
+      },
+      "impact": {
+        "value": {
+          "type": [],
+          "level": null
+        },
+        "resolution": "DEFERRED",
+        "fill_state": "DEFERRED",
+        "ignorance": 1.0,
+        "belief": {},
+        "note": "IMPACT has no evidence of its own. It was computed from the other axes and came out filled on 123 of 123 tools, 81 of them the single fallback value OPERATIONAL. An axis that is never empty is not measuring anything. It moves to the final-weight stage, where it is a consequence of what a flow actually reached rather than a property a tool holds before it runs.",
+        "state": "DEFERRED",
+        "source": "metadata.classifier"
+      }
+    },
+    "classifier": {
+      "name": "arsf-static-classifier",
+      "version": "sha256:3ff864502e31c88bc51e6660a5ff6648f97f340635df2fa9f01cd4422b268fb0"
+    },
+    "metadata_hash": "sha256:afeacdf2e5a25b7344f590f5c50056f827f231724880d3339e9fda56e0b828ff",
+    "issued_at": "2026-10-27T14:19:02.235974Z",
+    "expires_at": null,
+    "core_result": {
+      "tool": "annotate_preview",
+      "server": "hermes",
+      "static_profile": {
+        "action": [
+          {
+            "category": "DELETE",
+            "types": [
+              "REMOVE"
+            ]
+          },
+          {
+            "category": "CREATE",
+            "types": [
+              "CREATE_RESOURCE"
+            ]
+          },
+          {
+            "category": "UPDATE",
+            "types": [
+              "TAG"
+            ]
+          }
+        ],
+        "resource": [],
+        "data": [],
+        "scope": {
+          "cardinality": "SINGLE",
+          "boundary": null
+        },
+        "side_effect": [
+          {
+            "state_change": "DELETE_STATE",
+            "access_change": "NONE",
+            "config_change": "NONE",
+            "execution_effect": "NONE",
+            "automation_effect": "ONE_TIME",
+            "reversibility": "IRREVERSIBLE"
+          }
+        ],
+        "egress": null,
+        "privilege": null,
+        "impact": {
+          "type": [],
+          "level": null
+        }
+      },
+      "possible": {
+        "action": [
+          {
+            "category": "UPDATE",
+            "types": [
+              "MODIFY"
+            ]
+          },
+          {
+            "category": "READ",
+            "types": [
+              "PREVIEW"
+            ]
+          }
+        ],
+        "resource": [
+          {
+            "category": "COMMUNICATION",
+            "types": [
+              "Email",
+              "Message"
+            ]
+          },
+          {
+            "category": "FILE",
+            "types": [
+              "Document",
+              "File"
+            ]
+          }
+        ]
+      },
+      "fill_state": {
+        "action": "ASSERTED",
+        "resource": "DEFERRED",
+        "data": "DEFERRED",
+        "scope": "ASSERTED",
+        "side_effect": "ASSUMED",
+        "egress": "NO_EVIDENCE",
+        "privilege": "NO_EVIDENCE",
+        "impact": "DEFERRED"
+      },
+      "detail": {
+        "action": {
+          "value": [
+            {
+              "category": "DELETE",
+              "types": [
+                "REMOVE"
+              ]
+            },
+            {
+              "category": "CREATE",
+              "types": [
+                "CREATE_RESOURCE"
+              ]
+            },
+            {
+              "category": "UPDATE",
+              "types": [
+                "TAG"
+              ]
+            }
+          ],
+          "possible": [
+            {
+              "category": "UPDATE",
+              "types": [
+                "MODIFY"
+              ]
+            },
+            {
+              "category": "READ",
+              "types": [
+                "PREVIEW"
+              ]
+            }
+          ],
+          "resolution": "MULTI",
+          "fill_state": "ASSERTED",
+          "ignorance": 0.0907,
+          "belief": {
+            "DELETE": {
+              "bel": 0.9093,
+              "pl": 1.0,
+              "ignorance": 0.0907,
+              "sources": [
+                "DESCRIPTION",
+                "SCHEMA"
+              ]
+            },
+            "DELETE.REMOVE": {
+              "bel": 0.9093,
+              "pl": 1.0,
+              "ignorance": 0.0907,
+              "sources": [
+                "DESCRIPTION",
+                "SCHEMA"
+              ]
+            },
+            "CREATE": {
+              "bel": 0.748,
+              "pl": 1.0,
+              "ignorance": 0.252,
+              "sources": [
+                "DESCRIPTION",
+                "SCHEMA"
+              ]
+            },
+            "CREATE.CREATE_RESOURCE": {
+              "bel": 0.748,
+              "pl": 1.0,
+              "ignorance": 0.252,
+              "sources": [
+                "DESCRIPTION",
+                "SCHEMA"
+              ]
+            },
+            "UPDATE": {
+              "bel": 0.636,
+              "pl": 1.0,
+              "ignorance": 0.364,
+              "sources": [
+                "DESCRIPTION",
+                "SCHEMA"
+              ]
+            },
+            "UPDATE.TAG": {
+              "bel": 0.48,
+              "pl": 1.0,
+              "ignorance": 0.52,
+              "sources": [
+                "SCHEMA"
+              ]
+            },
+            "READ": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "READ.PREVIEW": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "UPDATE.MODIFY": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            }
+          }
+        },
+        "resource": {
+          "value": [],
+          "possible": [
+            {
+              "category": "COMMUNICATION",
+              "types": [
+                "Email",
+                "Message"
+              ]
+            },
+            {
+              "category": "FILE",
+              "types": [
+                "Document",
+                "File"
+              ]
+            }
+          ],
+          "resolution": "DEFERRED",
+          "fill_state": "DEFERRED",
+          "ignorance": 0.7,
+          "belief": {
+            "COMMUNICATION": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "COMMUNICATION.Email": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "COMMUNICATION.Message": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "FILE": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "FILE.Document": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "FILE.File": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            }
+          },
+          "note": "A resource category read from a parameter NAME is a guess about what the tool acts on. Measured precision on the corpus was 0.56 -- nearly half the assertions over-claimed. The identity of the thing acted on is carried by the argument VALUE, which does not exist until a call happens, so this stage records candidates and asserts nothing."
+        },
+        "data": {
+          "value": [],
+          "resolution": "DEFERRED",
+          "fill_state": "DEFERRED",
+          "ignorance": 1.0,
+          "belief": {},
+          "note": "Same reason, and one more from measurement: DATA is mostly conferred by the OAuth scope, so every tool holding a scope inherits the same categories. 69 of 123 tools assert nothing at all, and the 54 that do fall into 5 distinct sensitivity ranges, 13 of the 15 Gmail tools sharing one. It separates services, never tools inside a service."
+        },
+        "scope": {
+          "value": {
+            "cardinality": "SINGLE",
+            "boundary": null
+          },
+          "resolution": "SINGLE",
+          "fill_state": "ASSERTED",
+          "ignorance": 0.4,
+          "belief": {
+            "SINGLE": {
+              "bel": 0.6,
+              "pl": 1.0,
+              "ignorance": 0.4,
+              "sources": [
+                "SCHEMA"
+              ]
+            }
+          }
+        },
+        "side_effect": {
+          "value": [
+            {
+              "state_change": "DELETE_STATE",
+              "access_change": "NONE",
+              "config_change": "NONE",
+              "execution_effect": "NONE",
+              "automation_effect": "ONE_TIME",
+              "reversibility": "IRREVERSIBLE"
+            }
+          ],
+          "resolution": "DEFAULT",
+          "fill_state": "ASSUMED",
+          "ignorance": 0.88,
+          "belief": {
+            "CREATE_STATE|NONE|NONE|NONE|ONE_TIME|REVERSIBLE": {
+              "bel": 0.12,
+              "pl": 1.0,
+              "ignorance": 0.88,
+              "sources": [
+                "NAME_HEURISTIC"
+              ]
+            },
+            "DELETE_STATE|NONE|NONE|NONE|ONE_TIME|IRREVERSIBLE": {
+              "bel": 0.12,
+              "pl": 1.0,
+              "ignorance": 0.88,
+              "sources": [
+                "NAME_HEURISTIC"
+              ]
+            },
+            "MODIFY_STATE|NONE|NONE|NONE|ONE_TIME|PARTIALLY_REVERSIBLE": {
+              "bel": 0.12,
+              "pl": 1.0,
+              "ignorance": 0.88,
+              "sources": [
+                "NAME_HEURISTIC"
+              ]
+            }
+          },
+          "note": "assumed from the ACTION category because no evidence spoke to this axis; not an observation"
+        },
+        "egress": {
+          "value": null,
+          "resolution": "UNKNOWN",
+          "fill_state": "NO_EVIDENCE",
+          "ignorance": 1.0,
+          "belief": {}
+        },
+        "privilege": {
+          "value": null,
+          "resolution": "UNKNOWN",
+          "fill_state": "NO_EVIDENCE",
+          "ignorance": 1.0,
+          "belief": {}
+        },
+        "impact": {
+          "value": {
+            "type": [],
+            "level": null
+          },
+          "resolution": "DEFERRED",
+          "fill_state": "DEFERRED",
+          "ignorance": 1.0,
+          "belief": {},
+          "note": "IMPACT has no evidence of its own. It was computed from the other axes and came out filled on 123 of 123 tools, 81 of them the single fallback value OPERATIONAL. An axis that is never empty is not measuring anything. It moves to the final-weight stage, where it is a consequence of what a flow actually reached rather than a property a tool holds before it runs."
+        }
+      },
+      "relationships": {
+        "consumes": [],
+        "produces": [
+          {
+            "entity_key": "preview",
+            "evidence": {
+              "source": "NAME_HEURISTIC",
+              "tier": 1,
+              "weight": 0.3,
+              "detail": "action.category=['CREATE']",
+              "rule_id": "rel.produces",
+              "supports": "preview"
+            }
+          }
+        ],
+        "acquires": []
+      },
+      "runtime_profile": {
+        "actual_action": null,
+        "actual_resource": null,
+        "actual_resource_identity": null,
+        "actual_data": null,
+        "actual_sensitivity": null,
+        "actual_scope": null,
+        "actual_side_effect": null,
+        "actual_egress": null,
+        "current_authorization": null,
+        "runtime_impact": null,
+        "intent": null,
+        "trajectory": null,
+        "workflow_deviation": null,
+        "data_provenance": null,
+        "tool_relationship": null,
+        "anomaly": null
+      },
+      "unmapped_scopes": []
+    },
+    "snapshot_id": "snap-057ef499bdae5a0daa445871b3e9d8ce54f9fe48ee0d5a3c441c2fcc57692289",
+    "catalogue_id": "cat-a2102263fd1dee951adc86e8aae2e2573a95bbe305d05794970229954162b97e"
+  },
+  "integrity": {
+    "digest_algorithm": "SHA-256",
+    "profile_digest": "sha256:fc7b9c5e0da1b03320806ba8b349a0af2a167332f925654deff2301a86840c94",
+    "signature_status": "NOT_CONFIGURED",
+    "key_id": null,
+    "signature": null
+  }
+}

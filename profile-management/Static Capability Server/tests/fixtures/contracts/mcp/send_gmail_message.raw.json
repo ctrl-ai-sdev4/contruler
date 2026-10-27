@@ -1,0 +1,222 @@
+{
+  "name": "send_gmail_message",
+  "title": "Send Gmail Message",
+  "description": "Sends an email using the user's Gmail account. Supports new emails, replies, and\nforwards, with optional attachments. Supports Gmail's \"Send As\" feature to send\nfrom configured alias addresses.\n\nTo forward an existing message, pass forward_message_id. The original subject,\nbody (quoted with a \"Forwarded message\" header), and attachments are carried over.\nIn forward mode, body (if any) is prepended as a note and subject is optional.\nThreading, reply, and signature options do not apply when forwarding.\n\nTHIS TOOL SENDS IMMEDIATELY AND CANNOT SCHEDULE. Gmail's REST API exposes no\nsend-time parameter; Schedule send is a web-UI feature with no API equivalent,\nso no argument to this tool can defer delivery. Never tell a user a message\nwas scheduled. For \"prepare now, deliver later\", create a draft with\ndraft_gmail_message. An external scheduler must retain the message data to\ncreate and send a new message via send_gmail_message at the chosen time, or\ncall users.drafts.send with the draft ID returned by draft_gmail_message.\nAlternatively, let the user schedule that draft in the Gmail UI.",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "user_google_email": {
+        "type": "string",
+        "description": "The user's Google email address. Required for authentication."
+      },
+      "to": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Recipient email address. Optional when replying with reply_all=True, which derives it from the thread."
+      },
+      "subject": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Email subject. Required when sending; optional when forwarding (defaults to 'Fwd: <original subject>')."
+      },
+      "body": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Email body content (plain text or HTML). Required when sending. When forwarding, this is an optional note prepended above the quoted original."
+      },
+      "body_format": {
+        "default": "plain",
+        "description": "Format of the body content (and of the prepended note when forwarding). Use 'plain' for plaintext or 'html' for HTML content.",
+        "enum": [
+          "plain",
+          "html"
+        ],
+        "type": "string"
+      },
+      "forward_message_id": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Set to a Gmail message ID to forward that message instead of composing a new one. The original subject, body, and (optionally) attachments are carried over; 'body' becomes an optional note prepended to the forward."
+      },
+      "include_forwarded_attachments": {
+        "default": true,
+        "description": "When forwarding, whether to include the original message's attachments. Ignored unless forward_message_id is set.",
+        "type": "boolean"
+      },
+      "cc": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Optional CC email address."
+      },
+      "bcc": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Optional BCC email address."
+      },
+      "from_name": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Optional sender display name (e.g., 'Peter Hartree'). If provided, the From header will be formatted as 'Name <email>'."
+      },
+      "from_email": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Optional 'Send As' alias email address. Must be configured in Gmail settings (Settings > Accounts > Send mail as). If not provided, uses the authenticated user's email."
+      },
+      "thread_id": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Optional Gmail thread ID to reply within. When in_reply_to is omitted, replies to the latest non-draft, non-trash message with an RFC Message-ID."
+      },
+      "in_reply_to": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Optional RFC Message-ID to explicitly reply to a specific message (e.g., '<message123@gmail.com>'). Omit to reply to the latest eligible message in thread_id."
+      },
+      "references": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Optional Message-ID ancestry chain. Normally omit when thread_id is provided; the server derives the chain through the selected reply target."
+      },
+      "attachments": {
+        "anyOf": [
+          {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Optional list of attachments. Each can have: \"url\" (fetch from URL — works with MCP attachment URLs from get_drive_file_download_url / get_gmail_attachment_content), OR \"path\" (file path, auto-encodes), OR \"content\" (standard base64, not urlsafe) + \"filename\". Optional \"mime_type\". Optional \"content_id\" (string) makes the attachment inline-rendered: it lands in a multipart/related part with `Content-ID: <content_id>` and `Content-Disposition: inline`, and the HTML body can reference it via `<img src=\"cid:<content_id>\">` (RFC 2392). Without `content_id` the attachment is a regular multipart/mixed attachment. Example: [{\"url\": \"https://host/attachments/abc-123\", \"filename\": \"report.pdf\"}]"
+      },
+      "include_signature": {
+        "default": true,
+        "description": "Whether to append the Gmail signature from Settings > Signature when available. Defaults to true.",
+        "type": "boolean"
+      },
+      "quote_original": {
+        "default": false,
+        "description": "Whether to include the message being replied to as a quoted original. Only has an effect when thread_id is provided. Defaults to false.",
+        "type": "boolean"
+      },
+      "reply_all": {
+        "default": false,
+        "description": "Whether to derive reply-all recipients from the thread: To = the sender being replied to, Cc = the other participants, excluding the authenticated account and from_email. Requires thread_id. Explicit to/cc win; when cc is omitted the sender being replied to is added to the derived Cc if they are not already in To. Defaults to false.",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "user_google_email"
+    ],
+    "type": "object"
+  },
+  "outputSchema": {
+    "properties": {
+      "result": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": true
+  },
+  "meta": {
+    "fastmcp": {
+      "tags": []
+    }
+  },
+  "_required_google_scopes": [
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/gmail.send"
+  ]
+}

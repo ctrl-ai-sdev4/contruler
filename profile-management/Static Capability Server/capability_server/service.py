@@ -78,15 +78,19 @@ class CapabilityService:
     def batch_resolve(self, request):
         if PROFILE_SCHEMA_VERSION not in request.supported_versions:
             raise UnsupportedProfileSchema("This server provides profile schema version 1.0.")
+        return self._batch_results(request)
+
+    def _batch_results(self, request, context=None):
         results = []
-        context = {}
+        context = {} if context is None else context
         # P1 and P2 share the same lock and persistence path. No overlapping
         # first-generation requests can replace an already-issued profile.
         with self._resolve_lock:
             for index, raw_tool in enumerate(request.tools):
                 try:
                     identity = ToolIdentity.from_dict(raw_tool)
-                    resolved = self._resolve(ResolveRequest(request.request_id, identity, request.supported_versions), context)
+                    resolved = self._resolve(ResolveRequest(request.request_id, identity, request.supported_versions,
+                                                            getattr(request, "snapshot_id", None), getattr(request, "catalogue_id", None)), context)
                     item = {"index": index, "tool": raw_tool, "http_status": 200, **resolved}
                 except ServerError as exc:
                     item = {"index": index, "tool": raw_tool, "http_status": exc.status,
@@ -118,12 +122,24 @@ class CapabilityService:
 
 def build_service(settings):
     if settings.repository_backend == "json-fixture":
-        repository = JsonProfileRepository(settings.repository_path)
+        legacy_path = settings.legacy_repository_path if settings.catalogue_mode else settings.repository_path
+        legacy_repository = JsonProfileRepository(legacy_path)
     else:
         from .db_config import DatabaseSettings
         from .postgres_repository import PostgresProfileRepository
-        repository = PostgresProfileRepository(DatabaseSettings.load())
-    return CapabilityService(repository,
-                             SnapshotMetadataProvider(settings.metadata_path, settings.server_id),
-                             StaticClassifier(settings.server_id), settings.server_id,
-                             settings.mcp_server_version)
+        db_settings = DatabaseSettings.load()
+        legacy_repository = PostgresProfileRepository(db_settings)
+    legacy = CapabilityService(legacy_repository,
+                               SnapshotMetadataProvider(settings.metadata_path, settings.server_id),
+                               StaticClassifier(settings.server_id), settings.server_id,
+                               settings.mcp_server_version)
+    if not settings.catalogue_mode:
+        return legacy
+    from .catalogue_service import CatalogueService
+    if settings.repository_backend == "json-fixture":
+        from .catalogue_repository import JsonCatalogueRepository
+        repository = JsonCatalogueRepository(settings.repository_path)
+    else:
+        from .postgres_catalogue_repository import PostgresCatalogueRepository
+        repository = PostgresCatalogueRepository(db_settings)
+    return CatalogueService(repository, legacy_service=legacy)

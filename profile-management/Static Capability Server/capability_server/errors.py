@@ -65,3 +65,48 @@ class ClassificationError(ServiceUnavailable):
 
 class RepositoryError(ServiceUnavailable):
     cause_code = "REPOSITORY_ERROR"
+
+
+class InvalidMetadata(ServerError):
+    status = 422
+    code = "INVALID_METADATA"
+
+
+class MetadataRequired(ServerError):
+    status = 428
+    code = "METADATA_REQUIRED"
+    cause_code = "METADATA_NOT_AVAILABLE"
+
+
+class CatalogueNotFound(ServerError):
+    status = 404
+    code = "CATALOGUE_NOT_FOUND"
+
+
+class SnapshotMismatch(ServerError):
+    status = 409
+    code = "SNAPSHOT_MISMATCH"
+
+
+class CatalogueNotReady(ServerError):
+    status = 409
+    code = "CATALOGUE_NOT_READY"
+    retryable = True
+
+
+class CatalogueRevoked(ServerError):
+    status = 410
+    code = "CATALOGUE_REVOKED"
+
+
+class CatalogueToolNotFound(ToolNotFound):
+    code = "TOOL_NOT_FOUND"
+
+
+class ProfileStoreUnavailable(RepositoryError):
+    code = "PROFILE_STORE_UNAVAILABLE"
+
+
+class ProfileValidationError(ServerError):
+    status = 422
+    code = "VALIDATION_ERROR"
