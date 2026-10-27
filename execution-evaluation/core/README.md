@@ -118,6 +118,10 @@ cd C:\guard\execution-evaluation\core
 설정 파일 밖의 기존 환경 변수(`ARSF_SUPPLY_MAX_JOBS`, `ARSF_CATALOGUE_TTL_SECONDS`,
 `ARSF_CBASE_JSON`/`ARSF_CBASE_PATH`, `ARSF_MAX_SESSIONS`, `ARSF_MAX_SESSION_CALLS`)도 그대로 쓰인다.
 내용 재등장 증거는 `ARSF_CONTENT_EVIDENCE`(환경 변수만, 기본 꺼짐)로 켠다 — 8.3절 참고.
+Profile 공급 방식은 `ARSF_PROFILE_SUPPLY_MODE`(환경 변수만)로 고른다. 비우거나 `resolve-1.0`이면
+기존 1.0 단건 resolve 경로(기본값, 실제 서버 검증 완료)이고, `catalogue-1.1`이면 Catalogue/Profile
+Schema 1.1 소비 경로다(8.2.1절, **서버 P8/P9 미구현 — 합성 계약 테스트만 통과**). 다른 값은 종료 코드 2.
+`--print-config`의 `profile_supply.mode`에 표시된다. 1.1 실패 시 1.0으로 자동 전환하지 않는다.
 
 **Static Profile Server 없이 vs 실제 PRE 평가**
 
@@ -290,12 +294,15 @@ Start-Process http://127.0.0.1:8200/docs            # 문서를 켰을 때 목�
 | `/pei`·`/d1`·`/result` 가 503 | 해당 토큰 환경 변수가 없다 |
 | `409 PEI_NOT_READY` | 아직 평가 중. 잠시 후 다시 조회 |
 | `FAILED SESSION_BUSY` | 같은 세션의 이전 호출 결과 callback이 아직 없다 |
+| `CATALOGUE_UNAVAILABLE` / `CATALOGUE_BINDING_MISMATCH` (1.1 모드) | ACTIVE Catalogue가 없거나 ACTIVE·P8·Snapshot이 서로 맞지 않음 |
+| `FAILED SESSION_CATALOGUE_CHANGED` (1.1 모드) | 세션이 만들어진 뒤 ACTIVE Catalogue가 바뀜. 새 세션으로 시작 |
 
 **관련 테스트** (`tests/`): 접수·검증 `test_runtime_api.py`, profile 공급 `test_runtime_api_p1.py`,
 PRE 평가·PEI `test_runtime_api_p2.py`, 결과 callback `test_runtime_api_p3.py`, D1
 `test_runtime_api_d1.py`, Swagger·OpenAPI `test_runtime_api_docs.py`·`test_runtime_api_docs_views.py`,
 설정 `test_runtime_api_settings.py`, Decision 제출 클라이언트 `test_decision_submit.py`,
-Static Profile 검증 `test_capability_supply.py`.
+Static Profile 검증 `test_capability_supply.py`, Catalogue 1.1 검증기 `test_catalogue_v11.py`,
+Catalogue 1.1 Runtime `test_runtime_api_catalogue_v11.py`(합성 응답 — Golden Fixture 아님).
 
 ```powershell
 cd C:\guard\execution-evaluation
@@ -320,7 +327,8 @@ RECEIVED → RESOLVING_PROFILE → PROFILE_READY → EVALUATING → PEI_READY �
 | --- | --- |
 | 접수 직후 | `UNSUPPORTED_TOOL_ORIGIN`(built_in), `METADATA_UNAVAILABLE`(스냅샷이 없는 MCP), `TOOL_NOT_IN_METADATA`(스냅샷에 없는 tool — Profile Server 조회 0회), `PROFILE_SUPPLY_UNCONFIGURED`, `SUPPLY_OVERLOADED`(동시 공급 작업 한도, retryable) |
 | profile 공급 | `PROFILE_SERVER_UNAVAILABLE`(장애·시간 초과·5xx, retryable), `PROFILE_RESPONSE_INVALID`, `PROFILE_BINDING_MISMATCH`, `PROFILE_INTEGRITY_MISMATCH`, `PROFILE_EXPIRED`, `PROFILE_CATALOGUE_INCOMPLETE`, `PROFILE_SUPPLY_ERROR` |
-| PRE 평가 | `PROFILE_EXPIRED`(평가 직전 재확인, retryable), `SESSION_BUSY`(retryable), `SESSION_CAPACITY`(retryable), `SESSION_CONTEXT_MISMATCH`, `SESSION_TRAJECTORY_LIMIT`, `EVALUATION_ERROR` |
+| PRE 평가 | `PROFILE_EXPIRED`(평가 직전 재확인, retryable), `SESSION_BUSY`(retryable), `SESSION_CAPACITY`(retryable), `SESSION_CONTEXT_MISMATCH`, `SESSION_CATALOGUE_CHANGED`(1.1), `SESSION_TRAJECTORY_LIMIT`, `EVALUATION_ERROR` |
+| profile 공급 (1.1 모드 추가) | `CATALOGUE_UNAVAILABLE`, `CATALOGUE_BINDING_MISMATCH`. 1.1에서 `TOOL_NOT_IN_METADATA`는 검증된 서버 Snapshot 기준이며 조회 후 판정 |
 
 - `retryable`은 "**새** 요청이면 성공할 수 있다"는 뜻이다. 같은 `(session_id, call_id)`의 같은
   본문 재전송은 처음 기록(FAILED 포함)을 그대로 돌려주며 다시 처리하지 않는다.
@@ -339,6 +347,22 @@ RECEIVED → RESOLVING_PROFILE → PROFILE_READY → EVALUATING → PEI_READY �
 - Profile Server가 보낸 **원본** `profile_id`/`profile_version`/`profile_digest`를 보관해 `/pei`의
   `profile_ref`와 D1의 `static_profile_ref`로 그대로 돌려준다.
 - 요청·응답 형식과 검증 항목의 자세한 표는 서버를 켜고 `/docs/SPServer`에서 본다.
+
+#### 8.2.1 Catalogue / Profile Schema 1.1 모드 (`ARSF_PROFILE_SUPPLY_MODE=catalogue-1.1`)
+
+- 새 평가마다 `GET /v1/capability-profiles/catalogues/active?tool_origin=MCP&mcp_server_id=…`로
+  `catalogue_id`를 고정하고, 그 id로만 `GET …/catalogues/{catalogue_id}`(P8)를 조회한다.
+- 정규화 Snapshot의 `metadata_hash`, 모든 Profile의 `tool_schema_hash`·`profile_id`·`profile_version`·
+  `profile_digest`·바인딩·만료를 ARSF가 다시 계산·검증한다. 하나라도 틀리면 Catalogue 전체를 거부한다.
+- Evaluator 입력은 **검증된 `snapshot.tools`**이다. 저장소의 로컬 metadata JSON은 쓰지 않는다.
+- 검증된 Catalogue는 `catalogue_id` 단위로 캐시한다(`ARSF_CATALOGUE_TTL_SECONDS`). ACTIVE 조회는 캐시하지 않는다.
+- 세션은 처음 만든 `catalogue_id`에 묶인다. ACTIVE가 바뀐 뒤 같은 세션의 호출은
+  `SESSION_CATALOGUE_CHANGED`로 거부되고(재생성·혼합 없음), 새 세션이 새 Catalogue로 시작한다.
+- `/pei`의 `profile_ref`에 `catalogue_id`·`snapshot_id`·`profile_schema_version`이 추가된다(1.1만). D1은 그대로다.
+- 1.1 전용 실패 코드: `CATALOGUE_UNAVAILABLE`(ACTIVE/P8 404), `CATALOGUE_BINDING_MISMATCH`
+  (ACTIVE·P8·Snapshot 불일치, 재계산 `metadata_hash` 불일치, 같은 id의 내용 변경).
+- 서명이 없는 상태의 Digest 일치는 내부 일관성일 뿐 발행 주체 인증이 아니다. 서명된 Profile은 거부한다.
+- 자세한 계약·가정·미해결 사항: [`../docs/CATALOGUE_V11_CONSUMER.md`](../docs/CATALOGUE_V11_CONSUMER.md)
 
 ### 8.3 PRE 평가와 세션 (P2)
 

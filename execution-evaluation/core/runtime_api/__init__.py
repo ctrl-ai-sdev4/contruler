@@ -30,10 +30,11 @@ package opens no socket.
 
 from .store import EvaluationStore, IdempotencyConflict, UnknownEvaluation
 from .supply import ProfileSupplier
+from .catalogue_supply import CatalogueSupplier
 from .engine import EvaluationEngine, load_cbase
 from .validation import RequestRejected, parse_and_validate
 from .app import create_app
 
 __all__ = ["EvaluationStore", "IdempotencyConflict", "UnknownEvaluation",
-           "ProfileSupplier", "EvaluationEngine", "load_cbase",
+           "ProfileSupplier", "CatalogueSupplier", "EvaluationEngine", "load_cbase",
            "RequestRejected", "parse_and_validate", "create_app"]

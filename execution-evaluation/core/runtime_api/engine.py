@@ -20,7 +20,8 @@ call is then evaluated by the SAME Evaluator against S(t+1) -- never a fresh
 S(0). While a call is pending, the session's next distinct call is refused
 with SESSION_BUSY; a call for another MCP server, metadata snapshot, profile
 set or source claim is refused with SESSION_CONTEXT_MISMATCH (one catalogue per
-session in this PoC). An idempotent replay of the SAME (session_id, call_id)
+session in this PoC); in Catalogue 1.1 mode a call that arrives after ACTIVE
+moved to another catalogue_id is refused with SESSION_CATALOGUE_CHANGED. An idempotent replay of the SAME (session_id, call_id)
 returns the original record and never re-evaluates. Sessions live in a bounded
 in-memory registry (ARSF_MAX_SESSIONS) and each trajectory is bounded
 (ARSF_MAX_SESSION_CALLS); nothing expires or persists -- those are documented
@@ -257,7 +258,21 @@ class EvaluationEngine:
                                 or state.claimed_source != claimed_source):
                 # Another MCP server, snapshot, profile set or source claim:
                 # this Evaluator's S(t) and catalogue do not describe it.
-                self._fail(store, evaluation_id, "SESSION_CONTEXT_MISMATCH")
+                #
+                # Catalogue 1.1: S(t) was built on ONE pinned catalogue_id.
+                # When ACTIVE has since moved to another catalogue, the
+                # session is neither rebuilt on the new one nor mixed with
+                # it: the call fails with its own code, and a NEW session
+                # starts on the new catalogue. 1.0 keys carry no
+                # catalogue_id, so 1.0 keeps SESSION_CONTEXT_MISMATCH.
+                changed = (state.server == server
+                           and state.claimed_source == claimed_source
+                           and state.catalogue_key[3] is not None
+                           and catalogue_key[3] is not None
+                           and state.catalogue_key[3] != catalogue_key[3])
+                self._fail(store, evaluation_id,
+                           "SESSION_CATALOGUE_CHANGED" if changed
+                           else "SESSION_CONTEXT_MISMATCH")
                 return
             if state.pending_call is not None:
                 # The session's previous call has not had its result
@@ -450,9 +465,17 @@ class EvaluationEngine:
         if ref is None:
             return None
         # Only the safe, server-made identifiers (design doc's profile_ref).
-        return {"profile_id": ref.get("profile_id"),
-                "profile_version": ref.get("profile_version"),
-                "profile_digest": ref.get("profile_digest")}
+        out = {"profile_id": ref.get("profile_id"),
+               "profile_version": ref.get("profile_version"),
+               "profile_digest": ref.get("profile_digest")}
+        # Catalogue 1.1 only: which catalogue/snapshot the verified profile
+        # belongs to. Server-made identifiers; a 1.0 ref carries none of them,
+        # so the 1.0 /pei body is unchanged. D1's static_profile_ref keeps
+        # its three keys either way (d1.py).
+        if ref.get("catalogue_id") is not None:
+            for key in ("profile_schema_version", "catalogue_id", "snapshot_id"):
+                out[key] = ref.get(key)
+        return out
 
     @staticmethod
     def _fail(store: EvaluationStore, evaluation_id: str, code: str, *,
@@ -475,7 +498,10 @@ def _catalogue_key(record) -> tuple:
     versions = hashlib.sha256(json.dumps(
         sorted((tool, ref.get("profile_version")) for tool, ref in refs.items()),
         separators=(",", ":")).encode("utf-8")).hexdigest()
-    return (record.mcp_server_id, supply.get("metadata_hash"), versions)
+    # catalogue_id is None for 1.0 records (resolve has no catalogue) and pins
+    # a 1.1 session to the catalogue its S(t) was built on.
+    return (record.mcp_server_id, supply.get("metadata_hash"), versions,
+            supply.get("catalogue_id"))
 
 
 def engine_from_environment(environ: Mapping[str, str] | None = None

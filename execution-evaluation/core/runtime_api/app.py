@@ -29,6 +29,7 @@ from .d1 import D1ContextError, build_d1
 from .engine import EvaluationEngine, ResultRejected, engine_from_environment
 from .store import (EvaluationStore, IdempotencyConflict, StoreFull,
                     UnknownEvaluation)
+from .catalogue_supply import CatalogueSupplier, supplier_from_environment
 from .supply import ProfileSupplier
 from .validation import (MAX_BODY_BYTES, MAX_RESULT_BODY_BYTES, RequestRejected,
                          parse_and_validate, parse_and_validate_result)
@@ -105,7 +106,7 @@ def _error(status: int, code: str, message: str, *, request_id: str | None = Non
 
 
 def create_app(store: EvaluationStore | None = None,
-               supplier: ProfileSupplier | None = None,
+               supplier: ProfileSupplier | CatalogueSupplier | None = None,
                engine: EvaluationEngine | None = None,
                *, pei_auth_token: str | None = None,
                result_auth_token: str | None = None,
@@ -113,7 +114,9 @@ def create_app(store: EvaluationStore | None = None,
                enable_docs: bool | None = None) -> FastAPI:
     import os
     store = store if store is not None else EvaluationStore()
-    supplier = supplier if supplier is not None else ProfileSupplier.from_environment()
+    # ARSF_PROFILE_SUPPLY_MODE selects the supplier; unset = the 1.0
+    # ProfileSupplier exactly as before (catalogue_supply.py).
+    supplier = supplier if supplier is not None else supplier_from_environment()
     engine = engine if engine is not None else engine_from_environment()
     # P1 hands every PROFILE_READY record to P2's engine, unless evaluation is
     # disabled (supply-only mode, used by the P1-layer tests).
