@@ -71,8 +71,8 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 
 ## 구현 범위
 
-- Rule: AUTH-HB-010, 020, 030, 040, 050, 080 / INV-010, 020 / TRJ-010, 030, 050, 060, 070, 080 / UNC-ES-010, 020 (16개)
-- 제외: TRANSFORM 실행(Rule은 TRANSFORM 후보를 내지만 Resolver가 ESCALATE(TRANSFORM_REQUIRED)로 내보냄, `resolver.resolve.TRANSFORM_ENABLED`), 변경 후 재평가, 승인 1회 사용 처리, 나머지 Rule 5개 (AUTH-HB-060·070·090, TRJ-020·040)
+- Rule: AUTH-HB-010, 020, 030, 040, 050, 080 / INV-010, 020 / TRJ-010, 020, 030, 050, 060, 070, 080 / UNC-ES-010, 020 (17개)
+- 제외: TRANSFORM 실행(Rule은 TRANSFORM 후보를 내지만 Resolver가 ESCALATE(TRANSFORM_REQUIRED)로 내보냄, `resolver.resolve.TRANSFORM_ENABLED`), 변경 후 재평가, 승인 1회 사용 처리, 나머지 Rule 4개 (AUTH-HB-060·070·090, TRJ-040)
 
 ## 알려진 차이 (기대 결과표 대비)
 

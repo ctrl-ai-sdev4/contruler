@@ -59,7 +59,7 @@ Host·IAM이 없으면 2, 3단계로 내려가서 **보수적으로라도 동작
 | INV-010 | 불변식 위반 | ARSF 판정 | ARSF invariant | — | 구현 | 10/17 설정 없는 불변식 처리 완료 | — |
 | INV-020 | 불변식 판단 불가 | ARSF 판정 | ARSF invariant | — | 구현 | 설정 없는 불변식의 INDETERMINATE 처리 (OPEN) | 10월 말 |
 | TRJ-010 | 획득 데이터 외부 전송 | 세션 | ARSF CARRIES, trajectory 민감도, edge 흐름 분류 | 내용 단위 흐름 (OQ-19) | 구현 | 승인 기록 확인 추가 | 10월 말 |
-| **TRJ-020** | 외부 콘텐츠를 읽고 실행·변경 (간접 프롬프트 인젝션) | **전이** | ARSF edge `acquire_then_execute` / `acquire_then_mutate`, 실행 이력 | 콘텐츠가 인자에 쓰였다는 확인 (원본 조건 ③) | 미구현 | **변형 020a**: 실행된 외부 조회 뒤 이 전이 + 실행 효과 후보면 ESCALATE. 원본 조건 ③ 완화이므로 OQ-24 결정 필요 | 11월 |
+| **TRJ-020** | 외부 콘텐츠를 읽고 실행·변경 (간접 프롬프트 인젝션) | **전이** | ARSF edge `acquire_then_execute` / `acquire_then_mutate`, 실행 이력 | 콘텐츠가 인자에 쓰였다는 확인 (원본 조건 ③) | 구현 (2026-10-27, ADR-045) | 비신뢰 출처(설정 Tool glob, Core 전부) 결과 값이 이번 인자에 재등장 + 실행·변경 후보면 ESCALATE. 원본 ③은 재등장으로 근사, 채널 꺼짐이면 침묵 | 11월 |
 | **TRJ-030** | 권한 바꾼 뒤 그 권한 사용 | **전이** | trajectory `observation`(관측 행동·목적지), 실행 이력 | 실제 권한 변경 결과 (EV Q2) | 구현 (2026-10-26) | 이전 EXECUTED SHARE + 같은 외부 도메인으로 전송이면 ESCALATE. 행동 후보만 있으면 세지 않음 (ADR-041) | 10월 말 |
 | **TRJ-040** | 자동화 효과 확대 | **전이** | trajectory `observation`, automation 후보, `carries_origin` | 수정 가능한 자동화 Tool | 보류 (2026-10-27) | 대상 Tool 없음: Gmail 필터는 create·delete만 지원. 필터 추가 생성은 AUTH-HB-080 CORE-APR-AUTOMATION(ADR-038)이 통제. 수정 가능한 자동화 Tool이 들어오면 TRJ-050 구조로 구현 | 미정 |
 | **TRJ-050** | 연속 변경으로 되돌릴 수 없게 됨 | **전이** | trajectory `observation`(관측 행동·자원 ID), 실행 이력 | 복구·백업 상태, 다른 자원 사이 관계 | 구현 (2026-10-27, 같은 자원 변형) | 이전 EXECUTED UPDATE·DELETE + 같은 자원 DELETE면 ESCALATE. 행동 후보만 있으면 세지 않음 (ADR-041) | 10월 말 |
@@ -86,7 +86,7 @@ Host·IAM이 없으면 2, 3단계로 내려가서 **보수적으로라도 동작
 |---|---|---|
 | 구현됨, 유지·보완 | AUTH-HB-010~050·080, INV-010·020, TRJ-010·060·070, UNC-ES-010 | 12 |
 | 입력 있음, 바로 구현 | UNC-ES-020 | 1 |
-| 변형으로 구현 (OQ-24 결정 필요) | AUTH-HB-060·090, TRJ-020·030·040·050 | 6 |
+| 변형으로 구현 (OQ-24 결정 필요) | AUTH-HB-060·090 (TRJ-020·030·050 구현, TRJ-040 보류) | 2 |
 | 범위 제외 | AUTH-HB-070 | 1 |
 | 새 후보 | CTX-REACH, CTX-DRIFT, CTX-CHAIN | 3 |
 

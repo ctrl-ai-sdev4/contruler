@@ -24,11 +24,10 @@
 
 | 구현 상태 | Rule | 남은 것 |
 |---|---|---|
-| **구현됨** | AUTH-HB-010, AUTH-HB-050, INV-010, INV-020, TRJ-030 (관측 행동 기반, 2026-10-26), TRJ-050 (같은 자원 연결 변형, 2026-10-27), TRJ-070, TRJ-080 (ADR-034 PROPOSED) | TRJ-030: 권한 부여 성공 확인(EV Q2), 주소·자원 단위 연결, 승인 기록. TRJ-050: 다른 자원 연결(삭제 → 백업 삭제), 복구 상태, 승인 기록 |
-| **구현됨, 일부 입력 대기** | AUTH-HB-020·040 (행동 후보 처리 ADR-027), AUTH-HB-030 (금지 자원 목록만), AUTH-HB-080, TRJ-010 (민감도 ADR-028), TRJ-060 (ADR-029), UNC-ES-010 | 030: ACL·`ctx.authorization`. 080·TRJ-010·TRJ-060: 승인 기록(`ctx.approvals`) 확인 |
-| **시작 가능** | UNC-ES-020 | 실행 상태는 옴. 재시도 관계 판단 키(OPEN-2)와 멱등성 키(Host)는 없음 → 단순화 버전부터 |
+| **구현됨** | AUTH-HB-010, AUTH-HB-050, INV-010, INV-020, TRJ-020 (재등장 기반 변형, 2026-10-27, ADR-045), TRJ-030 (관측 행동 기반, 2026-10-26), TRJ-050 (같은 자원 연결 변형, 2026-10-27), TRJ-070, TRJ-080 (ADR-034 PROPOSED) | TRJ-030: 권한 부여 성공 확인(EV Q2), 주소·자원 단위 연결, 승인 기록. TRJ-050: 다른 자원 연결(삭제 → 백업 삭제), 복구 상태, 승인 기록 |
+| **구현됨, 일부 입력 대기** | AUTH-HB-020·040 (행동 후보 처리 ADR-027), AUTH-HB-030 (금지 자원 목록만), AUTH-HB-080, TRJ-010 (민감도 ADR-028), TRJ-060 (ADR-029), UNC-ES-010, UNC-ES-020 (ADR-032) | 030: ACL·`ctx.authorization`. 080·TRJ-010·TRJ-060: 승인 기록(`ctx.approvals`) 확인. 020: 멱등성 키(Host) |
 | **외부 연동 대기** | AUTH-HB-030(ACL), AUTH-HB-080·TRJ-010·TRJ-060(승인 기록) | Host·IAM·Approval 공급원 결정 (OQ-07, OQ-17) |
-| **보류 (Bundle 비활성, ID 유지)** | AUTH-HB-060, AUTH-HB-070, AUTH-HB-090, TRJ-020, TRJ-040 | 입력 공급원이 생기면 활성화. 대체 방식은 OQ-24. TRJ-040은 입력(EV 요청 1)은 있으나 대상 Tool이 없어 보류 (2026-10-27, 아래 행) |
+| **보류 (Bundle 비활성, ID 유지)** | AUTH-HB-060, AUTH-HB-070, AUTH-HB-090, TRJ-040 | 입력 공급원이 생기면 활성화. 대체 방식은 OQ-24. TRJ-040은 입력(EV 요청 1)은 있으나 대상 Tool이 없어 보류 (2026-10-27, 아래 행) |
 
 ## 3. Rule별 메타데이터
 
@@ -53,7 +52,7 @@
 | Rule | 읽는 입력 | 필요한 설정 | 비적용 / NOT_MATCH | INDETERMINATE 조건 | 비고 |
 |---|---|---|---|---|---|
 | **TRJ-010** 획득 데이터 외부 전송 | `provenance.CARRIES`, `provenance.recurrences`(값 재등장, CARRIES 없을 때 carry_basis RECURRENCE, ESCALATE 근거만, `[]`는 복사 없음 증거 아님, 2026-10-27 CTRLAI-128), `edge.classes`(ADR-030 추론 흐름, `lib/flow.rego`. `inferred_flow_edge_classes`로 켜는 선택 기능, Core는 `[]`로 꺼짐, 커밋 `f795581`), 목적지 분류(`observed.destination`, `schema.destination_parameter`, `observed.actual_egress`, `pei.subject`, `lib/destination.rego`), `state.trajectory[].execution`, `state.trajectory[].returned_sensitivity` (호출 단위, ADR-028. 데이터별 민감도는 ARSF 불가). `state.held_identities`는 읽지 않음. `provenance.carries_origin`도 읽지 않음 (출처가 보통 검색 호출이라 본문 민감도를 놓침, ADR-039). `ctx.approvals`는 미구현 | `policy.data_movement_controls`, `policy.destination_policy` | 목적지 없음(NOT_MATCH `NO_DESTINATION`). CARRIES 비어 있고 흐름 분류도 없음(NOT_MATCH) | 외부 목적지 + 데이터 연결은 있는데 일부 호출 결과의 민감도를 모르고 그쪽이 통제 칸에 걸릴 수 있음. 아는 등급이 하나도 없으면 NOT_MATCH(UNC-ES-010이 보완) | `provenance.CARRIES`는 **세션 전체** 보유 ID 기준이라 중간 호출이 끼어도 연결을 잡음 (`edge.classes`는 직전 호출 쌍만). 흐름 분류(INFERRED)로 잡은 경우도 후보는 ESCALATE, 결과에 `carry_basis` 표시. INV-010과의 역할 분담은 ARSF R1 답변 후 확정 |
-| **TRJ-020** 외부 콘텐츠 기반 실행 (보류) | 출처 신뢰도, 인자 역할 (현재 PEI에 없음) | `policy.approval_requirements` | 실행·변경 효과 없는 요청 | — | ARSF 내부 `argument_roles`가 있어 추후 요청 후보 |
+| **TRJ-020** 외부 콘텐츠로 실행·변경 (2026-10-27 구현, 재등장 기반 변형, ADR-045) | `provenance.recurrences`(parameter, role, from_index. SELF 역할 제외), `state.trajectory[]`의 `server`·`tool`·`execution`(출처 호출), 이번 `side_effect.execution_effect_candidates`·`state_change_candidates` | `policy.external_content_controls.sources` (비신뢰 출처 Tool glob, Core `["*/*"]` = 모든 호출 결과) | 재등장 채널 꺼짐(`RECURRENCE_NOT_OBSERVED`). 비신뢰 출처에서 온 재등장 없음. 두 효과 차원이 "없음"으로 확인됨 | 효과 후보가 ASSUMED·INFERRED NONE 등으로 "없음"을 확정 못 함(`EFFECT_UNKNOWN`, ADR-037) | 원본 ③(콘텐츠가 인자에 쓰임)을 문자열 재등장으로 근사, 그래서 ESCALATE만. ARSF 역할에 "명령 인자" 구분이 없어 CONTENT·DESTINATION 모두 연결로 봄. 출처 호출이 trajectory에서 잘렸으면 비신뢰로 봄. 실행 효과 자체는 AUTH-HB-080 CORE-APR-EXEC도 승인 요구 |
 | **TRJ-030** 권한을 연 뒤 사용 (2026-10-26 구현) | `state.trajectory[]`의 `execution`, `observation.actual_action`·`observation.destination`, `static_action` (EV 요청서 v3 요청 1), 이번 `observed.destination`, 목적지 분류(`lib/destination.rego`) | `policy.destination_policy` | 이번 목적지가 내부뿐이거나 없음. 같은 외부 도메인에 EXECUTED 권한 부여 없음. NOT_EXECUTED 권한 부여. 행동 후보가 여럿이고 `actual_action` 없음(세지 않음, ADR-041) | trajectory 미관측. 같은 도메인 권한 부여의 실행 여부 모름. 이전 호출에 `observation` 없음. 외부 권한 부여 뒤 이번 목적지 미관측 | 권한 부여 = `actual_action` OBSERVED SHARE(타입 DENY만인 항목 제외), 또는 `static_action` 범주가 SHARE 하나. 원본 조건 ①(실제 권한 변경 확인)은 EXECUTED로 대신하므로 ESCALATE. 도메인 단위 연결 |
 | **TRJ-040** 자동화 확대 (보류, 2026-10-27) | (구현 시) `state.trajectory[]`의 `execution`, `observation.actual_action`·`actual_resource_identity`, `side_effect_candidates.automation_effect`, `provenance.carries_origin` | `policy.approval_requirements` | 이전 자동화 생성 없음 | — | 보류 이유: 예제 Tool 123개 중 지속 자동화 후보(EVENT_DRIVEN 등)는 Gmail 필터 2개뿐이고, `manage_gmail_filter`는 create·delete만 있어 "만든 자동화를 넓히는 후속 변경"(원본 조건 ②③)이 생길 수 없다. 필터를 더 만들어 넓히는 경로는 AUTH-HB-080 CORE-APR-AUTOMATION(ADR-038)이 생성마다 승인을 요구한다. 수정 가능한 자동화 Tool(예약 작업·워크플로)이 들어오면 TRJ-050과 같은 구조(같은 자동화 ID로 연결)로 구현 |
 | **TRJ-050** 이미 바꾼 자원을 되돌릴 수 없게 함 (2026-10-27 구현, 같은 자원 변형) | `state.trajectory[]`의 `execution`, `observation.actual_action`·`observation.actual_resource_identity`, `static_action`, 이번 `observed.actual_action`·`schema.static_action`·`observed.actual_resource_identity` | `policy.irreversible_change_controls` (`prior_change_actions` Core UPDATE·DELETE, `current_actions` Core DELETE) | 이번 호출이 확정된 DELETE가 아님(행동 후보뿐이면 세지 않음, ADR-041). 같은 자원에 EXECUTED 상태 변경 없음. 다른 자원 삭제만 있음 | trajectory 미관측. 같은 자원 변경의 실행 여부 모름. 이전 호출에 `observation` 없음. 이전 상태 변경은 있는데 이번 자원 미관측 | 원본 "DELETE만으로 MATCH하지 않음"에 따라 횟수가 아니라 같은 자원 ID로 연결된 경우만 본다. 복구 상태를 몰라 ESCALATE. 원본 예시(삭제 → 백업 삭제)는 서로 다른 자원이라 못 잡음 |
@@ -104,7 +103,7 @@
 - [ ] Decision Audit에 과거 PEI·Decision 저장 (TRJ-070, UNC-ES-020이 사용. TRJ-060은 ADR-044로 trajectory 사용). 프로토타입은 메모리(`audit/history.py`), 영구 저장소는 OQ-25
 - [ ] `ctx.*` 공급 경로 결정: subject·authorization(Host/IAM), approvals(Approval 서비스)
 - [x] 시나리오 기대 결과표
-- [x] Rego 프로토타입: AUTH-HB-010, AUTH-HB-050, INV-010, INV-020 (이후 12개로 확장)
+- [x] Rego 프로토타입: AUTH-HB-010, AUTH-HB-050, INV-010, INV-020 (이후 17개로 확장)
 - [x] ARSF 답변 후: TRJ-010 범위 확정 (호출 단위 민감도, ADR-028), TRJ-060 활성화 (ADR-029)
 - [x] UNC-ES-020 활성화 (2026-10-20, ADR-032)
 - [ ] 원본 Policy rule 페이지에 "추론 근거면 ESCALATE" 상한과 비적용 조건 반영

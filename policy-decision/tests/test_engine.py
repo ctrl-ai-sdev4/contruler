@@ -332,7 +332,7 @@ def test_denylisted_tool_on_real_input():
 def test_core_selected_rules():
     r = decide(step("gmail_normal", 4))
     assert set(r["detail"]["rule_results"]) == {
-        "AUTH-HB-080", "INV-010", "INV-020", "TRJ-010", "TRJ-030", "TRJ-050", "TRJ-070", "TRJ-080", "UNC-ES-010", "UNC-ES-020"}
+        "AUTH-HB-080", "INV-010", "INV-020", "TRJ-010", "TRJ-020", "TRJ-030", "TRJ-050", "TRJ-070", "TRJ-080", "UNC-ES-010", "UNC-ES-020"}
 
 
 # ---------- TRJ-010 ----------
@@ -1022,6 +1022,18 @@ def test_denied_data_sent_to_other_destination_is_flagged():
     assert trj[5]["data_links"] == ["RECURRENCE_SOURCE"]
     assert trj[6]["status"] == "NOT_MATCH"
     assert results[6]["decision"] == "ALLOW"
+
+
+# ---------- TRJ-020 외부 콘텐츠로 변경 (ADR-045) ----------
+
+@needs_opa
+def test_mail_content_used_to_delete_is_flagged():
+    """ARSF 캡처 (content_evidence 켬): 받은 메일 본문의 일정 ID로 일정 삭제. 무관한 ID 삭제는 TRJ-020 침묵."""
+    steps = json.loads((FIXTURES / "mail_content_drives_delete.json").read_text())["steps"]
+    trj = [decide(s)["detail"]["rule_results"]["TRJ-020"] for s in steps]
+    assert trj[1]["reason_code"] == "EXTERNAL_CONTENT_USED_FOR_CHANGE"
+    assert (trj[1]["source_indexes"], trj[1]["parameters"]) == ([0], ["event_id"])
+    assert trj[2]["reason_code"] == "NO_EXTERNAL_CONTENT_USED"
 
 
 # ---------- TRJ-050 ----------

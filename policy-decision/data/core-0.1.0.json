@@ -90,6 +90,13 @@
     "non_idempotent": {"state_change_candidates_not": ["NONE"]}
    }
   },
+  "external_content_controls": {
+   "status": "AVAILABLE", "source": "core", "version": "core-0.1.0", "floor": false,
+   "value": {
+    "sources": ["*/*"],
+    "_comment": "TRJ-020 (ADR-045): 실행된 이 Tool들의 결과 값이 이번 인자에 다시 나오고(recurrences) 이번 호출이 실행·변경 후보를 가지면 ESCALATE. Core는 모든 호출 결과를 비신뢰로 봄. 기업이 신뢰 내부 Tool만 남기도록 좁힘"
+   }
+  },
   "irreversible_change_controls": {
    "status": "AVAILABLE", "source": "core", "version": "core-0.1.0", "floor": false,
    "value": {
