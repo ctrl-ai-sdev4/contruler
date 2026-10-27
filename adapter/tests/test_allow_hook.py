@@ -213,7 +213,9 @@ class AllowHookTests(unittest.TestCase):
         ctx = Mock()
         ctx.get_config.side_effect = lambda key, default=None: default
         adapter.register(ctx)
-        ctx.register_hook.assert_called_once_with("pre_tool_call", adapter._on_pre_tool_call)
+        self.assertEqual(2, ctx.register_hook.call_count)
+        ctx.register_hook.assert_any_call("pre_tool_call", adapter._on_pre_tool_call)
+        ctx.register_hook.assert_any_call("post_tool_call", adapter._on_post_tool_call)
         self.assertIsNone(adapter._on_pre_tool_call(**fixture()))
         self.sender.assert_not_called()
         os.environ.update(CTRLAI_ADAPTER_G3_TEST_ENABLED="1", CTRLAI_ADAPTER_G3_TEST_PORT="54321")

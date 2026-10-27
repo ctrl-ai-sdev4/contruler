@@ -1,11 +1,331 @@
-"""Observe Hermes calls; register one legacy or local development policy route."""
+"""Observe Hermes calls; preserve the legacy or local development PRE policy route."""
 
+from collections import deque
+from dataclasses import dataclass
 import logging
 import os
+import sys
+from threading import Lock
+from types import MappingProxyType
+from typing import Mapping
 
 
 logger = logging.getLogger(__name__)
 _NOT_PROVIDED = object()
+
+# Hermes model_tools._emit_post_tool_call_hook plus PluginManager's version.
+# These are source fields, not an execution verdict or a reporting API contract.
+_POST_FIELD_TYPES = {
+    "tool_name": (str,), "args": (dict,), "result": (str, dict),
+    "task_id": (str,), "session_id": (str,), "tool_call_id": (str,),
+    "turn_id": (str,), "api_request_id": (str,), "duration_ms": (int,),
+    "status": (str,), "error_type": (str,), "error_message": (str,),
+    "middleware_trace": (list,), "telemetry_schema_version": (str,),
+}
+
+
+@dataclass(frozen=True, repr=False, eq=False, slots=True)
+class PostToolObservation:
+    """One received POST, retaining Hermes names and values without interpretation.
+
+    ``fields`` contains only supplied, known Hook fields; ``field_states`` has
+    every known field, including NOT_PROVIDED. EMPTY/NULL/INVALID_TYPE do not
+    mean the Tool did not execute. Status is never mapped to an execution fact.
+
+    ``capture_states`` independently records CAPTURED / CAPTURE_FAILED /
+    NOT_PROVIDED. Failed values are absent from fields, never replaced by None.
+    ``capture_errors`` contains static local reason codes, not Hermes errors.
+    Native containers are detached, including shared/cyclic containers inside
+    one field. Unsupported objects are not retained as snapshots. Consumers own
+    the record after taking it and must not log it; repr omits all fields.
+
+    This is the result at the POST boundary: sequential Registry calls may
+    already be transformed, MCP data is already rendered, and failures may be
+    synthesized by Hermes. It is not the original MCP wire response.
+    """
+
+    fields: Mapping[str, object]
+    field_states: Mapping[str, str]
+    capture_states: Mapping[str, str]
+    capture_errors: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class PostToolObservationLimits:
+    """Local capture/storage budgets, also injectable for individual buffers.
+
+    Bytes are conservative native Python object-size accounting, not UTF-8 wire
+    length or a process RSS guarantee. Copy nodes/depth apply to each field so a
+    failed field cannot spend the next field's traversal budget. All fields
+    together share max_record_bytes. Only one capture per buffer runs at once.
+    """
+
+    max_records: int
+    max_result_bytes: int
+    max_record_bytes: int
+    max_total_bytes: int
+    max_copy_nodes: int
+    max_copy_depth: int
+
+    def __post_init__(self):
+        for value in vars(self).values():
+            if type(value) is not int or value <= 0:
+                raise ValueError("POST observation limits require positive integers")
+        if not self.max_result_bytes <= self.max_record_bytes <= self.max_total_bytes:
+            raise ValueError("POST observation byte budgets are inconsistent")
+
+
+# Approved initial protection; operational suitability still needs real Hermes
+# and Gmail MCP validation. Keep the policy here and per-buffer injection intact.
+DEFAULT_POST_OBSERVATION_LIMITS = PostToolObservationLimits(
+    max_records=64,
+    max_result_bytes=1_048_576,
+    max_record_bytes=2_097_152,
+    max_total_bytes=16_777_216,
+    max_copy_depth=64,
+    max_copy_nodes=10_000,
+)
+
+
+class _PostCaptureError(Exception):
+    """Static local reason only; never includes a supplied value or exception."""
+
+
+def _copy_hook_containers(value, memo, budget, depth=0):
+    """Budgeted native snapshot; never call foreign copy/sizeof/repr methods."""
+    budget["nodes"] += 1
+    if budget["max_nodes"] is not None and budget["nodes"] > budget["max_nodes"]:
+        raise _PostCaptureError("NODE_LIMIT")
+    marker = id(value)
+    if marker in memo:
+        return memo[marker]
+    if budget["max_depth"] is not None and depth > budget["max_depth"]:
+        raise _PostCaptureError("DEPTH_LIMIT")
+    kind = type(value)
+    if kind not in (type(None), bool, int, float, str, dict, list):
+        raise _PostCaptureError("UNSUPPORTED_TYPE")
+    size = sys.getsizeof(value)
+    budget["bytes"] += size
+    if budget["max_bytes"] is not None and budget["bytes"] > budget["max_bytes"]:
+        raise _PostCaptureError("BYTE_LIMIT")
+    if kind not in (dict, list):
+        memo[marker] = value
+        return value
+    # Charge the source container capacity before allocating a copy. It bounds
+    # large, shallow containers too, before walking all their members.
+    copied = {} if kind is dict else []
+    memo[marker] = copied
+    if kind is dict:
+        for key, item in value.items():
+            copied_key = _copy_hook_containers(key, memo, budget, depth + 1)
+            copied[copied_key] = _copy_hook_containers(item, memo, budget, depth + 1)
+    else:
+        for item in value:
+            copied.append(_copy_hook_containers(item, memo, budget, depth + 1))
+    budget["bytes"] += max(0, sys.getsizeof(copied) - size)
+    if budget["max_bytes"] is not None and budget["bytes"] > budget["max_bytes"]:
+        raise _PostCaptureError("BYTE_LIMIT")
+    return copied
+
+
+def _snapshot_post_field(value, *, max_bytes=None, max_nodes=None, max_depth=None):
+    budget = {"bytes": 0, "nodes": 0, "max_bytes": max_bytes,
+              "max_nodes": max_nodes, "max_depth": max_depth}
+    memo = {}
+    try:
+        copied = _copy_hook_containers(value, memo, budget)
+    except BaseException:
+        # Break cycles in discarded partial copies rather than leaving large
+        # failed snapshots for a later cyclic-GC pass. Never touch source data.
+        for partial in memo.values():
+            if type(partial) in (dict, list):
+                partial.clear()
+        raise
+    return copied, budget["bytes"]
+
+
+def _post_record_size(observation, value_bytes):
+    """Conservatively account native payloads plus the record's fixed metadata.
+
+    Shared objects across fields may be charged twice. Interpreter allocator,
+    stack and traversal-memo overhead are not included; node/depth budgets bound
+    that work separately. No encoded payload copy is made to measure size.
+    """
+    # The slotted record has no variable-size instance dictionary.
+    size = sys.getsizeof(observation)
+    for mapping in (observation.fields, observation.field_states,
+                    observation.capture_states, observation.capture_errors):
+        size += sys.getsizeof(mapping) + sys.getsizeof(dict(mapping))
+        size += sum(sys.getsizeof(key) for key in mapping)
+        if mapping is not observation.fields:
+            size += sum(sys.getsizeof(value) for value in mapping.values())
+    return size + value_bytes
+
+
+class _PostObservationBuffer:
+    """Local FIFO with per-instance budgets.
+
+    The module buffer uses approved initial protection. An explicitly supplied
+    None retains the optional unbounded mode. No eviction, retry, ACK or
+    execution inference. Diagnostics hold fixed reasons and counters.
+    """
+
+    def __init__(self, *, limits):
+        if limits is not None and type(limits) is not PostToolObservationLimits:
+            raise ValueError("POST observation limits have an invalid type")
+        self._limits = limits
+        self._records = deque()
+        self._bytes = 0
+        self._closed = False
+        self._lock = Lock()
+        self._counts = dict.fromkeys((
+            "records_stored", "records_rejected_count", "records_rejected_bytes",
+            "records_rejected_size", "records_capture_failed", "records_rejected_closed",
+            "fields_capture_failed", "fields_budget_exceeded", "records_cleared",
+        ), 0)
+
+    def _count(self, reason, amount=1):
+        # Saturating native-word counters bound diagnostic storage, independently
+        # of payload limits. No per-call IDs or error strings accumulate.
+        self._counts[reason] = min(sys.maxsize, self._counts[reason] + amount)
+
+    def take(self):
+        with self._lock:
+            if not self._records:
+                return None
+            observation, size = self._records.popleft()
+            self._bytes -= size
+            return observation
+
+    def diagnostics(self):
+        """Snapshot cumulative local facts; taking is not consumer processing success."""
+        with self._lock:
+            return MappingProxyType({
+                **self._counts, "pending_records": len(self._records),
+                "pending_bytes": self._bytes, "closed": self._closed,
+                "limits_configured": self._limits is not None,
+            })
+
+    def close(self):
+        """Release pending raw data on unload; reject even late Hook invocations."""
+        with self._lock:
+            self._closed = True
+            self._count("records_cleared", len(self._records))
+            self._records.clear()
+            self._bytes = 0
+
+    def capture(self, payload):
+        # Serialize bounded capture and admission, not just queue mutations: no
+        # parallel payload copies escape the per-buffer memory/work budgets.
+        # There is no user callback or foreign object method under this lock.
+        with self._lock:
+            limits = self._limits
+            if self._closed:
+                self._count("records_rejected_closed")
+                return
+            if limits is not None and len(self._records) >= limits.max_records:
+                self._count("records_rejected_count")
+                return
+            try:
+                states = {name: _post_field_state(name, payload) for name in _POST_FIELD_TYPES}
+                captured = dict.fromkeys(_POST_FIELD_TYPES, "NOT_PROVIDED")
+                errors, fields, value_bytes = {}, {}, 0
+                # Preserve identity/status/error scalars before copying bulky
+                # Result/Argument containers. Each field gets a fresh copy memo.
+                order = [name for name in _POST_FIELD_TYPES
+                         if name not in ("result", "args", "middleware_trace")]
+                order += ["result", "args", "middleware_trace"]
+                for name in order:
+                    if name not in payload:
+                        continue
+                    try:
+                        allowance = None if limits is None else limits.max_record_bytes - value_bytes
+                        if limits is not None and name == "result":
+                            allowance = min(allowance, limits.max_result_bytes)
+                        value, size = _snapshot_post_field(
+                            payload[name], max_bytes=allowance,
+                            max_nodes=None if limits is None else limits.max_copy_nodes,
+                            max_depth=None if limits is None else limits.max_copy_depth,
+                        )
+                        fields[name] = value
+                        value_bytes += size
+                        captured[name] = "CAPTURED"
+                    except (Exception, SystemExit) as error:
+                        captured[name] = "CAPTURE_FAILED"
+                        reason = error.args[0] if type(error) is _PostCaptureError and error.args else None
+                        errors[name] = reason if type(reason) is str and reason in (
+                            "BYTE_LIMIT", "NODE_LIMIT", "DEPTH_LIMIT", "UNSUPPORTED_TYPE",
+                        ) else "COPY_ERROR"
+                        self._count("fields_capture_failed")
+                        if errors[name] in ("BYTE_LIMIT", "NODE_LIMIT", "DEPTH_LIMIT"):
+                            self._count("fields_budget_exceeded")
+                observation = PostToolObservation(
+                    MappingProxyType(fields), MappingProxyType(states),
+                    MappingProxyType(captured), MappingProxyType(errors),
+                )
+                size = _post_record_size(observation, value_bytes)
+                if limits is not None and size > limits.max_record_bytes:
+                    self._count("records_rejected_size")
+                    return
+                if limits is not None and self._bytes + size > limits.max_total_bytes:
+                    self._count("records_rejected_bytes")
+                    return
+                self._records.append((observation, size))
+                self._bytes += size
+                self._count("records_stored")
+            except (Exception, SystemExit):
+                self._count("records_capture_failed")
+
+
+_post_tool_observations = _PostObservationBuffer(limits=DEFAULT_POST_OBSERVATION_LIMITS)
+
+
+def take_post_tool_observation() -> PostToolObservation | None:
+    """Remove one received POST without waiting, or None when none is queued.
+
+    Parallel events are queued in enqueue order, not Tool request order. Inspect
+    the record's original session/call IDs; missing or unequal IDs are not
+    repaired or matched. None says nothing about an unobserved Tool execution:
+    Hermes may omit POST, a callback may fail, or another consumer may take it.
+    No synthetic observation is created for a missing POST.
+    """
+    return _post_tool_observations.take()
+
+
+def read_post_tool_observation_diagnostics():
+    """Read bounded, value-free handoff diagnostics; does not reset or consume them.
+
+    Counters describe only callbacks reaching this module. They cannot detect a
+    POST Hermes never emitted, confirm consumer registration, or acknowledge
+    downstream processing. Reload creates a new instance and new counters.
+    """
+    return _post_tool_observations.diagnostics()
+
+
+def _post_field_state(name, payload):
+    if name not in payload:
+        return "NOT_PROVIDED"
+    value = payload[name]
+    if value is None:
+        return "NULL"
+    kind = type(value)
+    if kind not in _POST_FIELD_TYPES[name]:
+        return "INVALID_TYPE"
+    if name == "duration_ms":
+        return "PRESENT"
+    if kind is str:
+        return "EMPTY" if not value or value.isspace() else "PRESENT"
+    return "PRESENT" if value else "EMPTY"
+
+
+def _on_post_tool_call(**payload) -> None:
+    """Acquire one POST for later local consumption; never alter Tool execution.
+
+    No I/O, source imports, Result parsing, execution inference or PRE matching.
+    Unexpected additive Hook keys are ignored rather than captured as secrets.
+    """
+    _post_tool_observations.capture(payload)
+    return None
 
 
 def _observation_state(value: object, expected_type: type) -> str:
@@ -176,7 +496,7 @@ def _make_policy_router(port):
 
 
 def register(ctx) -> None:
-    """Register one local-development route, not a production enforcement gate.
+    """Register the PRE route and a separate execution-result observer.
 
     Mode/port are registration snapshots; G3 conflicts are checked again on
     policy calls. Hermes get_config may mask file-read errors as missing keys.
@@ -195,4 +515,7 @@ def register(ctx) -> None:
         # Query failures are distinct from explicit invalid values above,
         # but both register a rejecting callback with the same safe message.
         callback = _on_router_block
+    # Reverse-order teardown removes Hook registrations before closing storage.
+    ctx.on_unload(_post_tool_observations.close)
     ctx.register_hook("pre_tool_call", callback)
+    ctx.register_hook("post_tool_call", _on_post_tool_call)

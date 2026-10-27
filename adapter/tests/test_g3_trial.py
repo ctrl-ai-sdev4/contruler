@@ -308,7 +308,9 @@ class G3TrialTests(unittest.TestCase):
             context = Mock()
             context.get_config.side_effect = lambda key, default=None: default
             adapter.register(context)
-            context.register_hook.assert_called_once_with("pre_tool_call", adapter._on_pre_tool_call)
+            self.assertEqual(2, context.register_hook.call_count)
+            context.register_hook.assert_any_call("pre_tool_call", adapter._on_pre_tool_call)
+            context.register_hook.assert_any_call("post_tool_call", adapter._on_post_tool_call)
 
     def test_enabled_helper_import_failure_returns_static_block(self):
         self.enable()

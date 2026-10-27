@@ -4,3 +4,4 @@ description: "CTRL+AI Adapter observation by default; opt-in local HTTP receipt 
 author: "CTRL+AI"
 provides_hooks:
   - pre_tool_call
+  - post_tool_call
