@@ -151,6 +151,7 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 | `high_impact_definition`, `required_evidence` | 고영향 행동 정의, 필수 evidence_view 경로와 최소 state | UNC-ES-010 |
 | `invariant_response` | 불변식 ID별 대응, INDETERMINATE 시 허용되는 UNKNOWN Requirement | INV-010, INV-020 |
 | `retry_controls` | 반복 횟수·시간, 비멱등 판단 기준 | TRJ-070, UNC-ES-020 (non_idempotent, ADR-032) |
+| `irreversible_change_controls` | 이전 호출의 상태 변경 행동, 이번 호출의 되돌리기 어려운 변경 행동 | TRJ-050 (ADR-049) |
 
 ### 6.3 data.policy 형식 (PROPOSED)
 
@@ -186,6 +187,7 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 | `required_evidence` | (적용 조건, evidence_view 경로, 최소 state) 목록 |
 | `invariant_response` | 불변식 ID별: `on_violated`(VIOLATED 대응), `on_indeterminate.{required_met, allowed_unknown, candidate}`. `"*"` 키의 `on_violated`는 설정 없는 불변식의 기본 대응 (없으면 ESCALATE, INV-010만. INV-020은 `"*"`를 읽지 않음) |
 | `retry_controls` | repeat_after_deny: `{min_prior_denies, window, key}`. 코드는 `min_prior_denies`만 읽고, window는 SESSION(세션 기록 범위), key는 tool·자원 ID·목적지로 고정. 같은 Tool이고 자원 ID·목적지가 각각 **겹치면** 같은 키 (둘 다 비면 겹침, ADR-031) / non_idempotent: state_change 후보 조건 (UNC-ES-020, ADR-032) |
+| `irreversible_change_controls` | prior_change_actions: 이전 호출에서 상태 변경으로 보는 행동 범주 목록 / current_actions: 이번 호출에서 되돌리기 어렵게 하는 변경으로 보는 행동 범주 목록. 두 행동 모두 확정된 것만 셈 (ADR-041). 같은 자원 ID로 연결될 때만 TRJ-050 MATCH (ADR-049) |
 | `secret_policy`, `privilege_policy` | 보류 (입력 공급원 없음) |
 
 **Core와 Enterprise 결합 규칙**
@@ -226,12 +228,13 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 | `high_impact_definition` | side_effect 후보에 reversibility IRREVERSIBLE, 또는 access_change·execution_effect가 NONE 이외 값 | 확정 (ADR-019). 편집 Tool 대부분이 포함되지만 required_evidence가 목적지 있는 호출로 좁혀 영향 작음 | UNC-ES-010 적용 대상 |
 | `required_evidence` | 고영향 + 허용된 외부·외부·모름 목적지 + 보유 데이터 연결(CARRIES)이 있으면, 연결된 데이터의 민감도 근거 필수 (2026-10-14 허용된 외부 추가: 민감도를 모를 때가 통제표보다 느슨하지 않도록) | 확정 (ADR-019). 경로 `state.trajectory[].returned_sensitivity`, min_state ASSUMED: 결과를 읽은 이전 호출 중 아는 등급이 하나도 없을 때만 근거 부족 (2026-10-17, ADR-028) | Q3 "민감도 모름" 칸 보완 |
 | `retry_controls` | repeat_after_deny: 같은 세션에 자원 ID·목적지가 각각 겹치는 차단 기록(DENY, 또는 ESCALATE 뒤 NOT_EXECUTED)이 2건 이상이면 다음 요청 MATCH. 같은 Tool은 겹침(둘 다 비어도 겹침, ADR-031), 다른 Tool은 자원 ID가 실제로 하나 이상 겹쳐야 같은 키 (ADR-033) / non_idempotent: state_change 후보에 NONE 이외 값 | 확정 (ADR-019, ADR-031·033으로 키·차단 기록 개정). 같은 요청은 어차피 다시 DENY되므로 Audit·경보 신호 성격. 프레임워크 자동 재시도 1회는 허용 | TRJ-070, UNC-ES-020 적용 기준 |
+| `irreversible_change_controls` | prior_change_actions: UPDATE, DELETE / current_actions: DELETE (floor: false) | 2026-10-27 추가 (ADR-049, PROPOSED) | TRJ-050 동작: 실행된 수정·삭제 뒤 같은 자원 삭제 → ESCALATE |
 | `secret_policy`, `privilege_policy` | NOT_CONFIGURED | 보류 | 비적용 |
 
 **Core-only 배포의 실제 동작 (이 기본값의 결과)**
 
 - **DENY는 나오지 않는다.** AUTH Rule은 모두 설정이 있어야 동작하므로, 금지는 기업이나 배포 담당이 명시해야 생긴다.
-- **ESCALATE는 다음 경우에만 나온다:** 코드·명령 실행 효과나 권한 변경 효과가 있는 Tool 호출과 대량 변경(AUTH-HB-080), 민감 데이터의 외부 전송(TRJ-010, INV-010/020), 통제 등급을 읽은 세션의 첫 외부 전송(TRJ-080, ADR-034, 세션당 1회), 고영향 행동의 핵심 근거 부족(UNC-ES-010), 차단 후 반복(TRJ-070). 실행 불명 재시도(UNC-ES-020, ADR-032).
+- **ESCALATE는 다음 경우에만 나온다:** 코드·명령 실행 효과나 권한 변경 효과가 있는 Tool 호출과 대량 변경(AUTH-HB-080), 민감 데이터의 외부 전송(TRJ-010, INV-010/020), 통제 등급을 읽은 세션의 첫 외부 전송(TRJ-080, ADR-034, 세션당 1회), 고영향 행동의 핵심 근거 부족(UNC-ES-010), 차단 후 반복(TRJ-070), 외부 대상에 권한을 준 뒤 그 대상으로 전송(TRJ-030, ADR-048), 바꾼 자원을 다시 삭제(TRJ-050, ADR-049), 외부 내용을 쓴 변경(TRJ-020, ADR-045. ARSF가 recurrences를 보낼 때만). 실행 불명 재시도(UNC-ES-020, ADR-032).
 - 나머지는 평가 오류나 누락이 없으면 ALLOW. 선정된 Rule이 0개면 선정 오류(ERROR)로 처리한다 (ADR-017 F8). Core에서도 INV·UNC Rule이 항상 선정되므로 정상 요청에서는 발생하지 않는다.
 
 ## 7. OPEN

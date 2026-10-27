@@ -73,7 +73,7 @@ def decide(body: Any, enterprise: dict[str, Any] | None = None, *,
     policy_data: 이미 결합·검증된 Policy 설정 (dict 또는 opa_client.write_data() 파일). 주면 enterprise·core는
              보지 않는다. 서비스가 시작 때 한 번 결합해 넘긴다. 없으면 여기서 결합한다 (CLI·테스트).
     history: 세션별 Decision 기록 (TRJ-070). None이면 ctx에 기록을 넣지 않고 기록하지도 않는다.
-             그러면 세 Rule이 INDETERMINATE(ESCALATE)를 낸다 (ADR-035). 운영에서는 항상 넘긴다.
+             그러면 TRJ-070이 INDETERMINATE(ESCALATE)를 낸다 (ADR-035. TRJ-060·UNC-ES-020은 trajectory를 읽음, ADR-044·047). 운영에서는 항상 넘긴다.
     allow_legacy: ARSF fields[] 형식 허용. 기본은 거부: legacy는 식별자·schema_version이 없어
              요청을 추적·검증할 수 없다. 테스트·trace 도구에서만 켠다.
     verify_digest: digest 직렬화 규칙 합의 전까지 False (adapter/digest.py).
