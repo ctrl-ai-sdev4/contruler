@@ -65,6 +65,7 @@ Log of INDETERMINATE ("ask when unknown") additions. Add a line whenever a rule 
 | 2026-10-27 | TRJ-030, TRJ-050 | `PRIOR_CALLS_TRUNCATED` | `state.trajectory.truncated` and no match in the visible part |
 | 2026-10-27 | TRJ-010 (lib/sensitivity) | `SENSITIVITY_PARTIALLY_UNKNOWN` | trajectory truncated, so the cut calls count as unknown sensitivity |
 | 2026-10-27 | AUTH-HB-080 | `APPROVAL_REQUIRED` (approval no longer used) | destination parameter declared but destination unread, or approval scoped to resources but current resource unread |
+| 2026-10-27 | TRJ-060 | `PRIOR_CALLS_UNKNOWN`, `PRIOR_CALLS_TRUNCATED` | trajectory unreadable, or cut with the visible part under the limit (ADR-044); `DECISION_HISTORY_UNAVAILABLE` removed for TRJ-060 |
 
 ## Question template
 

@@ -9,28 +9,30 @@
 #   ARSF returned_cardinality(결과 속 식별자 수의 하한)는 쓰지 않는다. 처리 건수와 단위가 다르고,
 #   하한이라 "한도 안"을 증명하지 못한다 (Evidence Contract v1.1 4.3).
 #
-# 입력:
-#   ctx.decision_history.records: Engine 세션 기록 (audit/history.py). 요청별 trajectory_index, target_count,
-#     decision, actual_action, static_action
-#   state.trajectory[].execution: 그 요청이 실제로 실행됐는지 (index로 기록과 연결)
+# 입력 (CTRLAI-124, ADR-044: Engine 세션 기록 대신 ARSF trajectory):
+#   state.trajectory[]: 이전 호출별 execution, observation.actual_scope.count·actual_action, static_action
+#     (EV 요청서 v3 요청 1). Engine을 거치지 않은 호출과 재시작 전 호출도 들어 있다.
 #   현재 요청의 actual_scope.count와 행동 (lib/request.rego)
 #
-# 이전 요청 집계:
-#   decision DENY                         → 제외 (차단된 시도는 실제 실행량이 아님, 원본 충돌 처리)
+# 이전 호출 집계:
+#   NOT_EXECUTED                          → 제외 (차단된 시도는 실제 실행량이 아님, 원본 충돌 처리)
 #   EXECUTED                              → 확정 합계
-#   EXECUTION_UNKNOWN / trajectory에 없음   → 가능 합계에만
-#   NOT_EXECUTED                          → 제외
+#   EXECUTION_UNKNOWN / execution 없음      → 가능 합계에만
+#   observation 없음 (요청 1 이전 ARSF)     → 대상 수 모름으로 봄
 # 행동: 한도 행동에 확정적으로 해당 → 확정 합계, 후보 일부만 해당 또는 행동 모름 → 가능 합계에만.
 #
 # 결과 (한도별로 구하고, 하나라도 MATCH면 MATCH):
 #   확정 합계 + 이번 대상 수 > max_items       → MATCH (ESCALATE)
 #   가능 합계 + 이번 대상 수 > max_items       → INDETERMINATE (실행·행동이 확인되면 초과)
 #   대상 수 모름 + on_unknown_count INDETERMINATE → INDETERMINATE
+#   trajectory를 못 읽음                        → INDETERMINATE (PRIOR_CALLS_UNKNOWN)
+#   앞부분이 잘림(truncated), 보이는 부분으로 MATCH 아님, 이번 요청이 한도 행동 → INDETERMINATE (PRIOR_CALLS_TRUNCATED)
 #   그 밖                                     → NOT_MATCH
 #
 # 미구현: 승인 기록 확인 (원본 조건 ④). 절대 상한(승인 불가)은 AUTH-HB-040 per_request가 담당.
 package ctrlai.rules.trj.trj_060
 
+import data.ctrlai.lib.evidence
 import data.ctrlai.lib.history as hist
 import data.ctrlai.lib.request
 import data.ctrlai.lib.result as res
@@ -41,17 +43,15 @@ limits := object.get(data.policy, ["limits", "value", "cumulative"], [])
 
 not_applicable if count(limits) == 0
 
-history := hist.records
-
 trajectory := hist.trajectory
+
+calls := hist.calls
 
 no_field := {"value": null, "state": "NO_EVIDENCE"}
 
-# ---------- 이전 요청의 실행 여부 (lib/history) ----------
+# ---------- 이전 호출의 실행 여부 ----------
 
-exec_state(r) := hist.execution_of(r.trajectory_index)
-
-blocked(r) if r.decision == "DENY"
+exec_state(r) := hist.call_execution(r)
 
 blocked(r) if exec_state(r) == "NOT_EXECUTED"
 
@@ -76,7 +76,7 @@ coverage(l, acts, confirmed) := "ALL" if {
 	a in l.actions
 } else := "NONE"
 
-record_actual(r) := object.get(r, "actual_action", no_field)
+record_actual(r) := hist.observation(r, "actual_action")
 
 record_static(r) := object.get(r, "static_action", no_field)
 
@@ -94,7 +94,12 @@ else := false
 
 current_coverage(l) := coverage(l, request.actions, current_confirmed)
 
-count_of(r) := r.target_count if is_number(object.get(r, "target_count", null))
+record_scope(r) := hist.observation(r, "actual_scope")
+
+count_of(r) := record_scope(r).value.count if {
+	record_scope(r).state == "OBSERVED"
+	is_number(record_scope(r).value.count)
+}
 
 # ---------- 합계 ----------
 
@@ -117,9 +122,9 @@ current_part(l, wanted) := current_n if {
 	current_coverage(l) in wanted
 } else := 0
 
-confirmed_total(l) := sum([count_of(r) | some r in history.records; confirmed_record(l, r); count_of(r)]) + current_part(l, {"ALL"})
+confirmed_total(l) := sum([count_of(r) | some r in calls; confirmed_record(l, r); count_of(r)]) + current_part(l, {"ALL"})
 
-possible_total(l) := sum([count_of(r) | some r in history.records; possible_record(l, r); count_of(r)]) + current_part(l, {"ALL", "SOME"})
+possible_total(l) := sum([count_of(r) | some r in calls; possible_record(l, r); count_of(r)]) + current_part(l, {"ALL", "SOME"})
 
 unknown_count(l) if {
 	current_coverage(l) != "NONE"
@@ -127,15 +132,15 @@ unknown_count(l) if {
 }
 
 unknown_count(l) if {
-	some r in history.records
+	some r in calls
 	possible_record(l, r)
 	not count_of(r)
 }
 
-counted_calls(l) := sort([r.trajectory_index | some r in history.records; confirmed_record(l, r)])
+counted_calls(l) := sort([r.index | some r in calls; confirmed_record(l, r)])
 
-uncertain_calls(l) := sort([r.trajectory_index |
-	some r in history.records
+uncertain_calls(l) := sort([r.index |
+	some r in calls
 	possible_record(l, r)
 	not confirmed_record(l, r)
 ])
@@ -155,6 +160,8 @@ outcome(l) := "UNSUPPORTED" if {
 	confirmed_total(l) > l.max_items
 } else := "POSSIBLE" if {
 	possible_total(l) > l.max_items
+} else := "TRUNCATED" if {
+	hist.truncated
 } else := "UNKNOWN_COUNT" if {
 	unknown_count(l)
 	l.on_unknown_count == "INDETERMINATE"
@@ -163,7 +170,6 @@ outcome(l) := "UNSUPPORTED" if {
 with_outcome(o) := [l | some l in limits; outcome(l) == o]
 
 decisive := [
-	{"path": "ctx.decision_history", "state": "VERIFIED"},
 	{"path": "pei.evidence_view.state.trajectory", "state": trajectory.state},
 	{"path": "pei.evidence_view.observed.actual_scope", "state": request.scope.state},
 	{"path": "policy.limits", "state": "CONFIGURED"},
@@ -179,8 +185,8 @@ summary(l) := {
 	"uncertain_calls": uncertain_calls(l),
 }
 
-result := res.indeterminate(rule_id, "DECISION_HISTORY_UNAVAILABLE", ["ctx.decision_history"]) if {
-	history.status != "AVAILABLE"
+result := res.indeterminate(rule_id, "PRIOR_CALLS_UNKNOWN", ["pei.evidence_view.state.trajectory"]) if {
+	not evidence.has_value(trajectory)
 } else := object.union(
 	res.indeterminate(rule_id, "CUMULATIVE_WINDOW_UNSUPPORTED", ["policy.limits"]),
 	summary(with_outcome("UNSUPPORTED")[0]),
@@ -196,6 +202,11 @@ result := res.indeterminate(rule_id, "DECISION_HISTORY_UNAVAILABLE", ["ctx.decis
 	summary(with_outcome("POSSIBLE")[0]),
 ) if {
 	count(with_outcome("POSSIBLE")) > 0
+} else := object.union(
+	res.indeterminate(rule_id, "PRIOR_CALLS_TRUNCATED", ["pei.evidence_view.state.trajectory"]),
+	summary(with_outcome("TRUNCATED")[0]),
+) if {
+	count(with_outcome("TRUNCATED")) > 0
 } else := object.union(
 	res.indeterminate(rule_id, "COUNT_UNKNOWN", ["pei.evidence_view.observed.actual_scope"]),
 	summary(with_outcome("UNKNOWN_COUNT")[0]),

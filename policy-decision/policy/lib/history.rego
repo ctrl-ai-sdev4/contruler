@@ -1,9 +1,9 @@
-# 세션 기록(ctx.decision_history)과 trajectory 실행 상태 읽기. 세션 Rule(TRJ-060·070, UNC-ES-020)이 공유한다.
+# 세션 기록(ctx.decision_history)과 trajectory 실행 상태 읽기. 세션 Rule(TRJ-070, UNC-ES-020)이 공유한다.
 #
 # records: {"status": "AVAILABLE" | "LOOKUP_FAILED" | "NOT_PROVIDED", "records": [...]}
 #   안 받으면 NOT_PROVIDED. 성공한 빈 조회(AVAILABLE + [])와 구분한다 (ADR-035).
-#   기록 형식은 audit/history.py가 만든다: tool, trajectory_index, target_count, actual_action, static_action,
-#   resource_ids, destinations, decision.
+#   기록 형식은 audit/history.py가 만든다: tool, trajectory_index, resource_ids, destinations, carried_ids,
+#   recurrence_sources, decision.
 # execution_of(i): 기록의 trajectory_index를 state.trajectory[].execution에 연결한다.
 #   trajectory에 없거나 execution이 비어 있으면 UNLINKED (세 Rule 중 가장 보수적인 값으로 통일).
 package ctrlai.lib.history
