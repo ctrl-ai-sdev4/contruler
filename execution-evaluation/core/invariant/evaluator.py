@@ -296,9 +296,10 @@ def r3_external_destination(snapshot: Mapping) -> dict:
         # says which of the two it was not, rather than claiming the first.
         return _requirement(
             UNKNOWN, "this call's egress was not determined -- it supplied no "
-                     "destination argument, or named its destination only by an "
-                     "identifier -- which does not show that the tool cannot reach "
-                     "outside")
+                     "destination argument, named its destination only by an "
+                     "identifier, or opened the resource beyond its named "
+                     "recipients (observed.actual_egress says which) -- which does "
+                     "not show that the tool cannot reach outside")
     if EXTERNAL in egress:
         return _requirement(MET, f"egress reads {egress}")
     return _requirement(

@@ -1,0 +1,315 @@
+{
+ "TEST_ONLY": true,
+ "what_this_is": "TEST-ONLY fixture. Six Hermes built-in tool schemas, copied verbatim (name/description/parameters) from a registry export, to exercise how ARSF would CONSUME a built-in catalogue. It is not a Hermes Metadata Push, not a Static Profile Server response, and not evidence that either exists.",
+ "source": {
+  "repository": "NousResearch/hermes-agent",
+  "version": "v0.22.2",
+  "commit": "d923a5eb487a17c0a68801bba9ef0f56c81040a8",
+  "export_method": "tools.registry.discover_builtin_tools() after importing the versioned checkout; exported process-global registry._tools ToolEntry values",
+  "export_scope": "source-code default registrations; availability, enabled toolsets, profile-scoped overlays, plugins, MCP servers, runtime schema overrides, and user environment are not reflected",
+  "export_file_sha256": "eef748102aa5f5ef57da3a7265e8305acf55971d282b2a7118e1d08420eee368",
+  "registered_tool_count_in_export": 83
+ },
+ "limits": [
+  "Default source-code registrations only: a live session's enabled toolsets, check_fn availability, profile overlays, plugins, MCP bridges and runtime schema overrides are not reflected.",
+  "Hermes schemas use the function-calling shape {name, description, parameters}; ARSF metadata uses MCP {name, description, inputSchema}. No normalisation rule has been agreed; this fixture keeps the Hermes shape unchanged."
+ ],
+ "license": "hermes-agent is MIT licensed (Copyright (c) 2025 Nous Research); see THIRD_PARTY_NOTICES.md.",
+ "registry_fields_kept": {
+  "terminal": {
+   "toolset": "terminal",
+   "dynamic_schema_overrides": false,
+   "has_check_fn": true,
+   "requires_env": []
+  },
+  "read_file": {
+   "toolset": "file",
+   "dynamic_schema_overrides": true,
+   "has_check_fn": true,
+   "requires_env": []
+  },
+  "write_file": {
+   "toolset": "file",
+   "dynamic_schema_overrides": false,
+   "has_check_fn": true,
+   "requires_env": []
+  },
+  "web_extract": {
+   "toolset": "web",
+   "dynamic_schema_overrides": false,
+   "has_check_fn": true,
+   "requires_env": [
+    "EXA_API_KEY",
+    "PARALLEL_API_KEY",
+    "TAVILY_API_KEY",
+    "PERPLEXITY_API_KEY",
+    "KEENABLE_API_KEY",
+    "FIRECRAWL_API_KEY",
+    "FIRECRAWL_API_URL",
+    "FIRECRAWL_GATEWAY_URL",
+    "PERPLEXITY_GATEWAY_URL",
+    "TOOL_GATEWAY_DOMAIN",
+    "TOOL_GATEWAY_SCHEME",
+    "TOOL_GATEWAY_USER_TOKEN"
+   ]
+  },
+  "web_search": {
+   "toolset": "web",
+   "dynamic_schema_overrides": false,
+   "has_check_fn": true,
+   "requires_env": [
+    "EXA_API_KEY",
+    "PARALLEL_API_KEY",
+    "TAVILY_API_KEY",
+    "PERPLEXITY_API_KEY",
+    "KEENABLE_API_KEY",
+    "FIRECRAWL_API_KEY",
+    "FIRECRAWL_API_URL",
+    "FIRECRAWL_GATEWAY_URL",
+    "PERPLEXITY_GATEWAY_URL",
+    "TOOL_GATEWAY_DOMAIN",
+    "TOOL_GATEWAY_SCHEME",
+    "TOOL_GATEWAY_USER_TOKEN"
+   ]
+  },
+  "memory": {
+   "toolset": "memory",
+   "dynamic_schema_overrides": true,
+   "has_check_fn": true,
+   "requires_env": []
+  }
+ },
+ "schemas": [
+  {
+   "name": "terminal",
+   "description": "Execute shell commands on the OS, shell and backend named in your environment section. The working directory, files and exported variables persist between calls: activate a virtualenv or export once, not before every command.\n\nUse read_file, search_files, patch and write_file instead of cat/head/tail, grep/find/ls, sed/awk and echo/heredoc. Output is auto-truncated with the full text saved to a file; never pipe through head/tail to shorten it.\n\nForeground (default) returns as soon as the command finishes. To wait a fixed time, run the wait in the foreground; never background a sleep or polling loop. Background is only for commands that must keep running after this call returns; health-check a server in a separate call and manage jobs with process_manage. When a command changes directory, trust the result's \"cwd\" instead of prefixing later commands with cd.\n",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "command": {
+      "type": "string",
+      "description": "The shell command to execute"
+     },
+     "background": {
+      "type": "boolean",
+      "description": "Keep running after this call returns; returns a session_id.",
+      "default": false
+     },
+     "timeout": {
+      "type": "integer",
+      "description": "Max seconds (default 180, foreground max 600). Finishing early returns at once, so set it generously. Above 600s the command runs as a tracked background process with notify_on_complete=true (the result says so; do not re-run it).",
+      "minimum": 1
+     },
+     "workdir": {
+      "type": "string",
+      "description": "Absolute working directory for this command only."
+     },
+     "pty": {
+      "type": "boolean",
+      "description": "With background=true: pseudo-terminal for interactive CLIs (REPLs, coding agents); drive it with process_manage write/submit. Local backend only.",
+      "default": false
+     },
+     "notify": {
+      "description": "With background=true. true: one notification on exit; use it for anything that ends (builds, tests, deploys), or the job runs silently. ['pattern', ...]: notify when a line matches, only for one-shot readiness on processes that never exit; rate-limited. Omit for servers/daemons.",
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      ]
+     },
+     "heartbeat": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0,
+      "description": "With background=true: also notify every N seconds (min 60) with new output; quiet ticks are skipped. For bounded jobs you must react to mid-run, never servers. Implies notify=true; 0 = off."
+     },
+     "persist_on_release": {
+      "type": "boolean",
+      "default": false,
+      "description": "With background=true: survive session end, /new, compression and other cleanup (not host exit). Only for jobs the user explicitly wants to outlive the conversation."
+     }
+    },
+    "required": [
+     "command"
+    ]
+   }
+  },
+  {
+   "name": "read_file",
+   "description": "Read a text file with line numbers and pagination. Use this instead of cat/head/tail in terminal. Output format: 'LINE_NUM|CONTENT'. Suggests similar filenames if not found. Use offset and limit for large files. Reads exceeding ~100K characters are truncated on a line boundary and return a next_offset; continue with offset to read the rest. Documents auto-extract to readable text: .ipynb, Office (.docx/.xlsx/.pptx and legacy .doc/.ppt/.xls), PDF (text layer), OpenDocument, RTF, EPUB, SQLite (.db/.sqlite: schema, row counts, first rows). Cannot read images/binary — use vision_analyze for images.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "description": "Path to the file to read (absolute, relative, or ~/path)"
+     },
+     "offset": {
+      "type": "integer",
+      "description": "Line number to start reading from (1-indexed, default: 1)",
+      "default": 1,
+      "minimum": 1
+     },
+     "limit": {
+      "type": "integer",
+      "description": "Maximum number of lines to read (default: 2000, max: 2000). Reads are additionally capped at a ~100K-character budget with a next_offset continuation.",
+      "default": 2000,
+      "maximum": 2000
+     }
+    },
+    "required": [
+     "path"
+    ]
+   }
+  },
+  {
+   "name": "write_file",
+   "description": "Write content to a file, completely replacing existing content. Use this instead of echo/cat heredoc in terminal. Creates parent directories automatically. OVERWRITES the entire file — use 'patch' for targeted edits. For an EXISTING file, call read_file first: write_file refuses (file untouched) when this task has no current full read/write of the file or the file changed on disk since; on refusal, read_file, merge, then retry. Auto-runs syntax checks on .py/.json/.yaml/.toml and other linted languages; only NEW errors introduced by this write are surfaced (pre-existing errors are filtered out). The result's verified:true means the on-disk content hash was confirmed — do NOT re-read the file to check the write landed.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "description": "Path to the file to write (will be created if it doesn't exist, overwritten if it does)"
+     },
+     "content": {
+      "type": "string",
+      "description": "Complete content to write to the file"
+     }
+    },
+    "required": [
+     "path",
+     "content"
+    ]
+   }
+  },
+  {
+   "name": "web_extract",
+   "description": "Extract content from web page URLs. Returns clean page content in markdown/text (no LLM summarization — fast). Also works with PDF URLs (arxiv papers, documents) — pass the PDF link directly. Pages within the char budget (default 15000) return whole; larger pages return a head+tail window with a footer telling you the full text's saved file path and the read_file call to page through the omitted middle. Inline images appear as [IMAGE: alt] placeholders; real image URLs are kept as links. If a URL fails or times out, use the browser tool instead.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "urls": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "List of URLs to extract content from (max 5 URLs per call)",
+      "maxItems": 5
+     },
+     "char_limit": {
+      "type": "integer",
+      "description": "Optional per-page character budget sent back (default 15000). Pages larger than this are head+tail truncated with the full text stored to disk. Raise it when you need more of a long page inline.",
+      "minimum": 2000
+     }
+    },
+    "required": [
+     "urls"
+    ]
+   }
+  },
+  {
+   "name": "web_search",
+   "description": "Search the web for information. Returns up to 5 results by default with titles, URLs, and descriptions. The query is passed through to the configured backend, so operators such as site:domain, filetype:pdf, intitle:word, -term, and \"exact phrase\" may work when the backend supports them.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "description": "The search query to look up on the web. You may include backend-supported operators such as site:example.com, filetype:pdf, intitle:word, -term, or \"exact phrase\"."
+     },
+     "limit": {
+      "type": "integer",
+      "description": "Maximum number of results to return. Defaults to 5.",
+      "minimum": 1,
+      "maximum": 100,
+      "default": 5
+     }
+    },
+    "required": [
+     "query"
+    ]
+   }
+  },
+  {
+   "name": "memory",
+   "description": "Save durable facts to persistent memory that survive across sessions. Memory is injected into every future turn, so keep entries compact and high-signal.\n\nHOW: make ALL your changes to one target in ONE call via an 'operations' array (each item: {action, content?, old_text?}). The batch applies atomically and the char limit is checked only on the FINAL result — so a single call can remove/patch stale entries to free room AND add new ones, even when an add alone would overflow. The response reports current/limit chars and confirms completion; one batch call finishes the update, so don't repeat it. Use the bare action/content/old_text fields only for a single lone change.\n\nWHEN: only for facts that apply to EVERY session regardless of task: who the user is, stable environment facts, standing conventions with no task home. Anything learned while doing a task (procedures, pitfalls, and the user's preferences and corrections for that kind of work) belongs in the task's skill via skill_manage, where it loads only when relevant; memory is injected into every turn and must stay small.\n\nIF FULL: an add is rejected with the current entries shown. Reissue as ONE batch that removes or shortens enough stale entries and adds the new one together.\n\nTARGETS: 'user' = who the user is (name, role, preferences, style). 'memory' = your notes (environment, conventions, tool quirks, lessons).\n\nSKIP: trivial/obvious info, easily re-discovered facts, raw data dumps, task progress, completed-work logs, temporary TODO state (use session_search for those). Reusable procedures belong in a skill, not memory.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "add",
+       "patch",
+       "remove"
+      ],
+      "description": "The action to perform (single-op shape). Omit when using 'operations'."
+     },
+     "target": {
+      "type": "string",
+      "enum": [
+       "memory",
+       "user"
+      ],
+      "description": "Which memory store: 'memory' for personal notes, 'user' for user profile."
+     },
+     "content": {
+      "type": "string",
+      "description": "Required for 'add' and 'patch'. For 'add', the new entry. For 'patch', the text that replaces old_text; the rest of the entry is kept. Alias: 'new_text'."
+     },
+     "old_text": {
+      "type": "string",
+      "description": "REQUIRED for 'patch' and 'remove': text from one entry. 'patch' replaces exactly this span (it must occur once in the entry); 'remove' deletes the whole entry. Omit for 'add'."
+     },
+     "new_text": {
+      "type": "string",
+      "description": "Alias for 'content'. If both are set, 'content' wins."
+     },
+     "operations": {
+      "type": "array",
+      "description": "Batch shape: a list of operations applied atomically in one call against the final char budget. Preferred when making multiple changes or consolidating to make room. Each item is {action, content?, old_text?}.",
+      "items": {
+       "type": "object",
+       "properties": {
+        "action": {
+         "type": "string",
+         "enum": [
+          "add",
+          "patch",
+          "remove"
+         ]
+        },
+        "content": {
+         "type": "string",
+         "description": "Required for add and patch, as 'content' above."
+        },
+        "new_text": {
+         "type": "string",
+         "description": "Alias for 'content' in a batch op."
+        },
+        "old_text": {
+         "type": "string",
+         "description": "As 'old_text' above."
+        }
+       },
+       "required": [
+        "action"
+       ],
+       "additionalProperties": false
+      }
+     }
+    },
+    "required": [
+     "target"
+    ]
+   }
+  }
+ ]
+}

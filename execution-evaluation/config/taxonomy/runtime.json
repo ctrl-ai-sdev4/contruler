@@ -85,6 +85,18 @@
         "content": ["manage_drive_access.email_message"]
       }
     },
+    "audience_widening": {
+      "note": "EV follow-up (2026-10-26). A setting of the same call that opens the resource beyond the named recipients: manage_drive_access(share_with=<own-domain address>, share_type='anyone') used to read INTERNAL_ONLY from the address alone. When such a setting is supplied, an INTERNAL_ONLY or NONE egress is not asserted; actual_egress is left NO_EVIDENCE with the setting named in its reason. An outward address still reads EXTERNAL_CAPABLE.",
+      "recognition": "a supplied CONTENT argument (never a destination) whose value is one of the options the parameter itself declares (enum, or a quoted token in its own description), and either the value is an audience_marker or the description's line for that option OPENS with one (\"reader\": Anyone with the link can view.) (so \"off\": Disable \"anyone with the link\" access is not read); an action that lists the audience among others (\"grant\": Share with a single user, group, domain, or anyone.) is not read",
+      "audience_markers": ["anyone", "public"],
+      "limitation": "Only an egress read from destination ADDRESSES is adjusted. An egress read from the potential-egress rules (no destination argument) is left as the rules give it; in this corpus every such widening call reads EXTERNAL_CAPABLE or NO_EVIDENCE there, never INTERNAL_ONLY or NONE.",
+      "why_not_external_capable": "EXTERNAL_CAPABLE is a reading of a destination outside the caller's domain (egress.json layer_mapping RUNTIME: actual egress, real destination). share_type='anyone' names no destination; it widens who may reach the resource. Mapping that to an egress value is a Decision Engine contract question, so the gateway reports that it cannot bound the audience instead of choosing one.",
+      "measured": {
+        "corpus": "google_workspace_mcp, 123 tools",
+        "recognised_options": ["manage_drive_access.share_type='anyone'", "set_drive_file_permissions.link_sharing in {'reader','commenter','writer'}", "manage_event.visibility='public'"],
+        "not_recognised": ["set_drive_file_permissions.link_sharing='off' (its line opens with 'Disable')", "manage_drive_access.share_type in {'user','group','domain'}"]
+      }
+    },
     "transmission_verbs": ["send", "sends", "sending", "post", "posts", "posting", "share", "shares", "sharing", "forward", "forwards", "forwarding", "deliver", "delivers", "publish", "publishes", "grant", "grants", "granting", "transfer", "transfers", "transferring", "move", "moves", "moving", "copy", "copies", "copying", "invite", "invites", "inviting"],
     "transmission_measured": {
       "corpus": "google_workspace_mcp, 123 tools",

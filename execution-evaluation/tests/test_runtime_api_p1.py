@@ -261,6 +261,24 @@ def test_an_expired_profile_fails_as_expired(records, tools, corpus_hash):
         assert view["failure"]["code"] == "PROFILE_EXPIRED"
 
 
+def test_a_snapshot_repeating_a_tool_fails_as_incomplete_without_any_resolve(
+        records, tools, tmp_path):
+    """PROFILE_CATALOGUE_INCOMPLETE is the one supply failure code no server
+    answer can produce (every served entry is identity-bound first), so it is
+    pinned here at the API: a held snapshot that names one tool twice is
+    refused before any Profile Server call, and nothing is evaluated."""
+    snapshot = tmp_path / "duplicated_tools.json"
+    snapshot.write_text(json.dumps([*tools, tools[0]]), encoding="utf-8")
+    with _CountingProfileServer(records) as server:
+        client, _ = _client(server.url,
+                            metadata_snapshots={SERVER_ID: snapshot})
+        view = _failed_view(client)
+        assert view["failure"] == {"code": "PROFILE_CATALOGUE_INCOMPLETE",
+                                   "retryable": False}
+        assert server.resolves == 0
+        assert "profile_supply" not in view
+
+
 # --------------------------------- honest states for what P1 cannot serve
 
 def test_built_in_fails_honestly_not_eternally_received(records):

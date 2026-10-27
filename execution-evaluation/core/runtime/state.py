@@ -19,7 +19,8 @@ import copy
 import os
 from dataclasses import dataclass, field as _field
 
-from enforcement.interface import EXECUTED, EXECUTION_STATES, NOT_EXECUTED
+from enforcement.interface import (EXECUTED, EXECUTION_STATES, EXECUTION_UNKNOWN,
+                                   NOT_EXECUTED)
 from profiler.sensitivity import level_of
 from profiler.content import recurrences as token_recurrences
 from profiler.content import digests_of
@@ -532,24 +533,64 @@ class RuntimeState:
         # was enough to turn these fields from `missing` into empty lists
         # stamped OBSERVED -- an absence carrying the strongest evidence state
         # there is, on the strength of a call that did not happen.
+        # Earlier calls that ran, or may have run, without this gateway reading
+        # what they returned: EXECUTED with no result handed back, and every
+        # EXECUTION_UNKNOWN. Their output is unknown, not empty -- the rule the
+        # trajectory (`returned_cardinality: None`) and SEC-INV-04 R2 (UNKNOWN)
+        # already follow. An empty list stamped OBSERVED would tell a policy that
+        # a handover was ruled out when nothing was seen that could rule it out.
+        unread = [c.index for c in self.calls
+                  if c.execution == EXECUTION_UNKNOWN or (c.executed and c.result is None)]
         if not [c for c in self.calls if c.executed]:
-            # Nothing precedes this call, so there is no handover to have seen.
-            why = "no call precedes this one, so nothing could have been handed over"
+            if not self.calls:
+                # Nothing precedes this call, so there is no handover to have seen.
+                why = "no call precedes this one, so nothing could have been handed over"
+            elif unread:
+                why = (f"no earlier call is recorded as EXECUTED, but call(s) {unread} "
+                       "may have run and what they returned was not read, so whether "
+                       "anything was handed over is not something this gateway saw")
+            else:
+                why = ("no earlier call ran (every earlier attempt is NOT_EXECUTED), "
+                       "so nothing could have been handed over")
             fields = {name: missing(why)
                       for name in ("CONSUMED", "PRODUCED", "CARRIES", "carries_origin")}
             for name, unobservable in UNOBSERVABLE_RELATIONS.items():
                 fields[name] = missing(unobservable)
             fields["recurrences"] = self._recurrences_field(recurrences)
             return fields
+        if unread and not consumed:
+            why = (f"no argument of this call matches an identifier an earlier result "
+                   f"returned that this gateway read, but call(s) {unread} ran or may "
+                   "have run without their result being read, so a handover from them "
+                   "is not ruled out")
+            fields = {name: missing(why) for name in ("CONSUMED", "CARRIES", "carries_origin")}
+            fields["PRODUCED"] = (
+                Field(value=produced, state=OBSERVED, source=self.data_source,
+                      read="identifiers the calls before this one returned, as far as "
+                           f"this gateway read them; call(s) {unread} returned what "
+                           "was not read")
+                if produced else
+                missing(f"call(s) {unread} ran or may have run and what they returned "
+                        "was not read, so which identifiers earlier calls returned is "
+                        "not something this gateway saw"))
+            for name, unobservable in UNOBSERVABLE_RELATIONS.items():
+                fields[name] = missing(unobservable)
+            fields["recurrences"] = self._recurrences_field(recurrences)
+            return fields
+        unread_note = (f"; call(s) {unread} ran or may have run without their result "
+                       "being read, so this is what was seen, not necessarily all"
+                       if unread else "")
         carries_read = (
             "an identifier an earlier result made available is an argument of this call"
             if consumed else
-            "no argument of this call matches an identifier an earlier result returned")
+            "no argument of this call matches an identifier an earlier result returned"
+        ) + unread_note
         fields: dict[str, Field] = {
             "CONSUMED": Field(value=consumed, state=OBSERVED, source=self.data_source,
                               read=carries_read),
             "PRODUCED": Field(value=produced, state=OBSERVED, source=self.data_source,
-                              read="identifiers the calls before this one returned"),
+                              read="identifiers the calls before this one returned"
+                                   + unread_note),
             # CARRIES is CONSUMED seen from the edge. One observation, two names,
             # and the read line says so: a policy reading both is not reading two
             # independent confirmations of a handover.
