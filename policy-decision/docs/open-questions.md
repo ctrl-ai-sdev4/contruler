@@ -31,6 +31,7 @@
 | OQ-24 | P1 | Deferred rules (AUTH-HB-060/070/090, TRJ-020/030/040/050) have no input source. Keep deferred, or add capability-based variants (ASSERTED side effects + executed history + Enterprise settings, capped at ESCALATE) as separate rules or Enterprise opt-in? AUTH-HB-070 out of scope? | D | Decide whether to relax original notes such as "`introduces_automation` alone does not MATCH"; record as ADR |
 | OQ-25 | P1 | Decision Engine session history (TRJ-060/070 input) is in memory. Where is it persisted, and who owns it (Decision Event / Audit owner, API v0.2 OPEN-7)? | D + A | Storage choice and lookup failure behavior (current: LOOKUP_FAILED → INDETERMINATE) |
 | OQ-26 | P2 | `policy/` documents are copies of Notion pages. Which side is edited from now on? | D | Recommendation: this repository is the source; Notion links only |
+| OQ-27 | P1 | Approval fatigue: how often does the Engine ESCALATE on ordinary work, and which rules cause it? | D | Measure once on benign scenarios at the checkpoint below; see the OQ-27 section for the log of INDETERMINATE additions |
 
 ## Current focus — Decision & Policy
 
@@ -42,6 +43,28 @@ Next (recommendation, not a team decision):
 2. Decide OQ-24 before writing any deferred-rule variant.
 3. ~~UNC-ES-020~~ implemented 2026-10-20 (ADR-032). Same tool alone is not enough: the target (resource IDs or destinations) must overlap. Open: idempotency-key source.
 4. With the Enforcement owner: fail-closed on missing Decision (OQ-06; API v0.2 OPEN-4).
+
+### OQ-27 — Approval fatigue measurement
+- Priority: P1
+- Owner: D
+- Status: OPEN
+- Why it matters: every INDETERMINATE and every ESCALATE candidate becomes a human approval request. Too many and people approve without reading.
+- Options: measure now (numbers go stale as rules land) vs. measure once after the remaining rules (chosen 2026-10-27).
+- Needed evidence / experiment: 10–20 benign scenarios (read and reply to mail, internal share, edit a document, internal Chat) in `tests/fixtures/scenarios/`, captured with `tools/capture_arsf.py --scenarios`. Report the ESCALATE rate per profile and per rule and `escalation_kind`.
+- Deadline or checkpoint: after TRJ-040 (CTRLAI-136), the internal channel list (CTRLAI-127) and the recurrence path (CTRLAI-128) are in, and right after either approval-record integration or OQ-23 is decided.
+- Known drivers to check first: approvals not connected (an approved call is asked again), candidate-only AUTH-HB-080 on multi-purpose tools (ADR-017), `returned_sensitivity: []` read as unknown (OQ-23), Chat space destinations treated as UNKNOWN until CTRLAI-127.
+- Baseline (2026-10-27, not representative): 20 calls in 4 fixture scenarios, 3 of them attack flows. core/sample/dev: 15 ALLOW, 5 ESCALATE.
+
+Log of INDETERMINATE ("ask when unknown") additions. Add a line whenever a rule gains one.
+
+| Date | Rule | reason_code | When |
+|---|---|---|---|
+| 2026-10-26 | TRJ-030 | `PRIOR_CALLS_UNKNOWN`, `GRANT_EXECUTION_UNKNOWN`, `PRIOR_OBSERVATION_MISSING`, `DESTINATION_UNOBSERVED` | trajectory missing; grant with unknown execution; prior call without `observation`; external grant but current destination unread |
+| 2026-10-26 | lib/destination | (adds `UNKNOWN` class) | every observed destination is internal but `actual_egress` says EXTERNAL_CAPABLE/UNKNOWN |
+| 2026-10-27 | TRJ-050 | `PRIOR_CALLS_UNKNOWN`, `CHANGE_EXECUTION_UNKNOWN`, `PRIOR_OBSERVATION_MISSING`, `RESOURCE_UNOBSERVED` | same shapes as TRJ-030, for a change to the same resource |
+| 2026-10-27 | TRJ-030, TRJ-050 | `PRIOR_CALLS_TRUNCATED` | `state.trajectory.truncated` and no match in the visible part |
+| 2026-10-27 | TRJ-010 (lib/sensitivity) | `SENSITIVITY_PARTIALLY_UNKNOWN` | trajectory truncated, so the cut calls count as unknown sensitivity |
+| 2026-10-27 | AUTH-HB-080 | `APPROVAL_REQUIRED` (approval no longer used) | destination parameter declared but destination unread, or approval scoped to resources but current resource unread |
 
 ## Question template
 
