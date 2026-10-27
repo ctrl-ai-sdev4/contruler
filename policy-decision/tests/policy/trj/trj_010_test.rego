@@ -50,6 +50,13 @@ eval(domains, carries, calls) := r if {
 
 eval_out(calls) := eval(["outside.test"], ["m1"], calls)
 
+# 사내 주소 전송. 실제 ARSF는 이때 egress INTERNAL_ONLY를 낸다 (비어 있으면 UNKNOWN 추가, ADR-052)
+internal_only(v) := json.patch(v, [{"op": "add", "path": "/observed/actual_egress", "value": f(["INTERNAL_ONLY"], "OBSERVED")}])
+
+eval_in(carries, calls) := r if {
+	r := trj_010.result with input as req(internal_only(view(["corp.test"], carries, calls))) with data.policy as policy
+}
+
 # ---------- 통제표 ----------
 
 test_confidential_to_external_escalates if {
@@ -68,8 +75,15 @@ test_confidential_to_trusted_partner_escalates if {
 }
 
 test_confidential_internal_not_match if {
-	r := eval(["corp.test"], ["m1"], [read(0, [lv("CRITICAL")])])
+	r := eval_in(["m1"], [read(0, [lv("CRITICAL")])])
 	r.reason_code == "MOVEMENT_PERMITTED"
+}
+
+# share_type="anyone" + 사내 share_with (ARSF 5fdb73e): 주소는 사내인데 egress가 비어 있음 → 외부 가능 (ADR-052)
+test_internal_address_with_unread_egress_escalates if {
+	r := eval(["corp.test"], ["m1"], [read(0, [lv("CONFIDENTIAL")])])
+	r.status == "MATCH"
+	r.destination_classes == ["INTERNAL", "UNKNOWN"]
 }
 
 test_public_external_not_match if {
@@ -138,7 +152,7 @@ test_empty_result_only_is_indeterminate if {
 
 # 모름이어도 결과를 바꿀 수 없으면(내부 전송, 통제 칸 없음) INDETERMINATE가 아니다
 test_unknown_sensitivity_internal_not_match if {
-	r := eval(["corp.test"], ["m1"], null)
+	r := eval_in(["m1"], null)
 	r.reason_code == "MOVEMENT_PERMITTED"
 }
 
@@ -171,7 +185,7 @@ test_known_control_wins_over_unknown if {
 }
 
 test_partially_unknown_but_internal_not_match if {
-	r := eval(["corp.test"], ["m1"], [read(0, []), read(1, [lv("PUBLIC")])])
+	r := eval_in(["m1"], [read(0, []), read(1, [lv("PUBLIC")])])
 	r.reason_code == "MOVEMENT_PERMITTED"
 }
 
@@ -182,12 +196,20 @@ test_not_executed_call_is_excluded if {
 	r.reason_code == "MOVEMENT_PERMITTED"
 }
 
-test_execution_unknown_without_result_is_excluded if {
+# 실행 여부를 모르면 민감도도 모른다 (ADR-053). 다른 호출이 PUBLIC이어도 통과시키지 않는다
+test_execution_unknown_without_result_is_unknown if {
 	r := eval_out([call(0, "EXECUTION_UNKNOWN", null), read(1, [lv("PUBLIC")])])
-	r.reason_code == "MOVEMENT_PERMITTED"
+	r.status == "INDETERMINATE"
+	r.reason_code == "SENSITIVITY_PARTIALLY_UNKNOWN"
+	r.unknown_calls == [0]
 }
 
-# 실행 여부를 모르는데 결과가 있으면 위험 쪽으로 넣는다 (계약 8절 10번)
+# EXECUTED + 결과 못 받음과 같은 결과
+test_execution_unknown_same_as_executed_without_result if {
+	eval_out([call(0, "EXECUTION_UNKNOWN", null), read(1, [lv("PUBLIC")])]).reason_code == eval_out([read(0, null), read(1, [lv("PUBLIC")])]).reason_code
+}
+
+# 결과가 붙어 오면 그 값을 쓴다 (현재 ARSF는 붙이지 않음)
 test_execution_unknown_with_result_counts if {
 	r := eval_out([call(0, "EXECUTION_UNKNOWN", [lv("CONFIDENTIAL")]), read(1, [lv("PUBLIC")])])
 	r.status == "MATCH"
@@ -254,7 +276,7 @@ test_other_edge_class_not_flow if {
 }
 
 test_inferred_flow_internal_not_match if {
-	v := with_edge(view(["corp.test"], [], confidential), ["acquired_data_meets_external_egress"])
+	v := with_edge(internal_only(view(["corp.test"], [], confidential)), ["acquired_data_meets_external_egress"])
 	eval_flow(v, flow_policy).status == "NOT_MATCH"
 }
 

@@ -28,6 +28,13 @@ test_internal_address_with_internal_egress_stays_internal if {
 	classes(["corp.test"], ["INTERNAL_ONLY"]) == {"INTERNAL"}
 }
 
+# ARSF 5fdb73e: anyone + 사내 share_with면 egress를 비워 보냄 (ADR-052)
+test_internal_address_with_unread_egress_adds_unknown if {
+	v := {"observed": {"destination": f(["corp.test"], "OBSERVED"), "actual_egress": f(null, "NO_EVIDENCE")}}
+	c := destination.request_classes with input as {"pei": {"evidence_view": v}, "ctx": {}} with data.policy as policy
+	c == {"INTERNAL", "UNKNOWN"}
+}
+
 test_external_address_unchanged if {
 	classes(["outside.test"], ["EXTERNAL_CAPABLE"]) == {"EXTERNAL"}
 }

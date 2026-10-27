@@ -110,7 +110,7 @@ test_generic_path_state_below_min_is_not_enough if {
 }
 
 test_internal_destination_not_match if {
-	r := unc_es_010.result with input as req(view(["IRREVERSIBLE"], ["corp.test"], ["msg-1"])) with data.policy as configured
+	r := unc_es_010.result with input as req(json.patch(view(["IRREVERSIBLE"], ["corp.test"], ["msg-1"]), [{"op": "add", "path": "/observed/actual_egress", "value": f(["INTERNAL_ONLY"], "OBSERVED")}])) with data.policy as configured
 	r.reason_code == "NO_REQUIREMENT_APPLIES"
 }
 

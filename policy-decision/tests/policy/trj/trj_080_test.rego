@@ -91,8 +91,9 @@ test_current_call_observed_internal_only_not_match if {
 	r.reason_code == "CURRENT_EGRESS_INTERNAL"
 }
 
+# egress NONE: INTERNAL_ONLY면 CURRENT_EGRESS_INTERNAL에서 먼저 끝나고, 비어 있으면 UNKNOWN이 붙는다 (ADR-052)
 test_internal_destination_not_match if {
-	r := eval(view(["corp.test"], [], confidential, []))
+	r := eval(json.patch(view(["corp.test"], [], confidential, []), [{"op": "add", "path": "/observed/actual_egress", "value": f(["NONE"], "OBSERVED")}]))
 	r.status == "NOT_MATCH"
 	r.reason_code == "MOVEMENT_PERMITTED"
 }

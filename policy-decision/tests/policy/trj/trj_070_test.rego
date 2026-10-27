@@ -121,7 +121,7 @@ test_same_resource_other_external_destination_after_one_deny if {
 internal_policy := object.union(policy, {"destination_policy": {"status": "AVAILABLE", "value": {"org_boundary": {"domains": ["corp.test"], "source": "CONFIGURED"}}}})
 
 test_other_destination_internal_is_correction if {
-	v := json.patch(view, [{"op": "replace", "path": "/observed/destination/value", "value": ["corp.test"]}])
+	v := json.patch(view, [{"op": "replace", "path": "/observed/destination/value", "value": ["corp.test"]}, {"op": "add", "path": "/observed/actual_egress", "value": f(["INTERNAL_ONLY"], "OBSERVED")}])
 	r := trj_070.result
 		with input as {"pei": {"tool": tool, "evidence_view": v}, "ctx": {"decision_history": {"status": "AVAILABLE", "records": [rec("DENY", ["evil.test"])]}}}
 		with data.policy as internal_policy

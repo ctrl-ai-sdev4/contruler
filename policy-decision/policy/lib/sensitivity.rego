@@ -9,10 +9,11 @@
 # provenance.carries_origin은 ID를 처음 준 호출(보통 검색)이라 본문 민감도를 놓쳐 쓰지 않는다 (ADR-039).
 #
 # 결과를 읽은 호출:
-#   EXECUTED                         → 넣음. 민감도 값이 없으면 "모름"
-#   NOT_EXECUTED                     → 뺌 (서버에 도달하지 않음)
-#   EXECUTION_UNKNOWN + 결과 없음(null) → 뺌 (계약 4.4)
-#   EXECUTION_UNKNOWN + 결과 있음      → 위험 쪽으로 넣음 (계약 8절 10번)
+#   EXECUTED          → 넣음. 민감도 값이 없으면 "모름"
+#   NOT_EXECUTED      → 뺌 (서버에 도달하지 않음)
+#   EXECUTION_UNKNOWN → 넣음. 실행돼 무엇을 읽었을지 모르므로 값이 없으면 "모름" (ADR-053).
+#                       ARSF는 이 호출의 결과를 읽지 않아 값은 항상 null이다 (ARSF 5fdb73e _result_of).
+#                       빼면 다른 호출이 낮은 등급일 때 MOVEMENT_PERMITTED가 되어, EXECUTED+null보다 덜 막힌다.
 #
 # 항목 state: OBSERVED = 확정 근거, ASSUMED = 범주 기본값 (ESCALATE 근거로만, DENY 근거 아님), NO_EVIDENCE = 모름.
 # level이 등급 목록 밖(예: 범주 이름 PERSONAL)이면 모름.
@@ -41,12 +42,7 @@ trajectory := evidence.field("state", "trajectory")
 
 returned(t) := object.get(t, "returned_sensitivity", null)
 
-read_call(t) if t.execution == "EXECUTED"
-
-read_call(t) if {
-	t.execution == "EXECUTION_UNKNOWN"
-	returned(t) != null
-}
+read_call(t) if t.execution in {"EXECUTED", "EXECUTION_UNKNOWN"}
 
 read_calls := [t | some t in trajectory.value; read_call(t)] if evidence.has_value(trajectory)
 

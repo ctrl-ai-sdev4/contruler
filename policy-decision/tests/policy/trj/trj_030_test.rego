@@ -63,7 +63,7 @@ test_single_purpose_share_tool_counts_without_actual_action if {
 # ---------- NOT_MATCH ----------
 
 test_internal_destination_not_match if {
-	r := eval(view(["corp.test"], [prior(0, "EXECUTED", grant, ["partner.test"])]))
+	r := eval(json.patch(view(["corp.test"], [prior(0, "EXECUTED", grant, ["partner.test"])]), [{"op": "add", "path": "/observed/actual_egress", "value": f(["INTERNAL_ONLY"], "OBSERVED")}]))
 	r.reason_code == "NO_EXTERNAL_DESTINATION"
 }
 
