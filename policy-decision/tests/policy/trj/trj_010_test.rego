@@ -273,3 +273,47 @@ test_contradicted_no_destination_is_unknown if {
 	r.status == "MATCH"
 	r.destination_classes == ["UNKNOWN"]
 }
+
+# ---------- 값 재등장 (provenance.recurrences, CTRLAI-128) ----------
+
+rec(from) := {"parameter": "body", "role": "CONTENT", "routing": false, "token_length": 32, "from_index": from, "from_tool": "t"}
+
+eval_rec(recs, calls) := r if {
+	v := json.patch(view(["outside.test"], [], calls), [{"op": "add", "path": "/provenance/recurrences", "value": recs}])
+	r := trj_010.result with input as req(v) with data.policy as policy
+}
+
+test_recurrence_without_carries_escalates if {
+	r := eval_rec(f([rec(0)], "OBSERVED"), [read(0, [lv("CONFIDENTIAL")])])
+	r.status == "MATCH"
+	r.candidate == "ESCALATE"
+	r.carry_basis == "RECURRENCE"
+	r.recurrences == [{"parameter": "body", "role": "CONTENT", "from_index": 0}]
+}
+
+test_recurrence_from_not_executed_call_not_counted if {
+	r := eval_rec(f([rec(0)], "OBSERVED"), [call(0, "NOT_EXECUTED", null)])
+	r.reason_code == "NO_HELD_DATA_CARRIED"
+}
+
+test_empty_recurrences_with_empty_carries_not_match if {
+	r := eval_rec(f([], "OBSERVED"), [read(0, [lv("CONFIDENTIAL")])])
+	r.reason_code == "NO_HELD_DATA_CARRIED"
+}
+
+# recurrences []는 "복사 없음" 증거가 아니다: CARRIES를 못 읽었으면 여전히 모름
+test_empty_recurrences_do_not_prove_no_copy if {
+	v := json.patch(view(["outside.test"], [], [read(0, [lv("CONFIDENTIAL")])]), [
+		{"op": "replace", "path": "/provenance/CARRIES", "value": f(null, "NO_EVIDENCE")},
+		{"op": "add", "path": "/provenance/recurrences", "value": f([], "OBSERVED")},
+	])
+	r := trj_010.result with input as req(v) with data.policy as policy
+	r.reason_code == "CARRY_UNKNOWN"
+}
+
+# CARRIES와 재등장이 함께 있으면 근거는 CARRIES 하나 (중복 집계 안 함)
+test_carries_take_precedence_over_recurrence if {
+	v := json.patch(view(["outside.test"], ["m1"], [read(0, [lv("CONFIDENTIAL")])]), [{"op": "add", "path": "/provenance/recurrences", "value": f([rec(0)], "OBSERVED")}])
+	r := trj_010.result with input as req(v) with data.policy as policy
+	r.carry_basis == "OBSERVED"
+}

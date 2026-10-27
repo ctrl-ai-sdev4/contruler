@@ -43,8 +43,10 @@ def main() -> None:
     for path in paths:
         scenario = load_scenario(path)
         server = scenario.get("server")
+        # 시나리오에 "content_evidence": true면 ARSF 내용 재등장(recurrences)을 켠다 (EV 요청 5, 기본 꺼짐)
         ev = Evaluator(tools, server=server or "google_workspace",
-                       boundary=Boundary(capability=C_BASE, note="read-only agent"))
+                       boundary=Boundary(capability=C_BASE, note="read-only agent"),
+                       content_evidence=bool(scenario.get("content_evidence")))
         ev.begin(data_source=scenario.get("data_source", "SYNTHETIC"))
         steps = []
         for i, call in enumerate(scenario["calls"]):

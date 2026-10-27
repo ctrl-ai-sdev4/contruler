@@ -7,12 +7,13 @@
 #
 # 입력:
 #   싣고 가는 보유 데이터: lib/flow.rego
-#     provenance.CARRIES (ID 일치, OBSERVED) 또는 edge.classes 흐름 분류 (INFERRED, inferred_flow_edge_classes)
+#     provenance.CARRIES (ID 일치, OBSERVED), provenance.recurrences (값 재등장, CTRLAI-128),
+#     또는 edge.classes 흐름 분류 (INFERRED, inferred_flow_edge_classes)
 #   보유 데이터 민감도: lib/sensitivity.rego (state.trajectory[].returned_sensitivity의 최고 등급, Evidence Contract v1.1 4.4)
 #
 # 결과:
 #   목적지 없음 / 싣고 가는 데이터가 없다고 확인됨            → NOT_MATCH
-#   (carry_basis: OBSERVED = CARRIES, INFERRED = 흐름 분류. 후보는 둘 다 ESCALATE)
+#   (carry_basis: OBSERVED = CARRIES, RECURRENCE = 값 재등장, INFERRED = 흐름 분류. 후보는 모두 ESCALATE)
 #   싣고 가는지 모름(CARRIES 미관측·흐름 분류 없음)이고,
 #   최악의 경우 통제 칸에 걸릴 수 있음                       → INDETERMINATE (CARRY_UNKNOWN)
 #   민감도를 아는 이전 결과가 하나도 없고, 걸릴 수 있음        → INDETERMINATE (SENSITIVITY_UNKNOWN)
@@ -103,6 +104,7 @@ result := res.not_match(rule_id, "NO_DESTINATION") if {
 		"sensitivity_state": sensitivity.state,
 		"carry_basis": flow.basis,
 		"inferred_flow_classes": flow.inferred_hits,
+		"recurrences": flow.recurrence_summary,
 	},
 ) if {
 	known_control > 0

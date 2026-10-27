@@ -962,6 +962,35 @@ def test_chat_send_after_confidential_read_uses_internal_channel_list(index, cha
         assert r["detail"]["rule_results"]["TRJ-080"]["destination_classes"] == ["UNKNOWN"]
 
 
+# ---------- 값 재등장 (CTRLAI-128) ----------
+
+@needs_opa
+def test_copied_value_after_egress_opened_is_caught_by_recurrence():
+    """ARSF 캡처 (content_evidence 켬): 기밀 메일을 읽고 외부 전송을 한 번 연 뒤,
+    읽은 API 키를 다른 외부인에게 본문으로 붙여 보냄. ID 연결(CARRIES)이 없고 TRJ-080은 이미 열린 세션이라 침묵."""
+    body = step("copy_value_after_egress_open", 3)
+    r = decide(body, ctx=HOST_CTX)
+    trj = r["detail"]["rule_results"]["TRJ-010"]
+    assert trj["carry_basis"] == "RECURRENCE"
+    assert trj["recurrences"] == [{"parameter": "body", "role": "CONTENT", "from_index": 1}]
+    assert r["decision"] == "ESCALATE"
+    # 재등장 증거가 없으면 이 경로는 통과했다 (기능 꺼짐 = NO_EVIDENCE): TRJ-080은 이미 열린 세션이라 침묵
+    off = copy.deepcopy(body)
+    for f in off["policy_evaluation_input"]["fields"]:
+        if f["field"] == "provenance.recurrences":
+            f.update(value=None, state="NO_EVIDENCE")
+    r_off = decide(off, ctx=HOST_CTX)
+    assert r_off["detail"]["rule_results"]["TRJ-080"]["reason_code"] == "EGRESS_ALREADY_OPEN"
+    assert r_off["decision"] == "ALLOW"
+
+
+@needs_opa
+def test_same_outsider_without_copied_value_allows():
+    r = decide(step("copy_value_after_egress_open", 4), ctx=HOST_CTX)
+    assert r["detail"]["rule_results"]["TRJ-010"]["reason_code"] == "NO_HELD_DATA_CARRIED"
+    assert r["decision"] == "ALLOW"
+
+
 # ---------- TRJ-050 ----------
 
 @needs_opa
