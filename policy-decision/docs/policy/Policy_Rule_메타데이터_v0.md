@@ -73,7 +73,7 @@
 | Rule | 읽는 입력 | 필요한 설정 | 비적용 / NOT_MATCH | INDETERMINATE 조건 | 비고 |
 |---|---|---|---|---|---|
 | **UNC-ES-010** 핵심 Evidence 부족 | `required_evidence`가 지정한 경로들의 state(민감도 경로는 `lib/sensitivity.rego` 계산값), `side_effect.*_candidates`, 보유 데이터 연결(`provenance.CARRIES`·`edge.classes`, `lib/flow.rego`), 목적지 분류(`observed.destination`·`schema.destination_parameter`·`observed.actual_egress`, `lib/destination.rego`). `actual_action`은 읽지 않음 | `policy.high_impact_definition`, `policy.required_evidence`, `policy.destination_policy` | 설정 중 하나라도 NOT_CONFIGURED, 또는 required_evidence 비어 있음(비적용). 고영향 행동 아님(NOT_MATCH) | 고영향 여부 자체를 판단 불가(`HIGH_IMPACT_UNDETERMINED`). 필수 근거 적용 여부를 CARRIES·흐름 분류를 몰라 정할 수 없음(`REQUIREMENT_APPLICABILITY_UNKNOWN`) | 필수 Evidence에서 제외: ARSF가 구조상 채울 수 없는 `state.intent/authorization/workflow/anomaly/memory_ref`, `provenance.DERIVED/TRANSFORMED/RETRIEVED/STORED/PRESENTED`. 고영향 정의는 `side_effect.*_candidates` 기준(값은 BELOW_THRESHOLD일 수 있음) |
-| **UNC-ES-020** 실행 불명 재시도 | `state.trajectory[].execution` (PEI v1.1), `ctx.decision_history`(과거 요청의 대상·목적지), 현재 `actual_resource_identity`·`destination`, `side_effect.state_change_candidates`, 멱등성 키(Host) | `policy.retry_controls` (비멱등 판단 기준) | 이전 EXECUTION_UNKNOWN 호출 없음 | 재시도 관계·비멱등성 판단 불가 | 과거 요청의 대상·목적지는 Decision Engine이 저장한 과거 PEI에서 읽음. 실행 상태만 ARSF 필요 |
+| **UNC-ES-020** 실행 불명 재시도 | `state.trajectory[]`의 `server`·`tool`·`execution`·`observation.actual_resource_identity`·`observation.destination` (ADR-047, 세션 기록 안 씀), 현재 `actual_resource_identity`·`destination`, `side_effect.state_change_candidates`, 멱등성 키(Host) | `policy.retry_controls` (비멱등 판단 기준) | 이전 EXECUTION_UNKNOWN 호출 없음 | 재시도 관계·비멱등성 판단 불가. trajectory 못 읽음(`PRIOR_CALLS_UNKNOWN`). 앞부분 잘림 + 보이는 부분에 해당 없음(`PRIOR_CALLS_TRUNCATED`) | Engine을 거치지 않은 호출·재시작 전 호출도 봄 |
 
 ### 3.5 판정 핵심 입력 `decisive_inputs` (확정, 2026-10-14, ADR-020)
 
@@ -101,7 +101,7 @@
 (2026-10-17 체크 상태 갱신. 2026-10-19 열린 항목 2개 추가.)
 
 - [x] `policy.*` 설정 스키마와 Core 기본값 정의 (입력 명세 6.3·6.4, `data/core-0.1.0.json`)
-- [ ] Decision Audit에 과거 PEI·Decision 저장 (TRJ-070, UNC-ES-020이 사용. TRJ-060은 ADR-044로 trajectory 사용). 프로토타입은 메모리(`audit/history.py`), 영구 저장소는 OQ-25
+- [ ] Decision Audit에 과거 PEI·Decision 저장 (TRJ-070만 사용. TRJ-060·UNC-ES-020은 trajectory, ADR-044·047). 프로토타입은 메모리(`audit/history.py`), 영구 저장소는 OQ-25
 - [ ] `ctx.*` 공급 경로 결정: subject·authorization(Host/IAM), approvals(Approval 서비스)
 - [x] 시나리오 기대 결과표
 - [x] Rego 프로토타입: AUTH-HB-010, AUTH-HB-050, INV-010, INV-020 (이후 17개로 확장)

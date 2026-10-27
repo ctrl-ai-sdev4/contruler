@@ -20,7 +20,7 @@ test_execution_of_links_by_index if {
 	history.execution_of(0) == "EXECUTED" with input as base
 }
 
-# index가 없거나 execution이 비어 있으면 UNLINKED. 세 Rule(TRJ-060·070, UNC-ES-020)이 같은 값을 쓴다.
+# index가 없거나 execution이 비어 있으면 UNLINKED. TRJ-070이 쓴다.
 test_execution_of_unlinked if {
 	history.execution_of(1) == "UNLINKED" with input as base
 	history.execution_of(9) == "UNLINKED" with input as base

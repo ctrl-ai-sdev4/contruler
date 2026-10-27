@@ -26,7 +26,7 @@ needs_opa = pytest.mark.opa
 
 def decide(body, *args, allow_legacy: bool = True, **kwargs):
     """고정 파일이 legacy 형식이라 테스트에서는 legacy를 허용한다 (engine 기본값은 거부).
-    세션 기록은 항상 넘긴다. 안 넘기면 TRJ-060·070, UNC-ES-020이 INDETERMINATE (ADR-035)."""
+    세션 기록은 항상 넘긴다. 안 넘기면 TRJ-070이 INDETERMINATE (ADR-035)."""
     kwargs.setdefault("history", DecisionHistory())
     return engine.decide(body, *args, allow_legacy=allow_legacy, **kwargs)
 
@@ -483,7 +483,7 @@ def test_missing_history_escalates_not_allows():
     """기록을 안 넘긴 호출은 첫 요청이 아니다 (ADR-035)."""
     r = engine.decide(d1_session(step("gmail_normal", 0), "s-x"), allow_legacy=True, history=None)
     assert r["decision"] == "ESCALATE"
-    # UNC-ES-020은 멱등 요청(검색)이라 기록보다 먼저 NOT_MATCH. TRJ-070만 기록을 요구한다.
+    # 세션 기록을 읽는 Rule은 TRJ-070뿐이다 (TRJ-060·UNC-ES-020은 trajectory, ADR-044·047).
     assert [(e["rule_id"], e["reason_code"]) for e in r["detail"]["escalations"]] == [("TRJ-070", "DECISION_HISTORY_UNAVAILABLE")]
 
 

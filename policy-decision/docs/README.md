@@ -16,7 +16,7 @@ Policy Rule을 구현·수정할 때 읽는 문서. Decision Engine 담당 문�
 
 | 문서 | 내용 | 상태 |
 |---|---|---|
-| [decisions.md](decisions.md) | Policy·Decision Engine ADR (ADR-004~046 중 37개). 시스템 전체 ADR은 제외 | 항목별 |
+| [decisions.md](decisions.md) | Policy·Decision Engine ADR (ADR-004~047 중 38개). 시스템 전체 ADR은 제외 | 항목별 |
 | [open-questions.md](open-questions.md) | Policy 관련 미결 질문 (OQ-05~27 중 19개, OQ-23 종료) | ACTIVE |
 
 ### Policy 설계 (`policy/`)

@@ -15,7 +15,7 @@ from typing import Any
 
 class DecisionHistory:
     # shortcut: 프로세스 메모리 저장이라 재시작·다른 worker에서는 기록이 비어 "AVAILABLE + []"로 보이고,
-    # 상한을 넘으면 오래된 세션부터 버린다. 그때 TRJ-070, UNC-ES-020이 이전 요청을 못 본다. OQ-25 저장소 결정 후 교체.
+    # 상한을 넘으면 오래된 세션부터 버린다. 그때 TRJ-070이 이전 차단을 못 본다. OQ-25 저장소 결정 후 교체.
     def __init__(self, max_sessions: int = 10_000) -> None:
         self._by_session: OrderedDict[str, list[dict[str, Any]]] = OrderedDict()
         self.max_sessions = max_sessions
