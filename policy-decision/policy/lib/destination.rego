@@ -85,23 +85,44 @@ declared_no_destination if {
 #   목적지 관측됨          → 도메인별 분류
 #   목적지 파라미터 없음    → 빈 집합 (목적지가 없는 Tool, declared_no_destination)
 #   그 밖 (파라미터는 있는데 미관측, 파라미터 여부 모름, 선언이 관측과 어긋남) → {"UNKNOWN"}
+#   식별자 목적지(destination_targets, 예: Chat space_id)도 목적지로 분류한다.
 #   관측된 목적지가 전부 INTERNAL인데 ARSF가 외부로 나갈 수 있다고 관측함 → UNKNOWN 추가.
 #     관측한 주소 밖으로 나가는 경로가 있다는 뜻이다 (예: share_type="anyone" + 사내 share_with).
 request_classes := observed_classes | {"UNKNOWN"} if {
-	evidence.has_value(dest)
-	count(dest.value) > 0
+	observed
 	observed_classes == {"INTERNAL"}
 	egress_may_leave
 } else := observed_classes if {
-	evidence.has_value(dest)
-	count(dest.value) > 0
+	observed
 } else := set() if {
 	declared_no_destination
 } else := {"UNKNOWN"}
 
-observed_classes := {classify(d) | some d in dest.value} if evidence.has_value(dest)
+# ---------- 식별자 목적지 (EV 요청서 v3 요청 3, CTRLAI-127) ----------
+#
+# destination_targets: [{parameter, value, entity?}]. 도메인이 없어 조직 경계로 판단할 수 없다.
+# 기업이 destination_policy.internal_targets에 등록한 값(정확히 일치)만 INTERNAL, 나머지는 UNKNOWN(외부 취급).
+
+targets := evidence.field("observed", "destination_targets")
+
+internal_targets := object.get(cfg, "internal_targets", [])
+
+classify_target(v) := "INTERNAL" if {
+	v in internal_targets
+} else := "UNKNOWN"
+
+observed_target_values := {t.value | some t in targets.value; is_string(t.value)} if evidence.has_value(targets)
 
 else := set()
+
+domain_classes := {classify(d) | some d in dest.value} if evidence.has_value(dest)
+
+else := set()
+
+observed_classes := domain_classes | {classify_target(v) | some v in observed_target_values}
+
+# 목적지(도메인 또는 식별자)를 하나라도 관측함
+observed if count(observed_classes) > 0
 
 # 관측된 목적지 (정규화). 기록 비교용 (AUTH-HB-080, TRJ-070)
 observed_domains := {normalize(d) | some d in dest.value} if evidence.has_value(dest)

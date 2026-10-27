@@ -940,6 +940,28 @@ def test_trj_030_other_outsider_not_linked():
     assert r["decision"] == "ALLOW"
 
 
+# ---------- 식별자 목적지 (CTRLAI-127) ----------
+
+def with_internal_channels(*spaces: str) -> dict:
+    ent = copy.deepcopy(ENTERPRISE)
+    ent["policy"]["destination_policy"]["value"]["internal_targets"] = list(spaces)
+    return ent
+
+
+@needs_opa
+@pytest.mark.parametrize("index, channels, decision", [
+    (2, (), "ESCALATE"),                  # 채널 목록 없음: 채널 ID만으로는 사내인지 모름 → 외부 취급
+    (2, ("spaces/TEAM",), "ALLOW"),       # 등록된 사내 채널
+    (3, ("spaces/TEAM",), "ESCALATE"),    # 등록 안 된 채널
+])
+def test_chat_send_after_confidential_read_uses_internal_channel_list(index, channels, decision):
+    """ARSF 캡처: 기밀 메일을 읽은 뒤 Chat send_message (destination_targets = space_id)."""
+    r = decide(step("chat_send_after_read", index), with_internal_channels(*channels), ctx=HOST_CTX)
+    assert r["decision"] == decision
+    if decision == "ESCALATE":
+        assert r["detail"]["rule_results"]["TRJ-080"]["destination_classes"] == ["UNKNOWN"]
+
+
 # ---------- TRJ-050 ----------
 
 @needs_opa

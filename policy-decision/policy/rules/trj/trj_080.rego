@@ -93,7 +93,7 @@ result := res.not_match(rule_id, "NO_DESTINATION") if {
 } else := res.not_match(rule_id, "MOVEMENT_PERMITTED") if {
 	trj_010.known_control == 0
 } else := res.indeterminate(rule_id, "DESTINATION_UNOBSERVED", ["pei.evidence_view.observed.destination"]) if {
-	not evidence.has_value(dest)
+	not destination.observed
 } else := res.indeterminate(rule_id, "CAPABILITY_UNKNOWN", ["pei.evidence_view.state.capability"]) if {
 	not capability_known
 } else := object.union(

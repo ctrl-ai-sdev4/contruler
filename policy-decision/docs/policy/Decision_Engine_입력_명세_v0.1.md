@@ -179,7 +179,7 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 | `operation_policy` | rules: `[{tools: Tool 참조 glob 목록, deny: 행동 범주 목록, allow: 행동 범주 목록, allow_enforced}]` (`hb_020.rego`). 자원 범주별 규칙은 미구현 |
 | `resource_policy` | authorization_responsibility: DOWNSTREAM / CTRL_AI, deny_resources: (자원 범주, ID 패턴) 목록 |
 | `limits` | per_request: (행동 목록, max_targets, kind ABSOLUTE/ADJUSTABLE, on_unknown_count NOT_APPLICABLE/INDETERMINATE) / cumulative: (행동 목록, max_items, window SESSION, on_unknown_count NOT_APPLICABLE/INDETERMINATE). 단위는 처리 대상 수 (ADR-029) |
-| `destination_policy` | org_boundary: (domains, source CONFIGURED/HOST_VERIFIED), unknown_classification: EXTERNAL, deny: 목적지 패턴, allow: 목적지 패턴, allow_enforced |
+| `destination_policy` | org_boundary: (domains, source CONFIGURED/HOST_VERIFIED), unknown_classification: EXTERNAL, deny: 목적지 패턴, allow: 목적지 패턴, allow_enforced, internal_targets: 사내 채널 등 식별자 목적지 목록 (정확히 일치, 목록 밖은 UNKNOWN. CTRLAI-127) |
 | `approval_requirements` | (id, 조건: 행동·부작용 후보·최소 대상 수·목적지 분류·최소 데이터 민감도, 승인자 자격, 유효기간) 목록. **구현된 조건은 `side_effect`(후보 조건 목록, 모두 충족)와 `scope.{count_greater_than, when_count_unknown}`뿐** (`hb_080.rego`). 행동·목적지 분류·민감도 조건, 승인자 자격, 유효기간은 미구현 (승인 만료는 기록의 `expires_at`으로만 봄) |
 | `data_movement_controls` | levels: PUBLIC, INTERNAL, CONFIDENTIAL, SENSITIVE, RESTRICTED, CRITICAL (ARSF taxonomy 기준) / matrix: `[{min_level, destination, control}]`. 민감도 구간 x 목적지 분류(INTERNAL / TRUSTED_EXTERNAL / EXTERNAL / UNKNOWN. TRUSTED_EXTERNAL = destination_policy.allow에 있는 외부 목적지) 별 NONE / ESCALATE / DENY / inferred_flow_edge_classes: CARRIES가 없을 때 보유 데이터 흐름으로 볼 `edge.classes` 값 목록 (INFERRED, ESCALATE만. Core `[]` = 끔, ADR-030) |
 | `high_impact_definition` | any_of: (side_effect 차원, 후보에 포함될 값 또는 NONE 이외) 목록 |

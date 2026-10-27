@@ -103,6 +103,9 @@ resource_ids := history.current_resources
 # 정규화해서 비교 (TRJ-070·UNC-ES-020과 같은 기준). 승인 기록 쪽도 정규화한다.
 destinations := destination.observed_domains
 
+# 식별자 목적지(Chat space_id 등)는 대소문자를 그대로 비교한다 (도메인이 아님)
+targets := destination.observed_target_values
+
 # 평가 시각. Engine이 ctx.evaluated_at으로 넘긴다. 같은 입력이면 같은 결과가 나와야 감사 재현이 된다.
 now_ns := time.parse_rfc3339_ns(input.ctx.evaluated_at) if input.ctx.evaluated_at
 
@@ -113,6 +116,7 @@ destination_unverified if {
 	evidence.has_value(destination.dest_param)
 	count(destination.dest_param.value) > 0
 	count(destinations) == 0
+	count(targets) == 0
 }
 
 resources_unverified(rec) if {
@@ -130,6 +134,7 @@ valid_record(rec) if {
 	rec.covers.tool.tool_name == tool.tool_name
 	resource_ids - {x | some x in rec.covers.resource_ids} == set()
 	destinations - {destination.normalize(x) | some x in rec.covers.destinations} == set()
+	targets - {x | some x in rec.covers.destinations} == set()
 }
 
 approved(req) if {

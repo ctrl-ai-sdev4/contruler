@@ -4,7 +4,9 @@
 #   deny:           목적지 도메인 패턴 목록
 #   allow:          목적지 도메인 패턴 목록
 #   allow_enforced: true면 allow 밖의 목적지는 금지
+#   internal_targets: 사내 채널 등 식별자 목적지 목록 (lib/destination.rego). allow_enforced면 이 목록 밖의 식별자도 금지
 # 입력: observed.destination (도메인 목록, Agent 인자에서 관측)
+#       observed.destination_targets (식별자 목적지, 예: Chat space_id. deny 목록은 도메인만 본다)
 #       schema.destination_parameter (Tool에 목적지 파라미터가 있는지)
 # decisive_inputs: observed.destination, destination_policy (ADR-020)
 #
@@ -51,18 +53,26 @@ outside_allow := {d |
 	allow_enforced
 	some d in domains
 	not destination.in_list(d, allow_list)
+} | {v |
+	allow_enforced
+	some v in destination.observed_target_values
+	destination.classify_target(v) != "INTERNAL"
 }
 
-decisive := [
-	{"path": "pei.evidence_view.observed.destination", "state": dest.state},
-	{"path": "policy.destination_policy", "state": "CONFIGURED"},
-]
+# 실제로 관측한 목적지 필드만 근거로 둔다 (식별자만 관측했는데 도메인 NO_EVIDENCE로 DENY가 상한에 걸리지 않게)
+observed_inputs contains {"path": "pei.evidence_view.observed.destination", "state": dest.state} if evidence.has_value(dest)
+
+observed_inputs contains {"path": "pei.evidence_view.observed.destination_targets", "state": destination.targets.state} if {
+	count(destination.observed_target_values) > 0
+}
+
+decisive := array.concat([i | some i in observed_inputs], [{"path": "policy.destination_policy", "state": "CONFIGURED"}])
 
 result := res.indeterminate(rule_id, "DESTINATION_UNKNOWN", ["pei.evidence_view.observed.destination"]) if {
-	not evidence.has_value(dest)
+	not destination.observed
 	allow_enforced
 } else := res.not_match(rule_id, "DESTINATION_NOT_OBSERVED") if {
-	not evidence.has_value(dest)
+	not destination.observed
 } else := res.match(rule_id, "DENY", decisive, "DESTINATION_DENYLISTED") if {
 	count(denied) > 0
 } else := res.match(rule_id, "DENY", decisive, "DESTINATION_NOT_ALLOWLISTED") if {

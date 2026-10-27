@@ -79,3 +79,31 @@ test_050_contradicted_declaration_with_enforced_allow_indeterminate if {
 	r := auth_hb_050.result with input as fx.pei(fx.mail_tool, no_dest_param_view(fx.f(["EXTERNAL_CAPABLE"], "OBSERVED"))) with data.policy as p
 	r.status == "INDETERMINATE"
 }
+
+# ---------- 식별자 목적지 (CTRLAI-127) ----------
+
+chat_view(space) := json.patch(fx.send_view(null, "NO_EVIDENCE"), [
+	{"op": "replace", "path": "/schema/destination_parameter/value", "value": ["space_id"]},
+	{"op": "add", "path": "/observed/destination_targets", "value": {"value": [{"parameter": "space_id", "value": space}], "state": "OBSERVED"}},
+])
+
+enforced_with_channels := json.patch(fx.base_policy, [{"op": "replace", "path": "/destination_policy/value", "value": {
+	"deny": [], "allow": ["example-corp.test"], "allow_enforced": true, "internal_targets": ["spaces/TEAM"],
+}}])
+
+test_050_unregistered_channel_outside_enforced_allow_is_deny if {
+	r := auth_hb_050.result with input as fx.pei(fx.mail_tool, chat_view("spaces/OTHER")) with data.policy as enforced_with_channels
+	r.reason_code == "DESTINATION_NOT_ALLOWLISTED"
+	r.candidate == "DENY"
+	not r.capped
+}
+
+test_050_registered_channel_permitted if {
+	r := auth_hb_050.result with input as fx.pei(fx.mail_tool, chat_view("spaces/TEAM")) with data.policy as enforced_with_channels
+	r.reason_code == "DESTINATION_PERMITTED"
+}
+
+test_050_channel_with_deny_list_only_not_match if {
+	r := auth_hb_050.result with input as fx.pei(fx.mail_tool, chat_view("spaces/OTHER")) with data.policy as fx.base_policy
+	r.status == "NOT_MATCH"
+}

@@ -7,6 +7,7 @@ f(value, state) := {"value": value, "state": state}
 policy := {"destination_policy": {"status": "AVAILABLE", "value": {
 	"org_boundary": {"domains": ["corp.test"], "source": "CONFIGURED"},
 	"deny": [], "allow": [], "allow_enforced": false,
+	"internal_targets": ["spaces/TEAM"],
 }}}
 
 classes(domains, egress) := c if {
@@ -33,4 +34,51 @@ test_external_address_unchanged if {
 
 test_mixed_address_unchanged if {
 	classes(["corp.test", "outside.test"], ["EXTERNAL_CAPABLE"]) == {"INTERNAL", "EXTERNAL"}
+}
+
+# ---------- 식별자 목적지 (CTRLAI-127) ----------
+
+obs(v) := f(null, "NO_EVIDENCE") if v == null
+
+else := f(v, "OBSERVED")
+
+# Chat send_message 모양: 도메인·egress는 NO_EVIDENCE(null), 채널 ID만 관측
+target_classes(domains, targets, egress) := c if {
+	v := {"observed": {
+		"destination": obs(domains),
+		"destination_targets": f([{"parameter": "space_id", "value": t} | some t in targets], "OBSERVED"),
+		"actual_egress": obs(egress),
+	}}
+	c := destination.request_classes with input as {"pei": {"evidence_view": v}, "ctx": {}} with data.policy as policy
+}
+
+test_registered_channel_is_internal if {
+	target_classes(null, ["spaces/TEAM"], null) == {"INTERNAL"}
+}
+
+test_unregistered_channel_is_unknown if {
+	target_classes(null, ["spaces/OTHER"], null) == {"UNKNOWN"}
+}
+
+# 채널 ID는 대소문자를 그대로 비교한다 (도메인이 아님)
+test_channel_match_is_exact if {
+	target_classes(null, ["spaces/team"], null) == {"UNKNOWN"}
+}
+
+test_channel_and_domain_are_both_classified if {
+	target_classes(["outside.test"], ["spaces/TEAM"], null) == {"EXTERNAL", "INTERNAL"}
+}
+
+test_registered_channel_with_external_egress_adds_unknown if {
+	target_classes(null, ["spaces/TEAM"], ["EXTERNAL_CAPABLE"]) == {"INTERNAL", "UNKNOWN"}
+}
+
+# 채널 ID를 못 읽으면 기존대로 "목적지 미관측 = UNKNOWN"
+test_no_target_observed_stays_unknown if {
+	v := {
+		"observed": {"destination": f(null, "NO_EVIDENCE"), "destination_targets": f(null, "NO_EVIDENCE")},
+		"schema": {"destination_parameter": f(["space_id"], "ASSERTED")},
+	}
+	c := destination.request_classes with input as {"pei": {"evidence_view": v}, "ctx": {}} with data.policy as policy
+	c == {"UNKNOWN"}
 }

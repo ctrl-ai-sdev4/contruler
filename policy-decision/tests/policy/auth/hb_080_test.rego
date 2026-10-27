@@ -214,3 +214,19 @@ test_unobserved_destination_does_not_ride_on_approval if {
 	a := json.patch(approval(["EXEC"], "2100-01-01T00:00:00Z", ["r1"]), [{"op": "replace", "path": "/records/0/covers/destinations", "value": ["partner.test"]}])
 	eval(v, a).reason_code == "APPROVAL_REQUIRED"
 }
+
+# 채널 ID 목적지도 승인 범위와 비교한다 (CTRLAI-127)
+chat_exec(space) := json.patch(exec_tool, [
+	{"op": "add", "path": "/schema", "value": {"destination_parameter": f(["space_id"], "ASSERTED")}},
+	{"op": "add", "path": "/observed/destination_targets", "value": f([{"parameter": "space_id", "value": space}], "OBSERVED")},
+])
+
+chat_approval := json.patch(approval(["EXEC"], "2100-01-01T00:00:00Z", ["r1"]), [{"op": "replace", "path": "/records/0/covers/destinations", "value": ["spaces/TEAM"]}])
+
+test_channel_inside_approval_is_covered if {
+	eval(chat_exec("spaces/TEAM"), chat_approval).reason_code == "APPROVED"
+}
+
+test_channel_outside_approval_requires_approval if {
+	eval(chat_exec("spaces/OTHER"), chat_approval).reason_code == "APPROVAL_REQUIRED"
+}
