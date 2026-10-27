@@ -226,8 +226,8 @@ def test_baseline_gap_c_high_impact_both_indeterminate():
 # 자원·목적지가 미관측이면 빈 집합이 되고, 빈 집합은 모든 covers의 부분집합이라
 # 좁은 범위로 받은 승인이 범위를 관측하지 못한 요청까지 자동으로 덮는다.
 # "Tool에 자원 개념이 없음"과 "관측 실패"가 구분되지 않는 구조적 공백 (HB-030과 같은 뿌리).
-# 수정 방식(미관측 → 승인 불성립 / INDETERMINATE / 계약에 관측 보장 요구)은 OPEN — 결정 전까지
-# 현재 동작을 고정한다. 기대 보안 동작은 "범위를 모르는 요청이 과거 승인으로 통과하지 않는 것"이다.
+# 수정 (ADR-043, e706b87): 범위를 확인할 수 없으면 승인 불성립 → APPROVAL_REQUIRED (다시 묻기).
+# 자원은 승인 자체가 자원 범위를 가질 때만 따진다 (범위 없는 승인 = 자원 개념 없는 Tool).
 
 
 def exec_approval(resource_ids: list[str], destinations: list[str]) -> dict:
