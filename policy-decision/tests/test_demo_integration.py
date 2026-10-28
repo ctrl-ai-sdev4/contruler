@@ -1,6 +1,6 @@
 """1차 연동 시연 기대 결과 (data/enterprise.demo-1.json).
 
-연동과 같은 경로로 돌린다: ARSF 고정 결과 → EV to_d1() (실제 직렬화) → DecisionService.
+연동과 같은 경로로 돌린다: ARSF 고정 결과(EV to_d1()로 만든 D1 본문) → DecisionService.
 decide_for_enforcement() → EN build_allow_deny_result() (실제 EN). 연결 구조(Orchestrator 등)와
 무관하게 세 모듈의 입출력이 맞는지만 본다. 서비스 하나에 시나리오별 session_id를 써서
 같은 세션 안에서는 Decision 기록(TRJ-060·070)이 이어진다.
@@ -19,6 +19,7 @@ import pytest
 from ctrlai_enforcement import build_allow_deny_result   # 경로는 conftest.py
 from runtime.pei_d1 import D1Context, to_d1
 
+from pei_util import extra, field, load_steps, step as fixture_step
 from service import DecisionService, Settings
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -27,7 +28,6 @@ GUARD_ROOT = ROOT.parent
 pytestmark = pytest.mark.opa
 
 DEMO_PROFILE = ROOT / "data" / "enterprise.demo-1.json"
-FIXTURES = ROOT / "tests" / "fixtures" / "arsf"
 
 A = ("ALLOW", "NO_MATCHING_RULE", [], "CONTINUE")
 UNSUPPORTED = "UnsupportedEnforcementDecision"
@@ -72,25 +72,22 @@ def service() -> DecisionService:
 
 
 def load_step(name: str, step) -> dict:
-    data = json.loads((FIXTURES / f"{name}.json").read_text())
-    return data[step] if name == "extra_calls" else data["steps"][step]
+    return extra(step) if name == "extra_calls" else fixture_step(name, step)
 
 
 def d1_body(step: dict, session_id: str, call_no: int, *,
             destination: str | None = None, server: str | None = None) -> dict:
-    """연동 계층이 하는 일: 고정 ARSF 결과에 배포 식별자를 붙여 EV to_d1()로 D1을 만든다."""
-    fields = copy.deepcopy(step["policy_evaluation_input"]["fields"])
+    """연동 계층이 하는 일: D1 본문에 이 배포의 식별자를 붙인다. 서비스 재시도 캐시가 evaluation_id로 묶으므로
+    테스트마다 다른 값을 쓴다."""
+    body = copy.deepcopy(step)
+    pei = body["policy_evaluation_input"]
+    body["request_id"] = f"req-{session_id}-{call_no}"
+    pei.update(evaluation_id=f"eval-{session_id}-{call_no}", session_id=session_id, call_id=f"call-{call_no}")
     if destination is not None:
-        for f in fields:
-            if f["field"] == "observed.destination":
-                f["value"] = [destination]
-    context = D1Context(
-        request_id=f"req-{session_id}-{call_no}", evaluation_id=f"eval-{session_id}-{call_no}",
-        session_id=session_id, call_id=f"call-{call_no}",
-        mcp_server_id=server or step["server"], tool_name=step["tool"],
-        profile_id="demo", profile_version="1", trajectory_index=step.get("index"),
-    )
-    return to_d1(fields, context)
+        field(body, "observed.destination")["value"] = [destination]
+    if server is not None:
+        pei["tool"]["mcp_server_id"] = server
+    return body
 
 
 def run(service: DecisionService, body: dict) -> tuple:
@@ -121,8 +118,7 @@ def test_demo_profile_is_marked():
 
 @pytest.mark.parametrize("scenario", list(SCENARIOS))
 def test_scenario(service, scenario):
-    steps = json.loads((FIXTURES / f"{scenario}.json").read_text())["steps"]
-    actual = [run(service, d1_body(s, f"demo-{scenario}", i)) for i, s in enumerate(steps)]
+    actual = [run(service, d1_body(s, f"demo-{scenario}", i)) for i, s in enumerate(load_steps(scenario))]
     assert actual == SCENARIOS[scenario]
 
 
@@ -142,6 +138,7 @@ def test_scenario_live_arsf(scenario):
     """
     from evaluation import Evaluator, load_metadata, load_scenario
     from reach.authorization import Boundary
+    from runtime_api.d1 import capture_d1_context
 
     arsf = GUARD_ROOT / "execution-evaluation"
     tools = load_metadata(arsf / "examples/metadata/google_workspace_tools.json")
@@ -156,9 +153,14 @@ def test_scenario_live_arsf(scenario):
     actual = []
     for i, call in enumerate(calls["calls"]):
         evaluation = ev.evaluate_call(call["tool"], call["arguments"], server=calls.get("server"))
-        step = {"server": evaluation["server"], "tool": evaluation["tool"], "index": i,
-                "policy_evaluation_input": evaluation["policy_evaluation_input"]}
-        cell = run(svc, d1_body(step, session_id, i))
+        ctx = capture_d1_context(evaluation, cbase_configured=True)   # capture_arsf.py와 같은 D1 본문
+        body = to_d1(evaluation["policy_evaluation_input"]["fields"], D1Context(
+            request_id=f"req-{session_id}-{i}", evaluation_id=f"eval-{session_id}-{i}",
+            session_id=session_id, call_id=f"call-{i}",
+            mcp_server_id=evaluation["server"], tool_name=evaluation["tool"],
+            profile_id="demo", profile_version="1", trajectory_index=ctx["trajectory_index"],
+            c_base=ctx["c_base"], reach=ctx["reach"]))
+        cell = run(svc, body)
         actual.append(cell)
         executed = cell[3] == "CONTINUE"
         ev.absorb_result(result=call.get("result") if executed else None,

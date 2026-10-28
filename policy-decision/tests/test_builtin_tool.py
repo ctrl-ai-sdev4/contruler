@@ -16,28 +16,17 @@ import pytest
 import engine
 from audit.history import DecisionHistory
 from adapter.pei import BUILTIN_SERVER, InvalidEvaluationInput, parse_request
+from pei_util import step
 
 ROOT = Path(__file__).resolve().parent.parent
-STEP = json.loads((ROOT / "tests" / "fixtures" / "arsf" / "gmail_normal.json").read_text())["steps"][0]
 SCHEMA = json.loads((ROOT / "docs" / "contract" / "pei-1.1.schema.json").read_text())
 
 
 def d1(tool: dict) -> dict:
-    view: dict = {}
-    for f in STEP["policy_evaluation_input"]["fields"]:
-        area, name = f["field"].split(".", 1)
-        view.setdefault(area, {})[name] = {k: v for k, v in f.items() if k != "field"}
-    return {
-        "request_id": "req-1",
-        "policy_evaluation_input": {
-            "schema_version": "1.1", "evaluation_id": "eval-1", "session_id": "s-1", "call_id": "c-1",
-            "trajectory_index": 0, "tool": tool,
-            "static_profile_ref": {"profile_id": "p", "profile_version": "1"},
-            "evidence_view": view,
-            "authorization": {"boundary_id": None, "boundary_version": None},
-            "reach": {},
-        },
-    }
+    """gmail_normal 첫 호출의 D1 요청에서 tool만 바꾼다."""
+    body = step("gmail_normal", 0)
+    body["policy_evaluation_input"]["tool"] = tool
+    return body
 
 
 TERMINAL = {"origin": "built_in", "tool_name": "terminal"}

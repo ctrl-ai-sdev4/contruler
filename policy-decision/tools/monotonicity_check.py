@@ -4,7 +4,7 @@
     python3 tools/monotonicity_check.py                    # 모든 프로필
     python3 tools/monotonicity_check.py --profile core --json out.json
 
-ARSF 고정 시나리오(tests/fixtures/arsf/)의 호출마다 PEI 필드를 하나씩 바꿔 같은 세션 기록으로 다시 평가한다.
+ARSF 고정 시나리오(tests/fixtures/arsf/, D1 본문)의 호출마다 evidence_view 필드를 하나씩 바꿔 같은 세션 기록으로 다시 평가한다.
   unknown:  NO_EVIDENCE + value null      missing: 필드 자체를 뺌      inferred: 값은 그대로, 등급만 INFERRED
  순서 ALLOW < TRANSFORM < ESCALATE < DENY에서 원래보다 낮아지면 보고한다.
   TO_ALLOW: 원래 막히던(보류·차단) 호출이 모르게 되자 실행됨. 구멍 후보
@@ -43,27 +43,30 @@ def hits(response: dict[str, Any]) -> list[str]:
     )
 
 
+def fields(step: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """{"영역.이름": 필드} (evidence_view 안의 dict 그대로)."""
+    view = step["policy_evaluation_input"]["evidence_view"]
+    return {f"{area}.{name}": f for area, names in view.items() for name, f in names.items()}
+
+
 def blank(step: dict[str, Any], name: str) -> dict[str, Any]:
     out = copy.deepcopy(step)
-    for f in out["policy_evaluation_input"]["fields"]:
-        if f["field"] == name:
-            f["state"], f["value"] = "NO_EVIDENCE", None
+    f = fields(out)[name]
+    f["state"], f["value"] = "NO_EVIDENCE", None
     return out
 
 
 def drop(step: dict[str, Any], name: str) -> dict[str, Any]:
     out = copy.deepcopy(step)
-    fields = out["policy_evaluation_input"]["fields"]
-    fields[:] = [f for f in fields if f["field"] != name]
+    area, field = name.split(".", 1)
+    del out["policy_evaluation_input"]["evidence_view"][area][field]
     return out
 
 
 def infer(step: dict[str, Any], name: str) -> dict[str, Any]:
     """값은 그대로, 근거 등급만 INFERRED로 낮춘다 (ADR-015: 상한은 ESCALATE까지, ALLOW로 내려가면 안 됨)."""
     out = copy.deepcopy(step)
-    for f in out["policy_evaluation_input"]["fields"]:
-        if f["field"] == name:
-            f["state"] = "INFERRED"
+    fields(out)[name]["state"] = "INFERRED"
     return out
 
 
@@ -73,7 +76,7 @@ MUTATIONS = {"unknown": blank, "missing": drop, "inferred": infer}
 def sessions() -> list[tuple[str, list[dict[str, Any]]]]:
     out = [(s, json.loads((FIXTURES / "arsf" / f"{s}.json").read_text())["steps"]) for s in SCENARIOS]
     extra = json.loads((FIXTURES / "arsf" / "extra_calls.json").read_text())
-    return out + [(name, [dict(body, index=0)]) for name, body in extra.items()]
+    return out + [(name, [body]) for name, body in extra.items()]
 
 
 def check_profile(profile: str, pool: ThreadPoolExecutor) -> list[dict[str, Any]]:
@@ -82,14 +85,12 @@ def check_profile(profile: str, pool: ThreadPoolExecutor) -> list[dict[str, Any]
     findings = []
     for scenario, steps in sessions():
         history = DecisionHistory()
-        for step in steps:
-            body = dict(step, session_id=f"{scenario}-{profile}")
+        for body in steps:      # 시나리오 step은 같은 pei.session_id를 쓴다
 
             def run(b: dict[str, Any], h: DecisionHistory) -> dict[str, Any]:
-                return engine.decide(b, policy_data=policy_data, history=h, allow_legacy=True)
+                return engine.decide(b, policy_data=policy_data, history=h)
 
-            fields = body["policy_evaluation_input"]["fields"]
-            cases = [(m, f["field"]) for m in MUTATIONS for f in fields
+            cases = [(m, name) for m in MUTATIONS for name, f in fields(body).items()
                      if f.get("state") != "NO_EVIDENCE" and not (m == "inferred" and f["state"] == "INFERRED")]
             variants = list(pool.map(lambda c: run(MUTATIONS[c[0]](body, c[1]), copy.deepcopy(history)), cases))
             base = run(body, history)       # 원래 요청만 세션 기록에 남긴다
@@ -98,7 +99,7 @@ def check_profile(profile: str, pool: ThreadPoolExecutor) -> list[dict[str, Any]
                     findings.append({
                         "kind": "TO_ALLOW" if v["decision"] == "ALLOW" else "WEAKER",
                         "mutation": mutation,
-                        "profile": profile, "scenario": scenario, "step": step["index"], "field": name,
+                        "profile": profile, "scenario": scenario, "step": body["policy_evaluation_input"]["trajectory_index"], "field": name,
                         "base": base["decision"], "variant": v["decision"],
                         "base_hits": hits(base), "variant_hits": hits(v),
                     })

@@ -1,27 +1,22 @@
 """Exercise the real Evaluation D1 serializer against the Decision Engine."""
 
-import json
-from pathlib import Path
-
 import pytest
 from runtime.pei_d1 import D1Context, to_d1   # 경로는 conftest.py
 
 import engine
 from adapter.pei import parse_request
 from audit.history import DecisionHistory
+from pei_util import field, step, to_legacy
 
 
 
 
 def internal_send_request(subject=None):
-    fixture = Path(__file__).parent / "fixtures" / "arsf" / "gmail_protected_egress.json"
-    legacy = json.loads(fixture.read_text())["steps"][5]
+    body = step("gmail_protected_egress", 5)
+    field(body, "observed.destination")["value"] = ["example-corp.test"]
+    field(body, "observed.actual_egress")["value"] = ["INTERNAL_ONLY"]   # ARSF는 사내 주소만이면 INTERNAL_ONLY
+    legacy = to_legacy(body)   # 직렬화기 입력은 ARSF fields[]
     fields = legacy["policy_evaluation_input"]["fields"]
-    for field in fields:
-        if field["field"] == "observed.destination":
-            field["value"] = ["example-corp.test"]
-        if field["field"] == "observed.actual_egress":   # ARSF는 사내 주소만이면 INTERNAL_ONLY
-            field["value"] = ["INTERNAL_ONLY"]
     context = D1Context(
         request_id="req-1", evaluation_id="eval-1", session_id="session-1",
         call_id="call-1", mcp_server_id=legacy["server"], tool_name=legacy["tool"],

@@ -53,19 +53,18 @@ def scenario_path(arsf: Path, name: str) -> Path:
 
 
 def build_body(evaluation: dict, index: int, session_id: str, subject_domain: str | None) -> dict:
-    """legacy fields[] 그대로, 또는 --subject-domain이면 Evaluation 변환기로 D1 v1.1."""
-    fields = evaluation["policy_evaluation_input"]["fields"]
-    if not subject_domain:
-        return {"session_id": session_id, "index": index, "tool": evaluation["tool"], "server": evaluation["server"],
-                "policy_evaluation_input": {"fields": fields}}
+    """운영과 같은 D1 v1.1 본문 (capture_arsf.py와 같은 방법). --subject-domain이면 Host 인증 subject를 붙인다."""
     from runtime.pei_d1 import D1Context, to_d1
+    from runtime_api.d1 import capture_d1_context
+    ctx = capture_d1_context(evaluation, cbase_configured=True)
     context = D1Context(
         request_id=f"req-{index}", evaluation_id=f"eval-{index}", session_id=session_id,
         call_id=f"call-{index}", mcp_server_id=evaluation["server"], tool_name=evaluation["tool"],
-        profile_id="trace", profile_version="0", trajectory_index=index,
-        subject={"state": "VERIFIED", "source": "HOST", "domain": subject_domain},
+        profile_id="trace", profile_version="0", trajectory_index=ctx["trajectory_index"],
+        c_base=ctx["c_base"], reach=ctx["reach"],
+        subject={"state": "VERIFIED", "source": "HOST", "domain": subject_domain} if subject_domain else None,
     )
-    return to_d1(fields, context)
+    return to_d1(evaluation["policy_evaluation_input"]["fields"], context)
 
 
 def print_trajectory(field: dict | None, width: int) -> None:
@@ -122,7 +121,7 @@ def main() -> None:
     ap.add_argument("--hits", action="store_true", help="NOT_MATCH Rule 숨김")
     ap.add_argument("--decisive", action="store_true", help="Rule별 decisive_inputs 출력")
     ap.add_argument("--no-trajectory", action="store_true", help="state.trajectory 표 숨김")
-    ap.add_argument("--subject-domain", help="D1 v1.1로 보내고 Host 인증 subject 도메인을 이 값으로 둠")
+    ap.add_argument("--subject-domain", help="Host 인증 subject 도메인 (없으면 subject를 넣지 않음)")
     ap.add_argument("--dump", type=Path, help="step별 요청·응답 JSON을 이 폴더에 저장")
     ap.add_argument("--width", type=int, default=110, help="값 출력 최대 길이")
     args = ap.parse_args()
@@ -147,12 +146,11 @@ def main() -> None:
         args.dump.mkdir(parents=True, exist_ok=True)
 
     print(f"scenario {path}  ({len(scenario['calls'])} calls, enterprise: {args.enterprise or 'none'},"
-          f" input: {'D1 v1.1' if args.subject_domain else 'legacy'})")
+          f" input: D1 v1.1, subject: {args.subject_domain or 'none'})")
     for i, call in enumerate(scenario["calls"]):
         evaluation = ev.evaluate_call(call["tool"], call["arguments"], server=scenario.get("server"))
         body = build_body(evaluation, i, session_id, args.subject_domain)
-        response = engine.decide(body, enterprise, history=history,
-                                 allow_legacy=not args.subject_domain)
+        response = engine.decide(body, enterprise, history=history)
         if args.step is None or args.step == i:
             print_step(i, call, evaluation, response, args)
         if args.dump:

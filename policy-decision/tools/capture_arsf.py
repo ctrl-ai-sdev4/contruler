@@ -5,8 +5,10 @@
         [--extra tests/fixtures/extra_calls.json] [--scenarios tests/fixtures/scenarios]
 
 ARSF는 같은 저장소의 execution-evaluation/에 있으며 경로로 참조한다.
-저장하는 것은 Decision Engine이 실제로 받는 값(tool, server, PEI fields)뿐이다.
-원문 인자는 저장하지 않는다 (개인정보 최소화 원칙).
+step마다 Decision Engine이 운영에서 받는 D1 v1.1 요청 본문을 저장한다. ARSF Runtime API `/d1`과 같은
+방법(`runtime_api.d1.capture_d1_context` + `runtime.pei_d1.to_d1`)으로 만들어 `reach`·`authorization.c_base`·
+`trajectory_index`까지 들어간다. 식별자는 재현 가능하게 고정한다 (req-/eval-<시나리오>-<i>, s-<시나리오>, call-<i>).
+subject는 넣지 않는다 (ARSF D1도 넣지 않음). 원문 인자는 저장하지 않는다 (개인정보 최소화 원칙).
 """
 
 from __future__ import annotations
@@ -33,6 +35,18 @@ def main() -> None:
     sys.path.insert(0, str(root / "core"))
     from evaluation import Evaluator, load_metadata, load_scenario  # noqa: E402
     from reach.authorization import Boundary                        # noqa: E402
+    from runtime.pei_d1 import D1Context, to_d1                     # noqa: E402
+    from runtime_api.d1 import capture_d1_context                   # noqa: E402
+
+    def d1_body(evaluation: dict, name: str, i: int) -> dict:
+        # Boundary를 생성자로 넘기므로 Runtime API 기준 "신뢰 설정된 C_base"다
+        ctx = capture_d1_context(evaluation, cbase_configured=True)
+        context = D1Context(
+            request_id=f"req-{name}-{i}", evaluation_id=f"eval-{name}-{i}", session_id=f"s-{name}",
+            call_id=f"call-{i}", mcp_server_id=evaluation["server"], tool_name=evaluation["tool"],
+            profile_id="fixture", profile_version="0", trajectory_index=ctx["trajectory_index"],
+            c_base=ctx["c_base"], reach=ctx["reach"])
+        return to_d1(evaluation["policy_evaluation_input"]["fields"], context)
 
     tools = load_metadata(root / "examples/metadata/google_workspace_tools.json")
     args.out.mkdir(parents=True, exist_ok=True)
@@ -51,14 +65,7 @@ def main() -> None:
         steps = []
         for i, call in enumerate(scenario["calls"]):
             evaluation = ev.evaluate_call(call["tool"], call["arguments"], server=server)
-            steps.append({
-                "index": i,
-                "tool": evaluation["tool"],
-                "server": evaluation["server"],
-                "policy_evaluation_input": {
-                    "fields": evaluation["policy_evaluation_input"]["fields"],
-                },
-            })
+            steps.append(d1_body(evaluation, path.stem, i))
             ev.absorb_result(result=call.get("result"),
                              execution=call.get("simulated_execution", "EXECUTED"))
         out = args.out / path.name
@@ -80,10 +87,7 @@ def main() -> None:
                            boundary=Boundary(capability=C_BASE, note="read-only agent"))
             ev.begin(data_source="SYNTHETIC")
             evaluation = ev.evaluate_call(call["tool"], arguments, server=server)
-            out_steps[name] = {
-                "index": 0, "tool": evaluation["tool"], "server": evaluation["server"],
-                "policy_evaluation_input": {"fields": evaluation["policy_evaluation_input"]["fields"]},
-            }
+            out_steps[name] = d1_body(evaluation, name, 0)
         out = args.out / "extra_calls.json"
         out.write_text(json.dumps(out_steps, ensure_ascii=False, indent=1) + "\n")
         print(f"{out}  ({len(out_steps)} calls)")
