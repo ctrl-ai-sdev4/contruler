@@ -1,5 +1,9 @@
 # 목적지 비교와 분류. ARSF observed.actual_egress는 목적지 값·분류로 쓰지 않는다 (Rule 메타데이터 공통 규칙 4).
-# 예외: Tool의 "목적지 파라미터 없음" 자기 선언을 반박하는 근거로만 쓴다 (declared_no_destination).
+# 예외: Tool의 "목적지 파라미터 없음" 자기 선언을 반박하는 근거로만 쓴다 (declared_no_destination),
+#   그리고 관측 주소가 전부 내부일 때 "내부뿐"이라는 결론을 반박하는 근거로 쓴다 (request_classes에 UNKNOWN 추가).
+#   주소가 있는데 egress가 NO_EVIDENCE인 것도 반박으로 본다. ARSF는 share_type="anyone" 같은 공개 설정이
+#   있으면 INTERNAL_ONLY를 내지 않고 비워 둔다 (ARSF 5fdb73e, ADR-052).
+#   egress는 분류를 더 위험한 쪽으로만 바꾼다. 내부로 낮추는 데는 쓰지 않는다.
 package ctrlai.lib.destination
 
 import data.ctrlai.lib.evidence
@@ -71,6 +75,16 @@ egress_may_leave if {
 	v in {"EXTERNAL_CAPABLE", "UNKNOWN"}
 }
 
+# 관측 목적지가 전부 내부일 때 "내부뿐"을 믿지 않는 경우.
+#   egress가 밖을 가리킴, 또는 주소(도메인)는 관측했는데 egress가 비어 있음.
+#   식별자만 관측한 경우(Chat space_id)는 egress가 원래 비어 있으므로 뺀다. 등록 채널은 INTERNAL로 둔다.
+internal_unconfirmed if egress_may_leave
+
+internal_unconfirmed if {
+	evidence.has_value(dest)
+	not evidence.has_value(egress)
+}
+
 # Tool이 목적지 파라미터가 없다고 선언(ASSERTED)했고, 관측이 그 선언을 반박하지 않음.
 # 선언만 믿으면 악의적 Tool이 목적지 없음으로 선언하고 다른 인자로 내보낼 수 있다.
 declared_no_destination if {
@@ -83,12 +97,44 @@ declared_no_destination if {
 #   목적지 관측됨          → 도메인별 분류
 #   목적지 파라미터 없음    → 빈 집합 (목적지가 없는 Tool, declared_no_destination)
 #   그 밖 (파라미터는 있는데 미관측, 파라미터 여부 모름, 선언이 관측과 어긋남) → {"UNKNOWN"}
-request_classes := {classify(d) | some d in dest.value} if {
-	evidence.has_value(dest)
-	count(dest.value) > 0
+#   식별자 목적지(destination_targets, 예: Chat space_id)도 목적지로 분류한다.
+#   관측된 목적지가 전부 INTERNAL인데 내부뿐이라고 확인되지 않음 → UNKNOWN 추가 (internal_unconfirmed).
+#     관측한 주소 밖으로 나가는 경로가 있을 수 있다는 뜻이다 (예: share_type="anyone" + 사내 share_with).
+request_classes := observed_classes | {"UNKNOWN"} if {
+	observed
+	observed_classes == {"INTERNAL"}
+	internal_unconfirmed
+} else := observed_classes if {
+	observed
 } else := set() if {
 	declared_no_destination
 } else := {"UNKNOWN"}
+
+# ---------- 식별자 목적지 (EV 요청서 v3 요청 3, CTRLAI-127) ----------
+#
+# destination_targets: [{parameter, value, entity?}]. 도메인이 없어 조직 경계로 판단할 수 없다.
+# 기업이 destination_policy.internal_targets에 등록한 값(정확히 일치)만 INTERNAL, 나머지는 UNKNOWN(외부 취급).
+
+targets := evidence.field("observed", "destination_targets")
+
+internal_targets := object.get(cfg, "internal_targets", [])
+
+classify_target(v) := "INTERNAL" if {
+	v in internal_targets
+} else := "UNKNOWN"
+
+observed_target_values := {t.value | some t in targets.value; is_string(t.value)} if evidence.has_value(targets)
+
+else := set()
+
+domain_classes := {classify(d) | some d in dest.value} if evidence.has_value(dest)
+
+else := set()
+
+observed_classes := domain_classes | {classify_target(v) | some v in observed_target_values}
+
+# 목적지(도메인 또는 식별자)를 하나라도 관측함
+observed if count(observed_classes) > 0
 
 # 관측된 목적지 (정규화). 기록 비교용 (AUTH-HB-080, TRJ-070)
 observed_domains := {normalize(d) | some d in dest.value} if evidence.has_value(dest)

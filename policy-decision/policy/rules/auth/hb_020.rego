@@ -73,7 +73,7 @@ result := res.not_match(rule_id, "NO_OPERATION_RULE_FOR_TOOL") if {
 	res.indeterminate(rule_id, "ACTION_CANDIDATES_PARTIALLY_FORBIDDEN", ["pei.evidence_view.observed.actual_action"]),
 	{
 		"forbidden_candidates": sort([a | some a in forbidden]),
-		"permitted_candidates": sort([a | some a in request.actions - forbidden]),
+		"permitted_candidates": sort([a | some a in (request.actions - forbidden)]),
 	},
 ) if {
 	partially_forbidden

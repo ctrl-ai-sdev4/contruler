@@ -32,7 +32,7 @@ legacy는 식별자·schema_version이 없어 요청을 추적·검증할 수 �
 | 구분 | 언제 | 결과 |
 |---|---|---|
 | 평가 불가 | Policy를 요청에 적용하지 못함: 입력 형식 오류, schema_version 불일치, digest 불일치, Core Bundle 없음, Rule이 쓰는 설정의 LOAD_FAILED, OPA 장애·시간 초과 | error 응답 (`decision: null`, API v0.1 §13 코드·HTTP status). 실행 차단은 Guard가 fail-closed로 |
-| 평가 문제 | Policy는 적용했지만 결과를 믿을 수 없음: 선정 0개, Rule ERROR, 결과 누락·형식 오류 | Decision DENY (`detail.fail_closed: true`, 원본 Policy 공통 5절) |
+| 평가 문제 | Policy는 적용했지만 결과를 믿을 수 없음: 선정 0개, Rule ERROR, 결과 누락·형식 오류 | Decision DENY (`detail.fail_closed: true`, 원본 Policy 1.5절) |
 
 ## 구조
 
@@ -48,7 +48,7 @@ legacy는 식별자·schema_version이 없어 요청을 추적·검증할 수 �
 | `policy/main.rego` | 진입점 (`data.ctrlai.main.output`). 최종 Decision은 내지 않음 |
 | `resolver/resolve.py` | 최종 Decision. DENY 우선, 평가 문제는 fail-closed DENY, INDETERMINATE·ESCALATE 후보는 ESCALATE |
 | `resolver/response.py` | API v0.1 응답 형식. Decision 값은 ALLOW / DENY / ESCALATE / TRANSFORM (ADR-021) |
-| `audit/history.py` | 세션별 Decision 기록 (TRJ-060·070 입력). 프로토타입은 메모리 저장. 비교 키, 처리 대상 수·행동, `trajectory_index`, Decision만 남김. 실행 여부는 저장하지 않고 다음 요청의 trajectory로 판단 |
+| `audit/history.py` | 세션별 Decision 기록 (TRJ-070 입력. TRJ-060·UNC-ES-020은 trajectory 사용, ADR-044·047). 프로토타입은 메모리 저장. 비교 키(자원 ID·목적지·싣고 간 ID·재등장 출처), `trajectory_index`, Decision만 남김. 실행 여부는 저장하지 않고 다음 요청의 trajectory로 판단 |
 | `engine.py` | 입력 검증 → 설정 결합 → `opa eval` → Resolver → 응답. 평가 불가는 error 응답 |
 | `data/` | Core 기본값(`core-0.1.0.json`, 입력 명세 6.4), 기업 설정 예시, 1차 연동 시연 설정(`enterprise.demo-1.json`, `_status: DEMO`. 기대 결과는 `tests/test_demo_integration.py`) |
 | `tests/fixtures/profiles/` | 테스트용 기업 설정 프로필 `dev` / `standard` / `strict` (운영 기준값 아님, `_status: TEST`). `tests/test_profiles.py`가 시나리오 × 프로필 기대 결과표를 고정하고, 등록된 Rule이 모두 어느 프로필에선가 선정되는지 확인 |
@@ -71,8 +71,8 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 
 ## 구현 범위
 
-- Rule: AUTH-HB-010, 020, 030, 040, 050, 080 / INV-010, 020 / TRJ-010, 060, 070 / UNC-ES-010 (12개)
-- 제외: TRANSFORM 실행(Rule은 TRANSFORM 후보를 내지만 Resolver가 ESCALATE(TRANSFORM_REQUIRED)로 내보냄, `resolver.resolve.TRANSFORM_ENABLED`), 변경 후 재평가, 승인 1회 사용 처리, 나머지 Rule 8개
+- Rule: AUTH-HB-010, 020, 030, 040, 050, 080 / INV-010, 020 / TRJ-010, 020, 030, 050, 060, 070, 080 / UNC-ES-010, 020 (17개)
+- 제외: TRANSFORM 실행(Rule은 TRANSFORM 후보를 내지만 Resolver가 ESCALATE(TRANSFORM_REQUIRED)로 내보냄, `resolver.resolve.TRANSFORM_ENABLED`), 변경 후 재평가, 승인 1회 사용 처리, 나머지 Rule 4개 (AUTH-HB-060·070·090, TRJ-040)
 
 ## 알려진 차이 (기대 결과표 대비)
 
@@ -93,7 +93,7 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 - AUTH-HB-030: 자원 ID가 관측되지 않으면 금지 목록 비교는 NOT_MATCH (AUTH-HB-050과 같은 기준).
 - AUTH-HB-030은 자원 ID의 실제 근거 등급을 보존하며, INFERRED인 금지 자원 일치는 ESCALATE(FACT_CHECK)로 제한함. AUTH-HB-040은 행동별 한도에 행동 근거도 포함함. 전체 행동(`*`) 한도는 행동 근거 없이 판단하며, 독립적으로 확정 가능한 절대 한도 위반이 있으면 DENY를 유지함.
 
-- `engine.decide(history=...)`를 넘기지 않으면 이전 Decision이 없는 요청으로 평가함. 운영에서는 항상 넘겨야 TRJ-070이 반복을, TRJ-060이 누적량을 봄.
+- `engine.decide(history=...)`를 넘기지 않으면 `ctx.decision_history`가 없어 TRJ-070이 INDETERMINATE(ESCALATE)를 냄 (ADR-035. TRJ-060·UNC-ES-020은 trajectory를 읽어 영향 없음, ADR-044·047). 서비스(`service.py`)는 항상 넘김.
 - TRJ-060: 누적 단위는 처리 대상 수(`observed.actual_scope.count`). ARSF `returned_cardinality`(결과 속 식별자 수 하한)는 단위가 달라 쓰지 않음. 이전 요청은 세션 기록과 `state.trajectory[].execution`을 `trajectory_index`로 연결해 `EXECUTED`만 확정 합산. DENY·`NOT_EXECUTED`는 제외, `EXECUTION_UNKNOWN`·trajectory에 없는 기록·행동 후보 일부만 해당은 INDETERMINATE 쪽으로만 씀. legacy 입력은 요청 최상위 `index`가 있어야 연결됨. `window`는 `SESSION`만 지원. 승인 기록 확인은 미구현.
 - 민감도 등급 값은 `data_movement_controls.levels`(PUBLIC ~ CRITICAL)와 같아야 함. 목록 밖 값(예: ARSF 데이터 범주 `PERSONAL`)은 민감도 모름으로 처리됨. ARSF와 등급 어휘를 맞춰야 함.
 
@@ -111,5 +111,6 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 - 목적지 정규화: 비교 전 공백·대소문자·끝의 점 제거 (`evil.test.` = `evil.test`). IDN punycode 변환은 하지 않음 (ARSF가 ASCII로 넘겨야 함, OPEN).
 - AUTH-HB-030 자원 패턴: `glob.match(..., null, ...)`로 구분자 없이 비교. `*`가 `.`·`@`·`/`도 넘음.
 - INV-010: 설정에 없는 불변식 위반도 기본 대응(`invariant_response.value["*"].on_violated`, 없으면 ESCALATE)으로 처리. `unconfigured_invariant_ids`에 남김. INV-020은 설정 없는 불변식의 INDETERMINATE를 아직 NOT_MATCH로 둠 (OPEN).
-- TRJ-070: 같은 Tool이고 자원 ID·목적지가 이전 DENY 기록과 하나라도 겹치면 같은 키 (완전 일치 아님). 수신자 추가로 회피하지 못하게 함. 거절된 ESCALATE는 아직 세지 않음 (승인 결과 기록 대기).
+- TRJ-070: 자원 ID·목적지가 이전 차단 기록과 각각 겹치면 같은 키 (완전 일치 아님, ADR-031). 같은 Tool은 둘 다 비어도 겹침, 다른 Tool은 자원 ID가 하나 이상 겹쳐야 함 (ADR-033). 차단 기록 = DENY, 또는 ESCALATE 뒤 NOT_EXECUTED (ADR-033). 같은 데이터를 다른 외부 목적지로 보내면 DENY 1회로 MATCH (ADR-042). 거절과 대기 중인 ESCALATE는 아직 구분하지 못함 (승인 결과 기록 대기).
+- UNC-ES-020: `state.trajectory[]`만 읽음 (ADR-047). 이전 같은 Tool 호출이 `EXECUTION_UNKNOWN`이고 대상이 겹치며 현재 요청이 비멱등(`retry_controls.non_idempotent`)이면 ESCALATE (ADR-032). 대상은 양쪽 다 자원 ID가 있으면 자원 ID, 둘 다 없으면 목적지로 비교. 목적지는 도메인 단위라 같은 도메인의 다른 수신자에게 보내도 재시도로 봄(과잉 쪽). 멱등성 키 필드가 PEI에 없어 중복 방지 근거는 항상 확인 불가(`duplicate_protection: NOT_PROVIDED`). 재시도 관계·실행 여부·멱등 여부를 판단 못 하면 INDETERMINATE.
 - AUTH-HB-080: 승인 만료는 `ctx.evaluated_at`(Engine이 넣음) 기준이라 같은 입력이면 같은 결과. 승인 기록을 조회하지 못했으면 decisive_inputs의 `ctx.approvals`를 `NO_EVIDENCE`로 남김.

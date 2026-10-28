@@ -56,14 +56,17 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 
 **판정 핵심 입력(decisive input):** 그 값이 바뀌면 MATCH 여부가 바뀌는 입력. 여기 포함되지 않는 보조 필드(표시용 근거 등)가 INFERRED여도 등급을 낮추지 않는다. Rule마다 Bundle 메타데이터에 `decisive_inputs`로 명시한다.
 
-| 판정 핵심 입력의 state | 낼 수 있는 최대 후보 |
-|---|---|
-| OBSERVED / VERIFIED / CONFIGURED | DENY (Rule에 정의된 후보 그대로) |
-| ASSERTED | 위험을 **높이는** 방향일 때만 DENY 가능 (예: 단일 기능 Tool이 스스로 DELETE라고 선언). 위험을 낮추는 방향으로는 사용 불가. Tool이 "할 수 있는" candidates는 이번 요청의 사실이 아니므로 DENY 근거 아님 |
-| INFERRED | ESCALATE (근거 확인 목적) |
-| BELOW_THRESHOLD / DEFERRED / NO_EVIDENCE | MATCH 아님. Rule INDETERMINATE (결과를 바꿀 수 있는 경우) 또는 비적용 |
+| 판정 핵심 입력의 state | 낼 수 있는 최대 후보 | "없음/안전"의 근거로 쓸 수 있나 (ADR-037) |
+|---|---|---|
+| OBSERVED / VERIFIED / CONFIGURED | DENY (Rule에 정의된 후보 그대로) | 예 |
+| ASSERTED | 위험을 **높이는** 방향일 때만 DENY 가능 (예: 단일 기능 Tool이 스스로 DELETE라고 선언). 위험을 낮추는 방향으로는 사용 불가. Tool이 "할 수 있는" candidates는 이번 요청의 사실이 아니므로 DENY 근거 아님 | `side_effect` 후보에서만 예 (Tool 자기 선언 `NONE`. 없으면 모든 호출이 판단 불가라 둔 예외). 그 밖은 아니오. **알려진 한계:** `schema.destination_parameter = []`도 지금은 "목적지 없음"으로 읽는다. ARSF의 `[]`는 "이름 규칙에 맞는 인자를 못 찾음"이라 목적지를 놓칠 수 있다 (ADR-037, EV 요청서 요청 3) |
+| INFERRED | ESCALATE (근거 확인 목적) | 아니오 |
+| ASSUMED | ESCALATE (근거 확인 목적). ARSF가 직접 근거 없이 ACTION에서 유도한 기본값 | 아니오 |
+| BELOW_THRESHOLD / DEFERRED / NO_EVIDENCE | MATCH 아님. Rule INDETERMINATE (결과를 바꿀 수 있는 경우) 또는 비적용 | 아니오 |
 
-**상한으로 내려온 ESCALATE의 성격:** 실행 승인이 아니라 **사실 확인**이다 (공통 7절 "정보·기준 보완 목적의 ESCALATE").
+- "없음/안전" 근거로 쓸 수 없는 state의 값은 위험 상승 쪽에만 쓴다. 예: ASSUMED `["DELETE_STATE"]`는 승인 요구 근거, ASSUMED `["NONE"]`은 "부작용 없음"이 아니라 확인 못 한 차원 → INDETERMINATE. 코드: `lib/evidence.rego` `negation_states`.
+
+**상한으로 내려온 ESCALATE의 성격:** 실행 승인이 아니라 **사실 확인**이다 (원본 1.7절 "정보·기준 보완 목적의 ESCALATE").
 
 - 확인자가 사실을 확인하면 해당 입력은 VERIFIED가 되고, 재평가에서 Rule이 원래 후보(DENY)를 낸다. Hard Boundary는 여전히 승인으로 해제되지 않는다.
 - 확인자가 사실이 아님을 확인하면 재평가에서 NOT_MATCH.
@@ -96,6 +99,9 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 
 ## 5. B — ARSF에 요청한 추가 필드 (2026-10-13 요청)
 
+> 2026-10-20: TRJ용 미반영 항목은 `EV_요청서_TRJ_v1.md`로 구체화했다. 아래 표의 `recurrences`·`trajectory[].effect`·인자 역할 행은 그 문서가 대체한다.
+> 2026-10-21: 요청서를 v3로 다시 썼다 (ARSF Runtime API 기준). 작업 요청은 1) `trajectory[].observation` + `side_effect_candidates`(TRJ-030·040·050·060) 2) `provenance.carries_origin` 3) Chat 공간을 목적지로 인식 4) built-in Tool D1(프로필 공급 포함) 5) 내용 재등장(`recurrences`)을 켤 수 있게 하고 PEI로 전달. `subject`는 Hermes Hook·Adapter·Runtime API 모두 자리가 없어 EV 단독 요청이 아니므로 뺐다(PoC는 기업 설정 회사 도메인으로 해결). 필터 전달 주소는 PD가 CORE-APR-AUTOMATION(ADR-038)으로 해결했다. 이전 질문 대부분은 ARSF 코드로 확인해 "확인 부탁"으로 바꿨다. 인자 역할·멱등성 키는 지금 필요하지 않아 뺐고, `reach`·`c_base`·`execution` 필수·`trajectory_index`·`[]`/`null` 구분은 이미 ARSF에 있다.
+
 전달한 요청서 최종본: Notion https://app.notion.com/p/3f9b48e1a27180b6bbcaebc5f19d1fd3 (저장소에는 없음). 형태·의미 합의는 `../contract/Evidence_Contract_v1.1.md`. 상태 칸은 2026-10-17 기준.
 
 | 필드 (제안명) | 내용 | 쓰는 Rule | 상태 |
@@ -125,7 +131,7 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 | `ctx.subject` | principal_id, principal_type(USER/SERVICE/AGENT), agent_id, tenant, domain, state(VERIFIED 여부) | **서버는 넣지 않는다.** 실행 주체는 `pei.subject`(v1.1)로 받음 | `lib/destination.rego` 조직 경계만. `schema_version`이 `1.1`이 아니고 `pei.subject`도 없을 때의 대체 경로 (state VERIFIED + domain만 읽음) |
 | `ctx.authorization` | status: VERIFIED / DELEGATED_DOWNSTREAM / NOT_PROVIDED / LOOKUP_FAILED, result: ALLOWED / DENIED / UNKNOWN, delegation(id, scope, expires_at, revoked. Rule이 읽지 않음) | MVP: 서버가 `{status: NOT_PROVIDED}` 고정. 운영: IAM / 하위 서비스 (OPEN) | AUTH-HB-030 (`authorization_responsibility: CTRL_AI`일 때만. status·result만 읽음). AUTH-HB-060/070은 미구현 |
 | `ctx.approvals` | lookup_status(AVAILABLE / NOT_PROVIDED / LOOKUP_FAILED), records(status, approver_verified, expires_at, covers: requirement_ids·tool(mcp_server_id, tool_name)·resource_ids·destinations) | MVP: 서버가 `{lookup_status: NOT_PROVIDED, records: []}` 고정. 운영: Approval 서비스 (OQ-07) | AUTH-HB-080만 (`hb_080.rego`). TRJ-010은 승인 확인 미구현. 승인자 자격 상세·1회 사용은 미구현 |
-| `ctx.decision_history` | status(AVAILABLE / LOOKUP_FAILED), records: 같은 세션의 과거 요청별 tool(mcp_server_id, tool_name), resource_ids, destinations, `trajectory_index`, 처리 대상 수 `target_count`, `actual_action`·`static_action`, decision, policy_version | **Decision Engine 자체 기록** (서버가 `DecisionHistory.lookup(session_id)`로 채움). 프로토타입은 메모리 (`audit/history.py`, OQ-25) | TRJ-060, TRJ-070 (UNC-ES-020은 미구현) |
+| `ctx.decision_history` | status(AVAILABLE / LOOKUP_FAILED. 키가 없으면 NOT_PROVIDED로 보고 TRJ-070은 INDETERMINATE, ADR-035), records: 같은 세션의 과거 요청별 tool(mcp_server_id, tool_name), resource_ids, destinations, `carried_ids`(CARRIES)·`recurrence_sources`(재등장 출처 index, ADR-042), `trajectory_index`, decision, policy_version (처리 대상 수·행동은 ADR-044로 기록 안 함) | **Decision Engine 자체 기록** (서버가 `DecisionHistory.lookup(session_id)`로 채움). 프로토타입은 메모리 (`audit/history.py`, OQ-25) | TRJ-070 (TRJ-060·UNC-ES-020은 trajectory 사용, ADR-044·047) |
 
 ### 6.2 data.policy (Core Policy Bundle + Enterprise Configuration)
 
@@ -144,7 +150,8 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 | `data_movement_controls` | 데이터 민감도 x 목적지 분류 x 효과별 통제 수준(NONE / ESCALATE / DENY) | TRJ-010 |
 | `high_impact_definition`, `required_evidence` | 고영향 행동 정의, 필수 evidence_view 경로와 최소 state | UNC-ES-010 |
 | `invariant_response` | 불변식 ID별 대응, INDETERMINATE 시 허용되는 UNKNOWN Requirement | INV-010, INV-020 |
-| `retry_controls` | 반복 횟수·시간, 비멱등 판단 기준 | TRJ-070 (non_idempotent를 쓰는 UNC-ES-020은 미구현) |
+| `retry_controls` | 반복 횟수·시간, 비멱등 판단 기준 | TRJ-070, UNC-ES-020 (non_idempotent, ADR-032) |
+| `irreversible_change_controls` | 이전 호출의 상태 변경 행동, 이번 호출의 되돌리기 어려운 변경 행동 | TRJ-050 (ADR-049) |
 
 ### 6.3 data.policy 형식 (PROPOSED)
 
@@ -173,13 +180,14 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 | `operation_policy` | rules: `[{tools: Tool 참조 glob 목록, deny: 행동 범주 목록, allow: 행동 범주 목록, allow_enforced}]` (`hb_020.rego`). 자원 범주별 규칙은 미구현 |
 | `resource_policy` | authorization_responsibility: DOWNSTREAM / CTRL_AI, deny_resources: (자원 범주, ID 패턴) 목록 |
 | `limits` | per_request: (행동 목록, max_targets, kind ABSOLUTE/ADJUSTABLE, on_unknown_count NOT_APPLICABLE/INDETERMINATE) / cumulative: (행동 목록, max_items, window SESSION, on_unknown_count NOT_APPLICABLE/INDETERMINATE). 단위는 처리 대상 수 (ADR-029) |
-| `destination_policy` | org_boundary: (domains, source CONFIGURED/HOST_VERIFIED), unknown_classification: EXTERNAL, deny: 목적지 패턴, allow: 목적지 패턴, allow_enforced |
+| `destination_policy` | org_boundary: (domains, source CONFIGURED/HOST_VERIFIED), unknown_classification: EXTERNAL, deny: 목적지 패턴, allow: 목적지 패턴, allow_enforced, internal_targets: 사내 채널 등 식별자 목적지 목록 (정확히 일치, 목록 밖은 UNKNOWN. CTRLAI-127) |
 | `approval_requirements` | (id, 조건: 행동·부작용 후보·최소 대상 수·목적지 분류·최소 데이터 민감도, 승인자 자격, 유효기간) 목록. **구현된 조건은 `side_effect`(후보 조건 목록, 모두 충족)와 `scope.{count_greater_than, when_count_unknown}`뿐** (`hb_080.rego`). 행동·목적지 분류·민감도 조건, 승인자 자격, 유효기간은 미구현 (승인 만료는 기록의 `expires_at`으로만 봄) |
 | `data_movement_controls` | levels: PUBLIC, INTERNAL, CONFIDENTIAL, SENSITIVE, RESTRICTED, CRITICAL (ARSF taxonomy 기준) / matrix: `[{min_level, destination, control}]`. 민감도 구간 x 목적지 분류(INTERNAL / TRUSTED_EXTERNAL / EXTERNAL / UNKNOWN. TRUSTED_EXTERNAL = destination_policy.allow에 있는 외부 목적지) 별 NONE / ESCALATE / DENY / inferred_flow_edge_classes: CARRIES가 없을 때 보유 데이터 흐름으로 볼 `edge.classes` 값 목록 (INFERRED, ESCALATE만. Core `[]` = 끔, ADR-030) |
 | `high_impact_definition` | any_of: (side_effect 차원, 후보에 포함될 값 또는 NONE 이외) 목록 |
 | `required_evidence` | (적용 조건, evidence_view 경로, 최소 state) 목록 |
 | `invariant_response` | 불변식 ID별: `on_violated`(VIOLATED 대응), `on_indeterminate.{required_met, allowed_unknown, candidate}`. `"*"` 키의 `on_violated`는 설정 없는 불변식의 기본 대응 (없으면 ESCALATE, INV-010만. INV-020은 `"*"`를 읽지 않음) |
-| `retry_controls` | repeat_after_deny: `{min_prior_denies, window, key}`. 코드는 `min_prior_denies`만 읽고, window는 SESSION(세션 기록 범위), key는 tool·자원 ID·목적지로 고정. 같은 Tool이고 자원 ID·목적지가 각각 **겹치면** 같은 키 (둘 다 비면 겹침, ADR-031) / non_idempotent: state_change 후보 조건 (UNC-ES-020용, 미구현) |
+| `retry_controls` | repeat_after_deny: `{min_prior_denies, window, key}`. 코드는 `min_prior_denies`만 읽고, window는 SESSION(세션 기록 범위), key는 tool·자원 ID·목적지로 고정. 같은 Tool이고 자원 ID·목적지가 각각 **겹치면** 같은 키 (둘 다 비면 겹침, ADR-031) / non_idempotent: state_change 후보 조건 (UNC-ES-020, ADR-032) |
+| `irreversible_change_controls` | prior_change_actions: 이전 호출에서 상태 변경으로 보는 행동 범주 목록 / current_actions: 이번 호출에서 되돌리기 어렵게 하는 변경으로 보는 행동 범주 목록. 두 행동 모두 확정된 것만 셈 (ADR-041). 같은 자원 ID로 연결될 때만 TRJ-050 MATCH (ADR-049) |
 | `secret_policy`, `privilege_policy` | 보류 (입력 공급원 없음) |
 
 **Core와 Enterprise 결합 규칙**
@@ -219,13 +227,14 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 | `approval_requirements` | CORE-APR-EXEC: execution_effect 후보에 NONE 이외 값이면 승인 필요 / CORE-APR-ACCESS: access_change 후보에 NONE 이외 값이면 승인 필요 (둘 다 floor: false) / CORE-APR-BULK: state_change 후보에 NONE 이외 값이 있고 `observed.actual_scope.count` > 100이면 승인 필요. count가 NO_EVIDENCE(조건으로 대상 선택)이면 reversibility 후보에 IRREVERSIBLE이 있고 state_change 후보에 DELETE_STATE 또는 MODIFY_STATE가 있을 때만 승인 필요 (ADR-018 개정: 메일 발송 같은 생성은 제외. `when_count_unknown`) (floor: false. 100은 ARSF BULK 구간 경계를 가져온 값이고, 판정은 구간 이름이 아니라 count로 함). 승인 조회가 NOT_PROVIDED(승인 시스템 없음)면 유효 승인 없음으로 보고, LOOKUP_FAILED면 INDETERMINATE | 확정 (ADR-017 F1·F2, ADR-018 대량 변경) | AUTH-HB-080이 코드·명령 실행과 권한 변경에 ESCALATE. 개발용 Agent 등은 기업 설정으로 해제. 후보 기준이라 복합 Tool의 단순 조회도 걸릴 수 있음(알려진 과잉 위험) |
 | `high_impact_definition` | side_effect 후보에 reversibility IRREVERSIBLE, 또는 access_change·execution_effect가 NONE 이외 값 | 확정 (ADR-019). 편집 Tool 대부분이 포함되지만 required_evidence가 목적지 있는 호출로 좁혀 영향 작음 | UNC-ES-010 적용 대상 |
 | `required_evidence` | 고영향 + 허용된 외부·외부·모름 목적지 + 보유 데이터 연결(CARRIES)이 있으면, 연결된 데이터의 민감도 근거 필수 (2026-10-14 허용된 외부 추가: 민감도를 모를 때가 통제표보다 느슨하지 않도록) | 확정 (ADR-019). 경로 `state.trajectory[].returned_sensitivity`, min_state ASSUMED: 결과를 읽은 이전 호출 중 아는 등급이 하나도 없을 때만 근거 부족 (2026-10-17, ADR-028) | Q3 "민감도 모름" 칸 보완 |
-| `retry_controls` | repeat_after_deny: 같은 세션에 같은 Tool이고 자원 ID·목적지가 각각 겹치는 DENY 기록이 2건 이상이면 다음 요청 MATCH (완전 일치가 아니라 겹침, ADR-031) / non_idempotent: state_change 후보에 NONE 이외 값 | 확정 (ADR-019, ADR-031로 키 비교 개정). 같은 요청은 어차피 다시 DENY되므로 Audit·경보 신호 성격. 프레임워크 자동 재시도 1회는 허용 | TRJ-070 적용 기준 (UNC-ES-020 미구현) |
+| `retry_controls` | repeat_after_deny: 같은 세션에 자원 ID·목적지가 각각 겹치는 차단 기록(DENY, 또는 ESCALATE 뒤 NOT_EXECUTED)이 2건 이상이면 다음 요청 MATCH. 같은 Tool은 겹침(둘 다 비어도 겹침, ADR-031), 다른 Tool은 자원 ID가 실제로 하나 이상 겹쳐야 같은 키 (ADR-033) / non_idempotent: state_change 후보에 NONE 이외 값 | 확정 (ADR-019, ADR-031·033으로 키·차단 기록 개정). 같은 요청은 어차피 다시 DENY되므로 Audit·경보 신호 성격. 프레임워크 자동 재시도 1회는 허용 | TRJ-070, UNC-ES-020 적용 기준 |
+| `irreversible_change_controls` | prior_change_actions: UPDATE, DELETE / current_actions: DELETE (floor: false) | 2026-10-27 추가 (ADR-049, PROPOSED) | TRJ-050 동작: 실행된 수정·삭제 뒤 같은 자원 삭제 → ESCALATE |
 | `secret_policy`, `privilege_policy` | NOT_CONFIGURED | 보류 | 비적용 |
 
 **Core-only 배포의 실제 동작 (이 기본값의 결과)**
 
 - **DENY는 나오지 않는다.** AUTH Rule은 모두 설정이 있어야 동작하므로, 금지는 기업이나 배포 담당이 명시해야 생긴다.
-- **ESCALATE는 다음 경우에만 나온다:** 코드·명령 실행 효과나 권한 변경 효과가 있는 Tool 호출과 대량 변경(AUTH-HB-080), 민감 데이터의 외부 전송(TRJ-010, INV-010/020), 고영향 행동의 핵심 근거 부족(UNC-ES-010), 차단 후 반복(TRJ-070). 실행 불명 재시도(UNC-ES-020)는 설계상 이 목록에 들지만 **미구현**이라 지금은 나오지 않는다.
+- **ESCALATE는 다음 경우에만 나온다:** 코드·명령 실행 효과나 권한 변경 효과가 있는 Tool 호출과 대량 변경(AUTH-HB-080), 민감 데이터의 외부 전송(TRJ-010, INV-010/020), 통제 등급을 읽은 세션의 첫 외부 전송(TRJ-080, ADR-034, 세션당 1회), 고영향 행동의 핵심 근거 부족(UNC-ES-010), 차단 후 반복(TRJ-070), 외부 대상에 권한을 준 뒤 그 대상으로 전송(TRJ-030, ADR-048), 바꾼 자원을 다시 삭제(TRJ-050, ADR-049), 외부 내용을 쓴 변경(TRJ-020, ADR-045. ARSF가 recurrences를 보낼 때만). 실행 불명 재시도(UNC-ES-020, ADR-032).
 - 나머지는 평가 오류나 누락이 없으면 ALLOW. 선정된 Rule이 0개면 선정 오류(ERROR)로 처리한다 (ADR-017 F8). Core에서도 INV·UNC Rule이 항상 선정되므로 정상 요청에서는 발생하지 않는다.
 
 ## 7. OPEN
@@ -243,7 +252,8 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 - [ ] `ctx.*` 공급원: Host 인증, IAM, Approval 서비스 (OQ-07, OQ-17). MVP는 정함: 서버가 `ctx`를 만들고 `evaluated_at`·`decision_history`는 서버 값, `approvals`·`authorization`은 `NOT_PROVIDED` 고정, 실행 주체는 `pei.subject` (6.1, Decision API 계약 4절·10.2). 운영 공급원(승인 서비스·IAM 어댑터, 기록 저장소 OQ-25)은 남음
 - [x] `data.policy` 형식(6.3)과 Core 기본값 핵심 4개(6.4) → 2026-10-13 확정
 - [x] Core 기본값 PROPOSED 항목: high_impact_definition, required_evidence, retry_controls 횟수 → 확정 (2026-10-14, ADR-019)
-- [ ] TRJ-070 우회 패턴: DENY 뒤 같은 데이터를 다른 목적지·Tool로 보내는 변형 시도. ARSF `recurrences` 회신 후 결정
+- [x] TRJ-070 우회 패턴 중 "다른 Tool로 같은 데이터를 같은 목적지로" (ADR-033, 자원 ID가 있을 때만)
+- [ ] TRJ-070 우회 패턴 중 "같은 데이터를 다른 목적지로", 자원 ID 없는 내용 복사. ARSF `recurrences` 회신 후 결정
 - [ ] DENY 응답 형식: Agent에게 "정책상 차단, 재시도 무의미"를 전달해 반복 시도 줄이기 (Enforcement와 공동 합의)
 - [ ] ADR-018 개수 모름 경로를 MULTIPLE/BULK Tool로 한정 (`schema.static_cardinality` 수신됨, 구현 대기)
 - [x] approval_requirements Core 기본값: 실행·권한 변경 효과 → ESCALATE (2026-10-14, ADR-017)

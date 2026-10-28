@@ -8,22 +8,21 @@ from __future__ import annotations
 
 import copy
 import json
-import shutil
 from pathlib import Path
 
 import pytest
 
 jsonschema = pytest.importorskip("jsonschema")
 
+from pei_util import step  # noqa: E402
 from service import DecisionService, Settings  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = json.loads((ROOT / "docs" / "contract" / "decision-result.schema.json").read_text())
 EXAMPLE = json.loads((ROOT / "docs" / "contract" / "examples" / "d1_send_external.json").read_text())
-FIXTURES = ROOT / "tests" / "fixtures" / "arsf"
 ENTERPRISE = ROOT / "data" / "enterprise.sample.json"
 
-needs_opa = pytest.mark.skipif(shutil.which("opa") is None, reason="opa not installed")
+needs_opa = pytest.mark.opa
 VALIDATOR = jsonschema.Draft202012Validator(SCHEMA)
 
 ALLOW = {"request_id": "req-001", "decision_id": "dec-001", "decision": "ALLOW", "reason_code": "POLICY_CLEAR"}
@@ -34,25 +33,11 @@ def valid(doc) -> bool:
 
 
 def from_step(scenario: str, index: int, *, server: str | None = None) -> dict:
-    """ARSF 고정 파일(legacy)을 D1 Request로 바꾼다 (test_engine.to_d1과 같은 뼈대)."""
-    legacy = json.loads((FIXTURES / f"{scenario}.json").read_text())["steps"][index]
-    view: dict = {}
-    for f in legacy["policy_evaluation_input"]["fields"]:
-        area, name = f["field"].split(".", 1)
-        view.setdefault(area, {})[name] = {k: v for k, v in f.items() if k != "field"}
-    return {
-        "request_id": f"req-{scenario}-{index}",
-        "policy_evaluation_input": {
-            "schema_version": "1.0", "evaluation_id": f"eval-{scenario}-{index}", "session_id": "s-schema",
-            "call_id": f"c-{index}", "trajectory_index": legacy["index"],
-            "tool": {"mcp_server_id": server or legacy["server"], "tool_name": legacy["tool"]},
-            "static_profile_ref": {"profile_id": "p", "profile_version": "1", "profile_digest": "sha256:x"},
-            "evidence_view": view,
-            "authorization": {"boundary_id": "b", "boundary_version": "1", "c_base": {}},
-            "reach": {},
-        },
-        "integrity": {"evaluation_digest": "sha256:abc"},
-    }
+    """ARSF 고정 파일의 D1 Request. server를 주면 mcp_server_id만 바꾼다."""
+    body = step(scenario, index)
+    if server:
+        body["policy_evaluation_input"]["tool"]["mcp_server_id"] = server
+    return body
 
 
 def test_schema_is_valid_draft_2020_12():

@@ -9,35 +9,24 @@ from __future__ import annotations
 
 import copy
 import json
-import shutil
 from pathlib import Path
 
 import pytest
 
 import engine
+from audit.history import DecisionHistory
 from adapter.pei import BUILTIN_SERVER, InvalidEvaluationInput, parse_request
+from pei_util import step
 
 ROOT = Path(__file__).resolve().parent.parent
-STEP = json.loads((ROOT / "tests" / "fixtures" / "arsf" / "gmail_normal.json").read_text())["steps"][0]
 SCHEMA = json.loads((ROOT / "docs" / "contract" / "pei-1.1.schema.json").read_text())
 
 
 def d1(tool: dict) -> dict:
-    view: dict = {}
-    for f in STEP["policy_evaluation_input"]["fields"]:
-        area, name = f["field"].split(".", 1)
-        view.setdefault(area, {})[name] = {k: v for k, v in f.items() if k != "field"}
-    return {
-        "request_id": "req-1",
-        "policy_evaluation_input": {
-            "schema_version": "1.1", "evaluation_id": "eval-1", "session_id": "s-1", "call_id": "c-1",
-            "trajectory_index": 0, "tool": tool,
-            "static_profile_ref": {"profile_id": "p", "profile_version": "1"},
-            "evidence_view": view,
-            "authorization": {"boundary_id": None, "boundary_version": None},
-            "reach": {},
-        },
-    }
+    """gmail_normal 첫 호출의 D1 요청에서 tool만 바꾼다."""
+    body = step("gmail_normal", 0)
+    body["policy_evaluation_input"]["tool"] = tool
+    return body
 
 
 TERMINAL = {"origin": "built_in", "tool_name": "terminal"}
@@ -118,20 +107,20 @@ def _tool_schema() -> dict:
 
 # ---------- Rule (AUTH-HB-010) ----------
 
-pytestmark_opa = pytest.mark.skipif(shutil.which("opa") is None, reason="opa not installed")
+pytestmark_opa = pytest.mark.opa
 
 
 @pytestmark_opa
 def test_builtin_deny_pattern():
-    r = engine.decide(d1(TERMINAL), tool_policy({"deny": ["builtin/terminal"], "allow": [], "allow_enforced": False}))
+    r = engine.decide(d1(TERMINAL), tool_policy({"deny": ["builtin/terminal"], "allow": [], "allow_enforced": False}), history=DecisionHistory())
     assert (r["decision"], r["reason_code"]) == ("DENY", "TOOL_DENYLISTED")
 
 
 @pytestmark_opa
 def test_builtin_wildcard_does_not_touch_mcp_tools():
     ent = tool_policy({"deny": ["builtin/*"], "allow": [], "allow_enforced": False})
-    assert engine.decide(d1(TERMINAL), ent)["reason_code"] == "TOOL_DENYLISTED"
-    mcp = engine.decide(d1({"mcp_server_id": "google_workspace", "tool_name": "search_gmail_messages"}), ent)
+    assert engine.decide(d1(TERMINAL), ent, history=DecisionHistory())["reason_code"] == "TOOL_DENYLISTED"
+    mcp = engine.decide(d1({"mcp_server_id": "google_workspace", "tool_name": "search_gmail_messages"}), ent, history=DecisionHistory())
     assert mcp["detail"]["rule_results"]["AUTH-HB-010"]["status"] == "NOT_MATCH"
 
 
@@ -139,14 +128,14 @@ def test_builtin_wildcard_does_not_touch_mcp_tools():
 def test_mcp_allowlist_excludes_builtin():
     """MCP Tool만 허용 목록에 넣으면 built-in Tool은 허용 목록 밖이다."""
     ent = tool_policy({"deny": [], "allow": ["google_workspace/*"], "allow_enforced": True})
-    r = engine.decide(d1(TERMINAL), ent)
+    r = engine.decide(d1(TERMINAL), ent, history=DecisionHistory())
     assert (r["decision"], r["reason_code"]) == ("DENY", "TOOL_NOT_ALLOWLISTED")
     ent = tool_policy({"deny": [], "allow": ["google_workspace/*", "builtin/terminal"], "allow_enforced": True})
-    assert engine.decide(d1(TERMINAL), ent)["detail"]["rule_results"]["AUTH-HB-010"]["status"] == "NOT_MATCH"
+    assert engine.decide(d1(TERMINAL), ent, history=DecisionHistory())["detail"]["rule_results"]["AUTH-HB-010"]["status"] == "NOT_MATCH"
 
 
 @pytestmark_opa
 def test_builtin_without_policy_is_evaluated_not_rejected():
     """설정이 없어도 평가 불가(400)가 아니라 Decision이 나온다. 결과는 EV 근거에 따른다."""
-    r = engine.decide(copy.deepcopy(d1(TERMINAL)))
+    r = engine.decide(copy.deepcopy(d1(TERMINAL)), history=DecisionHistory())
     assert r["decision"] in ("ALLOW", "DENY", "ESCALATE")

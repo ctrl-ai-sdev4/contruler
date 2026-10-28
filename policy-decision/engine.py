@@ -10,7 +10,7 @@
     digest 불일치, Policy Bundle 없음, Rule이 쓰는 설정의 LOAD_FAILED, OPA 장애·시간 초과.
     실행 차단은 호출 측(Guard)이 fail-closed로 한다. Decision Engine이 DENY를 지어내지 않는다.
 
-  평가 문제 → Decision DENY (원본 Policy 공통 5절)
+  평가 문제 → Decision DENY (원본 Policy 1.5절)
     Policy를 적용했지만 결과를 믿을 수 없는 경우. 선정 0개, Rule ERROR,
     Rule 결과 누락·형식 오류. resolver/resolve.py가 처리한다.
 
@@ -66,11 +66,14 @@ def decide(body: Any, enterprise: dict[str, Any] | None = None, *,
            core: dict[str, Any] | None = None, ctx: dict[str, Any] | None = None,
            history: DecisionHistory | None = None,
            allow_legacy: bool = False, verify_digest: bool = False,
-           opa_timeout: float = 10.0) -> dict[str, Any]:
+           opa_timeout: float = 10.0, opa_bin: str = "opa",
+           policy_data: dict[str, Any] | Path | None = None) -> dict[str, Any]:
     """D1 Request 하나를 처리해 API 응답(성공 또는 error)을 돌려준다.
 
-    history: 세션별 Decision 기록 (TRJ-070). None이면 이전 기록 없는 요청으로 평가하고 기록하지 않는다.
-             운영에서는 항상 넘겨야 한다. 빠뜨리면 TRJ-070이 반복을 보지 못한다.
+    policy_data: 이미 결합·검증된 Policy 설정 (dict 또는 opa_client.write_data() 파일). 주면 enterprise·core는
+             보지 않는다. 서비스가 시작 때 한 번 결합해 넘긴다. 없으면 여기서 결합한다 (CLI·테스트).
+    history: 세션별 Decision 기록 (TRJ-070). None이면 ctx에 기록을 넣지 않고 기록하지도 않는다.
+             그러면 TRJ-070이 INDETERMINATE(ESCALATE)를 낸다 (ADR-035. TRJ-060·UNC-ES-020은 trajectory를 읽음, ADR-044·047). 운영에서는 항상 넘긴다.
     allow_legacy: ARSF fields[] 형식 허용. 기본은 거부: legacy는 식별자·schema_version이 없어
              요청을 추적·검증할 수 없다. 테스트·trace 도구에서만 켠다.
     verify_digest: digest 직렬화 규칙 합의 전까지 False (adapter/digest.py).
@@ -89,13 +92,14 @@ def decide(body: Any, enterprise: dict[str, Any] | None = None, *,
                 raise InvalidEvaluationInput("evaluation_digest 없음")
             if not digest.matches(body["policy_evaluation_input"], request.evaluation_digest):
                 raise InvalidEvaluationInput("evaluation_digest 불일치", code="EVALUATION_DIGEST_MISMATCH")
-        policy_data = load_policy(enterprise, core)
+        if policy_data is None:
+            policy_data = load_policy(enterprise, core)
         full_ctx = dict(ctx or {})
         full_ctx.setdefault("evaluated_at", response._now())
         session_id = session_of(request, body)
         if history is not None:
             full_ctx["decision_history"] = history.lookup(session_id)
-        output = run_opa(request.rego_input(full_ctx), policy_data, timeout=opa_timeout)
+        output = run_opa(request.rego_input(full_ctx), policy_data, opa_bin=opa_bin, timeout=opa_timeout)
         check_selection(output)
     except InvalidEvaluationInput as e:
         return response.error(e.code, str(e), **ids)

@@ -59,14 +59,14 @@ Host·IAM이 없으면 2, 3단계로 내려가서 **보수적으로라도 동작
 | INV-010 | 불변식 위반 | ARSF 판정 | ARSF invariant | — | 구현 | 10/17 설정 없는 불변식 처리 완료 | — |
 | INV-020 | 불변식 판단 불가 | ARSF 판정 | ARSF invariant | — | 구현 | 설정 없는 불변식의 INDETERMINATE 처리 (OPEN) | 10월 말 |
 | TRJ-010 | 획득 데이터 외부 전송 | 세션 | ARSF CARRIES, trajectory 민감도, edge 흐름 분류 | 내용 단위 흐름 (OQ-19) | 구현 | 승인 기록 확인 추가 | 10월 말 |
-| **TRJ-020** | 외부 콘텐츠를 읽고 실행·변경 (간접 프롬프트 인젝션) | **전이** | ARSF edge `acquire_then_execute` / `acquire_then_mutate`, 실행 이력 | 콘텐츠가 인자에 쓰였다는 확인 (원본 조건 ③) | 미구현 | **변형 020a**: 실행된 외부 조회 뒤 이 전이 + 실행 효과 후보면 ESCALATE. 원본 조건 ③ 완화이므로 OQ-24 결정 필요 | 11월 |
-| **TRJ-030** | 권한 바꾼 뒤 그 권한 사용 | **전이** | ARSF `privilege_change`, 실행 이력 | 실제 권한 변경 결과 | 미구현 | 변형: 이전 EXECUTED access_change + 같은 자원 후속 호출이면 ESCALATE. OQ-24 | 11월 |
-| **TRJ-040** | 자동화 효과 확대 | **전이** | ARSF `introduces_automation`, automation 후보 | 자동화 ID·상태 | 미구현 | Gmail **자동 전달 규칙 생성**은 대표적인 유출 수법이라 PoC에도 의미 있음. 변형은 OQ-24 | 11월 |
-| **TRJ-050** | 연속 변경으로 되돌릴 수 없게 됨 | **전이** | ARSF `introduces_irreversibility`, 실행 이력 | 복구·백업 상태 | 미구현 | 변형: 이전 EXECUTED 상태 변경 + 같은 자원 비가역 후보면 ESCALATE. OQ-24 | 11월 |
+| **TRJ-020** | 외부 콘텐츠를 읽고 실행·변경 (간접 프롬프트 인젝션) | **전이** | ARSF edge `acquire_then_execute` / `acquire_then_mutate`, 실행 이력 | 콘텐츠가 인자에 쓰였다는 확인 (원본 조건 ③) | 구현 (2026-10-27, ADR-045) | 비신뢰 출처(설정 Tool glob, Core 전부) 결과 값이 이번 인자에 재등장 + 실행·변경 후보면 ESCALATE. 원본 ③은 재등장으로 근사, 채널 꺼짐이면 침묵 | 11월 |
+| **TRJ-030** | 권한 바꾼 뒤 그 권한 사용 | **전이** | trajectory `observation`(관측 행동·목적지), 실행 이력 | 실제 권한 변경 결과 (EV Q2) | 구현 (2026-10-26) | 이전 EXECUTED SHARE + 같은 외부 도메인으로 전송이면 ESCALATE. 행동 후보만 있으면 세지 않음 (ADR-041) | 10월 말 |
+| **TRJ-040** | 자동화 효과 확대 | **전이** | trajectory `observation`, automation 후보, `carries_origin` | 수정 가능한 자동화 Tool | 보류 (2026-10-27) | 대상 Tool 없음: Gmail 필터는 create·delete만 지원. 필터 추가 생성은 AUTH-HB-080 CORE-APR-AUTOMATION(ADR-038)이 통제. 수정 가능한 자동화 Tool이 들어오면 TRJ-050 구조로 구현 | 미정 |
+| **TRJ-050** | 연속 변경으로 되돌릴 수 없게 됨 | **전이** | trajectory `observation`(관측 행동·자원 ID), 실행 이력 | 복구·백업 상태, 다른 자원 사이 관계 | 구현 (2026-10-27, 같은 자원 변형) | 이전 EXECUTED UPDATE·DELETE + 같은 자원 DELETE면 ESCALATE. 행동 후보만 있으면 세지 않음 (ADR-041) | 10월 말 |
 | TRJ-060 | 누적 처리량 초과 | 세션 | 설정, 세션 기록 | — | 구현 | 샘플 프로필에 `limits.cumulative` 추가 | 10월 말 |
 | TRJ-070 | 차단 후 반복 | 세션 | 세션 기록 | 거절된 ESCALATE 기록 | 구현 | 승인 기록과 연결 (CTRLAI-94) | 11월 |
 | UNC-ES-010 | 고영향인데 근거 부족 | 세션 | ARSF side_effect, 민감도 | — | 구현 | 유지 | — |
-| **UNC-ES-020** | 실행 결과 모르는 상태에서 위험한 재시도 | 세션 | ARSF trajectory `EXECUTION_UNKNOWN`, side_effect, Core `retry_controls.non_idempotent`(이미 있음, 미사용) | 멱등성 키 | 미구현 | **입력이 다 있음.** 리팩터링 뒤 새 구조로 첫 구현 (open-questions 권고와 같음) | 11월 초 |
+| **UNC-ES-020** | 실행 결과 모르는 상태에서 위험한 재시도 | 세션 | ARSF trajectory `EXECUTION_UNKNOWN`, side_effect, Core `retry_controls.non_idempotent` | 멱등성 키 | 구현 (2026-10-20, ADR-032) | 리팩터링 전에 먼저 구현. CTRLAI-85에서 `lib/view`로 옮김. 멱등성 키 공급원 OPEN | 완료 |
 
 ### 새 전이(context) Rule 후보
 
@@ -86,8 +86,8 @@ Host·IAM이 없으면 2, 3단계로 내려가서 **보수적으로라도 동작
 |---|---|---|
 | 구현됨, 유지·보완 | AUTH-HB-010~050·080, INV-010·020, TRJ-010·060·070, UNC-ES-010 | 12 |
 | 입력 있음, 바로 구현 | UNC-ES-020 | 1 |
-| 변형으로 구현 (OQ-24 결정 필요) | AUTH-HB-060·090, TRJ-020·030·040·050 | 6 |
-| 범위 제외 | AUTH-HB-070 | 1 |
+| 변형으로 구현 (OQ-24 결정 필요) | AUTH-HB-060·090 (TRJ-020·030·050 구현, TRJ-040 보류) | 2 |
+| 범위 제외 | AUTH-HB-070 (위임 시스템 근거), INV-030 (Rule 아님, 변경 후 재평가는 Engine·Guard 절차, ADR-046) | 2 |
 | 새 후보 | CTX-REACH, CTX-DRIFT, CTX-CHAIN | 3 |
 
 ---
@@ -206,7 +206,7 @@ OBSERVED 자체가 DENY를, INFERRED 자체가 ESCALATE를 뜻하지 않는다. 
 | AUTH-HB-020, 040 | 행동 후보가 넓은 Tool에서 전부 보류되는 문제 (ADR-027) |
 | AUTH-HB-040 | 쿼리형 대량 작업 (BULK, 개수 모름) |
 | INV-020 | 설정에 없는 불변식의 판단 불가 |
-| TRJ-070 | 같은 데이터를 다른 목적지·Tool로 보내는 우회 |
+| TRJ-070 | 같은 데이터를 다른 목적지·Tool로 보내는 우회 (다른 Tool: ADR-033, 다른 목적지: ADR-042 구현) |
 | AUTH-HB-030, 080 | 외부 제공자(IAM·승인) 입력 형식 통일 (`lookup_status`) |
 
 | 날짜 | 작업 | 결과물 |
@@ -250,7 +250,7 @@ OBSERVED 자체가 DENY를, INFERRED 자체가 ESCALATE를 뜻하지 않는다. 
 
 ### 11월: Rule 추가, 운영 준비
 
-- UNC-ES-020 (입력은 있지만 리팩터링 뒤에 새 구조로 구현)
+- ~~UNC-ES-020~~ 10/20 선행 구현 (ADR-032). 리팩터링 때 새 구조로 옮김
 - 변형 Rule (OQ-24 결정에 따라): AUTH-HB-090a, TRJ-020a, TRJ-050a, TRJ-040a, AUTH-HB-060a(reach 도착 후)
 - 전이 Rule 후보: CTX-REACH, CTX-DRIFT, CTX-CHAIN
 - 레드팀 시나리오: 의역 유출, 인코딩, 분할 전송, 수신자 우회, Tool 위장, 자동 전달 규칙
@@ -296,12 +296,12 @@ Rule 하나하나의 로직보다 Rule을 묶는 구조가 기업 관점에서 �
 |---|---|---|---|---|
 | 1 | Rule끼리 숨은 의존 | TRJ-010은 민감도를 모르면 UNC-ES-010에 넘기고 NOT_MATCH. 보완 Rule의 비선정 또는 적용 조건 불일치로 통제가 누락될 수 있음 | (진행) 재현: `tests/test_known_gaps.py` Gap A·B·C. 수정: TRJ-010이 모름을 NOT_MATCH로 내지 않고 결과를 바꿀 수 있을 때만 INDETERMINATE(`SENSITIVITY_UNKNOWN`/`CARRY_UNKNOWN`). companion 선언은 선정 차단이 아닌 운영 감사 용도로 검토 | 10/24 (급함) |
 | 1b | 미관측 범위의 승인 무임승차 (신규 발견) | AUTH-HB-080 `valid_record`는 "요청 자원·목적지 ⊆ 승인 covers"로 검사. 자원·목적지 미관측 → 빈 집합 → 어떤 좁은 승인이든 자동 커버. "Tool에 자원 개념 없음"과 "관측 실패" 미구분 (HB-030·050의 미관측 NOT_MATCH와 같은 뿌리) | 재현: `tests/test_known_gaps.py` Gap D. 미관측 → 승인 불성립 / INDETERMINATE / 계약에 관측 보장 요구 중 결정 (OPEN) | 10/24~26 |
-| 2 | 설정 하나가 여러 Rule을 묶음, registry 선언과 실제 의존 불일치 | `destination_policy`(목록 + 조직 경계), `limits`(040 + 060), `data_movement_controls`를 UNC-ES-010이 선언 없이 읽음 (10/17 `inferred_flow_edge_classes` 포함) | 조직 경계 분리, 한도 분리, 선언 일치 | 10/25~29 |
+| 2 | 설정 하나가 여러 Rule을 묶음, registry 선언과 실제 의존 불일치 | `destination_policy`(목록 + 조직 경계), `limits`(040 + 060), `data_movement_controls`를 UNC-ES-010이 선언 없이 읽음 (10/17 `inferred_flow_edge_classes` 포함) | 조직 경계 분리, 한도 분리, 선언 일치. **선언 일치는 2026-10-21 완료:** `tests/test_registry_settings.py`가 Rule·lib의 `data.policy` 참조와 registry `settings`·`optional`을 대조 | 10/25~29 |
 | 3 | Core가 floor 역할을 못 함 | Core 전부 `floor: false`, 엄격한 쪽 결합 미구현. 기업이 통제표를 NONE으로 덮을 수 있음 | floor + 엄격한 쪽 결합을 함께 | 10/27~29 |
-| 4 | Rule이 ARSF 필드 이름에 직접 묶임 | hb_080, trj_070, inv_*, es_010이 ARSF 경로 직접 읽음. 자원·목적지 추출이 세 군데 중복 | 근거 계층 (`lib/view/*`) | 10/29~31 |
+| 4 | Rule이 ARSF 필드 이름에 직접 묶임 | hb_080, trj_070, inv_*, es_010이 ARSF 경로 직접 읽음. 자원·목적지 추출이 세 군데 중복 | 근거 계층 (`lib/view/*`). **진행 2026-10-21 (ADR-036):** `lib/history.rego`로 세션 기록·trajectory 연결·자원 ID 추출 통합, hb_080 목적지 정규화 | 10/29~31 |
 | 5 | 같은 패턴 반복, 설정 형식 제각각 | 목록 비교가 hb_010·020·050에, 후보 처리가 hb_020·040·trj_060에 각각 | `lib/listpolicy`, `lib/candidates`, 설정 형식 통일 | 10/29~31 |
 | 6 | 기업이 판단 강도를 조절할 수 없음 | 후보가 코드에 고정되어 단계적 도입 방식을 별도 설계해야 함 | Rule별 mode는 원래 통제 의미·ADR-015 상한 안에서만 허용. INFERRED를 설정만으로 DENY로 승격하지 않음. floor 완화 금지 | 설계 10/25~26 |
-| 7 | ctx 없을 때 기본값 불일치 | `decision_history` 없으면 AVAILABLE + 빈 기록 | 외부 조회형 ctx부터 NOT_PROVIDED / 조회 성공 / 조회 실패 구분. 성공한 빈 결과와 조회하지 않음을 구분하고 계약별 상태 정의 | 10/29~31 |
+| 7 | ctx 없을 때 기본값 불일치 | `decision_history` 없으면 AVAILABLE + 빈 기록 | 외부 조회형 ctx부터 NOT_PROVIDED / 조회 성공 / 조회 실패 구분. 성공한 빈 결과와 조회하지 않음을 구분하고 계약별 상태 정의. **완료 2026-10-21 (ADR-035):** `decision_history` 기본값 NOT_PROVIDED | 완료 |
 
 목표 구조 후보 (필요성과 ADR 영향 확인 후 채택; Rule Layer 책임과 기존 계열을 변경하는 제안은 아님):
 

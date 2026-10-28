@@ -8,6 +8,7 @@ Rule 단위 테스트(tests/policy/)는 각 Rule을 단독 평가해서 "다른 
          UNC-ES-010이 비선정이면 최종 ALLOW.
   Gap B: UNC-ES-010이 선정돼도 고영향이 아니면(NOT_HIGH_IMPACT) 적용 밖이라 같은 ALLOW.
   Gap C: CARRIES 미관측("모름")을 연결 없음("없음")과 같은 NO_HELD_DATA_CARRIED로 처리.
+  Gap D: AUTH-HB-080 승인 비교에서 미관측 자원·목적지(빈 집합)가 어떤 승인에도 덮임 (2026-10-27 수정).
 
 수정: TRJ-010이 모름을 NOT_MATCH로 내지 않는다 (trj_010.rego). 민감도 미상 → INDETERMINATE
 (SENSITIVITY_UNKNOWN), CARRIES 미관측 → INDETERMINATE(CARRY_UNKNOWN). 단, 모르는 값이
@@ -19,17 +20,17 @@ from __future__ import annotations
 
 import copy
 import json
-import shutil
 from pathlib import Path
 
 import pytest
 
 import engine
 from adapter import config
+from audit.history import DecisionHistory
 
 ROOT = Path(__file__).resolve().parent.parent
 
-needs_opa = pytest.mark.skipif(shutil.which("opa") is None, reason="opa not installed")
+needs_opa = pytest.mark.opa
 
 ORG = "hanbit-corp.example"          # 조직 경계 (기업 설정 CONFIGURED)
 OUTSIDE = "dropzone-partner.example"  # 경계 밖 목적지
@@ -83,13 +84,16 @@ def side_effect(reversibility: list[str]) -> dict:
         "access_change_candidates": f(["NONE"], "ASSERTED"),
         "execution_effect_candidates": f(["NONE"], "ASSERTED"),
         "state_change_candidates": f(["NONE"], "ASSERTED"),
+        "automation_effect_candidates": f(["NONE"], "ASSERTED"),
     }
 
 
 def unknown_sensitivity_trajectory() -> dict:
     """결과를 읽었지만(EXECUTED) 민감도 범주를 하나도 못 찾은 이전 호출 ([] = 모름, PUBLIC 아님)."""
     return {"trajectory": f([{"index": 0, "tool": "fetch_report", "execution": "EXECUTED",
-                              "returned_sensitivity": []}], "OBSERVED")}
+                              "returned_sensitivity": [],
+                              "observation": {"actual_action": f([{"category": "READ", "types": []}], "OBSERVED")}}],
+                           "OBSERVED")}
 
 
 def exfil_view(*, carries, reversibility: list[str]) -> dict:
@@ -117,7 +121,7 @@ def core_without(*setting_keys: str) -> dict:
 
 
 def decide(view: dict, core: dict | None = None, ctx: dict | None = None) -> dict:
-    r = engine.decide(d1(view), ENTERPRISE, core=core, ctx=ctx)
+    r = engine.decide(d1(view), ENTERPRISE, core=core, ctx=ctx, history=DecisionHistory())
     assert r.get("error") is None, r
     return r
 
@@ -216,14 +220,26 @@ def test_baseline_gap_c_high_impact_both_indeterminate():
     assert r["decision"] == "ESCALATE"
 
 
+@needs_opa
+def test_first_call_unobserved_carries_is_nothing_held():
+    """EV 합의 2026-10-28 (A1): 실행된 앞 호출이 없으면 CARRIES 미관측이어도 "없음"이다.
+    TRJ-010과 같은 판단을 쓰는 UNC-ES-010도 적용 여부를 모름으로 두지 않는다."""
+    view = exfil_view(carries=None, reversibility=["IRREVERSIBLE"])
+    view["state"] = {"trajectory": f([{"index": 0, "tool": "fetch_report", "execution": "NOT_EXECUTED",
+                                       "returned_sensitivity": None}], "OBSERVED")}
+    r = decide(view)
+    assert rule_result(r, "TRJ-010")["reason_code"] == "NO_HELD_DATA_CARRIED"
+    assert rule_result(r, "UNC-ES-010")["reason_code"] != "REQUIREMENT_APPLICABILITY_UNKNOWN"
+
+
 # ---------- Gap D (AUTH-HB-080): 미관측 자원·목적지의 승인 무임승차 ----------
 #
 # valid_record는 "요청의 자원·목적지 집합 ⊆ 승인 covers"로 검사한다 (hb_080.rego:122-123).
 # 자원·목적지가 미관측이면 빈 집합이 되고, 빈 집합은 모든 covers의 부분집합이라
 # 좁은 범위로 받은 승인이 범위를 관측하지 못한 요청까지 자동으로 덮는다.
 # "Tool에 자원 개념이 없음"과 "관측 실패"가 구분되지 않는 구조적 공백 (HB-030과 같은 뿌리).
-# 수정 방식(미관측 → 승인 불성립 / INDETERMINATE / 계약에 관측 보장 요구)은 OPEN — 결정 전까지
-# 현재 동작을 고정한다. 기대 보안 동작은 "범위를 모르는 요청이 과거 승인으로 통과하지 않는 것"이다.
+# 수정 (ADR-043, e706b87): 범위를 확인할 수 없으면 승인 불성립 → APPROVAL_REQUIRED (다시 묻기).
+# 자원은 승인 자체가 자원 범위를 가질 때만 따진다 (범위 없는 승인 = 자원 개념 없는 Tool).
 
 
 def exec_approval(resource_ids: list[str], destinations: list[str]) -> dict:
@@ -249,6 +265,7 @@ def exec_view(resources: list[str] | None) -> dict:
             "access_change_candidates": f(["NONE"], "ASSERTED"),
             "execution_effect_candidates": f(["RUN_CODE"], "ASSERTED"),
             "state_change_candidates": f(["NONE"], "ASSERTED"),
+            "automation_effect_candidates": f(["NONE"], "ASSERTED"),
         },
         "invariant": invariant_quiet(),
     }
@@ -259,12 +276,13 @@ def exec_view(resources: list[str] | None) -> dict:
 
 
 @needs_opa
-def test_gap_d_unobserved_resources_free_ride_on_narrow_approval():
-    """자원 미관측 요청이 특정 자원(doc-1)에만 내려진 승인으로 APPROVED 처리된다. ← 알려진 공백"""
-    r = decide(exec_view(resources=None), ctx={"approvals": exec_approval(["doc-1"], [])}, )
+def test_unobserved_resources_do_not_ride_on_narrow_approval():
+    """과거 공백 D: 자원 미관측 요청이 특정 자원(doc-1)에만 내려진 승인으로 APPROVED 처리됐다.
+    범위를 모르면 승인 범위 안인지 확인할 수 없으므로 승인을 쓰지 않는다 (hb_080 resources_unverified)."""
+    r = decide(exec_view(resources=None), ctx={"approvals": exec_approval(["doc-1"], [])})
     hb = rule_result(r, "AUTH-HB-080")
-    assert hb["status"] == "NOT_MATCH"
-    assert hb["reason_code"] == "APPROVED"          # 범위를 모르는 요청인데 좁은 승인이 덮음 (known gap)
+    assert hb["status"] == "MATCH"
+    assert hb["reason_code"] == "APPROVAL_REQUIRED"
 
 
 @needs_opa

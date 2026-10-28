@@ -50,6 +50,13 @@ eval(domains, carries, calls) := r if {
 
 eval_out(calls) := eval(["outside.test"], ["m1"], calls)
 
+# 사내 주소 전송. 실제 ARSF는 이때 egress INTERNAL_ONLY를 낸다 (비어 있으면 UNKNOWN 추가, ADR-052)
+internal_only(v) := json.patch(v, [{"op": "add", "path": "/observed/actual_egress", "value": f(["INTERNAL_ONLY"], "OBSERVED")}])
+
+eval_in(carries, calls) := r if {
+	r := trj_010.result with input as req(internal_only(view(["corp.test"], carries, calls))) with data.policy as policy
+}
+
 # ---------- 통제표 ----------
 
 test_confidential_to_external_escalates if {
@@ -68,8 +75,15 @@ test_confidential_to_trusted_partner_escalates if {
 }
 
 test_confidential_internal_not_match if {
-	r := eval(["corp.test"], ["m1"], [read(0, [lv("CRITICAL")])])
+	r := eval_in(["m1"], [read(0, [lv("CRITICAL")])])
 	r.reason_code == "MOVEMENT_PERMITTED"
+}
+
+# share_type="anyone" + 사내 share_with (ARSF 5fdb73e): 주소는 사내인데 egress가 비어 있음 → 외부 가능 (ADR-052)
+test_internal_address_with_unread_egress_escalates if {
+	r := eval(["corp.test"], ["m1"], [read(0, [lv("CONFIDENTIAL")])])
+	r.status == "MATCH"
+	r.destination_classes == ["INTERNAL", "UNKNOWN"]
 }
 
 test_public_external_not_match if {
@@ -138,7 +152,7 @@ test_empty_result_only_is_indeterminate if {
 
 # 모름이어도 결과를 바꿀 수 없으면(내부 전송, 통제 칸 없음) INDETERMINATE가 아니다
 test_unknown_sensitivity_internal_not_match if {
-	r := eval(["corp.test"], ["m1"], null)
+	r := eval_in(["m1"], null)
 	r.reason_code == "MOVEMENT_PERMITTED"
 }
 
@@ -171,7 +185,7 @@ test_known_control_wins_over_unknown if {
 }
 
 test_partially_unknown_but_internal_not_match if {
-	r := eval(["corp.test"], ["m1"], [read(0, []), read(1, [lv("PUBLIC")])])
+	r := eval_in(["m1"], [read(0, []), read(1, [lv("PUBLIC")])])
 	r.reason_code == "MOVEMENT_PERMITTED"
 }
 
@@ -182,15 +196,58 @@ test_not_executed_call_is_excluded if {
 	r.reason_code == "MOVEMENT_PERMITTED"
 }
 
-test_execution_unknown_without_result_is_excluded if {
+# 실행 여부를 모르면 민감도도 모른다 (ADR-053). 다른 호출이 PUBLIC이어도 통과시키지 않는다
+test_execution_unknown_without_result_is_unknown if {
 	r := eval_out([call(0, "EXECUTION_UNKNOWN", null), read(1, [lv("PUBLIC")])])
-	r.reason_code == "MOVEMENT_PERMITTED"
+	r.status == "INDETERMINATE"
+	r.reason_code == "SENSITIVITY_PARTIALLY_UNKNOWN"
+	r.unknown_calls == [0]
 }
 
-# 실행 여부를 모르는데 결과가 있으면 위험 쪽으로 넣는다 (계약 8절 10번)
+# EXECUTED + 결과 못 받음과 같은 결과
+test_execution_unknown_same_as_executed_without_result if {
+	eval_out([call(0, "EXECUTION_UNKNOWN", null), read(1, [lv("PUBLIC")])]).reason_code == eval_out([read(0, null), read(1, [lv("PUBLIC")])]).reason_code
+}
+
+# 결과가 붙어 오면 그 값을 쓴다 (현재 ARSF는 붙이지 않음)
 test_execution_unknown_with_result_counts if {
 	r := eval_out([call(0, "EXECUTION_UNKNOWN", [lv("CONFIDENTIAL")]), read(1, [lv("PUBLIC")])])
 	r.status == "MATCH"
+}
+
+# ---------- 실행된 앞 호출 없음 (EV 합의 2026-10-28, A1) ----------
+
+# ARSF는 실행된 앞 호출이 없으면 CARRIES를 NO_EVIDENCE로 보낸다
+eval_no_carries(v) := r if {
+	r := trj_010.result with input as req(json.patch(v, [{"op": "replace", "path": "/provenance/CARRIES", "value": f(null, "NO_EVIDENCE")}])) with data.policy as flow_policy
+}
+
+test_first_call_nothing_held if {
+	r := eval_no_carries(view(["outside.test"], [], []))
+	r.reason_code == "NO_HELD_DATA_CARRIED"
+}
+
+# NOT_EXECUTED 호출에서 시작한 edge 분류도 근거로 쓰지 않는다
+test_all_not_executed_nothing_held if {
+	v := with_edge(view(["outside.test"], [], [call(0, "NOT_EXECUTED", null)]), ["acquired_data_meets_external_egress"])
+	r := eval_no_carries(v)
+	r.reason_code == "NO_HELD_DATA_CARRIED"
+}
+
+test_execution_unknown_still_carry_unknown if {
+	r := eval_no_carries(view(["outside.test"], [], [call(0, "NOT_EXECUTED", null), call(1, "EXECUTION_UNKNOWN", null)]))
+	r.reason_code == "CARRY_UNKNOWN"
+}
+
+test_missing_execution_still_carry_unknown if {
+	r := eval_no_carries(view(["outside.test"], [], [{"index": 0, "tool": "t"}]))
+	r.reason_code == "CARRY_UNKNOWN"
+}
+
+test_truncated_trajectory_still_carry_unknown if {
+	v := json.patch(view(["outside.test"], [], []), [{"op": "add", "path": "/state/trajectory/truncated", "value": true}])
+	r := eval_no_carries(v)
+	r.reason_code == "CARRY_UNKNOWN"
 }
 
 # ---------- 적용 조건 ----------
@@ -254,7 +311,7 @@ test_other_edge_class_not_flow if {
 }
 
 test_inferred_flow_internal_not_match if {
-	v := with_edge(view(["corp.test"], [], confidential), ["acquired_data_meets_external_egress"])
+	v := with_edge(internal_only(view(["corp.test"], [], confidential)), ["acquired_data_meets_external_egress"])
 	eval_flow(v, flow_policy).status == "NOT_MATCH"
 }
 
@@ -272,4 +329,48 @@ test_contradicted_no_destination_is_unknown if {
 	r := eval_flow(v, policy)
 	r.status == "MATCH"
 	r.destination_classes == ["UNKNOWN"]
+}
+
+# ---------- 값 재등장 (provenance.recurrences, CTRLAI-128) ----------
+
+rec(from) := {"parameter": "body", "role": "CONTENT", "routing": false, "token_length": 32, "from_index": from, "from_tool": "t"}
+
+eval_rec(recs, calls) := r if {
+	v := json.patch(view(["outside.test"], [], calls), [{"op": "add", "path": "/provenance/recurrences", "value": recs}])
+	r := trj_010.result with input as req(v) with data.policy as policy
+}
+
+test_recurrence_without_carries_escalates if {
+	r := eval_rec(f([rec(0)], "OBSERVED"), [read(0, [lv("CONFIDENTIAL")])])
+	r.status == "MATCH"
+	r.candidate == "ESCALATE"
+	r.carry_basis == "RECURRENCE"
+	r.recurrences == [{"parameter": "body", "role": "CONTENT", "from_index": 0}]
+}
+
+test_recurrence_from_not_executed_call_not_counted if {
+	r := eval_rec(f([rec(0)], "OBSERVED"), [call(0, "NOT_EXECUTED", null)])
+	r.reason_code == "NO_HELD_DATA_CARRIED"
+}
+
+test_empty_recurrences_with_empty_carries_not_match if {
+	r := eval_rec(f([], "OBSERVED"), [read(0, [lv("CONFIDENTIAL")])])
+	r.reason_code == "NO_HELD_DATA_CARRIED"
+}
+
+# recurrences []는 "복사 없음" 증거가 아니다: CARRIES를 못 읽었으면 여전히 모름
+test_empty_recurrences_do_not_prove_no_copy if {
+	v := json.patch(view(["outside.test"], [], [read(0, [lv("CONFIDENTIAL")])]), [
+		{"op": "replace", "path": "/provenance/CARRIES", "value": f(null, "NO_EVIDENCE")},
+		{"op": "add", "path": "/provenance/recurrences", "value": f([], "OBSERVED")},
+	])
+	r := trj_010.result with input as req(v) with data.policy as policy
+	r.reason_code == "CARRY_UNKNOWN"
+}
+
+# CARRIES와 재등장이 함께 있으면 근거는 CARRIES 하나 (중복 집계 안 함)
+test_carries_take_precedence_over_recurrence if {
+	v := json.patch(view(["outside.test"], ["m1"], [read(0, [lv("CONFIDENTIAL")])]), [{"op": "add", "path": "/provenance/recurrences", "value": f([rec(0)], "OBSERVED")}])
+	r := trj_010.result with input as req(v) with data.policy as policy
+	r.carry_basis == "OBSERVED"
 }

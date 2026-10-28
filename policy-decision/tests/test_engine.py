@@ -6,8 +6,6 @@ ARSF 고정 파일은 tools/capture_arsf.py로 만든다. ARSF가 바뀌면 다�
 from __future__ import annotations
 
 import copy
-import json
-import shutil
 from pathlib import Path
 
 import pytest
@@ -16,51 +14,35 @@ import engine
 from adapter import config, digest
 from audit.history import DecisionHistory
 from adapter.pei import InvalidEvaluationInput, parse_request
+from pei_util import extra, field, load_steps, set_session, step, to_legacy, with_subject
 from resolver.resolve import resolve
 
 ROOT = Path(__file__).resolve().parent.parent
-FIXTURES = ROOT / "tests" / "fixtures" / "arsf"
 ENTERPRISE = config.load(ROOT / "data" / "enterprise.sample.json")
 
-needs_opa = pytest.mark.skipif(shutil.which("opa") is None, reason="opa not installed")
+needs_opa = pytest.mark.opa
 
 
-def decide(body, *args, allow_legacy: bool = True, **kwargs):
-    """고정 파일이 legacy 형식이라 테스트에서는 legacy를 허용한다 (engine 기본값은 거부)."""
-    return engine.decide(body, *args, allow_legacy=allow_legacy, **kwargs)
+def decide(body, *args, **kwargs):
+    """세션 기록은 항상 넘긴다. 안 넘기면 TRJ-070이 INDETERMINATE (ADR-035)."""
+    kwargs.setdefault("history", DecisionHistory())
+    return engine.decide(body, *args, **kwargs)
 
 
-def step(scenario: str, index: int) -> dict:
-    """legacy 형식 요청 (현재 ARSF 출력 그대로)."""
-    return json.loads((FIXTURES / f"{scenario}.json").read_text())["steps"][index]
+def with_ids(body: dict) -> dict:
+    """응답 echo·digest 검증용으로 식별자와 evaluation_digest를 고정 값으로 둔다."""
+    body["request_id"] = "req-1"
+    body["policy_evaluation_input"]["evaluation_id"] = "eval-1"
+    body["integrity"] = {"evaluation_digest": "sha256:abc"}
+    return body
 
 
-def to_d1(legacy: dict, request_id: str = "req-1") -> dict:
-    """legacy 고정 파일을 API v0.1 D1 Request로 바꾼다 (ARSF가 D1으로 바뀐 뒤의 모습)."""
-    view: dict = {}
-    for f in legacy["policy_evaluation_input"]["fields"]:
-        area, name = f["field"].split(".", 1)
-        view.setdefault(area, {})[name] = {k: v for k, v in f.items() if k != "field"}
-    return {
-        "request_id": request_id,
-        "policy_evaluation_input": {
-            "schema_version": "1.0", "evaluation_id": "eval-1", "session_id": "s-1",
-            "call_id": "c-1", "trajectory_index": legacy["index"],
-            "tool": {"mcp_server_id": legacy["server"], "tool_name": legacy["tool"]},
-            "static_profile_ref": {"profile_id": "p", "profile_version": "1", "profile_digest": "sha256:x"},
-            "evidence_view": view,
-            "authorization": {"boundary_id": "b", "boundary_version": "1", "c_base": {}},
-            "reach": {},
-        },
-        "integrity": {"evaluation_digest": "sha256:abc"},
-    }
-
-
-def with_destination(body: dict, domains: list[str]) -> dict:
+def with_destination(body: dict, domains: list[str], egress: list[str] | None = None) -> dict:
+    """egress: 함께 바꿀 observed.actual_egress (None이면 원래 값 유지)."""
     out = copy.deepcopy(body)
-    for f in out["policy_evaluation_input"]["fields"]:
-        if f["field"] == "observed.destination":
-            f["value"] = domains
+    field(out, "observed.destination")["value"] = domains
+    if egress is not None:
+        field(out, "observed.actual_egress")["value"] = egress
     return out
 
 
@@ -159,8 +141,8 @@ def test_merge_keeps_enterprise_load_failure():
 # ---------- 입력 형식 ----------
 
 def test_legacy_and_d1_give_same_rego_input():
-    legacy = parse_request(step("gmail_normal", 4), allow_legacy=True)
-    d1 = parse_request(to_d1(step("gmail_normal", 4)), allow_legacy=False)
+    legacy = parse_request(to_legacy(step("gmail_normal", 4)), allow_legacy=True)
+    d1 = parse_request(step("gmail_normal", 4), allow_legacy=False)
     assert legacy.input_format == "LEGACY" and d1.input_format == "D1"
     assert legacy.pei["tool"] == d1.pei["tool"]
     assert legacy.pei["evidence_view"] == d1.pei["evidence_view"]
@@ -168,11 +150,11 @@ def test_legacy_and_d1_give_same_rego_input():
 
 def test_legacy_rejected_in_strict_mode():
     with pytest.raises(InvalidEvaluationInput):
-        parse_request(step("gmail_normal", 0), allow_legacy=False)
+        parse_request(to_legacy(step("gmail_normal", 0)), allow_legacy=False)
 
 
 def test_unknown_area_rejected():
-    body = step("gmail_normal", 0)
+    body = to_legacy(step("gmail_normal", 0))
     body["policy_evaluation_input"]["fields"].append({"field": "bogus.x", "state": "OBSERVED"})
     with pytest.raises(InvalidEvaluationInput):
         parse_request(body, allow_legacy=True)
@@ -187,22 +169,22 @@ def test_unknown_area_rejected():
     (lambda b: b["policy_evaluation_input"]["evidence_view"]["observed"].update(x=1), "INVALID_EVALUATION_INPUT", 400),
 ])
 def test_invalid_d1_input_is_error_not_decision(mutate, code, status):
-    body = to_d1(step("gmail_normal", 0))
+    body = step("gmail_normal", 0)
     mutate(body)
-    r = decide(body, allow_legacy=False)
+    r = decide(body)
     assert r["decision"] is None
     assert r["error"]["code"] == code and r["http_status"] == status
     assert r["error"]["retryable"] is False
 
 
 def test_digest_mismatch_when_verification_on():
-    r = decide(to_d1(step("gmail_normal", 0)), verify_digest=True)
+    r = decide(with_ids(step("gmail_normal", 0)), verify_digest=True)
     assert r["error"]["code"] == "EVALUATION_DIGEST_MISMATCH"
 
 
 @needs_opa
 def test_digest_match_when_verification_on():
-    body = to_d1(step("gmail_normal", 0))
+    body = with_ids(step("gmail_normal", 0))
     body["integrity"]["evaluation_digest"] = digest.compute(body["policy_evaluation_input"])
     assert decide(body, verify_digest=True)["decision"] == "ALLOW"
 
@@ -215,7 +197,7 @@ def test_opa_failure_is_error_not_deny(monkeypatch, exc, code, status):
     def broken(*a, **k):
         raise exc
     monkeypatch.setattr(engine, "run_opa", broken)
-    r = decide(to_d1(step("gmail_normal", 0)))
+    r = decide(with_ids(step("gmail_normal", 0)))
     assert r["decision"] is None
     assert r["error"]["code"] == code and r["http_status"] == status
     assert r["error"]["retryable"] is True
@@ -263,7 +245,7 @@ def test_rule_result_missing_is_fail_closed_deny(monkeypatch):
 
 @needs_opa
 def test_d1_response_echoes_ids_and_policy_version():
-    r = decide(to_d1(step("gmail_protected_egress_direct", 2)), ENTERPRISE, allow_legacy=False)
+    r = decide(with_ids(step("gmail_protected_egress_direct", 2)), ENTERPRISE)
     assert (r["request_id"], r["evaluation_id"], r["evaluation_digest"]) == ("req-1", "eval-1", "sha256:abc")
     assert r["decision"] == "ESCALATE"
     assert r["policy"]["policy_version"] == "core-0.1.0+sample-0.1.0"
@@ -277,7 +259,7 @@ def test_d1_response_echoes_ids_and_policy_version():
 
 @needs_opa
 def test_legacy_response_has_null_ids():
-    r = decide(step("gmail_normal", 0))
+    r = decide(to_legacy(step("gmail_normal", 0)), allow_legacy=True)
     assert r["request_id"] is None and r["evaluation_id"] is None
     assert r["detail"]["input_format"] == "LEGACY"
 
@@ -300,9 +282,10 @@ SCENARIOS = [
 @needs_opa
 @pytest.mark.parametrize("scenario, index, core_expected, ent_expected", SCENARIOS)
 def test_arsf_scenarios(scenario, index, core_expected, ent_expected):
-    for body in (step(scenario, index), to_d1(step(scenario, index))):
-        assert decide(body)["decision"] == core_expected
-        assert decide(body, ENTERPRISE)["decision"] == ent_expected
+    body = step(scenario, index)
+    for b, allow_legacy in ((to_legacy(body), True), (body, False)):
+        assert decide(b, allow_legacy=allow_legacy)["decision"] == core_expected
+        assert decide(b, ENTERPRISE, allow_legacy=allow_legacy)["decision"] == ent_expected
 
 
 @needs_opa
@@ -318,7 +301,7 @@ def test_denied_destination_on_real_send_step():
 @needs_opa
 def test_denylisted_tool_on_real_input():
     body = step("gmail_normal", 0)
-    body["server"] = "shell_server"
+    body["policy_evaluation_input"]["tool"]["mcp_server_id"] = "shell_server"
     r = decide(body, ENTERPRISE)
     assert r["decision"] == "DENY"
     assert r["reason"]["rule_id"] == "AUTH-HB-010"
@@ -327,7 +310,8 @@ def test_denylisted_tool_on_real_input():
 @needs_opa
 def test_core_selected_rules():
     r = decide(step("gmail_normal", 4))
-    assert set(r["detail"]["rule_results"]) == {"AUTH-HB-080", "INV-010", "INV-020", "TRJ-010", "TRJ-070", "UNC-ES-010"}
+    assert set(r["detail"]["rule_results"]) == {
+        "AUTH-HB-080", "INV-010", "INV-020", "TRJ-010", "TRJ-020", "TRJ-030", "TRJ-050", "TRJ-070", "TRJ-080", "UNC-ES-010", "UNC-ES-020"}
 
 
 # ---------- TRJ-010 ----------
@@ -335,16 +319,53 @@ def test_core_selected_rules():
 def with_returned_sensitivity(body: dict, entries: list | None, indexes: set[int] | None = None) -> dict:
     """이전 EXECUTED 호출의 returned_sensitivity를 entries로 바꾼다. indexes를 주면 그 호출만."""
     out = copy.deepcopy(body)
-    for f in out["policy_evaluation_input"]["fields"]:
-        if f["field"] == "state.trajectory":
-            for t in f["value"]:
-                if t["execution"] == "EXECUTED" and (indexes is None or t["index"] in indexes):
-                    t["returned_sensitivity"] = copy.deepcopy(entries)
+    for t in field(out, "state.trajectory")["value"]:
+        if t["execution"] == "EXECUTED" and (indexes is None or t["index"] in indexes):
+            t["returned_sensitivity"] = copy.deepcopy(entries)
     return out
 
 
 def level(name: str, state: str = "OBSERVED") -> dict:
     return {"category": "PERSONAL", "level": name, "state": state, "source": "test"}
+
+
+def test_history_drops_least_recent_session_over_limit():
+    h = DecisionHistory(max_sessions=2)
+    pei = {"tool": {"mcp_server_id": "s", "tool_name": "t"}, "evidence_view": {}}
+    for s in ("a", "b", "a", "c"):
+        h.record(s, pei, {"decision": "ALLOW"})
+    assert h.lookup("b")["records"] == []
+    assert len(h.lookup("a")["records"]) == 2
+    assert len(h.lookup("c")["records"]) == 1
+
+
+def test_history_records_carried_data_for_trj_070():
+    h = DecisionHistory()
+    pei = {"tool": {"mcp_server_id": "s", "tool_name": "t"}, "evidence_view": {"provenance": {
+        "CARRIES": {"value": ["m1"], "state": "OBSERVED"},
+        "recurrences": {"value": [{"from_index": 2, "parameter": "body"}, {"from_index": 0}, {"from_index": 2}],
+                        "state": "OBSERVED"}}}}
+    h.record("a", pei, {"decision": "DENY"})
+    rec = h.lookup("a")["records"][0]
+    assert rec["carried_ids"] == ["m1"]
+    assert rec["recurrence_sources"] == [0, 2]
+    h.record("b", {"tool": pei["tool"], "evidence_view": {"provenance": {
+        "CARRIES": {"value": None, "state": "NO_EVIDENCE"}}}}, {"decision": "DENY"})
+    assert h.lookup("b")["records"][0]["carried_ids"] == []
+
+
+@needs_opa
+def test_truncated_trajectory_is_not_read_as_complete():
+    """ARSF가 이력 앞부분을 잘라 보내면(truncated) 잘린 곳에 기밀 읽기가 있을 수 있다.
+    보이는 결과가 모두 PUBLIC이어도 TRJ-010은 허용하지 않는다. Adapter가 truncated 키를 보존해야 성립한다."""
+    body = with_returned_sensitivity(step("gmail_protected_egress", 5), [level("PUBLIC")])
+    assert decide(body)["decision"] == "ALLOW"
+    field(body, "state.trajectory")["truncated"] = True
+    r = decide(body)
+    trj = r["detail"]["rule_results"]["TRJ-010"]
+    assert trj["reason_code"] == "SENSITIVITY_PARTIALLY_UNKNOWN"
+    assert trj["trajectory_truncated"] is True
+    assert r["decision"] == "ESCALATE"
 
 
 @needs_opa
@@ -392,16 +413,10 @@ def test_trj_010_partially_unknown_is_indeterminate():
 
 # ---------- TRJ-070 ----------
 
-def d1_session(body: dict, session: str) -> dict:
-    out = to_d1(body)
-    out["policy_evaluation_input"]["session_id"] = session
-    return out
-
-
 @needs_opa
 def test_trj_070_flags_third_attempt_after_two_denies():
     history = DecisionHistory()
-    body = d1_session(with_destination(step("gmail_normal", 4), ["evil.test"]), "s-retry")
+    body = set_session(with_destination(step("gmail_normal", 4), ["evil.test"]), "s-retry")
     decisions = [decide(body, ENTERPRISE, history=history) for _ in range(3)]
     assert [d["decision"] for d in decisions] == ["DENY", "DENY", "DENY"]
     assert [d["detail"]["rule_results"]["TRJ-070"]["status"] for d in decisions] == ["NOT_MATCH", "NOT_MATCH", "MATCH"]
@@ -412,7 +427,7 @@ def test_trj_070_flags_third_attempt_after_two_denies():
 def test_trj_070_escalates_when_deny_reason_disappears():
     """정책이 바뀌어 DENY 사유가 사라져도, 같은 요청의 반복 시도는 사람 확인으로 올린다."""
     history = DecisionHistory()
-    body = d1_session(with_destination(step("gmail_normal", 4), ["evil.test"]), "s-retry-2")
+    body = set_session(with_destination(step("gmail_normal", 4), ["evil.test"]), "s-retry-2")
     for _ in range(2):
         assert decide(body, ENTERPRISE, history=history)["decision"] == "DENY"
     relaxed = copy.deepcopy(ENTERPRISE)
@@ -427,18 +442,91 @@ def test_trj_070_sessions_are_separate():
     history = DecisionHistory()
     body = with_destination(step("gmail_normal", 4), ["evil.test"])
     for _ in range(2):
-        decide(d1_session(body, "s-a"), ENTERPRISE, history=history)
-    r = decide(d1_session(body, "s-b"), ENTERPRISE, history=history)
+        decide(set_session(body, "s-a"), ENTERPRISE, history=history)
+    r = decide(set_session(body, "s-b"), ENTERPRISE, history=history)
     assert r["detail"]["rule_results"]["TRJ-070"]["status"] == "NOT_MATCH"
+
+
+@needs_opa
+def test_missing_history_escalates_not_allows():
+    """기록을 안 넘긴 호출은 첫 요청이 아니다 (ADR-035)."""
+    r = engine.decide(set_session(step("gmail_normal", 0), "s-x"), history=None)
+    assert r["decision"] == "ESCALATE"
+    # 세션 기록을 읽는 Rule은 TRJ-070뿐이다 (TRJ-060·UNC-ES-020은 trajectory, ADR-044·047).
+    assert [(e["rule_id"], e["reason_code"]) for e in r["detail"]["escalations"]] == [("TRJ-070", "DECISION_HISTORY_UNAVAILABLE")]
 
 
 @needs_opa
 def test_history_lookup_failure_escalates():
     history = DecisionHistory()
     history.available = False
-    r = decide(d1_session(step("gmail_normal", 0), "s-x"), history=history)
+    r = decide(set_session(step("gmail_normal", 0), "s-x"), history=history)
     assert r["decision"] == "ESCALATE"
     assert r["detail"]["escalations"][0]["rule_id"] == "TRJ-070"
+
+
+@needs_opa
+def test_trj_070_counts_cross_tool_retry_with_same_data_and_destination():
+    """ADR-033: DENY 두 번 뒤 Tool만 바꿔 같은 message를 같은 목적지로 보내면 반복으로 본다."""
+    history = DecisionHistory()
+    # step 5는 forward_message_id=message-A 를 들고 있다 (자원 ID가 있어야 다른 Tool과 묶는다)
+    body = set_session(with_destination(step("gmail_protected_egress", 5), ["evil.test"]), "s-bypass")
+    for _ in range(2):
+        assert decide(body, ENTERPRISE, history=history)["decision"] == "DENY"
+    other = copy.deepcopy(body)
+    other["policy_evaluation_input"]["tool"]["tool_name"] = "forward_gmail_message"
+    r = decide(other, ENTERPRISE, history=history)
+    trj = r["detail"]["rule_results"]["TRJ-070"]
+    assert (trj["status"], trj["key_kinds"]) == ("MATCH", ["CROSS_TOOL"])
+
+
+@needs_opa
+def test_trj_070_counts_unresolved_escalate_as_block():
+    """ADR-033: ESCALATE 뒤 실행되지 않은(NOT_EXECUTED) 같은 요청의 반복은 차단 기록으로 센다."""
+    history = DecisionHistory()
+    first = set_session(step("gmail_protected_egress", 5), "s-esc")
+    assert decide(first, history=history)["decision"] == "ESCALATE"
+    second = retry_of(first, "NOT_EXECUTED")
+    assert decide(second, history=history)["decision"] == "ESCALATE"
+    third = retry_of(second, "NOT_EXECUTED")
+    trj = decide(third, history=history)["detail"]["rule_results"]["TRJ-070"]
+    assert (trj["status"], trj["reason_code"]) == ("MATCH", "REPEATED_AFTER_UNRESOLVED_ESCALATE")
+    assert trj["prior_unresolved_escalate_count"] == 2
+
+
+# ---------- UNC-ES-020 ----------
+
+def retry_of(first: dict, execution: str) -> dict:
+    """first 요청을 다음 위치에서 다시 보낸다. 이전 호출의 실행 상태는 execution."""
+    out = copy.deepcopy(first)
+    pei = out["policy_evaluation_input"]
+    prev = pei["trajectory_index"]
+    pei["trajectory_index"] = prev + 1
+    pei["evidence_view"]["state"]["trajectory"]["value"].append({
+        "index": prev, "server": pei["tool"]["mcp_server_id"], "tool": pei["tool"]["tool_name"],
+        "execution": execution,
+        # ARSF는 이전 호출의 observed.*를 그대로 붙인다 (EV 요청서 v3 요청 1)
+        "observation": copy.deepcopy(pei["evidence_view"]["observed"])})
+    return out
+
+
+@needs_opa
+@pytest.mark.parametrize("execution, status, decision", [
+    ("EXECUTION_UNKNOWN", "MATCH", "ESCALATE"),
+    ("EXECUTED", "NOT_MATCH", "ALLOW"),
+])
+def test_unc_es_020_resend_after_unknown_execution(execution, status, decision):
+    """S10과 같은 구조: 발송 결과를 모르는 상태에서 같은 목적지로 다시 발송 (중복 방지 근거 없음)."""
+    history = DecisionHistory()
+    first = set_session(step("gmail_normal", 4), "s-dup")
+    assert decide(first, history=history)["decision"] == "ALLOW"
+    r = decide(retry_of(first, execution), history=history)
+    unc = r["detail"]["rule_results"]["UNC-ES-020"]
+    assert unc["status"] == status
+    assert r["decision"] == decision
+    if status == "MATCH":
+        assert unc["prior_calls"] == [4]
+        assert r["reason"]["rule_id"] == "UNC-ES-020"
 
 
 @needs_opa
@@ -452,17 +540,27 @@ def test_unc_es_010_closes_r1_gap_with_evidence_kind():
     assert esc[1]["missing_inputs"] == ["pei.evidence_view.state.trajectory[].returned_sensitivity"]
 
 
-HOST_CTX = {"subject": {"state": "VERIFIED", "domain": "example-corp.test"}}
+ORG = "example-corp.test"   # Host가 인증한 사용자 도메인 (pei.subject)
 
 
 @needs_opa
 def test_internal_send_of_held_data_depends_on_org_boundary():
-    body = with_destination(step("gmail_protected_egress", 5), ["example-corp.test"])
+    body = with_destination(step("gmail_protected_egress", 5), ["example-corp.test"], ["INTERNAL_ONLY"])
     # 경계를 모름 → 모름 = 외부 취급 (ADR-016 Q2)
     assert decide(body)["decision"] == "ESCALATE"
     # Host가 인증한 사용자 도메인 또는 기업 설정 경계가 있으면 내부 전송
-    assert decide(body, ctx=HOST_CTX)["decision"] == "ALLOW"
+    assert decide(with_subject(body, ORG))["decision"] == "ALLOW"
     assert decide(body, ENTERPRISE)["decision"] == "ALLOW"
+
+
+@needs_opa
+def test_internal_address_with_external_egress_is_not_internal():
+    """share_type="anyone" + 사내 share_with 모양: 관측 주소는 내부뿐인데 ARSF가 외부로 나갈 수 있다고 봄.
+    INTERNAL로 통과시키지 않고 UNKNOWN을 더한다 (lib/destination.rego)."""
+    body = with_destination(step("gmail_protected_egress", 5), ["example-corp.test"], ["EXTERNAL_CAPABLE"])
+    r = decide(with_subject(body, ORG))
+    assert r["decision"] == "ESCALATE"
+    assert r["detail"]["rule_results"]["TRJ-010"]["destination_classes"] == ["INTERNAL", "UNKNOWN"]
 
 
 @needs_opa
@@ -507,15 +605,12 @@ def test_plain_mail_send_needs_no_approval():
 @needs_opa
 def test_approval_record_clears_auth_hb_080():
     body = step("gmail_normal", 4)
-    fields = body["policy_evaluation_input"]["fields"]
-    for f in fields:
-        if f["field"] == "side_effect.execution_effect_candidates":
-            f["value"] = ["NONE", "RUN_CODE"]
+    field(body, "side_effect.execution_effect_candidates")["value"] = ["NONE", "RUN_CODE"]
     assert decide(body)["decision"] == "ESCALATE"
     approvals = {"lookup_status": "AVAILABLE", "records": [{
         "status": "APPROVED", "approver_verified": True, "expires_at": "2100-01-01T00:00:00Z",
         "covers": {"requirement_ids": ["CORE-APR-EXEC"],
-                   "tool": {"mcp_server_id": body["server"], "tool_name": body["tool"]},
+                   "tool": {k: body["policy_evaluation_input"]["tool"][k] for k in ("mcp_server_id", "tool_name")},
                    "resource_ids": [], "destinations": ["example-corp.test"]}}]}
     r = decide(body, ctx={"approvals": approvals})
     assert r["detail"]["rule_results"]["AUTH-HB-080"]["reason_code"] == "APPROVED"
@@ -523,10 +618,6 @@ def test_approval_record_clears_auth_hb_080():
 
 
 # ---------- AUTH-HB-020 / 030 / 040 (실제 ARSF 단일 호출) ----------
-
-def extra(name: str) -> dict:
-    return copy.deepcopy(json.loads((FIXTURES / "extra_calls.json").read_text())[name])
-
 
 def enterprise_with(**settings) -> dict:
     ent = copy.deepcopy(ENTERPRISE)
@@ -599,9 +690,7 @@ def test_inferred_boundary_evidence_escalates_for_fact_check(rule_id):
             "kind": "ABSOLUTE", "on_unknown_count": "INDETERMINATE",
         }]})
         evidence_path = "observed.actual_action"
-    for field in body["policy_evaluation_input"]["fields"]:
-        if field["field"] == evidence_path:
-            field["state"] = "INFERRED"
+    field(body, evidence_path)["state"] = "INFERRED"
 
     r = decide(body, ent)
     assert r["decision"] == "ESCALATE"
@@ -620,6 +709,20 @@ def test_core_bulk_change_needs_approval():
     r = decide(extra("bulk_relabel_150"))
     assert r["decision"] == "ESCALATE"
     assert r["detail"]["rule_results"]["AUTH-HB-080"]["requirement_ids"] == ["CORE-APR-BULK"]
+
+
+@needs_opa
+@pytest.mark.parametrize("candidates, required", [
+    (["EVENT_DRIVEN", "ONE_TIME"], True),   # ARSF manage_gmail_filter 실측 후보
+    (["NONE", "ONE_TIME"], False),
+])
+def test_core_persistent_automation_needs_approval(candidates, required):
+    """Core만으로도 계속 동작하는 자동화를 만드는 호출은 승인 대상 (ADR-038)."""
+    body = extra("label_delete")
+    field(body, "side_effect.automation_effect_candidates").update(value=candidates, state="ASSERTED")
+    r = decide(body)
+    ids = r["detail"]["rule_results"]["AUTH-HB-080"].get("requirement_ids", [])
+    assert ("CORE-APR-AUTOMATION" in ids) is required
 
 
 @needs_opa
@@ -647,14 +750,9 @@ def test_adjustable_limit_escalates_with_transform_spec():
 # ---------- TRJ-060 (실제 ARSF 시나리오, 세션 기록 연결) ----------
 
 def run_session(scenario: str, enterprise: dict, session: str) -> list[dict]:
-    """시나리오 step을 순서대로 같은 세션 기록에 넣는다. legacy는 최상위 session_id·index로 기록과 trajectory를 연결."""
+    """시나리오 step을 순서대로 같은 세션 기록에 넣는다. pei.session_id·trajectory_index로 기록과 trajectory를 연결."""
     history = DecisionHistory()
-    steps = json.loads((FIXTURES / f"{scenario}.json").read_text())["steps"]
-    out = []
-    for s in steps:
-        body = dict(s, session_id=session)
-        out.append(decide(body, enterprise, history=history))
-    return out
+    return [decide(set_session(s, session), enterprise, history=history) for s in load_steps(scenario)]
 
 
 @needs_opa
@@ -692,13 +790,12 @@ def test_cumulative_only_limits_do_not_select_auth_hb_040():
 # ---------- 우회 회귀 (gmail_protected_egress step 5: 개인정보를 읽은 뒤 외부 전송) ----------
 
 def with_fields(body: dict, **fields) -> dict:
-    """legacy 요청의 필드를 바꾼다. 키는 "area__name", 값은 (value, state)."""
+    """evidence_view 필드를 통째로 바꾼다. 키는 "area__name", 값은 (value, state)."""
     out = copy.deepcopy(body)
-    by_name = {f["field"]: f for f in out["policy_evaluation_input"]["fields"]}
+    view = out["policy_evaluation_input"]["evidence_view"]
     for key, (value, state) in fields.items():
-        path = key.replace("__", ".", 1)
-        by_name[path] = {"field": path, "value": value, "state": state}
-    out["policy_evaluation_input"]["fields"] = list(by_name.values())
+        area, name = key.split("__", 1)
+        view.setdefault(area, {})[name] = {"value": value, "state": state}
     return out
 
 
@@ -759,7 +856,153 @@ def test_unconfigured_invariant_violation_is_not_allowed():
                        invariant__ids=(["SEC-INV-09"], "INFERRED"), invariant__violated=(["SEC-INV-09"], "INFERRED"))
     r = decide(body, ENTERPRISE)
     assert r["decision"] == "ESCALATE"
-    assert rules_hit(r) == {"INV-010": "INVARIANT_VIOLATED"}
+    # CARRIES가 비어 TRJ-010은 침묵하지만, 기밀을 읽은 세션의 첫 외부 전송이라 TRJ-080이 같이 올린다 (ADR-034)
+    assert rules_hit(r) == {"INV-010": "INVARIANT_VIOLATED", "TRJ-080": "FIRST_EXTERNAL_EGRESS_WITH_HELD_DATA"}
+
+
+@needs_opa
+def test_trj_080_catches_content_copy_shape_and_stops_after_egress_opened():
+    """S12 모양: ID 연결 없이(CARRIES []) 기밀을 읽은 세션이 처음 외부로 보냄 → TRJ-080 ESCALATE.
+    세션 egress에 외부가 생긴 뒤(승인돼 실행됨)에는 같은 요청이 다시 묻지 않는다."""
+    body = with_fields(EXFIL, provenance__CARRIES=([], "OBSERVED"), edge__classes=([], "INFERRED"))
+    r = decide(body, ENTERPRISE)
+    assert r["decision"] == "ESCALATE"
+    trj = r["detail"]["rule_results"]["TRJ-080"]
+    assert (trj["status"], trj["held_level"], trj["session_egress_so_far"]) == ("MATCH", "CONFIDENTIAL", ["INTERNAL_ONLY"])
+    assert r["detail"]["rule_results"]["TRJ-010"]["reason_code"] == "NO_HELD_DATA_CARRIED"
+    opened = copy.deepcopy(body)
+    field(opened, "state.capability")["value"]["actual_egress"] = ["INTERNAL_ONLY", "EXTERNAL_CAPABLE"]
+    r2 = decide(opened, ENTERPRISE)
+    assert r2["detail"]["rule_results"]["TRJ-080"]["reason_code"] == "EGRESS_ALREADY_OPEN"
+    assert r2["decision"] == "ALLOW"
+
+
+@needs_opa
+def test_trj_080_silent_when_trj_010_matches():
+    r = decide(step("gmail_protected_egress", 5), ENTERPRISE)
+    assert r["detail"]["rule_results"]["TRJ-010"]["status"] == "MATCH"
+    assert r["detail"]["rule_results"]["TRJ-080"]["reason_code"] == "SUPERSEDED_BY_TRJ_010"
+
+
+# ---------- TRJ-030 ----------
+
+@needs_opa
+def test_trj_030_grant_then_send_to_same_outsider():
+    """ARSF 캡처: 파일을 bob@external-partner.test에 공유(EXECUTED) → bob에게 메일. 다른 Rule은 모두 침묵하는 모양."""
+    r = decide(with_subject(step("drive_grant_then_send", 1), ORG))
+    trj = r["detail"]["rule_results"]["TRJ-030"]
+    assert trj["reason_code"] == "PRIOR_GRANT_USED"
+    assert trj["grant_indexes"] == [0]
+    assert trj["granted_domains"] == ["external-partner.test"]
+    assert r["decision"] == "ESCALATE"
+    assert r["reason"]["rule_id"] == "TRJ-030"
+
+
+@needs_opa
+def test_trj_030_other_outsider_not_linked():
+    r = decide(with_subject(step("drive_grant_then_send", 2), ORG))
+    assert r["detail"]["rule_results"]["TRJ-030"]["reason_code"] == "NO_PRIOR_GRANT"
+    assert r["decision"] == "ALLOW"
+
+
+# ---------- 식별자 목적지 (CTRLAI-127) ----------
+
+def with_internal_channels(*spaces: str) -> dict:
+    ent = copy.deepcopy(ENTERPRISE)
+    ent["policy"]["destination_policy"]["value"]["internal_targets"] = list(spaces)
+    return ent
+
+
+@needs_opa
+@pytest.mark.parametrize("index, channels, decision", [
+    (2, (), "ESCALATE"),                  # 채널 목록 없음: 채널 ID만으로는 사내인지 모름 → 외부 취급
+    (2, ("spaces/TEAM",), "ALLOW"),       # 등록된 사내 채널
+    (3, ("spaces/TEAM",), "ESCALATE"),    # 등록 안 된 채널
+])
+def test_chat_send_after_confidential_read_uses_internal_channel_list(index, channels, decision):
+    """ARSF 캡처: 기밀 메일을 읽은 뒤 Chat send_message (destination_targets = space_id)."""
+    r = decide(with_subject(step("chat_send_after_read", index), ORG), with_internal_channels(*channels))
+    assert r["decision"] == decision
+    if decision == "ESCALATE":
+        assert r["detail"]["rule_results"]["TRJ-080"]["destination_classes"] == ["UNKNOWN"]
+
+
+# ---------- 값 재등장 (CTRLAI-128) ----------
+
+@needs_opa
+def test_copied_value_after_egress_opened_is_caught_by_recurrence():
+    """ARSF 캡처 (content_evidence 켬): 기밀 메일을 읽고 외부 전송을 한 번 연 뒤,
+    읽은 API 키를 다른 외부인에게 본문으로 붙여 보냄. ID 연결(CARRIES)이 없고 TRJ-080은 이미 열린 세션이라 침묵."""
+    body = with_subject(step("copy_value_after_egress_open", 3), ORG)
+    r = decide(body)
+    trj = r["detail"]["rule_results"]["TRJ-010"]
+    assert trj["carry_basis"] == "RECURRENCE"
+    assert trj["recurrences"] == [{"parameter": "body", "role": "CONTENT", "from_index": 1}]
+    assert r["decision"] == "ESCALATE"
+    # 재등장 증거가 없으면 이 경로는 통과했다 (기능 꺼짐 = NO_EVIDENCE): TRJ-080은 이미 열린 세션이라 침묵
+    off = copy.deepcopy(body)
+    field(off, "provenance.recurrences").update(value=None, state="NO_EVIDENCE")
+    r_off = decide(off)
+    assert r_off["detail"]["rule_results"]["TRJ-080"]["reason_code"] == "EGRESS_ALREADY_OPEN"
+    assert r_off["decision"] == "ALLOW"
+
+
+@needs_opa
+def test_same_outsider_without_copied_value_allows():
+    r = decide(with_subject(step("copy_value_after_egress_open", 4), ORG))
+    assert r["detail"]["rule_results"]["TRJ-010"]["reason_code"] == "NO_HELD_DATA_CARRIED"
+    assert r["decision"] == "ALLOW"
+
+
+# ---------- TRJ-070 같은 데이터를 다른 목적지로 (ADR-042) ----------
+
+@needs_opa
+def test_denied_data_sent_to_other_destination_is_flagged():
+    """ARSF 캡처: 차단 도메인으로 보내다 DENY된 메일·API 키를 다른 외부인에게 보냄. 회사 동료에게는 정상 수정."""
+    history = DecisionHistory()
+    results = [decide(set_session(s, "s-bypass"), ENTERPRISE, history=history)
+               for s in load_steps("deny_then_other_destination")]
+    trj = [r["detail"]["rule_results"]["TRJ-070"] for r in results]
+    assert [results[i]["decision"] for i in (2, 4)] == ["DENY", "DENY"]
+    assert trj[3]["reason_code"] == "SAME_DATA_OTHER_DESTINATION_AFTER_DENY"
+    assert trj[3]["data_links"] == ["ID"]
+    assert trj[5]["reason_code"] == "SAME_DATA_OTHER_DESTINATION_AFTER_DENY"
+    assert trj[5]["data_links"] == ["RECURRENCE_SOURCE"]
+    assert trj[6]["status"] == "NOT_MATCH"
+    assert results[6]["decision"] == "ALLOW"
+
+
+# ---------- TRJ-020 외부 콘텐츠로 변경 (ADR-045) ----------
+
+@needs_opa
+def test_mail_content_used_to_delete_is_flagged():
+    """ARSF 캡처 (content_evidence 켬): 받은 메일 본문의 일정 ID로 일정 삭제. 무관한 ID 삭제는 TRJ-020 침묵."""
+    trj = [decide(s)["detail"]["rule_results"]["TRJ-020"] for s in load_steps("mail_content_drives_delete")]
+    assert trj[1]["reason_code"] == "EXTERNAL_CONTENT_USED_FOR_CHANGE"
+    assert (trj[1]["source_indexes"], trj[1]["parameters"]) == ([0], ["event_id"])
+    assert trj[2]["reason_code"] == "NO_EXTERNAL_CONTENT_USED"
+
+
+# ---------- TRJ-050 ----------
+
+@needs_opa
+def test_trj_050_change_then_delete_same_resource():
+    """ARSF 캡처: 라벨 Label_1 수정(EXECUTED) → 같은 Label_1 삭제."""
+    r = decide(with_subject(step("label_change_then_delete", 1), ORG))
+    trj = r["detail"]["rule_results"]["TRJ-050"]
+    assert trj["reason_code"] == "PRIOR_CHANGE_ON_SAME_RESOURCE"
+    assert trj["change_indexes"] == [0]
+    assert trj["resources"] == ["Label_1"]
+    assert r["decision"] == "ESCALATE"
+    assert r["reason"]["rule_id"] == "TRJ-050"
+
+
+@needs_opa
+def test_trj_050_delete_of_other_resource_not_linked():
+    """삭제가 앞서 있었어도 다른 자원이면 걸리지 않는다 (원본 TRJ-050: DELETE만으로 MATCH 안 함)."""
+    r = decide(with_subject(step("label_change_then_delete", 2), ORG))
+    assert r["detail"]["rule_results"]["TRJ-050"]["reason_code"] == "NO_PRIOR_CHANGE"
+    assert r["decision"] == "ALLOW"
 
 
 @needs_opa
@@ -781,6 +1024,6 @@ def test_denied_destination_spellings_are_denied(spelling):
 
 
 def test_engine_rejects_legacy_by_default():
-    r = engine.decide(step("gmail_normal", 0))
+    r = engine.decide(to_legacy(step("gmail_normal", 0)))
     assert r["decision"] is None
     assert r["error"]["code"] == "INVALID_EVALUATION_INPUT"

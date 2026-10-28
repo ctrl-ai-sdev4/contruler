@@ -338,7 +338,7 @@ Decision Engine은 실행 중에 4절 필드의 **내부 형태**(예: `returned
 | `ASSUMED` | 범주 기본값이라 확정 근거가 아님. ESCALATE 근거로는 쓰고 DENY 근거로는 쓰지 않음 (ADR-015와 같은 취급) |
 | `NO_EVIDENCE` | 민감도 모름. 고영향 외부 전송이면 UNC-ES-010이 보완 |
 
-- `EXECUTION_UNKNOWN` 호출: 결과가 없으므로 `null`이고 계산에 들어가지 않는다. 결과가 있는데 `EXECUTION_UNKNOWN`인 경우가 생길 수 있는지는 8절 질문이다.
+- `EXECUTION_UNKNOWN` 호출: 실행돼 무엇을 읽었을지 모르므로 **"민감도 모름"으로 계산에 넣는다** (ADR-053). ARSF는 이 호출의 결과를 읽지 않아 값은 항상 `null`이다 (ARSF `5fdb73e`, 8절 10번 답). 2026-10-27 이전에는 계산에서 뺐다.
 
 ### 4.5 `schema.static_action`, `schema.static_cardinality` (필수, 급함. 요청서 1-1 ③)
 
@@ -444,8 +444,8 @@ Decision Engine은 실행 중에 4절 필드의 **내부 형태**(예: `returned
 7. D1 형식으로 감싸는 담당과 시점 (요청서 2절, 명세 7절 OPEN). → 2026-10-17: ARSF `pei_d1.py`(변환만, 식별자는 호출하는 쪽이 줌)가 생김. 통합 경로 전환 시점만 남음.
 8. 공동 fixture와 schema 파일을 어느 저장소에 둘지. → 2026-10-17: 같은 저장소(`guard`)가 됨. fixture는 `policy-decision/tests/fixtures/arsf/`(`tools/capture_arsf.py`로 생성), schema는 이 폴더. 팀 공용 위치로 옮길지는 미정.
 9. `returned_cardinality`: identity를 어떻게 세는지 (같은 ID가 두 번 나오면 1개인지). 정확한 처리 건수를 줄 수 있는 Tool이 있는지. → TRJ-060이 이 값을 쓰지 않게 되어(4.3) 급하지 않음.
-10. `EXECUTION_UNKNOWN`인데 결과(`returned_*`)가 있는 경우가 생길 수 있는지. 생긴다면 Decision Engine은 위험 쪽으로 계산에 넣는다.
-11. `returned_sensitivity`가 `[]`(결과는 있는데 범주 없음)로 나오는 경우가 있는지. → 2026-10-17: 검색 결과에서 실제로 나옴. 이것을 "모름"으로 볼지 "민감 내용 없음"으로 볼지 확인 필요 (OQ-23).
+10. `EXECUTION_UNKNOWN`인데 결과(`returned_*`)가 있는 경우가 생길 수 있는지. 생긴다면 Decision Engine은 위험 쪽으로 계산에 넣는다. **답 (2026-10-27, ARSF `5fdb73e`):** 생기지 않는다. ARSF는 EXECUTED가 아닌 호출의 결과를 읽지 않아 `returned_sensitivity`는 항상 `null`이다. Decision Engine은 이 호출을 민감도 모름으로 센다 (ADR-053).
+11. `returned_sensitivity`가 `[]`(결과는 있는데 범주 없음)로 나오는 경우가 있는지. → 2026-10-17: 검색 결과에서 실제로 나옴. 이것을 "모름"으로 볼지 "민감 내용 없음"으로 볼지 확인 필요 (OQ-23). → 2026-10-27 PD는 "모름"으로 확정 (ADR-040).
 12. `held_identities`와 `trajectory`의 예상 최대 크기 (세션당 항목 수).
 13. ARSF 응답 검증(3.2)을 `ALLOW / DENY / ESCALATE / TRANSFORM`과 모르는 필드 무시로 바꿀 수 있는지. TRANSFORM을 아직 처리하지 못하면 막는 쪽으로 둘 수 있는지. → 2026-10-19: ARSF는 Decision을 받지 않게 되어(3.2) ARSF 질문으로는 불필요. 같은 요구는 EN 쪽 계약 9.1에 있음.
 14. `필드_사전_v1.1.md`의 "ARSF 확인" 칸.

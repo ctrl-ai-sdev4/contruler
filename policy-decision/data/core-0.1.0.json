@@ -52,6 +52,9 @@
      "side_effect": [{"dimension": "execution_effect_candidates", "not_only": "NONE"}]},
     {"id": "CORE-APR-ACCESS", "_adr": "ADR-017 F2",
      "side_effect": [{"dimension": "access_change_candidates", "not_only": "NONE"}]},
+    {"id": "CORE-APR-AUTOMATION", "_adr": "ADR-038",
+     "side_effect": [{"dimension": "automation_effect_candidates", "includes_any": ["SCHEDULED", "EVENT_DRIVEN", "PERSISTENT_AUTOMATION"]}],
+     "_comment": "호출 뒤에도 계속 동작하는 자동화(메일 전달 필터 등). 목적지를 못 찾은 경우에도 생성 시점에 멈춘다"},
     {"id": "CORE-APR-BULK", "_adr": "ADR-018",
      "side_effect": [{"dimension": "state_change_candidates", "not_only": "NONE"}],
      "scope": {"count_greater_than": 100,
@@ -82,8 +85,24 @@
   "retry_controls": {
    "status": "AVAILABLE", "source": "core", "version": "core-0.1.0", "floor": false,
    "value": {
-    "repeat_after_deny": {"min_prior_denies": 2, "window": "SESSION", "key": ["tool", "resource_id", "destination"]},
+    "repeat_after_deny": {"min_prior_denies": 2, "min_prior_denies_other_destination": 1, "window": "SESSION", "key": ["resource_id", "destination"],
+     "_comment": "ADR-033: tool은 키가 아님. 다른 Tool은 자원 ID가 실제로 겹쳐야 같은 키. 차단 기록 = DENY + ESCALATE 뒤 NOT_EXECUTED. ADR-042: 같은 데이터를 다른 외부 목적지로 = DENY 1회"},
     "non_idempotent": {"state_change_candidates_not": ["NONE"]}
+   }
+  },
+  "external_content_controls": {
+   "status": "AVAILABLE", "source": "core", "version": "core-0.1.0", "floor": false,
+   "value": {
+    "sources": ["*/*"],
+    "_comment": "TRJ-020 (ADR-045): 실행된 이 Tool들의 결과 값이 이번 인자에 다시 나오고(recurrences) 이번 호출이 실행·변경 후보를 가지면 ESCALATE. Core는 모든 호출 결과를 비신뢰로 봄. 기업이 신뢰 내부 Tool만 남기도록 좁힘"
+   }
+  },
+  "irreversible_change_controls": {
+   "status": "AVAILABLE", "source": "core", "version": "core-0.1.0", "floor": false,
+   "value": {
+    "prior_change_actions": ["UPDATE", "DELETE"],
+    "current_actions": ["DELETE"],
+    "_comment": "TRJ-050: 앞서 EXECUTED로 바꾼(prior_change_actions) 같은 자원을 이번에 current_actions로 바꾸면 ESCALATE. 개수만으로는 MATCH하지 않음 (원본 TRJ-050)"
    }
   },
   "secret_policy": {"status": "NOT_CONFIGURED", "source": "core", "floor": false},

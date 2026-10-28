@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import copy
 import json
-import shutil
 import threading
 from pathlib import Path
 
@@ -20,7 +19,7 @@ EXAMPLE = json.loads((ROOT / "docs" / "contract" / "examples" / "d1_send_externa
 TOKEN = "test-token"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
-pytestmark = pytest.mark.skipif(shutil.which("opa") is None, reason="opa not installed")
+pytestmark = pytest.mark.opa
 
 
 def make(**overrides) -> tuple[TestClient, DecisionService]:
@@ -165,6 +164,20 @@ def test_ctx_is_built_by_server(monkeypatch):
     assert seen["evaluated_at"] > "2026-01-01"
 
 
+def test_evaluate_uses_startup_checks_not_live_opa_probe(monkeypatch):
+    # 평가 경로는 요청마다 `opa version`을 띄우지 않는다. OPA 장애는 run_opa가 503으로 올린다
+    import opa_client
+    client, _ = make()
+    probes: list[int] = []
+
+    def down(*a, **k):
+        probes.append(1)
+        raise opa_client.EvaluationUnavailable("DECISION_SERVICE_UNAVAILABLE", "gone")
+    monkeypatch.setattr(opa_client, "version", down)
+    assert post(client, body()).status_code == 202 and probes == []
+    assert client.get("/readyz").status_code == 503 and probes == [1]   # /readyz는 지금 상태를 다시 본다
+
+
 # ---------- 평가 불가 ----------
 
 def test_opa_failure_returns_error_and_stores_unavailable_result(monkeypatch):
@@ -250,6 +263,18 @@ def test_decide_for_enforcement_returns_decision_result():
         (EXAMPLE["request_id"], "eval-1", "session-1", "call-1")
     assert "http_status" not in result and "error" not in result
     assert result == svc.result_for("session-1", "call-1")
+
+
+def test_decide_for_enforcement_retry_returns_stored_result():
+    # 같은 evaluation_id 재시도는 다시 평가하지 않고 같은 decision_id의 저장 결과를 받는다 (계약 5.1, 7.3)
+    _, svc = make()
+    first = svc.decide_for_enforcement(body())
+    retry = body()
+    retry["request_id"] = "req-retry"
+    second = svc.decide_for_enforcement(retry)
+    assert second["decision_id"] == first["decision_id"]
+    assert second["request_id"] == "req-retry"
+    assert len(svc.history.lookup("session-1")["records"]) == 1
 
 
 def test_decide_for_enforcement_does_not_need_api_token():

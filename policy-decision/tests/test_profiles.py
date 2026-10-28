@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 from pathlib import Path
 
 import pytest
@@ -19,6 +18,7 @@ import pytest
 import engine
 from adapter import config
 from audit.history import DecisionHistory
+from pei_util import load_steps
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures"
@@ -27,7 +27,7 @@ PROFILES = {"core": None, **{p: config.load(PROFILE_DIR / f"{p}.json") for p in 
 SCENARIOS = ("gmail_normal", "gmail_protected_egress", "gmail_protected_egress_direct")
 EXTRA = json.loads((FIXTURES / "arsf" / "extra_calls.json").read_text())
 
-pytestmark = pytest.mark.skipif(shutil.which("opa") is None, reason="opa not installed")
+pytestmark = pytest.mark.opa
 
 A = ("ALLOW", [])
 
@@ -115,13 +115,12 @@ def run_profile(profile: str) -> tuple[dict, set[str]]:
     selected: set[str] = set()
     for scenario in SCENARIOS:
         history = DecisionHistory()
-        for s in json.loads((FIXTURES / "arsf" / f"{scenario}.json").read_text())["steps"]:
-            body = dict(s, session_id=f"{scenario}-{profile}")
-            r = engine.decide(body, enterprise, history=history, allow_legacy=True)
-            actual[(scenario, s["index"])] = cell(r)
+        for s in load_steps(scenario):      # 시나리오 step은 같은 pei.session_id를 쓴다
+            r = engine.decide(s, enterprise, history=history)
+            actual[(scenario, s["policy_evaluation_input"]["trajectory_index"])] = cell(r)
             selected |= set(r["detail"]["rule_results"])
     for name, body in EXTRA.items():
-        r = engine.decide(body, enterprise, allow_legacy=True)
+        r = engine.decide(body, enterprise, history=DecisionHistory())
         actual[(name, 0)] = cell(r)
         selected |= set(r["detail"]["rule_results"])
     return actual, selected

@@ -16,8 +16,6 @@ HTTP D1(server.py)은 PD 단독 테스트용이며 접수 확인만 돌려준다
 from __future__ import annotations
 
 import copy
-import hashlib
-import json
 import logging
 import os
 import threading
@@ -30,7 +28,7 @@ from typing import Any
 
 import engine
 import opa_client
-from adapter import config
+from adapter import config, digest
 from adapter.pei import SUPPORTED_SCHEMA_VERSIONS
 from audit.history import DecisionHistory
 from resolver import response
@@ -83,8 +81,10 @@ class Outcome:
 
 @dataclass
 class _Cached:
+    """같은 evaluation_id 재시도에 돌려줄 접수 확인과 그때 저장한 DecisionResult (7.3)."""
     pei_hash: str
     ack: dict[str, Any]
+    result: dict[str, Any]
 
 
 def _ids(body: Any) -> dict[str, Any]:
@@ -112,12 +112,6 @@ def error_body(code: str, message: str, ids: dict[str, Any]) -> tuple[int, dict[
     return status, {**ids, "error": {"code": code, "message": message, "retryable": retryable}}
 
 
-def _pei_hash(body: dict[str, Any]) -> str:
-    raw = json.dumps(body.get("policy_evaluation_input"), sort_keys=True, separators=(",", ":"),
-                     ensure_ascii=False)
-    return hashlib.sha256(raw.encode()).hexdigest()
-
-
 class DecisionService:
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -131,6 +125,9 @@ class DecisionService:
         self.enterprise: dict[str, Any] | None = None
         self.policy_version: str | None = None
         self.checks: dict[str, str] = {}
+        # 시작 때 한 번 결합해 쓴 OPA data 파일. 요청마다 다시 결합하거나 쓰지 않는다
+        # shortcut: 프로세스가 끝나도 파일이 남는다, OPA 서버 모드(OQ-13)로 갈 때 없앤다
+        self._policy_path: Path | None = None
         self._load()
 
     # ---------- 시작 시 Policy 로드와 준비 상태 (계약 1.2) ----------
@@ -166,9 +163,10 @@ class DecisionService:
             merged = config.merge(self.core, self.enterprise)
             p = merged["policy"]
             self.policy_version = response.policy_version(p.get("bundle_version"), p.get("enterprise_version"))
+            self._policy_path = opa_client.write_data(merged)
             if checks["opa"] == "OK":
                 try:
-                    errors = opa_client.selection_errors(merged, s.opa_bin, timeout=10.0)
+                    errors = opa_client.selection_errors(self._policy_path, s.opa_bin, timeout=10.0)
                 except opa_client.EvaluationUnavailable as e:
                     log.error("시작 시 점검 평가 실패: %s", e)
                     errors, checks["opa"] = [], "UNAVAILABLE"
@@ -181,14 +179,19 @@ class DecisionService:
             checks["policy_settings"] = "UNAVAILABLE"
         self.checks = checks
 
+    @staticmethod
+    def _ready(checks: dict[str, str]) -> bool:
+        return all(v in ("OK", "NOT_CONFIGURED") for v in checks.values())
+
     def readiness(self) -> tuple[bool, dict[str, Any]]:
+        """/readyz용. OPA 실행 가능 여부를 지금 다시 본다. 평가 경로는 시작 점검 결과만 쓴다 (OPA 장애는 run_opa가 503으로 올림)."""
         checks = dict(self.checks)
         if checks["opa"] == "OK":
             try:
                 opa_client.version(self.settings.opa_bin)
             except opa_client.EvaluationUnavailable:
                 checks["opa"] = "UNAVAILABLE"
-        ready = all(v in ("OK", "NOT_CONFIGURED") for v in checks.values())
+        ready = self._ready(checks)
         return ready, {"status": "READY" if ready else "NOT_READY", "policy_version": self.policy_version,
                        "supported_schema_versions": list(SUPPORTED_SCHEMA_VERSIONS), "checks": checks}
 
@@ -202,25 +205,25 @@ class DecisionService:
         if extra:
             # ctx 등 판단 문맥은 서버가 만든다. 받은 척하지 않고 거부한다 (계약 3.1, 4절)
             return self._error("INVALID_EVALUATION_INPUT", f"허용되지 않는 최상위 키: {extra}", ids)
-        ready, _ = self.readiness()
-        if not ready:
+        if not self._ready(self.checks) or self._policy_path is None:
             return self._error("DECISION_SERVICE_UNAVAILABLE", "Decision Engine 준비 안 됨 (/readyz)", ids)
 
         session_id, evaluation_id = ids["session_id"], ids["evaluation_id"]
         if session_id is None or evaluation_id is None:
             return self._decide(body, ids)                  # 필수 키 누락: engine이 400으로 거부
         with self._session_lock(session_id):
-            key, pei_hash = (session_id, evaluation_id), _pei_hash(body)
+            # 같은 evaluation_id 재시도 판별용. 요청의 evaluation_digest와 같은 규칙 (adapter/digest.py)
+            key, pei_hash = (session_id, evaluation_id), digest.compute(body["policy_evaluation_input"])
             with self._guard:
                 cached = self._evaluations.get(key)
             if cached is not None:
                 if cached.pei_hash != pei_hash:
                     return self._error("EVALUATION_DIGEST_MISMATCH",
                                        "같은 evaluation_id에 다른 policy_evaluation_input", ids)
-                return Outcome(202, {**cached.ack, "request_id": ids["request_id"]})
+                return Outcome(202, {**cached.ack, "request_id": ids["request_id"]}, cached.result)
             outcome = self._decide(body, ids)
             if outcome.status == 202:
-                self._remember(key, _Cached(pei_hash, outcome.body))
+                self._put(self._evaluations, key, _Cached(pei_hash, outcome.body, outcome.result))
             return outcome
 
     def result_for(self, session_id: str, call_id: str) -> dict[str, Any] | None:
@@ -233,22 +236,15 @@ class DecisionService:
         """같은 프로세스 호출용 (Guard 연결 계층). evaluate()를 거치고 항상 DecisionResult(5.0.1)를 돌려준다.
 
         Decision이 없으면 저장 error 형식과 같은 {ids, decision_id, decision: None, error}다 (6.2).
-        저장 결과는 같은 evaluation_id의 재시도(202 캐시 분기)일 때만 꺼낸다. 거부된 요청에
-        같은 (session_id, call_id)의 예전 결과를 돌려주면 이번 입력과 무관한 Decision이 EN에 간다.
+        같은 evaluation_id의 재시도는 그때 저장한 결과를 그대로 받는다 (재시도 캐시가 결과를 함께 든다).
+        거부된 요청에 같은 (session_id, call_id)의 예전 결과를 돌려주지 않는다 (이번 입력과 무관한 Decision).
         """
         ids = _ids(body)
         outcome = self.evaluate(body)
         if outcome.result is not None:
-            return copy.deepcopy(outcome.result)
-        if outcome.status == 202 and ids["session_id"] and ids["call_id"]:
-            stored = self.result_for(ids["session_id"], ids["call_id"])
-            if stored is not None and stored.get("evaluation_id") == ids["evaluation_id"]:
-                return {**stored, "request_id": ids["request_id"]}
-            error = error_body("DECISION_SERVICE_UNAVAILABLE", "접수한 평가의 저장 결과 없음", ids)[1]["error"]
-        else:
-            error = outcome.body["error"]
+            return {**copy.deepcopy(outcome.result), "request_id": ids["request_id"]}
         return {**ids, "decision_id": f"dec-{uuid.uuid4().hex}", "evaluation_digest": _digest(body),
-                "decision": None, "error": error}
+                "decision": None, "error": outcome.body["error"]}
 
     # ---------- 내부 ----------
 
@@ -262,9 +258,9 @@ class DecisionService:
                 "authorization": copy.deepcopy(AUTHORIZATION_NOT_PROVIDED),
             }
             # decision_history는 engine.decide가 history.lookup()으로 넣는다 (history를 항상 넘김)
-            r = engine.decide(body, self.enterprise, core=self.core, ctx=ctx, history=self.history,
+            r = engine.decide(body, ctx=ctx, history=self.history, policy_data=self._policy_path,
                               allow_legacy=False, verify_digest=False,
-                              opa_timeout=self.settings.opa_timeout)
+                              opa_timeout=self.settings.opa_timeout, opa_bin=self.settings.opa_bin)
         finally:
             self._opa_slots.release()
 
@@ -272,7 +268,8 @@ class DecisionService:
         result.update(decision_id=f"dec-{uuid.uuid4().hex}",
                       session_id=ids["session_id"], call_id=ids["call_id"])
         result.setdefault("evaluation_digest", _digest(body))   # error 결과에도 키를 둔다 (5.1, 6절)
-        self._store(result)
+        if ids["session_id"] and ids["call_id"]:
+            self._put(self._results, (ids["session_id"], ids["call_id"]), result)   # 저장 키 (5.0)
         if result.get("decision") is None:
             status = r.get("http_status", 503)
             return Outcome(status, {**ids, "error": result["error"]}, result)
@@ -285,21 +282,13 @@ class DecisionService:
         status, body = error_body(code, message, ids)
         return Outcome(status, body)
 
-    def _store(self, result: dict[str, Any]) -> None:
-        if not (result.get("session_id") and result.get("call_id")):
-            return
+    def _put(self, store: OrderedDict, key: tuple[str, str], value: Any) -> None:
+        """상한 있는 저장 (7.1). 가장 오래된 것부터 버린다."""
         with self._guard:
-            key = (result["session_id"], result["call_id"])
-            self._results[key] = result
-            self._results.move_to_end(key)
-            while len(self._results) > self.settings.max_cached_evaluations:
-                self._results.popitem(last=False)
-
-    def _remember(self, key: tuple[str, str], cached: _Cached) -> None:
-        with self._guard:
-            self._evaluations[key] = cached
-            while len(self._evaluations) > self.settings.max_cached_evaluations:
-                self._evaluations.popitem(last=False)
+            store[key] = value
+            store.move_to_end(key)
+            while len(store) > self.settings.max_cached_evaluations:
+                store.popitem(last=False)
 
     def _session_lock(self, session_id: str) -> threading.Lock:
         with self._guard:

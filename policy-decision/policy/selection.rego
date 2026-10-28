@@ -1,4 +1,4 @@
-# 평가 대상 Rule 선정 (원본 공통 4절).
+# 평가 대상 Rule 선정 (원본 1.4절).
 #
 # - 설정이 NOT_CONFIGURED인 Rule은 선정하지 않는다.
 # - 설정이 LOAD_FAILED면 선정 오류. 가상의 Rule ERROR로 바꾸지 않는다.
@@ -16,9 +16,10 @@ errors contains {"code": "POLICY_BUNDLE_MISSING"} if {
 	not data.policy.bundle_version
 }
 
+# optional 설정도 읽기 실패는 오류다. 기본값으로 조용히 넘어가지 않는다.
 errors contains {"code": "SETTING_LOAD_FAILED", "rule_id": id, "setting": key} if {
 	some id, rule in registry.rules
-	some key in rule.settings
+	some key in array.concat(rule.settings, object.get(rule, "optional", []))
 	setting_status(key) == "LOAD_FAILED"
 }
 

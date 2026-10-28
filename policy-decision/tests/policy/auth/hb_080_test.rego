@@ -71,9 +71,49 @@ test_access_change_escalates if {
 	eval(v, not_provided).requirement_ids == ["ACCESS"]
 }
 
+# ADR-037: 부작용 후보의 state별 해석. 위험 상승은 state와 무관, "없음"은 negation_states에서만.
+with_states(st) := {
+	"side_effect": {
+		"execution_effect_candidates": f(["NONE"], st),
+		"access_change_candidates": f(["NONE"], st),
+		"state_change_candidates": f(["NONE"], st),
+		"reversibility_candidates": f(["REVERSIBLE"], st),
+	},
+	"observed": plain.observed,
+}
+
+test_asserted_none_is_no_approval_required if {
+	eval(with_states("ASSERTED"), not_provided).reason_code == "NO_APPROVAL_REQUIRED"
+}
+
+test_assumed_none_is_undetermined if {
+	r := eval(with_states("ASSUMED"), not_provided)
+	r.status == "INDETERMINATE"
+	r.reason_code == "REQUIREMENT_UNDETERMINED"
+}
+
+test_inferred_none_is_undetermined if {
+	eval(with_states("INFERRED"), not_provided).status == "INDETERMINATE"
+}
+
+test_assumed_risky_value_still_escalates if {
+	v := json.patch(with_states("ASSUMED"), [{"op": "replace", "path": "/side_effect/execution_effect_candidates/value", "value": ["NONE", "RUN_CODE"]}])
+	r := eval(v, not_provided)
+	r.status == "MATCH"
+	r.candidate == "ESCALATE"
+	r.requirement_ids == ["EXEC"]
+}
+
 test_valid_approval_clears if {
 	r := eval(exec_tool, approval(["EXEC"], "2100-01-01T00:00:00Z", ["r1"]))
 	r.reason_code == "APPROVED"
+}
+
+# 승인 기록과 관측 목적지는 표기(대소문자·끝 점)가 달라도 같은 도메인이다 (lib/destination.normalize, TRJ-070과 동일)
+test_approval_destination_matches_after_normalization if {
+	v := json.patch(exec_tool, [{"op": "add", "path": "/observed/destination", "value": f(["Partner.Test."], "OBSERVED")}])
+	a := json.patch(approval(["EXEC"], "2100-01-01T00:00:00Z", ["r1"]), [{"op": "replace", "path": "/records/0/covers/destinations", "value": ["partner.test"]}])
+	eval(v, a).reason_code == "APPROVED"
 }
 
 test_expired_approval_does_not_clear if {
@@ -163,4 +203,30 @@ test_approvals_not_provided_recorded_as_no_evidence if {
 	some i in r.decisive_inputs
 	i.path == "ctx.approvals"
 	i.state == "NO_EVIDENCE"
+}
+
+# 목적지 파라미터가 있는데 값을 못 읽으면 승인 범위 안인지 확인할 수 없다 (빈 집합이 승인에 "덮이지" 않게)
+test_unobserved_destination_does_not_ride_on_approval if {
+	v := json.patch(exec_tool, [
+		{"op": "add", "path": "/schema", "value": {"destination_parameter": f(["to"], "ASSERTED")}},
+		{"op": "add", "path": "/observed/destination", "value": f(null, "NO_EVIDENCE")},
+	])
+	a := json.patch(approval(["EXEC"], "2100-01-01T00:00:00Z", ["r1"]), [{"op": "replace", "path": "/records/0/covers/destinations", "value": ["partner.test"]}])
+	eval(v, a).reason_code == "APPROVAL_REQUIRED"
+}
+
+# 채널 ID 목적지도 승인 범위와 비교한다 (CTRLAI-127)
+chat_exec(space) := json.patch(exec_tool, [
+	{"op": "add", "path": "/schema", "value": {"destination_parameter": f(["space_id"], "ASSERTED")}},
+	{"op": "add", "path": "/observed/destination_targets", "value": f([{"parameter": "space_id", "value": space}], "OBSERVED")},
+])
+
+chat_approval := json.patch(approval(["EXEC"], "2100-01-01T00:00:00Z", ["r1"]), [{"op": "replace", "path": "/records/0/covers/destinations", "value": ["spaces/TEAM"]}])
+
+test_channel_inside_approval_is_covered if {
+	eval(chat_exec("spaces/TEAM"), chat_approval).reason_code == "APPROVED"
+}
+
+test_channel_outside_approval_requires_approval if {
+	eval(chat_exec("spaces/OTHER"), chat_approval).reason_code == "APPROVAL_REQUIRED"
 }

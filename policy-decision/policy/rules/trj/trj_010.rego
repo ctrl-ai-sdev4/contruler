@@ -7,12 +7,13 @@
 #
 # 입력:
 #   싣고 가는 보유 데이터: lib/flow.rego
-#     provenance.CARRIES (ID 일치, OBSERVED) 또는 edge.classes 흐름 분류 (INFERRED, inferred_flow_edge_classes)
+#     provenance.CARRIES (ID 일치, OBSERVED), provenance.recurrences (값 재등장, CTRLAI-128),
+#     또는 edge.classes 흐름 분류 (INFERRED, inferred_flow_edge_classes)
 #   보유 데이터 민감도: lib/sensitivity.rego (state.trajectory[].returned_sensitivity의 최고 등급, Evidence Contract v1.1 4.4)
 #
 # 결과:
 #   목적지 없음 / 싣고 가는 데이터가 없다고 확인됨            → NOT_MATCH
-#   (carry_basis: OBSERVED = CARRIES, INFERRED = 흐름 분류. 후보는 둘 다 ESCALATE)
+#   (carry_basis: OBSERVED = CARRIES, RECURRENCE = 값 재등장, INFERRED = 흐름 분류. 후보는 모두 ESCALATE)
 #   싣고 가는지 모름(CARRIES 미관측·흐름 분류 없음)이고,
 #   최악의 경우 통제 칸에 걸릴 수 있음                       → INDETERMINATE (CARRY_UNKNOWN)
 #   민감도를 아는 이전 결과가 하나도 없고, 걸릴 수 있음        → INDETERMINATE (SENSITIVITY_UNKNOWN)
@@ -31,6 +32,7 @@ package ctrlai.rules.trj.trj_010
 import data.ctrlai.lib.destination
 import data.ctrlai.lib.evidence
 import data.ctrlai.lib.flow
+import data.ctrlai.lib.history
 import data.ctrlai.lib.result as res
 import data.ctrlai.lib.sensitivity
 
@@ -58,7 +60,7 @@ else := 0
 
 # 모르는 결과가 가장 높은 민감도라고 가정했을 때의 통제 수준
 worst_unknown_control := max({control_for(c, count(cfg.levels) - 1) | some c in classes} | {0}) if {
-	count(sensitivity.unknown_calls) > 0
+	sensitivity.unknown_present
 } else := 0
 
 # 이 목적지에서 최악의 경우(최고 민감도 보유 데이터를 싣고 감) 걸릴 수 있는 통제 수준.
@@ -102,12 +104,13 @@ result := res.not_match(rule_id, "NO_DESTINATION") if {
 		"sensitivity_state": sensitivity.state,
 		"carry_basis": flow.basis,
 		"inferred_flow_classes": flow.inferred_hits,
+		"recurrences": flow.recurrence_summary,
 	},
 ) if {
 	known_control > 0
 } else := object.union(
 	res.indeterminate(rule_id, "SENSITIVITY_PARTIALLY_UNKNOWN", [sensitivity.input_path]),
-	{"held_level": sensitivity.max_level, "unknown_calls": sensitivity.unknown_calls},
+	{"held_level": sensitivity.max_level, "unknown_calls": sensitivity.unknown_calls, "trajectory_truncated": history.truncated},
 ) if {
 	worst_unknown_control > 0
 } else := res.not_match(rule_id, "MOVEMENT_PERMITTED")

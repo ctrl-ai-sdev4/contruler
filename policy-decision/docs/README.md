@@ -16,8 +16,8 @@ Policy Rule을 구현·수정할 때 읽는 문서. Decision Engine 담당 문�
 
 | 문서 | 내용 | 상태 |
 |---|---|---|
-| [decisions.md](decisions.md) | Policy·Decision Engine ADR (ADR-004~029 중 17개 + 신규 027~029). 시스템 전체 ADR은 제외 | 항목별 |
-| [open-questions.md](open-questions.md) | Policy 관련 미결 질문 (OQ-05~26 중 18개) | ACTIVE |
+| [decisions.md](decisions.md) | Policy·Decision Engine ADR (ADR-004~051 중 42개). 시스템 전체 ADR은 제외 | 항목별 |
+| [open-questions.md](open-questions.md) | Policy 관련 미결 질문 (OQ-05~27 중 19개, OQ-23 종료) | ACTIVE |
 
 ### Policy 설계 (`policy/`)
 
@@ -31,6 +31,9 @@ Notion 페이지 사본. 원본 링크와 사본 시점은 각 파일 머리말�
 | [시나리오_기대_결과표_v0.md](policy/시나리오_기대_결과표_v0.md) | 시나리오 S1~S17 기대 Decision, 과잉·누락 발견 F1~F9 | 테스트 기대값 정할 때 | PROPOSED |
 | [OWASP_KISA_보안_요구사항.md](policy/OWASP_KISA_보안_요구사항.md) | 보안 요구사항 SR-01~10(+02B)과 Policy 계열 매핑. Rule 설계의 근거 | 왜 이 Rule이 있는지 볼 때 | PROPOSED (참고) |
 | [Core_Enterprise_Policy_구조_설계안.md](policy/Core_Enterprise_Policy_구조_설계안.md) | Core Bundle + Enterprise 설정 + Runtime Authorization Context 구조와 이유 | 설정 구조를 바꿀 때 | 채택 방향 (참고) |
+| [설정_구조_설계_v0.md](policy/설정_구조_설계_v0.md) | Core·Enterprise 결합 유형, 항목 단위 floor, `relax` 완화, 필수 선언(OQ-20/21), 현재 결합 코드의 문제 G1~G7 | 설정 결합·스키마를 구현할 때 | DRAFT |
+| [Rule_카탈로그_분류_및_일정_초안.md](policy/Rule_카탈로그_분류_및_일정_초안.md) | Rule 분류(context 수준·근거 단계), 변형 Rule 후보, ESCALATE 처리 합의, 작업 일정 | 작업 순서·남은 Rule을 볼 때 | DRAFT |
+| [EV_요청서_TRJ_v1.md](policy/EV_요청서_TRJ_v1.md) | EV(ARSF) 요청서 v3: trajectory observation, carries_origin, destination_targets, built-in D1, recurrences | EV 필드 요청 이력을 볼 때 | 요청 문서 |
 
 ### PEI 계약 (`contract/`)
 
