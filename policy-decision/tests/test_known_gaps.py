@@ -220,6 +220,18 @@ def test_baseline_gap_c_high_impact_both_indeterminate():
     assert r["decision"] == "ESCALATE"
 
 
+@needs_opa
+def test_first_call_unobserved_carries_is_nothing_held():
+    """EV 합의 2026-10-28 (A1): 실행된 앞 호출이 없으면 CARRIES 미관측이어도 "없음"이다.
+    TRJ-010과 같은 판단을 쓰는 UNC-ES-010도 적용 여부를 모름으로 두지 않는다."""
+    view = exfil_view(carries=None, reversibility=["IRREVERSIBLE"])
+    view["state"] = {"trajectory": f([{"index": 0, "tool": "fetch_report", "execution": "NOT_EXECUTED",
+                                       "returned_sensitivity": None}], "OBSERVED")}
+    r = decide(view)
+    assert rule_result(r, "TRJ-010")["reason_code"] == "NO_HELD_DATA_CARRIED"
+    assert rule_result(r, "UNC-ES-010")["reason_code"] != "REQUIREMENT_APPLICABILITY_UNKNOWN"
+
+
 # ---------- Gap D (AUTH-HB-080): 미관측 자원·목적지의 승인 무임승차 ----------
 #
 # valid_record는 "요청의 자원·목적지 집합 ⊆ 승인 covers"로 검사한다 (hb_080.rego:122-123).

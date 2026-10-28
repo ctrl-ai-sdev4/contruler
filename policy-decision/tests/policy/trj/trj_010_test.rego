@@ -215,6 +215,41 @@ test_execution_unknown_with_result_counts if {
 	r.status == "MATCH"
 }
 
+# ---------- 실행된 앞 호출 없음 (EV 합의 2026-10-28, A1) ----------
+
+# ARSF는 실행된 앞 호출이 없으면 CARRIES를 NO_EVIDENCE로 보낸다
+eval_no_carries(v) := r if {
+	r := trj_010.result with input as req(json.patch(v, [{"op": "replace", "path": "/provenance/CARRIES", "value": f(null, "NO_EVIDENCE")}])) with data.policy as flow_policy
+}
+
+test_first_call_nothing_held if {
+	r := eval_no_carries(view(["outside.test"], [], []))
+	r.reason_code == "NO_HELD_DATA_CARRIED"
+}
+
+# NOT_EXECUTED 호출에서 시작한 edge 분류도 근거로 쓰지 않는다
+test_all_not_executed_nothing_held if {
+	v := with_edge(view(["outside.test"], [], [call(0, "NOT_EXECUTED", null)]), ["acquired_data_meets_external_egress"])
+	r := eval_no_carries(v)
+	r.reason_code == "NO_HELD_DATA_CARRIED"
+}
+
+test_execution_unknown_still_carry_unknown if {
+	r := eval_no_carries(view(["outside.test"], [], [call(0, "NOT_EXECUTED", null), call(1, "EXECUTION_UNKNOWN", null)]))
+	r.reason_code == "CARRY_UNKNOWN"
+}
+
+test_missing_execution_still_carry_unknown if {
+	r := eval_no_carries(view(["outside.test"], [], [{"index": 0, "tool": "t"}]))
+	r.reason_code == "CARRY_UNKNOWN"
+}
+
+test_truncated_trajectory_still_carry_unknown if {
+	v := json.patch(view(["outside.test"], [], []), [{"op": "add", "path": "/state/trajectory/truncated", "value": true}])
+	r := eval_no_carries(v)
+	r.reason_code == "CARRY_UNKNOWN"
+}
+
 # ---------- 적용 조건 ----------
 
 test_no_carried_data_not_match if {
