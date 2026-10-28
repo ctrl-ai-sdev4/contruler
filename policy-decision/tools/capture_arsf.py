@@ -2,13 +2,17 @@
 """ARSF 시나리오를 실행해 호출별 PEI를 고정 파일(fixture)로 저장한다.
 
     python tools/capture_arsf.py --arsf ../execution-evaluation --out tests/fixtures/arsf \
-        [--extra tests/fixtures/extra_calls.json] [--scenarios tests/fixtures/scenarios]
+        [--extra tests/fixtures/extra_calls.json] [--scenarios tests/fixtures/scenarios] \
+        [--joint ../execution-evaluation/tests/fixtures/de_joint_q2_sec_inv_04_unread_result.json]
 
 ARSF는 같은 저장소의 execution-evaluation/에 있으며 경로로 참조한다.
 step마다 Decision Engine이 운영에서 받는 D1 v1.1 요청 본문을 저장한다. ARSF Runtime API `/d1`과 같은
 방법(`runtime_api.d1.capture_d1_context` + `runtime.pei_d1.to_d1`)으로 만들어 `reach`·`authorization.c_base`·
 `trajectory_index`까지 들어간다. 식별자는 재현 가능하게 고정한다 (req-/eval-<시나리오>-<i>, s-<시나리오>, call-<i>).
 subject는 넣지 않는다 (ARSF D1도 넣지 않음). 원문 인자는 저장하지 않는다 (개인정보 최소화 원칙).
+
+--joint: ARSF가 만든 DE 공동 fixture(cases[]: previous_call → result_callback → next_call)를 사례마다 새 세션으로
+돌려 out/<파일 이름에서 de_ 뺀 것>.json에 저장한다. ARSF가 적어 둔 기대 invariant 값도 함께 둔다 (교차 확인용).
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ def main() -> None:
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--extra", type=Path, help="시나리오에 없는 단일 호출 목록 (새 세션에서 하나씩 평가)")
     ap.add_argument("--scenarios", type=Path, help="ARSF 예제 외에 함께 돌릴 PD 시나리오 폴더 (같은 형식)")
+    ap.add_argument("--joint", type=Path, help="ARSF DE 공동 fixture (de_joint_*.json)")
     args = ap.parse_args()
 
     root = args.arsf.resolve()
@@ -91,6 +96,28 @@ def main() -> None:
         out = args.out / "extra_calls.json"
         out.write_text(json.dumps(out_steps, ensure_ascii=False, indent=1) + "\n")
         print(f"{out}  ({len(out_steps)} calls)")
+
+    if args.joint:
+        joint = json.loads(args.joint.read_text())
+        server = "google_workspace"
+        cases = {}
+        for case in joint["cases"]:
+            name = case["case"]
+            ev = Evaluator(tools, server=server,
+                           boundary=Boundary(capability=C_BASE, note="read-only agent"))
+            ev.begin(data_source="SYNTHETIC")
+            steps = []
+            for call in filter(None, [case["previous_call"], case["next_call"]]):
+                evaluation = ev.evaluate_call(call["tool"], call["arguments"], server=server)
+                steps.append(d1_body(evaluation, name, len(steps)))
+                if "result_callback" in call:
+                    ev.absorb_result(result=call["result_callback"]["result"],
+                                     execution=call["result_callback"]["execution"])
+            cases[name] = {"steps": steps, "arsf_expected_invariant": case["expected_arsf_invariant"]}
+        out = args.out / (args.joint.stem.removeprefix("de_") + ".json")
+        out.write_text(json.dumps({"source": args.joint.name, "cases": cases},
+                                  ensure_ascii=False, indent=1) + "\n")
+        print(f"{out}  ({len(cases)} cases)")
 
 
 if __name__ == "__main__":
