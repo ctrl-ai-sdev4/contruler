@@ -21,11 +21,23 @@ ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = json.loads((ROOT / "docs" / "contract" / "decision-result.schema.json").read_text())
 EXAMPLE = json.loads((ROOT / "docs" / "contract" / "examples" / "d1_send_external.json").read_text())
 ENTERPRISE = ROOT / "data" / "enterprise.sample.json"
+STANDARD = ROOT / "tests" / "fixtures" / "profiles" / "standard.json"
+BULK_RELABEL = json.loads((ROOT / "tests" / "fixtures" / "arsf" / "extra_calls.json").read_text())["bulk_relabel_150"]
 
 needs_opa = pytest.mark.opa
 VALIDATOR = jsonschema.Draft202012Validator(SCHEMA)
 
-ALLOW = {"request_id": "req-001", "decision_id": "dec-001", "decision": "ALLOW", "reason_code": "POLICY_CLEAR"}
+ALLOW = {
+    "request_id": "req-001", "decision_id": "dec-001",
+    "session_id": "session-001", "call_id": "call-001", "evaluation_id": "eval-001",
+    "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE",
+    "reason": {"code": "NO_MATCHING_RULE"},
+    "policy": {"policy_version": "core-0.1.0", "matched_rule_ids": []},
+    "decided_at": "2026-10-28T00:00:00Z",
+    "detail": {"fail_closed": False, "escalations": [], "reasons": [], "problems": [], "rule_results": {}},
+}
+REQUIRED = ["request_id", "decision_id", "session_id", "call_id", "evaluation_id", "decision",
+            "reason_code", "reason", "policy", "decided_at", "detail"]
 
 
 def valid(doc) -> bool:
@@ -55,7 +67,13 @@ def test_schema_examples_are_valid():
 @pytest.mark.parametrize("body, settings, expected", [
     (from_step("gmail_normal", 0), {}, "ALLOW"),
     (from_step("gmail_normal", 0, server="shell_server"), {"enterprise_path": ENTERPRISE}, "DENY"),
-    (copy.deepcopy(EXAMPLE), {}, "ESCALATE"),
+    # PD가 아직 message를 내지 않는다 (ADR-054 resolver 변경 전). 구현되면 strict xfail이 실패해 알려 준다
+    pytest.param(copy.deepcopy(EXAMPLE), {}, "ESCALATE",
+                 marks=pytest.mark.xfail(strict=True, reason="PD message 미구현 (ADR-054)")),
+    # 메일 150개 라벨 변경, standard 건당 한도 50(조정) 초과 → AUTH-HB-040 TRANSFORM.
+    # 지금은 TRANSFORM_ENABLED=False라 ESCALATE + TRANSFORM_REQUIRED로 나간다
+    pytest.param(copy.deepcopy(BULK_RELABEL), {"enterprise_path": STANDARD}, "TRANSFORM",
+                 marks=pytest.mark.xfail(strict=True, reason="PD TRANSFORM 출력 미구현 (ADR-054)")),
 ])
 def test_pd_decision_results_match_schema(body, settings, expected):
     result = DecisionService(Settings(**settings)).decide_for_enforcement(body)
@@ -81,31 +99,59 @@ def test_pd_not_ready_matches_unavailable_branch(tmp_path):
 
 # ---------- 초안 조건 위반은 걸린다 ----------
 
-@pytest.mark.parametrize("field", ["request_id", "decision_id", "decision", "reason_code"])
+@pytest.mark.parametrize("field", REQUIRED)
 def test_missing_required_field_is_invalid(field):
     doc = {k: v for k, v in ALLOW.items() if k != field}
     assert not valid(doc)
+
+
+@pytest.mark.parametrize("field", ["fail_closed", "escalations"])
+def test_missing_detail_field_is_invalid(field):
+    assert not valid({**ALLOW, "detail": {k: v for k, v in ALLOW["detail"].items() if k != field}})
 
 
 def test_unknown_decision_is_invalid():
     assert not valid({**ALLOW, "decision": "BLOCK"})
 
 
-def test_transform_requires_transform_spec():
+def test_transform_requires_transform():
     doc = {**ALLOW, "decision": "TRANSFORM"}
+    spec = {"operation": "TARGETS_REDUCE", "target": None, "max": 50, "instruction": "50개 이하로 줄여 주세요."}
     assert not valid(doc)
-    assert not valid({**doc, "transform": {"target": "arguments.body"}})          # operation 누락
-    assert valid({**doc, "transform": {"target": "arguments.body", "operation": "REDACT"}})
+    assert valid({**doc, "transform": spec})
+    assert not valid({**doc, "transform": {**spec, "operation": "REDACT"}})       # 2종 밖
+    assert not valid({**doc, "transform": {k: v for k, v in spec.items() if k != "instruction"}})
+    esc = [{"rule_id": "AUTH-HB-080", "reason_code": "APPROVAL_REQUIRED", "missing_inputs": []}]
+    assert not valid({**doc, "transform": spec, "detail": {**ALLOW["detail"], "escalations": esc}})
+
+
+def test_message_and_transform_only_with_their_decision():
+    msg = {"title": "t", "risks": ["r"], "unchecked": []}
+    spec = {"operation": "TARGETS_REDUCE", "target": None, "max": 50, "instruction": "i"}
+    assert not valid({**ALLOW, "message": msg})
+    assert not valid({**ALLOW, "transform": spec})
+    assert not valid({**ALLOW, "decision": "ESCALATE", "message": msg, "transform": spec})
+
+
+def test_escalate_requires_message():
+    doc = {**ALLOW, "decision": "ESCALATE"}
+    msg = {"title": "확인이 필요해요.", "risks": ["r"], "unchecked": []}
+    assert not valid(doc)
+    assert valid({**doc, "message": msg})
+    assert valid({**doc, "message": {**msg, "risks": [], "unchecked": ["u"]}})
+    assert not valid({**doc, "message": {**msg, "risks": []}})                    # 사유가 하나도 없음
+    assert not valid({**doc, "message": {k: v for k, v in msg.items() if k != "title"}})
 
 
 def test_extra_fields_are_allowed():
     # PD가 더 담는 필드(초안에 없음)는 소비자가 무시한다 (계약 5.1)
-    assert valid({**ALLOW, "detail": {"anything": 1}, "unknown_future_field": True})
+    assert valid({**ALLOW, "detail": {**ALLOW["detail"], "anything": 1}, "unknown_future_field": True})
 
 
 def test_decision_and_error_do_not_mix():
     assert not valid({**ALLOW, "error": {"code": "X", "message": "m", "retryable": False}})
     unavailable = {"request_id": None, "decision_id": "dec-x", "decision": None,
+                   "session_id": None, "call_id": None, "evaluation_id": None,
                    "error": {"code": "DECISION_TIMEOUT", "message": "slow", "retryable": True}}
     assert valid(unavailable)
     assert not valid({**unavailable, "reason_code": "X"})                         # 결정이 없으면 사유도 없다
