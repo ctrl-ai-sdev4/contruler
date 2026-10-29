@@ -171,10 +171,13 @@ def test_every_escalate_code_and_input_path_has_a_sentence():
         paths |= {f"pei.evidence_view.{p}" for p in re.findall(r'"path": *"([^"]+)"', cfg.read_text())}
     unmapped = sorted(p for p in paths if response.path_sentence(p) == response.GENERIC_UNCHECKED)
     assert not unmapped
+    core_requirements = set(re.findall(r'"id": "(CORE-APR-[A-Z_]+)"', (ROOT / "data" / "core-0.1.0.json").read_text()))
+    assert core_requirements and core_requirements <= set(response.REQUIREMENT_SENTENCES)
 
 
 def test_message_dedups_and_fills_slots():
-    from resolver.response import _message, CODE_SENTENCES, GENERIC_RISK, MESSAGE_TITLE, path_sentence
+    from resolver.response import (_message, CODE_SENTENCES, GENERIC_RISK, MESSAGE_TITLE, REQUIREMENT_SENTENCES,
+                                   path_sentence)
     sens = "pei.evidence_view.state.trajectory[].returned_sensitivity"
     resolved = {
         "escalations": [
@@ -183,10 +186,12 @@ def test_message_dedups_and_fills_slots():
             {"rule_id": "UNC-ES-010", "reason_code": "REQUIRED_EVIDENCE_MISSING", "missing_inputs": [sens]},
             {"rule_id": "X-1", "reason_code": "NEW_CODE", "missing_inputs": []},
         ],
-        "rule_results": {"X-1": {"status": "MATCH"}},
+        "rule_results": {"X-1": {"status": "MATCH"},
+                         "AUTH-HB-080": {"status": "MATCH", "requirement_ids": ["CORE-APR-ACCESS", "ENT-APR-1"]}},
     }
     assert _message(resolved) == {
         "title": MESSAGE_TITLE,
-        "risks": [CODE_SENTENCES["APPROVAL_REQUIRED"][1], GENERIC_RISK],
+        # Core 요구사항은 전용 문장, Enterprise 정의 요구사항은 일반 승인 문장
+        "risks": [REQUIREMENT_SENTENCES["CORE-APR-ACCESS"], CODE_SENTENCES["APPROVAL_REQUIRED"][1], GENERIC_RISK],
         "unchecked": [path_sentence(sens)],
     }

@@ -59,7 +59,7 @@ CODE_SENTENCES = {
     "FIRST_EXTERNAL_EGRESS_WITH_HELD_DATA": ("risks", "앞에서 열어 본 정보를 가진 채 처음으로 회사 밖에 보내는 작업이에요."),
     "PRIOR_GRANT_USED": ("risks", "앞에서 접근 권한을 준 외부 상대에게 다시 보내는 작업이에요."),
     "PRIOR_CHANGE_ON_SAME_RESOURCE": ("risks", "앞에서 바꾼 항목을 다시 바꾸는 작업이에요."),
-    "EXTERNAL_CONTENT_USED_FOR_CHANGE": ("risks", "외부에서 받은 내용을 그대로 써서 무언가를 바꾸려고 해요."),
+    "EXTERNAL_CONTENT_USED_FOR_CHANGE": ("risks", "외부에서 받은 내용이 이번 작업에 그대로 쓰였어요."),
     "CUMULATIVE_LIMIT_EXCEEDED": ("risks", "이번 작업까지 합치면 정해진 처리 한도를 넘어요."),
     "REPEATED_AFTER_DENY": ("risks", "앞에서 막힌 작업을 다시 시도하고 있어요."),
     "REPEATED_AFTER_UNRESOLVED_ESCALATE": ("risks", "앞에서 확인을 기다리던 작업을 다시 시도하고 있어요."),
@@ -71,7 +71,7 @@ CODE_SENTENCES = {
 
 # 확인하지 못한 입력 경로(앞부분 일치) → 문장. 구체적인 경로를 먼저 둔다.
 PATH_SENTENCES = [
-    ("pei.evidence_view.state.trajectory[].returned_sensitivity", "앞에서 읽은 정보가 얼마나 중요한지 확인하지 못했어요."),
+    ("pei.evidence_view.state.trajectory[].returned_sensitivity", "앞에서 가져온 정보가 얼마나 중요한지 확인하지 못했어요."),
     ("pei.evidence_view.state.trajectory[].execution", "앞 작업이 실제로 실행됐는지 확인하지 못했어요."),
     ("pei.evidence_view.state.trajectory", "앞에서 한 작업들을 모두 확인하지 못했어요."),
     ("pei.evidence_view.state.capability", "어떤 도구인지 확인하지 못했어요."),
@@ -90,6 +90,14 @@ PATH_SENTENCES = [
     ("ctx.decision_history", "이전 판단 기록을 확인하지 못했어요."),
 ]
 
+# AUTH-HB-080 승인 요구사항 id → 문장. 여기 없는 id(Enterprise 정의)는 APPROVAL_REQUIRED 문장을 쓴다.
+REQUIREMENT_SENTENCES = {
+    "CORE-APR-ACCESS": "다른 사람의 접근 권한이 바뀌는 작업이에요.",
+    "CORE-APR-BULK": "많은 항목을 한 번에 바꿀 수 있는 작업이에요.",
+    "CORE-APR-EXEC": "프로그램이나 코드를 실행하는 작업이에요.",
+    "CORE-APR-AUTOMATION": "자동으로 반복 실행되는 작업을 만드는 작업이에요.",
+}
+
 GENERIC_RISK = "회사 정책상 확인이 필요한 작업이에요."
 GENERIC_UNCHECKED = "이 작업에 필요한 정보 일부를 확인하지 못했어요."
 
@@ -107,7 +115,11 @@ def _message(resolved: dict[str, Any]) -> dict[str, Any]:
             slots[slot].append(text)
 
     for e in resolved["escalations"]:
-        if e["reason_code"] in CODE_SENTENCES:
+        if e["reason_code"] == "APPROVAL_REQUIRED":
+            ids = resolved["rule_results"][e["rule_id"]].get("requirement_ids") or [None]
+            for rid in ids:
+                add("risks", REQUIREMENT_SENTENCES.get(rid, CODE_SENTENCES["APPROVAL_REQUIRED"][1]))
+        elif e["reason_code"] in CODE_SENTENCES:
             add(*CODE_SENTENCES[e["reason_code"]])
         elif e["missing_inputs"]:
             for p in e["missing_inputs"]:

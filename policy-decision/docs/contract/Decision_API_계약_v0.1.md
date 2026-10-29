@@ -283,7 +283,7 @@ EN은 ESCALATE를 한 가지로 처리한다: `message`를 그대로 보여주�
 | 키 | 형태 | 의미 |
 |---|---|---|
 | `title` | 문자열 | 고정 제목 (`response.MESSAGE_TITLE`) |
-| `risks` | 문자열 목록 | 정책상 확인이 필요한 이유. MATCH(ESCALATE) reason_code별 문장 (`response.CODE_SENTENCES`) |
+| `risks` | 문자열 목록 | 정책상 확인이 필요한 이유. MATCH(ESCALATE) reason_code별 문장 (`response.CODE_SENTENCES`). AUTH-HB-080 승인 요구는 `requirement_ids`별 문장 (`response.REQUIREMENT_SENTENCES`, Enterprise 정의 id는 일반 승인 문장) |
 | `unchecked` | 문자열 목록 | 확인하지 못한 정보. INDETERMINATE와 `REQUIRED_EVIDENCE_MISSING`의 `missing_inputs` 경로별 문장 (`response.PATH_SENTENCES`) |
 
 `risks`와 `unchecked` 중 하나 이상은 비어 있지 않다. 같은 문장은 한 번만 들어간다. 문장 표에 없는 코드·경로는 일반 문장으로 나가고, `tests/test_decision_result_schema.py`가 표 누락을 잡는다.
