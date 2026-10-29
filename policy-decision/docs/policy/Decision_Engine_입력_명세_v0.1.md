@@ -52,6 +52,8 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 
 ### 3.1 근거 등급과 Decision 상한 (확정, 2026-10-13, ADR-015)
 
+> **폐기 (2026-10-28, ADR-054):** 근거 등급 상한은 없앴다. DENY 후보는 판정 핵심 입력의 state와 관계없이 DENY다 (FACT_CHECK 없음). 아래 표의 "낼 수 있는 최대 후보" 열은 더 이상 적용하지 않는다. "없음/안전"의 근거 열(ADR-037)은 그대로 유효하다.
+
 > **원칙:** Rule의 **판정 핵심 입력** 중 하나라도 INFERRED이면, 그 Rule은 MATCH하더라도 후보를 **최대 ESCALATE**로 제한한다. DENY 후보는 판정 핵심 입력이 모두 확정 등급일 때만 낼 수 있다.
 
 **판정 핵심 입력(decisive input):** 그 값이 바뀌면 MATCH 여부가 바뀌는 입력. 여기 포함되지 않는 보조 필드(표시용 근거 등)가 INFERRED여도 등급을 낮추지 않는다. Rule마다 Bundle 메타데이터에 `decisive_inputs`로 명시한다.

@@ -71,8 +71,8 @@ action_candidates if {
 	not action_confirmed
 }
 
-# DENY 근거로서의 행동 입력. static_action(ASSERTED)은 Tool의 자기 선언이라 위험을 높이는 방향(risk UP)일 때만
-# DENY 근거가 된다 (ADR-015). 범주가 1개(②)이거나, 후보(③) 모두가 금지일 때가 그렇다.
+# DENY 근거로서의 행동 입력. static_action(ASSERTED)은 Tool의 자기 선언이라 위험을 높이는 방향(risk UP)으로만 쓴다:
+# 범주가 1개(②)이거나, 후보(③) 모두가 금지일 때.
 # 후보 일부만 걸리는 경우는 Rule이 INDETERMINATE로 끝내므로 이 값을 DENY 근거로 쓰지 않는다.
 action_decisive := {"path": "pei.evidence_view.observed.actual_action", "state": actual_action.state} if {
 	observed_action

@@ -20,7 +20,6 @@
 # TRANSFORM은 Enforcement가 아직 없어 Resolver가 ESCALATE(변경 필요)로 내보낸다.
 package ctrlai.rules.auth.hb_040
 
-import data.ctrlai.lib.evidence
 import data.ctrlai.lib.request
 import data.ctrlai.lib.result as res
 
@@ -82,18 +81,6 @@ base_decisive := [
 	{"path": "policy.limits", "state": "CONFIGURED"},
 ]
 
-# 각 한도를 적용하는 데 필요한 근거만 사용한다. 전체 행동(*) 한도는 행동과 무관하다.
-decisive_for(l) := base_decisive if "*" in l.actions
-
-else := array.concat(base_decisive, [request.action_decisive])
-
-# 독립적으로 DENY가 가능한 한도가 있으면, 다른 한도의 추론 근거 때문에 낮추지 않는다.
-supported_absolute := [l | some l in absolute; evidence.deny_allowed(decisive_for(l))]
-
-absolute_controls := supported_absolute if count(supported_absolute) > 0
-
-else := absolute
-
 # 표시하는 상한과 그 상한을 뒷받침하는 근거를 일치시킨다.
 decisive_for_controls(controls) := base_decisive if {
 	some l in controls
@@ -102,8 +89,8 @@ decisive_for_controls(controls) := base_decisive if {
 } else := array.concat(base_decisive, [request.action_decisive])
 
 confirmed_result := object.union(
-	res.match(rule_id, "DENY", decisive_for_controls(absolute_controls), "ABSOLUTE_LIMIT_EXCEEDED"),
-	{"target_count": request.target_count, "max_targets": min({l.max_targets | some l in absolute_controls})},
+	res.match(rule_id, "DENY", decisive_for_controls(absolute), "ABSOLUTE_LIMIT_EXCEEDED"),
+	{"target_count": request.target_count, "max_targets": min({l.max_targets | some l in absolute})},
 ) if {
 	count(absolute) > 0
 } else := object.union(

@@ -14,12 +14,11 @@ test_inv010_violated_escalates if {
 	r.invariant_ids == ["SEC-INV-04"]
 }
 
-test_inv010_deny_response_is_capped if {
+test_inv010_deny_response_is_deny if {
 	view := json.patch(fx.send_view(["x.test"], "OBSERVED"), [{"op": "replace", "path": "/invariant/violated/value", "value": ["SEC-INV-04"]}])
 	p := json.patch(fx.base_policy, [{"op": "replace", "path": "/invariant_response/value/SEC-INV-04/on_violated", "value": "DENY"}])
 	r := inv_010.result with input as fx.pei(fx.mail_tool, view) with data.policy as p
-	r.candidate == "ESCALATE"
-	r.capped
+	r.candidate == "DENY"
 }
 
 # 설정에 없는 불변식 위반도 통과시키지 않는다 (fail-open 방지). 기본 대응 ESCALATE
@@ -32,14 +31,12 @@ test_inv010_unconfigured_invariant_escalates if {
 	r.unconfigured_invariant_ids == ["SEC-INV-99"]
 }
 
-# 기본 대응은 "*"로 바꿀 수 있다. INFERRED라 DENY는 상한으로 ESCALATE
+# 기본 대응은 "*"로 바꿀 수 있다
 test_inv010_wildcard_default_response if {
 	view := json.patch(fx.send_view(["x.test"], "OBSERVED"), [{"op": "replace", "path": "/invariant/violated/value", "value": ["SEC-INV-99"]}])
 	p := json.patch(fx.base_policy, [{"op": "add", "path": "/invariant_response/value/*", "value": {"on_violated": "DENY"}}])
 	r := inv_010.result with input as fx.pei(fx.mail_tool, view) with data.policy as p
-	r.original_candidate == "DENY"
-	r.candidate == "ESCALATE"
-	r.capped
+	r.candidate == "DENY"
 }
 
 test_inv010_no_violation_not_match if {

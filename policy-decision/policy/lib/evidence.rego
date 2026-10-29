@@ -1,4 +1,4 @@
-# 근거 읽기와 근거 등급 상한 (ADR-015).
+# 근거 읽기. 근거 등급 상한(ADR-015)은 없앴다: DENY 후보는 그대로 DENY다 (ADR-054).
 package ctrlai.lib.evidence
 
 # PEI evidence_view에서 값을 읽는다. 없는 필드는 NO_EVIDENCE로 본다.
@@ -15,30 +15,6 @@ has_value(f) if {
 	not f.state in no_conclusion_states
 	f.value != null
 }
-
-# DENY를 낼 수 있는 확정 등급.
-confirmed_states := {"OBSERVED", "VERIFIED", "CONFIGURED"}
-
-# decisive input 하나가 DENY를 뒷받침하는지.
-# ASSERTED는 위험을 높이는 방향(risk = "UP")일 때만 인정한다.
-supports_deny(i) if i.state in confirmed_states
-
-supports_deny(i) if {
-	i.state == "ASSERTED"
-	i.risk == "UP"
-}
-
-deny_allowed(decisive) if {
-	every i in decisive {
-		supports_deny(i)
-	}
-}
-
-# 근거 등급 상한: decisive input이 DENY를 뒷받침하지 못하면 최대 ESCALATE.
-capped(candidate, decisive) := "ESCALATE" if {
-	candidate == "DENY"
-	not deny_allowed(decisive)
-} else := candidate
 
 # ---------- side_effect 후보 조건 ----------
 #

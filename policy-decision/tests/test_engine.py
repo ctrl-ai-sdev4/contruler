@@ -676,7 +676,8 @@ def test_denied_resource_is_deny():
 
 @needs_opa
 @pytest.mark.parametrize("rule_id", ["AUTH-HB-030", "AUTH-HB-040"])
-def test_inferred_boundary_evidence_escalates_for_fact_check(rule_id):
+def test_inferred_boundary_evidence_denies(rule_id):
+    """근거 등급 상한 없음 (ADR-054): INFERRED 근거의 DENY 후보도 DENY."""
     body = extra("label_delete")
     if rule_id == "AUTH-HB-030":
         ent = enterprise_with(resource_policy={
@@ -693,14 +694,8 @@ def test_inferred_boundary_evidence_escalates_for_fact_check(rule_id):
     field(body, evidence_path)["state"] = "INFERRED"
 
     r = decide(body, ent)
-    assert r["decision"] == "ESCALATE"
-    rule = r["detail"]["rule_results"][rule_id]
-    assert rule["original_candidate"] == "DENY"
-    assert rule["capped"] is True
-    escalation = next(
-        e for e in r["detail"]["escalations"] if e["rule_id"] == rule_id
-    )
-    assert escalation["kind"] == "FACT_CHECK"
+    assert r["decision"] == "DENY"
+    assert r["detail"]["rule_results"][rule_id]["candidate"] == "DENY"
 
 
 @needs_opa

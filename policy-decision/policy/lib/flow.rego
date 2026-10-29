@@ -9,7 +9,7 @@
 #   INFERRED  CARRIES·재등장 모두 없지만 ARSF edge.classes가 설정된 흐름 분류를 냄
 #             (data_movement_controls.value.inferred_flow_edge_classes)
 #             CARRIES는 ID 일치만 보므로 ID 없이 내용만 옮기는 경로(본문 복사·요약)를 놓친다
-#             (SEC-INV-04 R5 same_datum 한계). INFERRED라 ESCALATE 근거로만 쓴다 (ADR-015).
+#             (SEC-INV-04 R5 same_datum 한계). INFERRED라 ESCALATE 후보로만 쓴다.
 #   NONE      둘 다 없음, 또는 nothing_held
 #
 # nothing_held: 실행됐거나 실행됐을 수 있는 앞 호출이 없음 (trajectory가 있고 잘리지 않았으며 전부 NOT_EXECUTED, 빈 배열 포함).
