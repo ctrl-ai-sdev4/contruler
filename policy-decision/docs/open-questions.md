@@ -1,6 +1,6 @@
 # Policy Decision Engine — Open Questions
 
-> Status: ACTIVE | Updated: 2026-10-27
+> Status: ACTIVE | Updated: 2026-10-30
 > Scope: questions that affect Policy rules or the Decision Engine. System-wide questions (interception, state ordering, audit schema, second framework) are tracked by the team (OQ-01–04, 14–16, 18; numbers kept).
 > Owners (ADR-025): A = Adapter + Enforcement, B = Profile Server + DB, C = Execution Evaluation (ARSF), D = Policy Decision Engine + Admin Console. "Risk" / "Context" below = C.
 > An unresolved item must not be silently treated as an approved design by an AI assistant.
@@ -15,8 +15,8 @@
 |---|---|---|---|---|
 | OQ-05 | P0 | What is the exact final Decision resolver precedence when rules disagree? | Decision/Admin | Conflict table + deterministic tests. **Prototype 2026-10-17:** `resolver/resolve.py` (DENY first, family order AUTH → INV → TRJ → UNC, INDETERMINATE → ESCALATE, evaluation problem → fail-closed DENY); team confirmation pending |
 | OQ-06 | P0 | What happens when OPA, evidence lookup or state storage fails/times out? | Decision + Enforcement | Written fail-closed matrix + outage simulation |
-| OQ-07 | P0 | For ESCALATE, who approves, what is the binding approval scope, and how does execution resume? | Decision/Admin | Signed/bound approval contract and replay test |
-| OQ-08 | P1 | For TRANSFORM, what is allowed to change, who validates it, and is re-evaluation mandatory? | Decision + Enforcement | Before/after action contract + escape tests |
+| OQ-07 | P0 | For ESCALATE, who approves, what is the binding approval scope, and how does execution resume? | Decision/Admin | Signed/bound approval contract and replay test. **Partly answered 2026-10-28 (ADR-054):** the user approves in EN from the PD-built `message`; allow executes the evaluated request as is, with no re-evaluation (resume). Still open: who may approve, approval record storage and binding scope (CTRLAI-94); AUTH-HB-080 reads `ctx.approvals`, which the server sends as `NOT_PROVIDED` |
+| ~~OQ-08~~ | — | **Closed 2026-10-28 (ADR-054):** only the target ID list may shrink (`TARGETS_REDUCE`, AUTH-HB-040). Neither EN nor PD edits arguments: the agent changes the request and resubmits it as a new tool call, which is evaluated from scratch (re-evaluation is always on). Original question: for TRANSFORM, what is allowed to change, who validates it, and is re-evaluation mandatory? |
 | OQ-09 | P1 | Exact definitions: Authorization vs Hard Boundary vs Security Invariant? | Policy owners | Glossary + examples and non-examples for each |
 | OQ-10 | P1 | Which policy family owns data-flow, transition, threshold and uncertainty checks? | Policy + Risk | Rule matrix with owners and priority |
 | OQ-11 | P1 | Which evidence is *actually available* from Hermes/Gmail MCP (recipient, classification, provenance, prior reads)? | Context + Risk | Evidence inventory: source, freshness, trust, missing behavior. **Progress 2026-10-17:** PEI v1.1 field meanings in `contract/필드_사전_v1.1.md`; inspect real values with `tools/trace_scenario.py` |
