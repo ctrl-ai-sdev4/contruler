@@ -194,7 +194,7 @@ result := res.indeterminate(rule_id, "PRIOR_CALLS_UNKNOWN", ["pei.evidence_view.
 	count(with_outcome("UNSUPPORTED")) > 0
 } else := object.union(
 	res.match(rule_id, "ESCALATE", decisive, "CUMULATIVE_LIMIT_EXCEEDED"),
-	object.union(summary(with_outcome("MATCH")[0]), {"escalation_kind": "APPROVAL"}),
+	summary(with_outcome("MATCH")[0]),
 ) if {
 	count(with_outcome("MATCH")) > 0
 } else := object.union(

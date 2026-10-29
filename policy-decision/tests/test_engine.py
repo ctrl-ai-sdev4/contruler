@@ -57,9 +57,8 @@ def opa_out(results: dict, selected=None, errors=None, families=None) -> dict:
     }
 
 
-def m(rule_id, candidate, capped=False):
-    return {"rule_id": rule_id, "status": "MATCH", "candidate": candidate,
-            "capped": capped, "reason_code": "X"}
+def m(rule_id, candidate):
+    return {"rule_id": rule_id, "status": "MATCH", "candidate": candidate, "reason_code": "X"}
 
 
 def nm(rule_id):
@@ -83,15 +82,20 @@ def test_deny_wins_over_escalate_and_indeterminate():
     assert [x["rule_id"] for x in r["reasons"]] == ["AUTH-HB-050"]
 
 
-def test_indeterminate_is_escalate_with_evidence_kind():
+def test_transform_precedence_and_smallest_limit():
+    t = lambda rid, mx: {**m(rid, "TRANSFORM"), "transform": {"operation": "TARGETS_REDUCE", "target": None, "max": mx}}
+    r = resolve(opa_out({"AUTH-HB-040": t("AUTH-HB-040", 50), "AUTH-HB-041": t("AUTH-HB-041", 20),
+                         "AUTH-HB-080": m("AUTH-HB-080", "ESCALATE")}))
+    assert (r["decision"], r["transform"]["max"], r["escalations"]) == ("TRANSFORM", 20, [])
+    r = resolve(opa_out({"AUTH-HB-040": t("AUTH-HB-040", 50), "AUTH-HB-050": m("AUTH-HB-050", "DENY")}))
+    assert (r["decision"], r["transform"]) == ("DENY", None)
+
+
+def test_indeterminate_is_escalate_with_missing_inputs():
     r = resolve(opa_out({"INV-020": ind("INV-020")}))
     assert r["decision"] == "ESCALATE"
-    assert r["escalations"][0]["kind"] == "EVIDENCE"
-
-
-def test_capped_match_is_fact_check():
-    r = resolve(opa_out({"INV-010": m("INV-010", "ESCALATE", capped=True)}))
-    assert r["escalations"][0]["kind"] == "FACT_CHECK"
+    assert "kind" not in r["escalations"][0]
+    assert "missing_inputs" in r["escalations"][0]
 
 
 def test_reasons_follow_family_order():
@@ -530,12 +534,12 @@ def test_unc_es_020_resend_after_unknown_execution(execution, status, decision):
 
 
 @needs_opa
-def test_unc_es_010_closes_r1_gap_with_evidence_kind():
+def test_unc_es_010_closes_r1_gap_with_missing_inputs():
     r = decide(with_returned_sensitivity(step("gmail_protected_egress", 5), []))
     assert r["decision"] == "ESCALATE"
     esc = r["detail"]["escalations"]
-    # TRJ-010도 같은 공백을 직접 알린다 (둘 다 EVIDENCE). UNC-ES-010 단독 보완이 아니다.
-    assert [(e["rule_id"], e["kind"]) for e in esc] == [("TRJ-010", "EVIDENCE"), ("UNC-ES-010", "EVIDENCE")]
+    # TRJ-010도 같은 공백을 직접 알린다. UNC-ES-010 단독 보완이 아니다.
+    assert [e["rule_id"] for e in esc] == ["TRJ-010", "UNC-ES-010"]
     assert esc[0]["missing_inputs"] == ["pei.evidence_view.state.trajectory[].returned_sensitivity"]
     assert esc[1]["missing_inputs"] == ["pei.evidence_view.state.trajectory[].returned_sensitivity"]
 
@@ -730,16 +734,17 @@ def test_absolute_limit_denies_bulk():
 
 
 @needs_opa
-def test_adjustable_limit_escalates_with_transform_spec():
-    """TRANSFORM 실행이 아직 없어 ESCALATE(TRANSFORM_REQUIRED)로 나가고 변경 조건을 함께 전달."""
+def test_adjustable_limit_is_transform():
+    """조정 가능 한도 초과는 TRANSFORM. 같은 호출의 ESCALATE 사유는 내보내지 않는다 (ADR-054)."""
     ent = enterprise_with(limits={"per_request": [
         {"actions": ["*"], "max_targets": 100, "kind": "ADJUSTABLE", "on_unknown_count": "NOT_APPLICABLE"}]})
     r = decide(extra("bulk_relabel_150"), ent)
-    assert r["decision"] == "ESCALATE"
-    esc = {e["rule_id"]: e for e in r["detail"]["escalations"]}
-    assert esc["AUTH-HB-040"]["kind"] == "TRANSFORM_REQUIRED"
-    assert esc["AUTH-HB-040"]["transform_spec"]["constraints"] == [
-        {"field": "target_count", "operator": "<=", "value": 100}]
+    assert r["decision"] == "TRANSFORM"
+    assert r["reason"]["rule_id"] == "AUTH-HB-040"
+    assert r["detail"]["escalations"] == []
+    t = r["transform"]
+    assert (t["operation"], t["target"], t["max"], t["current"]) == ("TARGETS_REDUCE", "message_ids", 100, 150)
+    assert "100 or fewer" in t["instruction"]
 
 
 # ---------- TRJ-060 (실제 ARSF 시나리오, 세션 기록 연결) ----------

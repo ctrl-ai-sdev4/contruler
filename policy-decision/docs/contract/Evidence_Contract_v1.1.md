@@ -211,15 +211,16 @@ DecisionResult 형식 (계약 5.0.1, `resolver/response.py` + 서버가 더하�
   "decision": "ALLOW | DENY | ESCALATE | TRANSFORM",
   "policy": { "policy_version": "core-0.1.0", "matched_rule_ids": ["TRJ-010"] },
   "reason": { "code": "...", "rule_id": "TRJ-010" },
-  "detail": { "reasons": [], "escalations": [{ "kind": "APPROVAL | EVIDENCE | FACT_CHECK" }], "problems": [], "fail_closed": false, "rule_results": {} },
+  "message": { "title": "...", "risks": ["..."], "unchecked": [] },
+  "detail": { "reasons": [], "escalations": [{ "rule_id": "TRJ-010", "reason_code": "...", "missing_inputs": [] }], "problems": [], "fail_closed": false, "rule_results": {} },
   "decided_at": "2026-10-15T06:31:00Z"
 }
 ```
 
 | 규칙 | 내용 |
 |---|---|
-| Decision 값 | `ALLOW / DENY / ESCALATE / TRANSFORM` (확정, ADR-004). API v0.1의 `HOLD / ASK / BLOCK`은 쓰지 않는다. HOLD·ASK의 구분은 `detail.escalations[].kind`로 전달한다 |
-| TRANSFORM | 지금은 나오지 않는다 (`TRANSFORM_ENABLED = False`, TRANSFORM 후보는 ESCALATE `kind: TRANSFORM_REQUIRED`). 나중을 위해 enum에는 둔다. 소비자가 TRANSFORM을 아직 처리할 수 없으면 DENY처럼 막아야 한다 (ALLOW로 처리 금지) |
+| Decision 값 | `ALLOW / DENY / ESCALATE / TRANSFORM` (확정, ADR-004). API v0.1의 `HOLD / ASK / BLOCK`은 쓰지 않는다. ESCALATE는 성격 구분 없이 `message`(ESCALATE일 때)로 전달한다 (ADR-054) |
+| TRANSFORM | AUTH-HB-040 조정 가능 한도 초과 때 나온다. `transform`(계약 5.3)을 에이전트에게 돌려주고 원본은 실행하지 않는다 (ADR-054). 소비자가 TRANSFORM을 처리할 수 없으면 DENY처럼 막아야 한다 (ALLOW로 처리 금지) |
 | `detail` | 소비자는 모르는 응답 필드를 무시해야 한다 |
 | 소비자 검증 | 계약 9.1 (EN). `evaluation_id`·`session_id`·`call_id`가 기다리던 요청과 같은지, `decision` enum. `evaluation_digest`는 요청 값 echo이고 검증하지 않은 값 (6.1) |
 | 평가 불가 | HTTP: error 본문 (`decision` 키 없음). DecisionResult: `decision: null` + `error: {code, message, retryable}`. 코드는 계약 6.1 (`INVALID_EVALUATION_INPUT`, `EVALUATION_VERSION_MISMATCH`, `DECISION_TIMEOUT` 등). **ALLOW로 바꾸지 않는다.** 최종 동작은 배포 정책이 정한다 (OPEN-4) |
@@ -335,7 +336,7 @@ Decision Engine은 실행 중에 4절 필드의 **내부 형태**(예: `returned
 | 항목 state | 사용 |
 |---|---|
 | `OBSERVED` | 확정 근거 |
-| `ASSUMED` | 범주 기본값이라 확정 근거가 아님. ESCALATE 근거로는 쓰고 DENY 근거로는 쓰지 않음 (ADR-015와 같은 취급) |
+| `ASSUMED` | 범주 기본값이라 확정 근거가 아님. ESCALATE 근거로 쓴다. 이 값을 읽는 TRJ-010·UNC-ES-010은 ESCALATE 후보만 낸다 |
 | `NO_EVIDENCE` | 민감도 모름. 고영향 외부 전송이면 UNC-ES-010이 보완 |
 
 - `EXECUTION_UNKNOWN` 호출: 실행돼 무엇을 읽었을지 모르므로 **"민감도 모름"으로 계산에 넣는다** (ADR-053). ARSF는 이 호출의 결과를 읽지 않아 값은 항상 `null`이다 (ARSF `5fdb73e`, 8절 10번 답). 2026-10-27 이전에는 계산에서 뺐다.
@@ -457,7 +458,7 @@ ARSF가 4절 필드를 먼저 내보내서 합의 전에 Decision Engine 쪽을 
 - [x] `policy/Decision_Engine_입력_명세_v0.1.md` 5절: 데이터별 민감도 요청을 호출 단위 `state.trajectory[].returned_sensitivity`로 바꿈. 4.1절 `integrity` 위치(PEI 밖)와 `subject`도 고침 (2026-10-19).
 - [x] `policy-decision/adapter/pei.py`: `SUPPORTED_SCHEMA_VERSIONS`에 `1.1` 추가.
 - [x] `policy-decision/data/core-0.1.0.json`: `sensitivity_path` 삭제, `required_evidence[].path` = `state.trajectory[].returned_sensitivity`, `min_state` = `ASSUMED`. TRJ-010 민감도 = 결과를 읽은 호출의 `returned_sensitivity` 최고 등급 (`policy/lib/sensitivity.rego`, ADR-028).
-- [x] TRJ-010: 항목 `state`가 `ASSUMED`인 등급은 `sensitivity_state`로 표시해 DENY 근거로 쓰지 않음 (근거 등급 상한이 자동 적용).
+- [x] TRJ-010: 항목 `state`가 `ASSUMED`인 등급은 `sensitivity_state`로 표시해 DENY 근거로 쓰지 않음 (TRJ-010은 ESCALATE 후보만 냄. 근거 등급 상한은 ADR-054로 폐기).
 - [x] UNC-ES-010: 민감도 근거는 "아는 등급이 하나도 없을 때만 부족".
 - [x] TRJ-060: 구현. 단 `returned_cardinality` 대신 처리 대상 수 사용 (4.3, ADR-029).
 - [ ] UNC-ES-020: `execution` 수신됨. 미구현.

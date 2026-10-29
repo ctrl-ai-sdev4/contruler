@@ -135,9 +135,22 @@ test_040_absolute_limit_exceeded_is_deny if {
 }
 
 test_040_adjustable_limit_is_transform if {
-	r := hb_040.result with input as req(view(["READ"], [], 150), {}) with data.policy as limit(["READ"], 100, "ADJUSTABLE", "NOT_APPLICABLE")
+	r := hb_040.result with input as req(view(["READ"], [msg("m-1"), msg("m-2")], 150), {}) with data.policy as limit(["READ"], 100, "ADJUSTABLE", "NOT_APPLICABLE")
 	r.candidate == "TRANSFORM"
-	r.transform_spec.constraints[0].value == 100
+
+	# ID 2개는 대상 수 150과 맞지 않아 어느 인자를 줄일지 정하지 않는다
+	r.transform == {"operation": "TARGETS_REDUCE", "target": null, "max": 100, "current": 150}
+}
+
+test_040_transform_target_is_parameter_matching_count if {
+	label := {"parameter": "add_label_ids", "entity": "label", "value": "l-1"}
+	r := hb_040.result with input as req(view(["UPDATE"], [msg("m-1"), msg("m-2"), msg("m-3"), label], 3), {}) with data.policy as limit(["UPDATE"], 2, "ADJUSTABLE", "NOT_APPLICABLE")
+	r.transform.target == "message_id"
+}
+
+test_040_transform_target_null_when_parameter_unknown if {
+	r := hb_040.result with input as req(view(["READ"], [], 150), {}) with data.policy as limit(["READ"], 100, "ADJUSTABLE", "NOT_APPLICABLE")
+	r.transform.target == null
 }
 
 test_040_within_limit_not_match if {
@@ -320,7 +333,7 @@ test_040_candidates_wildcard_deny_needs_no_action_evidence if {
 test_040_candidates_all_adjustable_is_transform if {
 	r := hb_040.result with input as req(static_view(["UPDATE", "DELETE"], 150), {}) with data.policy as limit(["UPDATE", "DELETE"], 100, "ADJUSTABLE", "NOT_APPLICABLE")
 	r.candidate == "TRANSFORM"
-	r.transform_spec.constraints[0].value == 100
+	r.transform.max == 100
 }
 
 test_040_candidates_absolute_and_adjustable_mixed_is_indeterminate if {

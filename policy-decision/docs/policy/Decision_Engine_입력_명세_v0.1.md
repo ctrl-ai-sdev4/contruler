@@ -241,7 +241,7 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 
 ## 7. OPEN
 
-- [x] INFERRED 단독 근거로 DENY 가능 여부 → 불가로 확정 (2026-10-13, 3.1절, ADR-015)
+- [x] INFERRED 단독 근거로 DENY 가능 여부 → 불가로 확정 (2026-10-13, 3.1절, ADR-015) → 2026-10-28 가능으로 변경 (ADR-054)
 - [x] Rule별 `decisive_inputs` 확정 → DENY 후보 Rule 5개만 (2026-10-14, ADR-020, 메타데이터 3.5절)
 - [ ] D1 형식으로 감싸는 담당·시점 → ARSF 변환기 있음(`pei_d1.py`). 통합 경로 전환 시점과 식별자 공급 주체 남음. 2026-10-19: `guard-app/pipeline.py`(브랜치 `feat/guard-orchestrator`, main 미병합)가 같은 프로세스에서 `to_d1()`로 감싸 `decide_for_enforcement()`를 부름. 병합 전이라 완료 아님
 - [ ] C_base 출처: Admin Console 원본에서 뽑아 ARSF가 읽고, Decision Engine은 같은 버전 Snapshot을 씀. D1 `authorization.boundary_id / boundary_version`으로 버전 대조 (ADR-022 PROPOSED, ARSF 답변 대기. 배포 단위는 ADR-024 PROPOSED)

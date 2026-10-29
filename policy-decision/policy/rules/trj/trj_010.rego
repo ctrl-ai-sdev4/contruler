@@ -97,7 +97,6 @@ result := res.not_match(rule_id, "NO_DESTINATION") if {
 } else := object.union(
 	res.match(rule_id, "ESCALATE", decisive, "HELD_DATA_MOVEMENT_CONTROLLED"),
 	{
-		"escalation_kind": "APPROVAL",
 		"matrix_control": control_name[known_control],
 		"destination_classes": sort([c | some c in classes]),
 		"held_level": sensitivity.max_level,

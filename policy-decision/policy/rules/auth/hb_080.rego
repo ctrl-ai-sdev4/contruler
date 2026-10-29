@@ -16,7 +16,7 @@
 # 결과:
 #   승인이 필요한 요구사항 없음        → NOT_MATCH
 #   필요한 요구사항이 모두 승인됨      → NOT_MATCH
-#   승인 없는 요구사항이 있음          → MATCH (ESCALATE, escalation_kind APPROVAL)
+#   승인 없는 요구사항이 있음          → MATCH (ESCALATE)
 #   요구사항 해당 여부를 판단 못 함     → INDETERMINATE (후보 필드 없음)
 #   승인 기록 조회 실패               → INDETERMINATE
 #
@@ -160,7 +160,7 @@ result := res.indeterminate(rule_id, "APPROVAL_LOOKUP_FAILED", ["ctx.approvals"]
 	count(needed) > 0
 } else := object.union(
 	res.match(rule_id, "ESCALATE", decisive, "APPROVAL_REQUIRED"),
-	{"escalation_kind": "APPROVAL", "requirement_ids": unapproved},
+	{"requirement_ids": unapproved},
 ) if {
 	count(unapproved) > 0
 } else := res.indeterminate(rule_id, "REQUIREMENT_UNDETERMINED", ["pei.evidence_view.side_effect", "pei.evidence_view.observed.actual_scope"]) if {

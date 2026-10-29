@@ -7,7 +7,7 @@
 #
 # 결과:
 #   한도 초과 + ABSOLUTE              → MATCH (DENY)
-#   한도 초과 + ADJUSTABLE            → MATCH (TRANSFORM, transform_spec: 대상 수 상한)
+#   한도 초과 + ADJUSTABLE            → MATCH (TRANSFORM, transform: 대상 수를 상한 이하로 줄임)
 #   개수 모름 + on_unknown_count = INDETERMINATE → INDETERMINATE
 #   행동을 몰라 어느 한도가 적용되는지 모르는데, 적용된다면 결과가 바뀜 → INDETERMINATE
 #   그 밖                            → NOT_MATCH
@@ -17,7 +17,7 @@
 #   모든 후보의 결과가 같을 때만 그 결과를 낸다. 하나라도 다르면 INDETERMINATE.
 #   예: 후보 UPDATE·DELETE, DELETE에만 한도 초과 → INDETERMINATE (실제 행동이 UPDATE면 통과)
 # 원본: 유효한 DENY를 TRANSFORM으로 해제하지 않음 → ABSOLUTE 위반이 하나라도 있으면 DENY.
-# TRANSFORM은 Enforcement가 아직 없어 Resolver가 ESCALATE(변경 필요)로 내보낸다.
+# TRANSFORM은 에이전트가 고쳐서 새 Tool Call로 다시 보낸다 (ADR-054). PD·EN은 인자를 고치지 않는다.
 package ctrlai.rules.auth.hb_040
 
 import data.ctrlai.lib.request
@@ -88,6 +88,24 @@ decisive_for_controls(controls) := base_decisive if {
 	"*" in l.actions
 } else := array.concat(base_decisive, [request.action_decisive])
 
+# 줄일 인자: ID 수가 대상 수(actual_scope.count)와 같은 인자가 하나뿐일 때 그 이름. 아니면 null.
+# 예: 메일 150개 라벨 변경은 message_ids 150개 + add_label_ids 1개 → message_ids.
+target_parameter := p if {
+	ps := {r.parameter |
+		some r in request.resources
+		count([x | some x in request.resources; x.parameter == r.parameter]) == request.target_count
+	}
+	count(ps) == 1
+	some p in ps
+} else := null
+
+transform_of(controls) := {
+	"operation": "TARGETS_REDUCE",
+	"target": target_parameter,
+	"max": min({l.max_targets | some l in controls}),
+	"current": request.target_count,
+}
+
 confirmed_result := object.union(
 	res.match(rule_id, "DENY", decisive_for_controls(absolute), "ABSOLUTE_LIMIT_EXCEEDED"),
 	{"target_count": request.target_count, "max_targets": min({l.max_targets | some l in absolute})},
@@ -95,10 +113,7 @@ confirmed_result := object.union(
 	count(absolute) > 0
 } else := object.union(
 	res.match(rule_id, "TRANSFORM", decisive_for_controls(adjustable), "ADJUSTABLE_LIMIT_EXCEEDED"),
-	{"transform_spec": {
-		"status": "PROPOSED",
-		"constraints": [{"field": "target_count", "operator": "<=", "value": min({l.max_targets | some l in adjustable})}],
-	}},
+	{"transform": transform_of(adjustable)},
 ) if {
 	count(adjustable) > 0
 } else := res.indeterminate(rule_id, "SCOPE_OR_ACTION_UNKNOWN", ["pei.evidence_view.observed.actual_scope", "pei.evidence_view.observed.actual_action"]) if {
@@ -159,10 +174,7 @@ candidate_result := object.union(
 } else := object.union(
 	res.match(rule_id, "TRANSFORM", array.concat(base_decisive, [request.action_decisive]), "ADJUSTABLE_LIMIT_EXCEEDED"),
 	{
-		"transform_spec": {
-			"status": "PROPOSED",
-			"constraints": [{"field": "target_count", "operator": "<=", "value": min({l.max_targets | some l in candidate_adjustable})}],
-		},
+		"transform": transform_of(candidate_adjustable),
 		"action_basis": "CANDIDATES",
 	},
 ) if {

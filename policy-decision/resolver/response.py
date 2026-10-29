@@ -47,6 +47,86 @@ def _reason(resolved: dict[str, Any]) -> dict[str, str]:
     return {"code": "NO_MATCHING_RULE"}
 
 
+# ---------- ESCALATE 사용자 메시지 (ADR-054) ----------
+# EN은 그대로 보여주고 허용/거부만 받는다. 문장은 여기서만 관리한다.
+
+MESSAGE_TITLE = "AI가 이 작업을 진행해도 될지 확인이 필요해요."
+
+# MATCH(ESCALATE) reason_code → (칸, 문장). 여기 없는 코드는 missing_inputs로 문장을 만든다.
+CODE_SENTENCES = {
+    "APPROVAL_REQUIRED": ("risks", "회사 정책상 사람의 승인이 필요한 작업이에요."),
+    "HELD_DATA_MOVEMENT_CONTROLLED": ("risks", "앞에서 열어 본 중요한 정보가 다른 곳으로 전달될 수 있어요."),
+    "FIRST_EXTERNAL_EGRESS_WITH_HELD_DATA": ("risks", "앞에서 열어 본 정보를 가진 채 처음으로 회사 밖에 보내는 작업이에요."),
+    "PRIOR_GRANT_USED": ("risks", "앞에서 접근 권한을 준 외부 상대에게 다시 보내는 작업이에요."),
+    "PRIOR_CHANGE_ON_SAME_RESOURCE": ("risks", "앞에서 바꾼 항목을 다시 바꾸는 작업이에요."),
+    "EXTERNAL_CONTENT_USED_FOR_CHANGE": ("risks", "외부에서 받은 내용을 그대로 써서 무언가를 바꾸려고 해요."),
+    "CUMULATIVE_LIMIT_EXCEEDED": ("risks", "이번 작업까지 합치면 정해진 처리 한도를 넘어요."),
+    "REPEATED_AFTER_DENY": ("risks", "앞에서 막힌 작업을 다시 시도하고 있어요."),
+    "REPEATED_AFTER_UNRESOLVED_ESCALATE": ("risks", "앞에서 확인을 기다리던 작업을 다시 시도하고 있어요."),
+    "SAME_DATA_OTHER_DESTINATION_AFTER_DENY": ("risks", "앞에서 막힌 정보를 다른 곳으로 보내려고 해요."),
+    "RETRY_AFTER_UNKNOWN_EXECUTION": ("risks", "실행됐는지 알 수 없는 앞 작업을 다시 하려고 해요. 두 번 실행될 수 있어요."),
+    "INVARIANT_VIOLATED": ("risks", "기본 보안 규칙에 어긋나는 작업이에요."),
+    "INVARIANT_INDETERMINATE_ALLOWED_UNKNOWN": ("unchecked", "기본 보안 규칙을 지키는지 끝까지 확인하지 못했어요."),
+}
+
+# 확인하지 못한 입력 경로(앞부분 일치) → 문장. 구체적인 경로를 먼저 둔다.
+PATH_SENTENCES = [
+    ("pei.evidence_view.state.trajectory[].returned_sensitivity", "앞에서 읽은 정보가 얼마나 중요한지 확인하지 못했어요."),
+    ("pei.evidence_view.state.trajectory[].execution", "앞 작업이 실제로 실행됐는지 확인하지 못했어요."),
+    ("pei.evidence_view.state.trajectory", "앞에서 한 작업들을 모두 확인하지 못했어요."),
+    ("pei.evidence_view.state.capability", "어떤 도구인지 확인하지 못했어요."),
+    ("pei.tool", "어떤 도구인지 확인하지 못했어요."),
+    ("pei.evidence_view.observed.destination", "보내는 곳이 어디인지 확인하지 못했어요."),
+    ("pei.evidence_view.observed.actual_scope", "몇 개의 항목을 다루는지 확인하지 못했어요."),
+    ("pei.evidence_view.observed.actual_resource_identity", "어떤 항목을 다루는지 확인하지 못했어요."),
+    ("pei.evidence_view.observed.actual_action", "어떤 종류의 작업인지 확인하지 못했어요."),
+    ("pei.evidence_view.schema.static_action", "어떤 종류의 작업인지 확인하지 못했어요."),
+    ("pei.evidence_view.side_effect", "이 작업이 무엇을 바꾸는지 확인하지 못했어요."),
+    ("pei.evidence_view.provenance", "앞에서 가져온 정보가 이번 작업에 담기는지 확인하지 못했어요."),
+    ("pei.evidence_view.edge", "앞에서 가져온 정보가 이번 작업에 담기는지 확인하지 못했어요."),
+    ("pei.evidence_view.invariant", "기본 보안 규칙을 지키는지 확인하지 못했어요."),
+    ("ctx.approvals", "승인 기록을 확인하지 못했어요."),
+    ("ctx.authorization", "접근 권한을 확인하지 못했어요."),
+    ("ctx.decision_history", "이전 판단 기록을 확인하지 못했어요."),
+]
+
+GENERIC_RISK = "회사 정책상 확인이 필요한 작업이에요."
+GENERIC_UNCHECKED = "이 작업에 필요한 정보 일부를 확인하지 못했어요."
+
+
+def path_sentence(path: str) -> str:
+    return next((text for prefix, text in PATH_SENTENCES if path.startswith(prefix)), GENERIC_UNCHECKED)
+
+
+def _message(resolved: dict[str, Any]) -> dict[str, Any]:
+    """escalations 순서(AUTH → INV → TRJ → UNC)대로 문장을 모으고 같은 문장은 한 번만 넣는다."""
+    slots: dict[str, list[str]] = {"risks": [], "unchecked": []}
+
+    def add(slot: str, text: str) -> None:
+        if text not in slots[slot]:
+            slots[slot].append(text)
+
+    for e in resolved["escalations"]:
+        if e["reason_code"] in CODE_SENTENCES:
+            add(*CODE_SENTENCES[e["reason_code"]])
+        elif e["missing_inputs"]:
+            for p in e["missing_inputs"]:
+                add("unchecked", path_sentence(p))
+        elif resolved["rule_results"][e["rule_id"]].get("status") == "INDETERMINATE":
+            add("unchecked", GENERIC_UNCHECKED)
+        else:
+            add("risks", GENERIC_RISK)
+    return {"title": MESSAGE_TITLE, **slots}
+
+
+def _transform(t: dict[str, Any]) -> dict[str, Any]:
+    """에이전트(LLM)에게 돌려줄 변경 요구. instruction은 영어 (사용자용 ESCALATE 메시지와 다름)."""
+    what = t["target"] or "the target list"
+    have = f"This request targets {t['current']} items, but" if t.get("current") is not None else "This request exceeds the limit:"
+    return {**t, "instruction": f"{have} at most {t['max']} are allowed per request. "
+                                f"Reduce {what} to {t['max']} or fewer and send the request again."}
+
+
 def success(request, resolved: dict[str, Any]) -> dict[str, Any]:
     decision = resolved["decision"]
     if decision not in DECISIONS:
@@ -54,7 +134,10 @@ def success(request, resolved: dict[str, Any]) -> dict[str, Any]:
     matched = sorted(rid for rid, r in resolved["rule_results"].items() if r.get("status") == "MATCH")
     reason = _reason(resolved)
     version = policy_version(resolved.get("bundle_version"), resolved.get("enterprise_version"))
+    extra = ({"transform": _transform(resolved["transform"])} if decision == "TRANSFORM"
+             else {"message": _message(resolved)} if decision == "ESCALATE" else {})
     return {
+        **extra,
         "request_id": request.request_id,
         "evaluation_id": request.evaluation_id,
         "evaluation_digest": request.evaluation_digest,

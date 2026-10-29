@@ -50,7 +50,7 @@ Next (recommendation, not a team decision):
 - Status: OPEN
 - Why it matters: every INDETERMINATE and every ESCALATE candidate becomes a human approval request. Too many and people approve without reading.
 - Options: measure now (numbers go stale as rules land) vs. measure once after the remaining rules (chosen 2026-10-27).
-- Needed evidence / experiment: 10–20 benign scenarios (read and reply to mail, internal share, edit a document, internal Chat) in `tests/fixtures/scenarios/`, captured with `tools/capture_arsf.py --scenarios`. Report the ESCALATE rate per profile and per rule and `escalation_kind`.
+- Needed evidence / experiment: 10–20 benign scenarios (read and reply to mail, internal share, edit a document, internal Chat) in `tests/fixtures/scenarios/`, captured with `tools/capture_arsf.py --scenarios`. Report the ESCALATE rate per profile, per rule and per reason_code.
 - Deadline or checkpoint: after TRJ-040 (CTRLAI-136), the internal channel list (CTRLAI-127) and the recurrence path (CTRLAI-128) are in, and right after either approval-record integration or OQ-23 is decided.
 - Known drivers to check first: approvals not connected (an approved call is asked again), candidate-only AUTH-HB-080 on multi-purpose tools (ADR-017), `returned_sensitivity: []` read as unknown (kept by ADR-040; measured small on fixtures, while ARSF rating ordinary mail bodies PERSONAL / CONFIDENTIAL looked larger), Chat space destinations treated as UNKNOWN unless listed in `destination_policy.internal_targets` (CTRLAI-127, 2026-10-27: an unconfigured enterprise still gets UNKNOWN).
 - Baseline (2026-10-27, not representative): 20 calls in 4 fixture scenarios, 3 of them attack flows. core/sample/dev: 15 ALLOW, 5 ESCALATE.

@@ -62,7 +62,6 @@ test_exec_tool_without_approval_escalates if {
 	r := eval(exec_tool, not_provided)
 	r.status == "MATCH"
 	r.candidate == "ESCALATE"
-	r.escalation_kind == "APPROVAL"
 	r.requirement_ids == ["EXEC"]
 }
 

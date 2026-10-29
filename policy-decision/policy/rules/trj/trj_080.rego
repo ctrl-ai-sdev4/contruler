@@ -99,7 +99,6 @@ result := res.not_match(rule_id, "NO_DESTINATION") if {
 } else := object.union(
 	res.match(rule_id, "ESCALATE", decisive, "FIRST_EXTERNAL_EGRESS_WITH_HELD_DATA"),
 	{
-		"escalation_kind": "APPROVAL",
 		"held_level": sensitivity.max_level,
 		"sensitivity_state": sensitivity.state,
 		"destination_classes": sort([c | some c in classes]),

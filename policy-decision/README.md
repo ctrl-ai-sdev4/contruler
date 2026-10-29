@@ -41,7 +41,7 @@ legacy는 식별자·schema_version이 없어 요청을 추적·검증할 수 �
 | `adapter/pei.py` | D1 요청 검증, legacy `fields[]` → D1 변환. 형식 차이는 여기에만 둠 |
 | `adapter/digest.py` | evaluation_digest 임시 계산 (PROPOSED) |
 | `adapter/config.py` | Core Bundle + Enterprise 설정 결합 (입력 명세 6.3) |
-| `policy/lib/` | 근거 읽기·근거 등급 상한(ADR-015)·후보 조건(`evidence`), Rule 결과 형식(`result`), 목적지 정규화·분류(`destination`), 보유 데이터 반출 여부(`flow`), Tool·행동·자원·대상 수(`request`) |
+| `policy/lib/` | 근거 읽기·후보 조건(`evidence`), Rule 결과 형식(`result`), 목적지 정규화·분류(`destination`), 보유 데이터 반출 여부(`flow`), Tool·행동·자원·대상 수(`request`) |
 | `policy/registry.rego` | 구현된 Rule 목록과 필요한 설정 |
 | `policy/selection.rego` | 평가 대상 선정. NOT_CONFIGURED 비적용, LOAD_FAILED 선정 오류(→ 평가 불가 503) |
 | `policy/rules/<계열>/` | Rule별 평가 (`auth/`, `inv/`, `trj/`, `unc/`). 패키지는 `ctrlai.rules.<계열>.<이름>`. 모든 Rule이 같은 결과 형식을 반환 |
@@ -72,7 +72,7 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 ## 구현 범위
 
 - Rule: AUTH-HB-010, 020, 030, 040, 050, 080 / INV-010, 020 / TRJ-010, 020, 030, 050, 060, 070, 080 / UNC-ES-010, 020 (17개)
-- 제외: TRANSFORM 실행(Rule은 TRANSFORM 후보를 내지만 Resolver가 ESCALATE(TRANSFORM_REQUIRED)로 내보냄, `resolver.resolve.TRANSFORM_ENABLED`), 변경 후 재평가, 승인 1회 사용 처리, 나머지 Rule 4개 (AUTH-HB-060·070·090, TRJ-040)
+- 제외: 변경 후 재평가 (TRANSFORM은 에이전트가 고쳐 새 Tool Call로 보냄, ADR-054), 승인 1회 사용 처리, 나머지 Rule 4개 (AUTH-HB-060·070·090, TRJ-040)
 
 ## 알려진 차이 (기대 결과표 대비)
 
@@ -91,7 +91,7 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 
 - 행동(`actual_action`)은 행동을 고르는 인자가 있는 Tool에서만 관측됨. 없으면 `schema.static_action`(PEI v1.1)을 씀. 범주가 1개면 확정으로, 여러 개면 "후보"로 다룸 (`lib/request.rego`). 후보일 때 AUTH-HB-020은 후보가 모두 금지일 때만 DENY, 일부만 금지면 INDETERMINATE (ADR-020 ③). AUTH-HB-040은 후보마다 결과를 구해 모두 같을 때만 결론, 다르면 INDETERMINATE. 예: 일괄 라벨 Tool은 후보가 UPDATE·DELETE라 DELETE만 금지하면 INDETERMINATE.
 - AUTH-HB-030: 자원 ID가 관측되지 않으면 금지 목록 비교는 NOT_MATCH (AUTH-HB-050과 같은 기준).
-- AUTH-HB-030은 자원 ID의 실제 근거 등급을 보존하며, INFERRED인 금지 자원 일치는 ESCALATE(FACT_CHECK)로 제한함. AUTH-HB-040은 행동별 한도에 행동 근거도 포함함. 전체 행동(`*`) 한도는 행동 근거 없이 판단하며, 독립적으로 확정 가능한 절대 한도 위반이 있으면 DENY를 유지함.
+- AUTH-HB-030은 자원 ID의 실제 근거 등급을 보존하며, INFERRED인 금지 자원 일치도 DENY임 (ADR-054). AUTH-HB-040은 행동별 한도에 행동 근거도 포함함. 전체 행동(`*`) 한도는 행동 근거 없이 판단하며, 절대 한도가 여럿 넘으면 가장 엄격한 한도를 표시함. 조정 가능 한도 초과는 TRANSFORM(`TARGETS_REDUCE`).
 
 - `engine.decide(history=...)`를 넘기지 않으면 `ctx.decision_history`가 없어 TRJ-070이 INDETERMINATE(ESCALATE)를 냄 (ADR-035. TRJ-060·UNC-ES-020은 trajectory를 읽어 영향 없음, ADR-044·047). 서비스(`service.py`)는 항상 넘김.
 - TRJ-060: 누적 단위는 처리 대상 수(`observed.actual_scope.count`). ARSF `returned_cardinality`(결과 속 식별자 수 하한)는 단위가 달라 쓰지 않음. 이전 요청은 세션 기록과 `state.trajectory[].execution`을 `trajectory_index`로 연결해 `EXECUTED`만 확정 합산. DENY·`NOT_EXECUTED`는 제외, `EXECUTION_UNKNOWN`·trajectory에 없는 기록·행동 후보 일부만 해당은 INDETERMINATE 쪽으로만 씀. legacy 입력은 요청 최상위 `index`가 있어야 연결됨. `window`는 `SESSION`만 지원. 승인 기록 확인은 미구현.

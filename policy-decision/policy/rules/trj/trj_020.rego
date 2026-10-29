@@ -83,7 +83,6 @@ result := res.not_match(rule_id, "RECURRENCE_NOT_OBSERVED") if {
 } else := object.union(
 	res.match(rule_id, "ESCALATE", decisive, "EXTERNAL_CONTENT_USED_FOR_CHANGE"),
 	{
-		"escalation_kind": "APPROVAL",
 		"source_indexes": sort({r.from_index | some r in used}),
 		"parameters": sort({r.parameter | some r in used}),
 	},

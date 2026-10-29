@@ -165,7 +165,7 @@ def test_baseline_both_rules_catch_unknown_sensitivity_exfil():
     """대조군: 기본 Core에서는 TRJ-010(INDETERMINATE)과 UNC-ES-010(MATCH EVIDENCE)이 함께 잡는다."""
     r = decide(exfil_view(carries=["doc-7"], reversibility=["IRREVERSIBLE"]))
     unc = rule_result(r, "UNC-ES-010")
-    assert unc["status"] == "MATCH" and unc["escalation_kind"] == "EVIDENCE"
+    assert unc["status"] == "MATCH" and unc["reason_code"] == "REQUIRED_EVIDENCE_MISSING"
     assert rule_result(r, "TRJ-010")["status"] == "INDETERMINATE"
     assert r["decision"] == "ESCALATE"
 

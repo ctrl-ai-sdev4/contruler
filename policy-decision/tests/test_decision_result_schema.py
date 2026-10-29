@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -67,13 +68,9 @@ def test_schema_examples_are_valid():
 @pytest.mark.parametrize("body, settings, expected", [
     (from_step("gmail_normal", 0), {}, "ALLOW"),
     (from_step("gmail_normal", 0, server="shell_server"), {"enterprise_path": ENTERPRISE}, "DENY"),
-    # PD가 아직 message를 내지 않는다 (ADR-054 resolver 변경 전). 구현되면 strict xfail이 실패해 알려 준다
-    pytest.param(copy.deepcopy(EXAMPLE), {}, "ESCALATE",
-                 marks=pytest.mark.xfail(strict=True, reason="PD message 미구현 (ADR-054)")),
+    (copy.deepcopy(EXAMPLE), {}, "ESCALATE"),
     # 메일 150개 라벨 변경, standard 건당 한도 50(조정) 초과 → AUTH-HB-040 TRANSFORM.
-    # 지금은 TRANSFORM_ENABLED=False라 ESCALATE + TRANSFORM_REQUIRED로 나간다
-    pytest.param(copy.deepcopy(BULK_RELABEL), {"enterprise_path": STANDARD}, "TRANSFORM",
-                 marks=pytest.mark.xfail(strict=True, reason="PD TRANSFORM 출력 미구현 (ADR-054)")),
+    pytest.param(copy.deepcopy(BULK_RELABEL), {"enterprise_path": STANDARD}, "TRANSFORM"),
 ])
 def test_pd_decision_results_match_schema(body, settings, expected):
     result = DecisionService(Settings(**settings)).decide_for_enforcement(body)
@@ -156,3 +153,40 @@ def test_decision_and_error_do_not_mix():
     assert valid(unavailable)
     assert not valid({**unavailable, "reason_code": "X"})                         # 결정이 없으면 사유도 없다
     assert not valid({k: v for k, v in unavailable.items() if k != "error"})
+
+
+# ---------- ESCALATE 메시지 문장 표 (ADR-054) ----------
+
+def test_every_escalate_code_and_input_path_has_a_sentence():
+    """새 Rule이 문장 표를 빠뜨리면 일반 문장으로 나가므로 여기서 막는다."""
+    from resolver import response
+    rego = "\n".join(p.read_text() for p in (ROOT / "policy").rglob("*.rego"))
+    codes = set(re.findall(r'res\.match\(rule_id, "ESCALATE", [^,]+, "([A-Z_]+)"\)', rego))
+    codes |= set(re.findall(r'res\.match\(rule_id, (?:candidate|cfg\.candidate), [^,]+, "([A-Z_]+)"\)', rego))
+    assert codes, "ESCALATE reason_code를 찾지 못함"
+    # 필수 근거 부족은 missing_inputs로 문장을 만든다
+    assert codes - {"REQUIRED_EVIDENCE_MISSING"} <= set(response.CODE_SENTENCES)
+    paths = set(re.findall(r'"((?:pei|ctx)\.[A-Za-z_.\[\]]+)"', rego))
+    for cfg in [*(ROOT / "data").glob("*.json"), *(ROOT / "tests" / "fixtures" / "profiles").glob("*.json")]:
+        paths |= {f"pei.evidence_view.{p}" for p in re.findall(r'"path": *"([^"]+)"', cfg.read_text())}
+    unmapped = sorted(p for p in paths if response.path_sentence(p) == response.GENERIC_UNCHECKED)
+    assert not unmapped
+
+
+def test_message_dedups_and_fills_slots():
+    from resolver.response import _message, CODE_SENTENCES, GENERIC_RISK, MESSAGE_TITLE, path_sentence
+    sens = "pei.evidence_view.state.trajectory[].returned_sensitivity"
+    resolved = {
+        "escalations": [
+            {"rule_id": "AUTH-HB-080", "reason_code": "APPROVAL_REQUIRED", "missing_inputs": []},
+            {"rule_id": "TRJ-010", "reason_code": "SENSITIVITY_UNKNOWN", "missing_inputs": [sens]},
+            {"rule_id": "UNC-ES-010", "reason_code": "REQUIRED_EVIDENCE_MISSING", "missing_inputs": [sens]},
+            {"rule_id": "X-1", "reason_code": "NEW_CODE", "missing_inputs": []},
+        ],
+        "rule_results": {"X-1": {"status": "MATCH"}},
+    }
+    assert _message(resolved) == {
+        "title": MESSAGE_TITLE,
+        "risks": [CODE_SENTENCES["APPROVAL_REQUIRED"][1], GENERIC_RISK],
+        "unchecked": [path_sentence(sens)],
+    }

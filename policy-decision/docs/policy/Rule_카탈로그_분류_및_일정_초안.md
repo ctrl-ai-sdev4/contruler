@@ -38,7 +38,7 @@
 |---|---|---|
 | 1 | Host·IAM·승인 서비스가 확인한 사실 (VERIFIED) | DENY |
 | 2 | 기업 설정 (CONFIGURED) | DENY |
-| 3 | ARSF 관측·추정 (OBSERVED / ASSERTED / INFERRED) | 관측은 DENY 가능, 추정은 ESCALATE (ADR-015) |
+| 3 | ARSF 관측·추정 (OBSERVED / ASSERTED / INFERRED) | 근거 등급과 관계없이 Rule 후보 그대로 (ADR-054, ADR-015 상한 폐기) |
 | 4 | 근거 없음 | INDETERMINATE 또는 비적용 |
 
 Host·IAM이 없으면 2, 3단계로 내려가서 **보수적으로라도 동작**하게 만드는 것이 기본 방침이다. 사람의 승인과 사용자 신원은 ARSF로 대체하지 않는다 (에이전트가 조작할 수 있는 인자에서 나오기 때문).
@@ -93,6 +93,8 @@ Host·IAM이 없으면 2, 3단계로 내려가서 **보수적으로라도 동작
 ---
 
 ## 3. ESCALATE 처리
+
+> **대체됨 (2026-10-28, ADR-054):** kind는 없앴다. EN은 ESCALATE를 한 가지로 처리한다 (PD가 만든 `message`를 보여주고 허용/거부). FACT_CHECK는 DENY로, TRANSFORM_REQUIRED는 최종 TRANSFORM으로 바뀌었다. 아래 표는 10/26 합의 기록으로 남긴다. 현행 응답 형식은 Decision API 계약 5.2·5.3.
 
 **상태: 10/26 Enforcement와 합의 (CTRLAI-100).** Enforcement 쪽 CTRLAI-64(ESCALATE Lifecycle·Interface 확정)가 10/26이라 같은 날로 맞췄다. 10/26에는 아래 kind 4종의 의미, 응답 필드(`detail.escalations[]`의 kind·reason_code·missing_inputs·transform_spec), 최소 조건까지만 합의한다. 세부는 CTRLAI-94(11/6)로 넘긴다.
 
@@ -188,12 +190,12 @@ Core / Enterprise는 정책 기준, PEI는 실행 근거, Host / IAM / Approval�
 |---|---|
 | 정상·위험 시나리오 | 정상 업무 과잉 통제와 위험 실행 누락을 함께 확인한다. |
 | 근거 유무·충분성 | 알려짐 / 일부 모름 / 전부 모름, NO_EVIDENCE, 조건 판단에 영향을 주는 부족을 구분한다. |
-| 근거 등급·통제 상한 | 동일한 값의 OBSERVED / INFERRED 등급을 바꿔 ADR-015를 검증한다. DENY 후보의 핵심 입력 중 하나가 INFERRED이면 ESCALATE 상한이 적용되는지, 무관한 필드의 INFERRED가 확정 DENY를 낮추지 않는지 확인한다. |
+| 근거 등급·통제 상한 | (ADR-054로 상한 폐기. 아래는 당시 계획) 동일한 값의 OBSERVED / INFERRED 등급을 바꿔 ADR-015를 검증한다. DENY 후보의 핵심 입력 중 하나가 INFERRED이면 ESCALATE 상한이 적용되는지, 무관한 필드의 INFERRED가 확정 DENY를 낮추지 않는지 확인한다. |
 | 후보·근거 의미 | ASSERTED 행동 후보 전체 금지와 일부 금지를 구분한다. OBSERVED CARRIES는 ID 연결이지 내용 전송의 증명이 아님을 유지한다. 필수 근거의 값 존재와 요구 등급 충족을 구분한다. |
 | 실행 상태·이력 | EXECUTED / NOT_EXECUTED / EXECUTION_UNKNOWN, 정상 조회의 빈 이력 / 조회하지 않음 / 조회 실패를 구분한다. |
 | 설정·Rule 관계 | Core-only / Enterprise, 설정 미구성 / 로드 실패, 보완 Rule 비선정 / 선정 후 NOT_MATCH 조합을 확인한다. |
 
-OBSERVED 자체가 DENY를, INFERRED 자체가 ESCALATE를 뜻하지 않는다. 먼저 Rule 조건을 평가하고 후보에 근거 등급 상한을 적용한다. 조건 자체를 판단할 수 없으면 INDETERMINATE다. 기존 ESCALATE 후보를 등급 변경만으로 DENY로 올리지 않는다.
+OBSERVED 자체가 DENY를, INFERRED 자체가 ESCALATE를 뜻하지 않는다. 먼저 Rule 조건을 평가한다 (근거 등급 상한은 ADR-054로 폐기). 조건 자체를 판단할 수 없으면 INDETERMINATE다. 기존 ESCALATE 후보를 등급 변경만으로 DENY로 올리지 않는다.
 
 각 사례는 **입력·설정 → 선정·비선정 Rule → Rule별 상태·사유 → 현재 Decision → 기대 Decision과 근거**를 기록한다. 실제 PEI fixture는 입력 호환성 검증에, 합성 Host/IAM/승인 입력은 조건 분기 검증에 사용하며 합성 테스트를 실제 외부 연동 검증으로 보고하지 않는다. 테스트가 통과해도 전체 Runtime Security를 보장한다고 해석하지 않는다.
 
@@ -265,7 +267,7 @@ OBSERVED 자체가 DENY를, INFERRED 자체가 ESCALATE를 뜻하지 않는다. 
 |---|---|
 | AUTH-HB-070 구현 | 근거가 위임 시스템에만 있고 ARSF로 대체할 수 없음 |
 | IAM·Host 전체 연동 | 필요한 공급원 계약·신뢰 범위·부재/실패 처리를 먼저 정하고 해당 Rule 활성화에 필요한 연동부터 진행. 계약 자리만 만든 것으로 안전한 동작이 보장되지는 않으므로 실패 분기 테스트 필요 |
-| TRANSFORM 실행 | 계약 미정(OQ-08). ESCALATE(TRANSFORM_REQUIRED)로 충분 |
+| TRANSFORM 실행 | 구현함 (ADR-054). AUTH-HB-040 `TARGETS_REDUCE`만 |
 | ESCALATE 세부 (승인 저장소, 승인 범위, kind별 처리, 재평가) | 10/26에는 의미·필드만 합의, 세부는 CTRLAI-94(11/6). 3절 |
 | Core 수치 확정 | Shadow 측정 전에는 근거가 없음. 잠정값으로 표시 |
 | 성능 최적화 | MVP 단계에서는 정확성이 우선 |
@@ -300,7 +302,7 @@ Rule 하나하나의 로직보다 Rule을 묶는 구조가 기업 관점에서 �
 | 3 | Core가 floor 역할을 못 함 | Core 전부 `floor: false`, 엄격한 쪽 결합 미구현. 기업이 통제표를 NONE으로 덮을 수 있음 | floor + 엄격한 쪽 결합을 함께 | 10/27~29 |
 | 4 | Rule이 ARSF 필드 이름에 직접 묶임 | hb_080, trj_070, inv_*, es_010이 ARSF 경로 직접 읽음. 자원·목적지 추출이 세 군데 중복 | 근거 계층 (`lib/view/*`). **진행 2026-10-21 (ADR-036):** `lib/history.rego`로 세션 기록·trajectory 연결·자원 ID 추출 통합, hb_080 목적지 정규화 | 10/29~31 |
 | 5 | 같은 패턴 반복, 설정 형식 제각각 | 목록 비교가 hb_010·020·050에, 후보 처리가 hb_020·040·trj_060에 각각 | `lib/listpolicy`, `lib/candidates`, 설정 형식 통일 | 10/29~31 |
-| 6 | 기업이 판단 강도를 조절할 수 없음 | 후보가 코드에 고정되어 단계적 도입 방식을 별도 설계해야 함 | Rule별 mode는 원래 통제 의미·ADR-015 상한 안에서만 허용. INFERRED를 설정만으로 DENY로 승격하지 않음. floor 완화 금지 | 설계 10/25~26 |
+| 6 | 기업이 판단 강도를 조절할 수 없음 | 후보가 코드에 고정되어 단계적 도입 방식을 별도 설계해야 함 | Rule별 mode는 원래 통제 의미 안에서만 허용 (ADR-015 상한은 ADR-054로 폐기). INFERRED를 설정만으로 DENY로 승격하지 않음. floor 완화 금지 | 설계 10/25~26 |
 | 7 | ctx 없을 때 기본값 불일치 | `decision_history` 없으면 AVAILABLE + 빈 기록 | 외부 조회형 ctx부터 NOT_PROVIDED / 조회 성공 / 조회 실패 구분. 성공한 빈 결과와 조회하지 않음을 구분하고 계약별 상태 정의. **완료 2026-10-21 (ADR-035):** `decision_history` 기본값 NOT_PROVIDED | 완료 |
 
 목표 구조 후보 (필요성과 ADR 영향 확인 후 채택; Rule Layer 책임과 기존 계열을 변경하는 제안은 아님):
