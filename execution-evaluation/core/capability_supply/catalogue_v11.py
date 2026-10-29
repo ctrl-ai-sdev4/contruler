@@ -1,33 +1,42 @@
-"""Catalogue / Profile Schema 1.1 consumer: ACTIVE lookup, P8 fetch, independent
+"""Catalogue / Profile Schema 1.1 consumer: P9 ACTIVE lookup, P8 fetch, independent
 verification. All or nothing; no local classification; no 1.0 fallback.
 
-FLOW (agreed contract; the server endpoints P8/P9 are NOT implemented yet):
+FLOW (Static Profile Server main, commit 86c2b48 -- P8/P9 implemented):
 
-    GET  /v1/capability-profiles/catalogues/active?tool_origin=MCP&mcp_server_id=<id>
+    GET  /v1/capability-profiles/catalogues/active?tool_origin=MCP&mcp_server_id=<id>   (P9)
          -> verify_active()            the catalogue the server calls ACTIVE now
-    GET  /v1/capability-profiles/catalogues/{catalogue_id}
-         -> verify_catalogue()         snapshot + every profile, recomputed here
+    GET  /v1/capability-profiles/catalogues/{catalogue_id}                              (P8)
+         -> verify_catalogue()         header + snapshot + every profile, recomputed here
          => VerifiedCatalogue          pinned to that ONE catalogue_id
 
-The catalogue_id chosen from ACTIVE is the only one fetched for the
-evaluation: if the server switches ACTIVE meanwhile, P8 by id still answers
-for the pinned catalogue, and anything that answers for another one fails.
+RESPONSE SHAPES -- taken from the server code (catalogue_service.active /
+.catalogue) and its Golden Fixture, replacing this module's pre-server
+assumptions (2026-10-28):
 
-FIELD NAMES. The agreed message gives the shape of `profiles[]` exactly. For
-the ACTIVE/P8 `catalogue` and `snapshot` objects it names the contents
-("Source", "Classifier") but not every key; this module expects `source`
-{tool_origin, mcp_server_id, mcp_server_version} and `classifier` (an object,
-compared as a whole). Those spellings are ASSUMPTIONS until the server's
-Golden Fixture exists; a different spelling fails loudly here
-(PROFILE_RESPONSE_INVALID), it is never guessed around.
+  * P9 is FLAT: catalogue_id, catalogue_version, snapshot_id, metadata_hash,
+    normalizer_version, snapshot_schema_version, classifier_name,
+    classifier_version, profile_schema_version, tool_count, profile_count,
+    status, activated_at, source, tool_origin, active. (Not {"catalogue": ...}.)
+  * P8 is {"status": "CATALOGUE_FOUND", "catalogue": <header>, "snapshot",
+    "profiles"}; the header carries the same binding keys as P9.
+  * The HEADER names the classifier as classifier_name / classifier_version;
+    each PROFILE carries classifier = {"name", "version"}. The two are compared
+    exactly; neither is skipped.
 
-WHAT A PASS MEANS. Every hash the server published recomputes from the
-response itself, every identity/binding agrees across ACTIVE, P8 catalogue,
-snapshot and profiles, nothing is missing, duplicated, extra or expired.
-It does NOT mean the profiles were cryptographically issued by the Profile
-Server: 1.1 profiles are unsigned (signature_status NOT_CONFIGURED), and a
-digest only proves internal consistency. A signed profile is REFUSED, because
-this consumer cannot verify a signature and will not pretend it did.
+The catalogue_id chosen from P9 is the only one fetched for the evaluation:
+if the server switches ACTIVE meanwhile, P8 by id still answers for the
+pinned catalogue (the server serves an INACTIVE pin), and anything that
+answers for another one fails.
+
+WHAT A PASS MEANS. Every hash and identifier the server published recomputes
+from the response itself (metadata_hash, snapshot_id, catalogue_version /
+catalogue_id, tool_schema_hash, profile_id, profile_version, profile_digest),
+every binding agrees across P9, P8 header, snapshot and profiles, nothing is
+missing, duplicated, extra or expired. It does NOT mean the profiles were
+cryptographically issued by the Profile Server: 1.1 profiles are unsigned
+(signature_status NOT_CONFIGURED), and a digest only proves internal
+consistency. A signed profile is REFUSED, because this consumer cannot verify
+a signature and will not pretend it did.
 """
 
 from __future__ import annotations
@@ -53,17 +62,24 @@ TOOL_ORIGIN_MCP = "MCP"
 #: A full catalogue is one body; refuse an unbounded one rather than buffer it.
 MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 
-_CATALOGUE_REQUIRED = frozenset({
-    "catalogue_id", "snapshot_id", "metadata_hash", "source", "classifier",
-    "profile_schema_version", "tool_count", "status"})
-#: What must agree between the ACTIVE answer and the P8 `catalogue`. `status`
-#: is deliberately NOT here: the pinned catalogue may stop being ACTIVE while
-#: it is fetched, and that is exactly the case the pin exists for.
-CATALOGUE_BINDING_KEYS = ("catalogue_id", "snapshot_id", "metadata_hash",
-                          "source", "classifier", "profile_schema_version",
-                          "tool_count")
+#: The binding every P9 answer and every P8 header must carry, and on which
+#: the two must agree. `status` is deliberately NOT a binding key: the pinned
+#: catalogue may stop being ACTIVE while it is fetched (the server then serves
+#: it as INACTIVE), and that is exactly the case the pin exists for.
+CATALOGUE_BINDING_KEYS = ("catalogue_id", "catalogue_version", "snapshot_id",
+                          "normalizer_version", "snapshot_schema_version",
+                          "source", "metadata_hash", "classifier_name",
+                          "classifier_version", "profile_schema_version",
+                          "tool_count", "profile_count")
+_CATALOGUE_REQUIRED = frozenset(CATALOGUE_BINDING_KEYS) | {"status"}
+_ACTIVE_REQUIRED = _CATALOGUE_REQUIRED | {"tool_origin", "active"}
 _SNAPSHOT_REQUIRED = frozenset({"snapshot_id", "snapshot_schema_version",
-                                "source", "tools", "metadata_hash"})
+                                "normalizer_version", "source", "tools",
+                                "metadata_hash"})
+#: Server error codes that mean "there is no usable catalogue" (P9 428
+#: METADATA_REQUIRED, P8 404/410/409) -- not a transport failure.
+_NO_CATALOGUE_CODES = frozenset({"METADATA_REQUIRED", "CATALOGUE_NOT_FOUND",
+                                 "CATALOGUE_REVOKED", "CATALOGUE_NOT_READY"})
 _MCP_SOURCE_KEYS = frozenset({"tool_origin", "mcp_server_id", "mcp_server_version"})
 _PROFILE_KEYS = frozenset({
     "profile_schema_version", "profile_id", "profile_version", "tool",
@@ -87,6 +103,8 @@ class VerifiedCatalogue:
     metadata_hash: str
     profile_schema_version: str
     source: Mapping[str, Any]
+    #: {"name": classifier_name, "version": classifier_version} -- the form
+    #: every profile carries, built from the header's two fields.
     classifier: Any
     tool_count: int
     tools: tuple = field(repr=False)
@@ -95,14 +113,13 @@ class VerifiedCatalogue:
     #:  profile_schema_version, expires_at, catalogue_id, snapshot_id}}
     refs: Mapping[str, Mapping[str, Any]] = field(repr=False)
     earliest_expiry: float | None = None
+    #: The P8 header's CATALOGUE_BINDING_KEYS values, as verified.
+    header_binding: Mapping[str, Any] = field(repr=False, default_factory=dict)
 
     def binding(self) -> dict:
-        """The catalogue-level values a cached copy must still agree with."""
-        return {"catalogue_id": self.catalogue_id, "snapshot_id": self.snapshot_id,
-                "metadata_hash": self.metadata_hash, "source": dict(self.source),
-                "classifier": copy.deepcopy(self.classifier),
-                "profile_schema_version": self.profile_schema_version,
-                "tool_count": self.tool_count}
+        """The catalogue-level values a cached copy must still agree with --
+        exactly CATALOGUE_BINDING_KEYS, as the P9 answer spells them."""
+        return copy.deepcopy(dict(self.header_binding))
 
 
 # ------------------------------------------------------------------ transport
@@ -127,11 +144,16 @@ def _get_json(url: str, *, timeout: float, what: str) -> dict:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             raw = response.read(MAX_RESPONSE_BYTES + 1)
     except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            raise CatalogueUnavailable(f"{what}: the Profile Server has none (HTTP 404)") from exc
-        if 400 <= exc.code < 500:
-            raise InvalidResponse(f"{what}: the server refused the request (HTTP {exc.code})") from exc
-        raise ServerUnavailable(f"{what}: the Profile Server answered HTTP {exc.code}") from exc
+        code = _error_code(exc)
+        if exc.code >= 500:
+            raise ServerUnavailable(f"{what}: the Profile Server answered HTTP {exc.code}") from exc
+        if exc.code in (404, 410, 428) or code in _NO_CATALOGUE_CODES:
+            # No usable catalogue: absent (P9 428 METADATA_REQUIRED, P8 404),
+            # revoked (410) or not published (409 CATALOGUE_NOT_READY).
+            raise CatalogueUnavailable(f"{what}: no usable catalogue (HTTP {exc.code}"
+                                       f"{', ' + code if code else ''})") from exc
+        raise InvalidResponse(f"{what}: the server refused the request (HTTP {exc.code}"
+                              f"{', ' + code if code else ''})") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise ServerUnavailable(f"{what}: the Profile Server could not be reached") from exc
     if len(raw) > MAX_RESPONSE_BYTES:
@@ -144,6 +166,16 @@ def _get_json(url: str, *, timeout: float, what: str) -> dict:
     if not isinstance(decoded, dict):
         raise InvalidResponse(f"{what}: the response body is not an object")
     return decoded
+
+
+def _error_code(exc) -> str | None:
+    """The server envelope's error.code (a fixed label), never its message."""
+    try:
+        body = json.loads(exc.read(64 * 1024).decode("utf-8"))
+        code = body.get("error", {}).get("code")
+        return code if isinstance(code, str) and code.isupper() and len(code) <= 64 else None
+    except Exception:
+        return None
 
 
 def get_active(base_url: str, *, mcp_server_id: str, timeout: float = 10.0) -> dict:
@@ -199,32 +231,55 @@ def _check_source(source: Any, mcp_server_id: str, name: str) -> dict:
     return source
 
 
-def _check_catalogue_object(catalogue: Any, mcp_server_id: str, name: str) -> dict:
-    _keys(catalogue, _CATALOGUE_REQUIRED, name, exact=False)
-    _nonempty_text(catalogue["catalogue_id"], f"{name}.catalogue_id")
-    _nonempty_text(catalogue["snapshot_id"], f"{name}.snapshot_id")
+def _positive_int(value: Any, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise InvalidResponse(f"{name} must be a positive integer")
+    return value
+
+
+def _check_catalogue_object(catalogue: Any, mcp_server_id: str, name: str,
+                            required: frozenset = _CATALOGUE_REQUIRED) -> dict:
+    """One catalogue header (P9 answer or P8 `catalogue`): shape, source, and
+    identifiers that must follow from its own binding."""
+    _keys(catalogue, required, name, exact=False)
+    for key in ("catalogue_id", "snapshot_id", "normalizer_version",
+                "snapshot_schema_version", "classifier_name", "classifier_version"):
+        _nonempty_text(catalogue[key], f"{name}.{key}")
     _hash_text(catalogue["metadata_hash"], f"{name}.metadata_hash")
+    _hash_text(catalogue["catalogue_version"], f"{name}.catalogue_version")
     if catalogue["profile_schema_version"] != h11.PROFILE_SCHEMA_VERSION:
         raise InvalidResponse(f"{name}.profile_schema_version is not "
                               f"{h11.PROFILE_SCHEMA_VERSION!r}")
-    count = catalogue["tool_count"]
-    if isinstance(count, bool) or not isinstance(count, int) or count < 1:
-        raise InvalidResponse(f"{name}.tool_count must be a positive integer")
-    if not isinstance(catalogue["classifier"], dict) or not catalogue["classifier"]:
-        raise InvalidResponse(f"{name}.classifier must be a non-empty object")
+    if catalogue["snapshot_schema_version"] not in h11.SNAPSHOT_SCHEMA_VERSIONS_SUPPORTED:
+        raise InvalidResponse(f"{name}.snapshot_schema_version is not supported")
+    _positive_int(catalogue["tool_count"], f"{name}.tool_count")
+    _positive_int(catalogue["profile_count"], f"{name}.profile_count")
     _check_source(catalogue["source"], mcp_server_id, f"{name}.source")
+    # Server identity recipes (docs/catalogue-profile-schema-1.1.md section D).
+    if catalogue["snapshot_id"] != h11.snapshot_id(catalogue["metadata_hash"],
+                                                   catalogue["normalizer_version"]):
+        raise CatalogueMismatch(f"{name}.snapshot_id does not recompute from "
+                                "metadata_hash and normalizer_version")
+    version = h11.catalogue_version(
+        catalogue["source"], catalogue["metadata_hash"], catalogue["classifier_name"],
+        catalogue["classifier_version"], catalogue["normalizer_version"],
+        catalogue["profile_schema_version"])
+    if catalogue["catalogue_version"] != version or catalogue["catalogue_id"] != h11.catalogue_id(version):
+        raise CatalogueMismatch(f"{name}.catalogue_version/catalogue_id do not recompute "
+                                "from the catalogue binding")
     return catalogue
 
 
 def verify_active(response: Mapping[str, Any], *, mcp_server_id: str) -> dict:
-    """The ACTIVE answer's `catalogue`, checked; a detached copy is returned."""
-    if not isinstance(response, Mapping) or "catalogue" not in response:
-        raise InvalidResponse("ACTIVE lookup: the response has no `catalogue`")
-    catalogue = _check_catalogue_object(response["catalogue"], mcp_server_id,
-                                        "ACTIVE catalogue")
-    if catalogue["status"] != "ACTIVE":
-        raise InvalidResponse("ACTIVE lookup: catalogue.status is not 'ACTIVE'")
-    return copy.deepcopy(catalogue)
+    """The FLAT P9 answer, checked; a detached copy of its binding (plus
+    status) is returned. The pre-server nested {"catalogue": ...} form is not
+    the server's contract and is refused like any other wrong shape."""
+    _check_catalogue_object(response, mcp_server_id, "P9 ACTIVE", required=_ACTIVE_REQUIRED)
+    if response["status"] != "ACTIVE" or response["active"] is not True:
+        raise InvalidResponse("P9 ACTIVE: status is not 'ACTIVE' / active is not true")
+    if response["tool_origin"] != TOOL_ORIGIN_MCP or response["source"]["tool_origin"] != TOOL_ORIGIN_MCP:
+        raise BindingMismatch(f"P9 ACTIVE: tool_origin is not {TOOL_ORIGIN_MCP!r}")
+    return copy.deepcopy({key: response[key] for key in (*CATALOGUE_BINDING_KEYS, "status")})
 
 
 def _check_core(core: Any, capability: Any, mcp_server_id: str, name: str) -> dict:
@@ -279,8 +334,10 @@ def _verify_profile(entry: Any, *, name: str, metadata_tool: Mapping[str, Any],
             raise BindingMismatch(f"{name}: profile.{key} names another catalogue/snapshot")
     if profile["metadata_hash"] != recomputed_hash:
         raise BindingMismatch(f"{name}: profile.metadata_hash does not match the recomputed snapshot hash")
-    if profile["classifier"] != catalogue["classifier"]:
-        raise BindingMismatch(f"{name}: profile.classifier disagrees with the catalogue's classifier")
+    if profile["classifier"] != {"name": catalogue["classifier_name"],
+                                 "version": catalogue["classifier_version"]}:
+        raise BindingMismatch(f"{name}: profile.classifier disagrees with the catalogue's "
+                              "classifier_name/classifier_version")
     # -- recomputed integrity -------------------------------------------------
     if profile["profile_id"] != h11.profile_id(mcp_server_id, name):
         raise IntegrityMismatch(f"{name}: profile_id does not recompute")
@@ -316,7 +373,10 @@ def verify_catalogue(active: Mapping[str, Any], response: Mapping[str, Any], *,
     Raises a ProfileSupplyError subclass on the FIRST disagreement; nothing
     partial is ever returned."""
     now = now or datetime.now(timezone.utc)
-    _keys(response, frozenset({"catalogue", "snapshot", "profiles"}), "catalogue fetch", exact=False)
+    _keys(response, frozenset({"status", "catalogue", "snapshot", "profiles"}),
+          "catalogue fetch", exact=False)
+    if response["status"] != "CATALOGUE_FOUND":
+        raise InvalidResponse("catalogue fetch: status is not 'CATALOGUE_FOUND'")
     catalogue = _check_catalogue_object(response["catalogue"], mcp_server_id, "P8 catalogue")
     for key in CATALOGUE_BINDING_KEYS:
         if catalogue[key] != active[key]:
@@ -325,8 +385,9 @@ def verify_catalogue(active: Mapping[str, Any], response: Mapping[str, Any], *,
     snapshot = _keys(response["snapshot"], _SNAPSHOT_REQUIRED, "snapshot", exact=False)
     if snapshot["snapshot_schema_version"] not in h11.SNAPSHOT_SCHEMA_VERSIONS_SUPPORTED:
         raise InvalidResponse("snapshot.snapshot_schema_version is not supported")
-    if snapshot["snapshot_id"] != catalogue["snapshot_id"]:
-        raise CatalogueMismatch("snapshot.snapshot_id disagrees with the catalogue")
+    for key in ("snapshot_id", "snapshot_schema_version", "normalizer_version"):
+        if snapshot[key] != catalogue[key]:
+            raise CatalogueMismatch(f"snapshot.{key} disagrees with the catalogue")
     source = _check_source(snapshot["source"], mcp_server_id, "snapshot.source")
     if source != catalogue["source"]:
         raise CatalogueMismatch("snapshot.source disagrees with the catalogue source")
@@ -364,6 +425,8 @@ def verify_catalogue(active: Mapping[str, Any], response: Mapping[str, Any], *,
         if name in by_name:
             raise IncompleteCatalogue(f"profiles[] repeats {name!r}")
         by_name[name] = entry
+    if len(profiles) != catalogue["profile_count"]:
+        raise IncompleteCatalogue("profiles[] length disagrees with catalogue.profile_count")
     missing, extra = sorted(set(names) - set(by_name)), sorted(set(by_name) - set(names))
     if missing or extra or len(profiles) != len(tools):
         raise IncompleteCatalogue(f"profiles[] does not cover the snapshot exactly: "
@@ -382,10 +445,13 @@ def verify_catalogue(active: Mapping[str, Any], response: Mapping[str, Any], *,
     return VerifiedCatalogue(
         catalogue_id=catalogue["catalogue_id"], snapshot_id=catalogue["snapshot_id"],
         metadata_hash=recomputed, profile_schema_version=catalogue["profile_schema_version"],
-        source=copy.deepcopy(source), classifier=copy.deepcopy(catalogue["classifier"]),
+        source=copy.deepcopy(source),
+        classifier={"name": catalogue["classifier_name"],
+                    "version": catalogue["classifier_version"]},
         tool_count=catalogue["tool_count"], tools=tuple(copy.deepcopy(tools)),
         entries=tuple(entries), refs=refs,
-        earliest_expiry=min(expiries) if expiries else None)
+        earliest_expiry=min(expiries) if expiries else None,
+        header_binding=copy.deepcopy({key: catalogue[key] for key in CATALOGUE_BINDING_KEYS}))
 
 
 def fetch_verified_catalogue(base_url: str, active: Mapping[str, Any], *,

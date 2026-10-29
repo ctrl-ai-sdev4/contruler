@@ -31,7 +31,8 @@ from .hashing import canonical_digest, profile_id, tool_schema_hash
 __all__ = ["PROFILE_SCHEMA_VERSION", "SNAPSHOT_SCHEMA_VERSIONS_SUPPORTED",
            "SNAPSHOT_HASH_KEYS", "PROFILE_VERSION_KEYS", "canonical_digest",
            "snapshot_metadata_hash", "profile_version", "profile_digest",
-           "profile_id", "tool_schema_hash"]
+           "profile_id", "tool_schema_hash", "snapshot_id", "catalogue_version",
+           "catalogue_id"]
 
 PROFILE_SCHEMA_VERSION = "1.1"
 SNAPSHOT_SCHEMA_VERSIONS_SUPPORTED = ("1.0",)
@@ -53,3 +54,29 @@ def profile_version(profile: Mapping[str, Any]) -> str:
 
 def profile_digest(profile: Mapping[str, Any]) -> str:
     return canonical_digest(profile)
+
+
+# --- Catalogue / Snapshot identity (Static Profile Server docs/catalogue-
+# profile-schema-1.1.md section D, server commit 86c2b48). Recomputed here so a
+# header whose identifiers do not follow from its own binding is refused. ----
+
+def snapshot_id(metadata_hash: str, normalizer_version: str) -> str:
+    """'snap-' + hex(digest({metadata_hash, normalizer_version}))."""
+    return "snap-" + canonical_digest({"metadata_hash": metadata_hash,
+                                       "normalizer_version": normalizer_version}).split(":", 1)[1]
+
+
+def catalogue_version(source: Mapping[str, Any], metadata_hash: str,
+                      classifier_name: str, classifier_version: str,
+                      normalizer_version: str, profile_schema_version: str) -> str:
+    """digest({source, metadata_hash, classifier{name,version},
+    normalizer_version, profile_schema_version}); catalogue_id is 'cat-' + hex."""
+    return canonical_digest({"source": source, "metadata_hash": metadata_hash,
+                             "classifier": {"name": classifier_name,
+                                            "version": classifier_version},
+                             "normalizer_version": normalizer_version,
+                             "profile_schema_version": profile_schema_version})
+
+
+def catalogue_id(version: str) -> str:
+    return "cat-" + version.split(":", 1)[1]

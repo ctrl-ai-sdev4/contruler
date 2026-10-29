@@ -3,16 +3,14 @@
 작성: 2026-10-27 · 대상 코드: `core/capability_supply/hashing_v11.py`, `catalogue_v11.py`,
 `core/runtime_api/catalogue_supply.py`, `engine.py`(세션 키), `app.py`/`__main__.py`(모드 선택)
 
-## 0. 상태 — 먼저 읽을 것
+## 0. 현재 기능과 책임 (2026-10-29 확인)
 
-- **구현·검증 범위:** ARSF 쪽 1.1 Consumer와, 합의된 계약 문구로 만든 **합성 응답** 기반 테스트.
-  - `tests/test_catalogue_v11.py` — 검증기·클라이언트
-  - `tests/test_runtime_api_catalogue_v11.py` — Runtime 통합. 모의 1.1 HTTP 서버를 사용한다.
-- **미실행:** 실제 Static Profile Server의 P8/P9 HTTP 연동. 서버에 P8/P9가 아직 없다.
-  1.1 Golden Fixture 대조도 아직 하지 않았다(Fixture가 없음).
-- 기존 1.0 실서버·격리 PostgreSQL 검증(2026-10-27)은 **1.0 경로의 결과**이며, 1.1 검증을 대신하지 않는다.
-- 합성 응답(`tests/catalogue_v11_synthetic.py`)은 서버가 발행한 Golden Fixture가 아니다.
-  - 해시는 이 모듈의 구현을 쓰지 않고 `hashlib`/`json`으로 계약 문구에서 직접 계산해, 같은 오류가 서로를 통과시키지 않게 했다.
+이 문서는 배포할 Catalogue 1.1 소비기의 API 계약과 실행 조건을 설명한다. 별도 시험 도구·fixture·개인 실행 산출물을 서버 실행 의존성으로 요구하지 않는다.
+
+- SPS의 실제 P9/P8 응답 형식을 수용하며, 서버가 발행한 Snapshot과 모든 Profile을 검증한 뒤 평가에 사용한다.
+- 실제 Hermes v0.22.2 설치본 → Adapter pre_intake → 로컬 ARSF → 로컬 SPS·기존 AWS PostgreSQL → PEI/D1 단일 호출을 확인했다. D1 스키마 검증이 통과했고, 계측상 로컬 정적 분류·Legacy resolve 호출은 0회, Evaluator 입력은 서버 core_result와 일치했다.
+- 해당 확인은 로컬 서비스와 AWS DB의 조합이다. 서비스의 AWS 배포, DE·Enforcement 연결 또는 결과 callback을 통한 전체 loop 완료가 아니다. Adapter는 시험 모드에서 Tool 실행을 차단했고 Tool Search는 off로 설정했다.
+- SPS는 프로필을 생성한다. ARSF의 수신 검증기는 서버 응답을 검증할 뿐 프로필을 생성하거나 로컬 분류로 대체하지 않는다. 수신 검증은 실제 운영 경로에도 유지한다.
 
 ## 1. 선택 방법 (기본값은 1.0 그대로)
 
@@ -42,17 +40,17 @@ POST /v1/runtime/evaluations (origin=mcp)   → 202 RECEIVED            (실행 
 ```
 
 - `built_in`은 1.1 모드에서도 `UNSUPPORTED_TOOL_ORIGIN`이며, 서버를 한 번도 호출하지 않는다.
-- 로컬 `classify_tools`/`classify_tool`은 성공 경로와 실패 경로 모두에서 호출되지 않는다. 테스트가 이 함수를 호출 즉시 실패하도록 바꿔서 확인한다.
-- 1.1 실패를 1.0 resolve로 대신하지 않는다. 모의 서버는 1.0 `POST resolve` 호출 수를 세며, 테스트에서 항상 0회다.
+- 로컬 `classify_tools`/`classify_tool`을 공급 성공이나 실패의 대체 경로로 호출하지 않는다.
+- 1.1 실패를 1.0 resolve, 로컬 Profile 파일 또는 로컬 분류로 대신하지 않는다. 서버에서 검증한 Catalogue의 유효한 캐시만 재사용할 수 있다.
 
 ### 실패 코드 (1.1 모드)
 
 | 원인 | 예외 | 코드 (retryable) |
 | --- | --- | --- |
 | 연결 실패, 시간 초과, 5xx | `ServerUnavailable` | `PROFILE_SERVER_UNAVAILABLE` (true) |
-| ACTIVE 또는 P8 404 | `CatalogueUnavailable` | `CATALOGUE_UNAVAILABLE` (false) |
+| P9 428, P8 404/410 또는 Catalogue 미준비 오류 | `CatalogueUnavailable` | `CATALOGUE_UNAVAILABLE` (false) |
 | ACTIVE·P8 catalogue·snapshot 불일치, 재계산 `metadata_hash` 불일치, 같은 id의 내용 변경 | `CatalogueMismatch` | `CATALOGUE_BINDING_MISMATCH` (false) |
-| Profile의 tool identity·origin·`tool_schema_hash`·catalogue/snapshot/`metadata_hash`/classifier 불일치, `core_result` identity 불일치 | `BindingMismatch` | `PROFILE_BINDING_MISMATCH` (false) |
+| P9/P8의 요청 source·origin 또는 Profile의 tool identity·origin·`tool_schema_hash`·catalogue/snapshot/`metadata_hash`/classifier 불일치, `core_result` identity 불일치 | `BindingMismatch` | `PROFILE_BINDING_MISMATCH` (false) |
 | `profile_id`·`profile_version`·`profile_digest` 재계산 불일치, digest 알고리즘 오류 | `IntegrityMismatch` | `PROFILE_INTEGRITY_MISMATCH` (false) |
 | 만료 | `ExpiredProfile` | `PROFILE_EXPIRED` (false) |
 | Snapshot Tool 이름 중복, Profile 누락·중복·여분 | `IncompleteCatalogue` | `PROFILE_CATALOGUE_INCOMPLETE` (false) |
@@ -60,19 +58,19 @@ POST /v1/runtime/evaluations (origin=mcp)   → 202 RECEIVED            (실행 
 | 검증된 snapshot에 요청 Tool 없음 | — | `TOOL_NOT_IN_METADATA` (false) |
 | 세션이 다른 `catalogue_id`로 만들어졌음 | — | `SESSION_CATALOGUE_CHANGED` (false) |
 
-모든 실패는 PEI·D1을 만들지 않는다(`/pei`, `/d1` → 409 `EVALUATION_FAILED`). 세션도 만들지 않는다.
+실패한 평가에는 PEI·D1을 만들지 않는다(`/pei`, `/d1` → 409 `EVALUATION_FAILED`). 공급 검증 실패 시 새 평가 세션을 만들지 않으며, 기존 세션의 Catalogue 전환 거부는 그 세션의 상태를 새 Catalogue로 재구성하지 않는다.
 
 ## 3. 독립 검증 규칙 (코드 위치: `catalogue_v11.verify_catalogue`)
 
-1. **ACTIVE ↔ P8 catalogue:** `catalogue_id`, `snapshot_id`, `metadata_hash`, `source`, `classifier`, `profile_schema_version`, `tool_count`가 같아야 한다.
+1. **ACTIVE ↔ P8 catalogue:** `catalogue_id`, `catalogue_version`, `snapshot_id`, `normalizer_version`, `snapshot_schema_version`, `source`, `metadata_hash`, `classifier_name`, `classifier_version`, `profile_schema_version`, `tool_count`, `profile_count`의 12개 바인딩 값이 같아야 한다.
    - P8의 `status`는 비교하지 않는다. 고정한 Catalogue가 조회 도중 ACTIVE가 아니게 될 수 있기 때문이다.
 2. **Snapshot:**
    - `snapshot_schema_version`이 `1.0`이어야 한다.
-   - `snapshot_id`와 `source`가 catalogue와 같아야 한다.
+   - `snapshot_id`, `snapshot_schema_version`, `normalizer_version`, `source`가 catalogue와 같아야 한다.
    - `tools`는 비어 있지 않고, `name` 오름차순(Python 문자열 비교)이며 이름이 중복되지 않아야 한다.
    - 개수는 `tool_count`와 같아야 한다.
 3. **`metadata_hash`:** `{snapshot_schema_version, source, tools}`만으로 다시 계산한다(값을 추측해 채우지 않으며, 키가 없으면 형식 오류). 이 값이 snapshot, P8 catalogue, ACTIVE, 각 Profile의 값과 모두 같아야 한다.
-4. **Profiles:** `tool_name`으로 대응시킨다(순서에 의존하지 않음). 개수와 이름 집합이 snapshot과 정확히 같아야 한다.
+4. **Profiles:** `tool_name`으로 대응시킨다(순서에 의존하지 않음). 개수와 이름 집합이 snapshot과 정확히 같아야 하고 `profile_count`와 실제 Profile 개수도 일치해야 한다.
 5. **각 Profile:**
    - `profile`의 키는 합의된 12개, `integrity`의 키는 5개와 정확히 같아야 한다.
    - `profile_schema_version`은 `1.1`이어야 한다.
@@ -99,7 +97,7 @@ POST /v1/runtime/evaluations (origin=mcp)   → 202 RECEIVED            (실행 
     - 옛 Catalogue로 계속 평가하면(고정 유지) 서버가 ACTIVE를 바꾼 이유(재분류, Tool 변경)를 ARSF가 조용히 무시하게 된다.
 - **캐시:**
   - 검증된 Catalogue는 `(서버 주소, "MCP", mcp_server_id, catalogue_id)`로 캐시한다.
-  - 재사용하려면 새 ACTIVE 응답의 catalogue 수준 바인딩 7개가 모두 같아야 한다. 같은 id인데 내용이 다르면 서버 계약 위반으로 보고 `CATALOGUE_BINDING_MISMATCH`를 낸다.
+  - 재사용하려면 새 ACTIVE 응답의 catalogue 수준 바인딩 12개가 모두 같아야 한다. 같은 id인데 내용이 다르면 서버 계약 위반으로 보고 `CATALOGUE_BINDING_MISMATCH`를 낸다.
   - 같은 Source·`metadata_hash`라도 `catalogue_id`나 Classifier가 다르면 다른 항목이다.
   - 유효기간은 `ARSF_CATALOGUE_TTL_SECONDS`(기본 300, `0`이면 캐시 없음)와 가장 이른 `expires_at` 중 빠른 쪽이다.
   - **ACTIVE 응답은 캐시하지 않는다.** 새 평가마다 조회하는 보수적 방식이다. 60초 TTL은 제안값일 뿐이라 넣지 않았다.
@@ -110,25 +108,33 @@ POST /v1/runtime/evaluations (origin=mcp)   → 202 RECEIVED            (실행 
 - 거부된 세션을 Adapter·Host가 어떻게 새 세션으로 넘길지가 정해지지 않았다.
 - ACTIVE 조회 비용과 TTL을 합의해야 한다.
 
-## 5. 이 구현의 가정 (Golden Fixture로 확정 필요)
+## 5. 서버 계약과의 대조 결과 (구 "가정" 절)
 
-- `catalogue`와 `snapshot`의 키 이름은 `source`(`{tool_origin, mcp_server_id, mcp_server_version}`, 버전은 null 허용)와 `classifier`(객체 전체를 비교)로 가정했다. 맞지 않으면 형식 오류로 실패한다.
-- ACTIVE 응답은 `{"catalogue": {...}}` 형태이고, P8 응답의 최상위는 `catalogue`, `snapshot`, `profiles`로 가정했다. 그 밖의 최상위 키는 허용한다.
-- Profile `tool`에는 `mcp_server_version`이 선택적으로 올 수 있고, 있으면 snapshot source의 값과 같아야 한다고 가정했다. 그 밖의 키는 거부한다.
-- Snapshot 정렬은 Python `str` 비교(코드포인트 순)로 판단한다. 서버의 정렬 기준과 같은지 확인이 필요하다.
-- ACTIVE·P8의 404는 `CATALOGUE_UNAVAILABLE`(재시도 불가)로 처리한다. 등록 중 상태나 202 같은 응답이 생기면 다시 정해야 한다.
-- 응답 크기 상한은 64 MiB이고 페이지 나누기는 지원하지 않는다(계약에 없음).
+| 항목 | 서버 구현 전 가정 | 실제 서버 계약(코드·Golden) → 현재 소비기 |
+| --- | --- | --- |
+| P9 응답 | `{"catalogue": {...}}` | **평면 객체.** `catalogue_id`, `catalogue_version`, `snapshot_id`, `metadata_hash`, `normalizer_version`, `snapshot_schema_version`, `classifier_name`, `classifier_version`, `profile_schema_version`, `tool_count`, `profile_count`, `status`, `activated_at`, `source`, `tool_origin`, `active`. 중첩 형태는 거부한다 |
+| Catalogue 헤더의 분류기 | `classifier` 객체 | `classifier_name`·`classifier_version`. 각 Profile의 `classifier={name, version}`과 **정확히** 비교한다 |
+| P8 최상위 | `catalogue`/`snapshot`/`profiles` | 여기에 `status: "CATALOGUE_FOUND"`가 더해진다(검사함) |
+| Snapshot | `normalizer_version` 미상 | snapshot과 헤더 양쪽에 있으며, 서로 같은지 비교한다(`metadata_hash` 입력은 아님) |
+| 개수 | `tool_count` | `tool_count`와 `profile_count`를 각각 실제 배열 길이와 대조한다 |
+| 식별자 공식 | 미상 | 서버 문서 D절에 따라 재계산한다. `snapshot_id = "snap-"+hex(digest({metadata_hash, normalizer_version}))`, `catalogue_version = digest({source, metadata_hash, classifier{name,version}, normalizer_version, profile_schema_version})`, `catalogue_id = "cat-"+hex` |
+| P9↔P8 바인딩 | 7개 키 | 12개 키 `CATALOGUE_BINDING_KEYS`. `status`는 제외한다(고정한 Catalogue는 INACTIVE로 서빙될 수 있음) |
+| MCP Source | `mcp_server_version` 필수 | 그대로다. 버전을 모르면 `null`이고, Profile `tool`에는 버전이 있을 때만 키가 생긴다 |
+| 오류 응답 | 404만 "없음" | P9 428 `METADATA_REQUIRED`, P8 404 `CATALOGUE_NOT_FOUND`, 410 `CATALOGUE_REVOKED`, 409 `CATALOGUE_NOT_READY`는 모두 `CATALOGUE_UNAVAILABLE`. 5xx(`PROFILE_STORE_UNAVAILABLE` 등)는 `PROFILE_SERVER_UNAVAILABLE`, 그 밖의 4xx는 `PROFILE_RESPONSE_INVALID` |
+| 정렬 | 코드포인트 순 | 서버도 Python `sort(key=name)`이므로 같다 |
+
+남은 제한: 응답 상한은 64 MiB이며 페이지 나누기는 없다(서버도 없음). 서명된 Profile은 거부한다(서버는 서명을 구현하지 않음).
 
 ## 6. built-in (이번 범위: 분석만)
 
-이번에 구현한 것은 없다. 현재의 `UNSUPPORTED_TOOL_ORIGIN` 동작도 그대로 두었고, 테스트로 고정했다.
+ARSF의 built-in 공급·평가 경로는 미구현이다. 현재 요청은 `UNSUPPORTED_TOOL_ORIGIN`으로 거부한다.
 확정된 식별 계약은 `tool_origin="HERMES_BUILTIN"`, `agent_id="hermes"`, `mcp_server_id=null`이다.
 지원하려면 다음이 필요하다.
 
 | 위치 | 필요한 변경 |
 | --- | --- |
 | PRE 입력 (`validation.py`) | `origin="built_in"`을 `HERMES_BUILTIN`으로 매핑해야 한다. `agent_id`는 Tool 인자가 아니라 **신뢰된 설정이나 인증된 Adapter 채널**에서 와야 하는데, 현재 PRE에는 그런 필드가 없다 |
-| `catalogue_supply.dispatch` | `UNSUPPORTED_TOOL_ORIGIN` 분기를 built-in ACTIVE 조회로 바꿔야 한다. 쿼리 매개변수(`tool_origin=HERMES_BUILTIN&agent_id=…`)는 아직 미합의 |
+| `catalogue_supply.dispatch` | `UNSUPPORTED_TOOL_ORIGIN` 분기를 built-in ACTIVE 조회로 바꿔야 한다. 서버 계약의 쿼리 `tool_origin=HERMES_BUILTIN&agent_id=…`를 소비해야 한다 |
 | `catalogue_v11` | built-in Source 형상(`agent_id`, `mcp_server_id: null`), Profile `tool` 형상, built-in `profile_id` 식(MCP 식은 `[server, tool]`), `core_result.server` 값을 서버 Fixture로 확정해야 한다 |
 | Core | `Evaluator(server=None)`로 동작하는 것은 이전에 확인했다. Tool 식별을 `(None, name)`으로 할지 `(agent_id, name)`으로 할지 합의해야 한다 |
 | 엔진 세션 키 | 현재 `mcp_server_id`를 쓴다. built-in은 `agent_id`나 origin을 포함하도록 바꿔야 한다 |
@@ -136,28 +142,21 @@ POST /v1/runtime/evaluations (origin=mcp)   → 202 RECEIVED            (실행 
 
 자세한 분석: `BUILTIN_PROFILE_CONSUMPTION_DRAFT.md`
 
-## 7. 서버 P8/P9와 Golden Fixture가 나오면 할 공동 검증
+## 7. 신규 환경 연결 조건
 
-1. **Golden Fixture 오프라인 대조:** 서버가 발행한 ACTIVE·P8 원문과 출처(커밋, DB 행, 생성 명령)를 받는다.
-   - `verify_active`와 `verify_catalogue`가 통과하는지 본다.
-   - 재계산한 `metadata_hash`, `profile_version`, `profile_digest`가 서버 DB의 `integrity_digest`와 같은지 확인한다.
-   - Fixture 원문은 수정하지 않고 테스트 fixture로 추가한다(출처 기록 포함).
-2. **필드 이름과 가정 확인:** 5절의 가정을 하나씩 확정한다. 다르면 이 모듈을 고치고, 합성 빌더도 같이 고친다.
-3. **격리 PostgreSQL과 실제 서버:** 공유 RDS를 쓰지 않는다. 1.0 실서버 검증과 같은 절차로 진행한다.
-   - P9 등록(또는 서버의 Catalogue 생성)으로 ACTIVE를 만든다.
-   - ARSF를 `catalogue-1.1` 모드로 실행한다.
-   - 다음을 실제 HTTP로 확인한다: Adapter 형식 PRE → `PEI_READY`/D1, 로컬 분류 0회, 고정한 `catalogue_id`, 1.0 resolve 호출 0회.
-4. **ACTIVE 전환:** 세션 진행 중 새 Catalogue를 ACTIVE로 만든다.
-   - 기존 세션은 `SESSION_CATALOGUE_CHANGED`, 새 세션은 새 id여야 한다.
-   - P8으로 옛 id를 다시 조회할 수 있는지(서버의 보존 정책)도 확인한다.
-5. **장애 주입:** 실제 응답을 전송 중에만 변조한다. Digest, version, Snapshot 해시, 누락·중복, 다른 id, 404, 5xx를 각각 넣는다.
-6. **1.0과 1.1 비교:** 같은 Tool 집합에서 1.0 resolve의 `core_result`와 1.1의 값을 비교한다. 정규화(이름 정렬)에 따른 corpus 차이가 있는지 기록한다.
+1. SPS에 해당 MCP source의 완전한 Catalogue가 정상 등록돼 있어야 한다. P9는 조회 API이며 등록·활성화 명령이 아니다.
+2. ARSF에 SPS 주소와 `ARSF_PROFILE_SUPPLY_MODE=catalogue-1.1`을 설정한다. ARSF가 DB에 직접 연결하지 않는다.
+3. 실제 MCP의 source 식별자와 Tool 정의가 SPS Snapshot에 대응해야 한다. 현재 PRE 요청은 실행 환경의 전체 Snapshot을 증명하지 않으므로 이름 일치만으로 충분하다고 판단하지 않는다.
+4. PRE 접수 후 상태를 조회하고, PEI_READY에서 인증된 /pei·/d1 조회를 사용한다. 202와 PEI_READY는 실행 허가가 아니다.
+5. 다음 호출 평가를 위해서는 신뢰된 실행 상태·결과 callback이 필요하다. callback 자동 생산자는 별도 연동 대상이다.
 
 ## 8. 미해결 계약 사항
 
-- 5절의 가정 전체
 - 4절의 세션 정책과 ACTIVE TTL
-- built-in ACTIVE 쿼리와 Profile 형상 (6절)
-- Catalogue 상태 어휘(ACTIVE 외의 값), 폐기·보존 정책, 페이지 나누기
+- 서버에 정의된 built-in 계약의 ARSF 입력·identity·세션·D1 매핑 적용 (6절)
+- 캐시/고정 Catalogue의 철회 전파·보존 정책. 현재 페이지 나누기는 지원하지 않으며 대용량 지원은 후속 계약 대상
 - 서명 도입 시 키 배포와 검증 방법(현재는 서명된 Profile을 거부)
 - `TOOL_NOT_IN_METADATA`가 1.1에서는 서버 Snapshot 기준이라는 점. Adapter가 보는 실제 `tools/list`와 서버 Snapshot이 어긋날 때의 처리
+
+- MCP wire 밖 metadata(예: 별도 scope 선언)의 신뢰 출처·완전성 기준은 SPS 담당자와 확정해야 한다.
+- 직접 호출용 Core의 로컬 분류 경로를 시험·중간보고 전용으로 분리하는 작업은 아직 미완료다. Runtime API의 SPS 소비와 구분한다.
