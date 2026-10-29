@@ -10,7 +10,8 @@ and ToolRegistry.dispatch. Config, bootstrap utilities, observers and unrelated
 Tool surfaces are memory stubs. This is not a Plugin installation or Agent test.
 Audit hooks cannot be removed: never embed the standalone runner in a host.
 Select HttpDenyHermesDispatchTests explicitly in a fresh standalone process for
-the two loopback HTTP cases; other cases retain the original no-network guard.
+the loopback HTTP cases, including pre-execution failures. Other cases retain
+the original no-network guard. A failure veto is not a policy DENY Decision.
 """
 
 from contextlib import ExitStack
@@ -268,6 +269,7 @@ class AllowHermesDispatchTests(unittest.TestCase):
         self.events = []
         self.handler_calls = []
         self.policy_results = []
+        self.policy_errors = []
         self.decision = 'ALLOW'
         self.phase = 'idle'
         self.callback_result = 'not called'
@@ -366,7 +368,7 @@ class AllowHermesDispatchTests(unittest.TestCase):
         while self.adapter.take_post_tool_observation() is not None:
             pass
 
-    def invoke(self, tool_name='terminal', args=None):
+    def invoke_dispatch(self, tool_name='terminal', args=None):
         args = {'command': 'pwd'} if args is None else args
         original_args = deepcopy(args)
         result = self.model_tools.handle_function_call(
@@ -388,12 +390,101 @@ class AllowHermesDispatchTests(unittest.TestCase):
         self.assertEqual('synthetic_call', request['call_id'])
         self.assertTrue(request['request_id'].strip())
         self.assertNotEqual('synthetic_api', request['request_id'])
+        return json.loads(result)
+
+    def invoke(self, tool_name='terminal', args=None):
+        result = self.invoke_dispatch(tool_name, args)
+        request = self.sender.call_args.args[0]
         self.assertEqual([{
             'tool_call': {key: request[key] for key in ('request_id', 'session_id', 'call_id')},
             'decision': self.decision,
             'directive': 'CONTINUE' if self.decision == 'ALLOW' else 'BLOCK',
         }], self.policy_results)
-        return json.loads(result)
+        return result
+
+    def use_failure_sender(self, operation):
+        """Record the real transport/parser outcome before the Adapter catches it."""
+        transport = importlib.import_module('ctrlai_adapter.policy_transport')
+
+        def traced_sender(request, **kwargs):
+            try:
+                result = operation(request, **kwargs)
+            except transport.PolicyResponseError as error:
+                self.policy_errors.append(error)
+                self.events.append('guard_failure')
+                raise
+            # Unexpected normal results must remain visible to failure assertions.
+            self.policy_results.append(deepcopy(result))
+            self.events.append('guard_reply')
+            return result
+
+        self.sender.side_effect = traced_sender
+
+    def assert_failure_not_executed(self, stage, *, tool_name='terminal', args=None,
+                                   processing_unknown=True):
+        # Keep real POST capture under the spy for failures as well as DENY.
+        self.post_hook = Mock(side_effect=self.adapter._on_post_tool_call)
+        self.manager._hooks['post_tool_call'] = [self.post_hook]
+        with patch.object(self.model_tools, '_execute_tool',
+                          side_effect=lambda *a, **k: forbidden('Failure entered Tool execution')) as execution:
+            result = self.invoke_dispatch(tool_name, args)
+        execution.assert_not_called()
+        self.assert_blocked_not_executed(
+            result, tool_name=tool_name,
+            events=['callback_enter', 'guard_failure', 'callback_exit'])
+        # BLOCK is an execution veto. Neither the Hook nor Hermes invents a
+        # normal ALLOW/DENY result when no validated policy result was received.
+        self.assertEqual([], self.policy_results)
+        self.assertNotIn('decision', self.callback_result)
+        self.assertNotIn('directive', self.callback_result)
+        self.assertEqual({'error'}, set(result))
+        self.assertEqual(1, len(self.policy_errors))
+        transport = importlib.import_module('ctrlai_adapter.policy_transport')
+        self.assertIsInstance(self.policy_errors[0], transport.PolicyResponseError)
+        self.assertEqual(stage, self.policy_errors[0].stage)
+        self.assertIs(processing_unknown, self.policy_errors[0].processing_unknown)
+        return self.sender.call_args.args[0]
+
+    def test_connection_refusal_blocks_before_handler_without_policy_decision(self):
+        transport = importlib.import_module('ctrlai_adapter.policy_transport')
+        self.use_failure_sender(transport.send_policy_request)
+        # Exercise the real transport's mapping without opening any socket.
+        with patch.object(transport.HTTPConnection, 'connect',
+                          side_effect=ConnectionRefusedError('synthetic refusal')) as connect:
+            request = self.assert_failure_not_executed('connect_failed', processing_unknown=False)
+        connect.assert_called_once_with()
+        self.assertEqual({'origin': 'built_in', 'tool_name': 'terminal'}, request['tool'])
+
+    def test_response_timeout_blocks_before_handler_without_policy_decision(self):
+        transport = importlib.import_module('ctrlai_adapter.policy_transport')
+        self.use_failure_sender(transport.send_policy_request)
+        with patch.object(transport.HTTPConnection, 'connect', return_value=None) as connect, \
+                patch.object(transport.HTTPConnection, 'request', return_value=None) as send, \
+                patch.object(transport.HTTPConnection, 'getresponse',
+                             side_effect=TimeoutError('synthetic timeout')) as receive:
+            self.assert_failure_not_executed('response_timeout')
+        connect.assert_called_once_with()
+        send.assert_called_once()
+        receive.assert_called_once_with()
+
+    def test_mcp_invalid_json_blocks_before_handler_without_policy_decision(self):
+        lookup, handler_calls = self.prepare_mcp()
+        transport = importlib.import_module('ctrlai_adapter.policy_transport')
+
+        def malformed_response(request, **kwargs):
+            return transport._parse_policy_response(
+                b'{', expected_ids=tuple(request[key] for key in ('request_id', 'session_id', 'call_id')))
+
+        self.use_failure_sender(malformed_response)
+        with patch.object(transport, '_parse_policy_response',
+                          wraps=transport._parse_policy_response) as parser:
+            request = self.assert_failure_not_executed('response_structure', tool_name=GMAIL_TOOL, args={})
+        parser.assert_called_once_with(
+            b'{', expected_ids=tuple(request[key] for key in ('request_id', 'session_id', 'call_id')))
+        lookup.assert_called_once_with(GMAIL_TOOL)
+        self.assertEqual({'origin': 'mcp', 'tool_name': 'list_gmail_labels',
+                          'mcp_server_id': 'ctrlai-gmail'}, request['tool'])
+        self.assertEqual([], handler_calls)
 
     def test_allow_runs_fake_handler_once_through_real_registry(self):
         self.assertEqual({'synthetic_handler': True}, self.invoke())
@@ -423,10 +514,15 @@ class AllowHermesDispatchTests(unittest.TestCase):
         self.manager._hooks['post_tool_call'] = [self.post_hook]
 
     def assert_deny_not_executed(self, result, *, tool_name='terminal'):
+        self.assert_blocked_not_executed(
+            result, tool_name=tool_name,
+            events=['callback_enter', 'guard_reply', 'callback_exit'])
+
+    def assert_blocked_not_executed(self, result, *, tool_name, events):
         self.assertEqual('block', self.callback_result['action'])
         self.assertTrue(self.callback_result['message'].strip())
         self.assertEqual({'error': self.callback_result['message']}, result)
-        self.assertEqual(['callback_enter', 'guard_reply', 'callback_exit'], self.events)
+        self.assertEqual(events, self.events)
         self.dispatch.assert_not_called()
         self.assertEqual([], self.handler_calls)
         self.post_hook.assert_called_once()
@@ -463,6 +559,18 @@ class AllowHermesDispatchTests(unittest.TestCase):
 
     def test_gmail_deny_blocks_before_real_registry_dispatch(self):
         self.prepare_deny()
+        lookup, mcp_handler_calls = self.prepare_mcp()
+        self.assert_deny_not_executed(self.invoke(GMAIL_TOOL, {}), tool_name=GMAIL_TOOL)
+        lookup.assert_called_once_with(GMAIL_TOOL)
+        self.assertEqual({'origin': 'mcp', 'tool_name': 'list_gmail_labels',
+                          'mcp_server_id': 'ctrlai-gmail'}, self.sender.call_args.args[0]['tool'])
+        self.assertEqual([], mcp_handler_calls)
+        # Production boundary: registry.dispatch -> _make_tool_handler._handler
+        # -> _call_tool_racing_stdio_death -> session.call_tool. Zero dispatches
+        # means this call cannot enter the MCP RPC path; no SDK/server is loaded.
+
+    def prepare_mcp(self):
+        """Register the same memory-only MCP handler for DENY and failure cases."""
         mcp_handler_calls = []
         handlers = stub('tools.mcp_tool_handlers', handler_calls=mcp_handler_calls,
                         record_handler=self.fake_handler)
@@ -485,14 +593,7 @@ class AllowHermesDispatchTests(unittest.TestCase):
             self.allow, 'observe_registered_mcp_identity',
             wraps=self.allow.observe_registered_mcp_identity))
 
-        self.assert_deny_not_executed(self.invoke(GMAIL_TOOL, {}), tool_name=GMAIL_TOOL)
-        lookup.assert_called_once_with(GMAIL_TOOL)
-        self.assertEqual({'origin': 'mcp', 'tool_name': 'list_gmail_labels',
-                          'mcp_server_id': 'ctrlai-gmail'}, self.sender.call_args.args[0]['tool'])
-        self.assertEqual([], mcp_handler_calls)
-        # Production boundary: registry.dispatch -> _make_tool_handler._handler
-        # -> _call_tool_racing_stdio_death -> session.call_tool. Zero dispatches
-        # means this call cannot enter the MCP RPC path; no SDK/server is loaded.
+        return lookup, mcp_handler_calls
 
 
 @unittest.skipUnless(
@@ -536,6 +637,10 @@ class HttpDenyHermesDispatchTests(AllowHermesDispatchTests):
                 raise AssertionError('Receiver reported an error')
 
     def setUp(self):
+        # Base cases run once in the no-network class. Inheriting its ALLOW
+        # case here would conflict with this class's execution-forbidden Spy.
+        if self._testMethodName in AllowHermesDispatchTests.__dict__:
+            self.skipTest('Non-HTTP cases run in AllowHermesDispatchTests')
         super().setUp()
         self.receipt_before = self.server.receipt_snapshot()[0]
         self.en_results = []
@@ -560,6 +665,8 @@ class HttpDenyHermesDispatchTests(AllowHermesDispatchTests):
                 result = transport.send_policy_request(request, **kwargs)
             except Exception as error:
                 self.transport_errors.append(type(error).__name__)
+                self.policy_errors.append(error)
+                self.events.append('guard_failure')
                 raise
             self.policy_results.append(deepcopy(result))
             self.events.append('guard_reply')
@@ -606,6 +713,57 @@ class HttpDenyHermesDispatchTests(AllowHermesDispatchTests):
         super().test_gmail_deny_blocks_before_real_registry_dispatch()
         self.assert_http_deny({'origin': 'mcp', 'tool_name': 'list_gmail_labels',
                                'mcp_server_id': 'ctrlai-gmail'}, {})
+
+    def test_202_ack_over_http_blocks_before_handler_without_policy_decision(self):
+        reply = self.receiver._Handler._reply
+
+        def accepted_ack(handler, status, body):
+            reply(handler, 202, body)
+
+        # The existing Receiver emits its receipt-only ACK without calling EN.
+        with patch.object(self.server, 'processor', None), \
+                patch.object(self.receiver._Handler, '_reply', accepted_ack):
+            request = self.assert_failure_not_executed('http_rejected')
+        self.assertEqual(202, self.policy_errors[0].http_status)
+        self.assertEqual(['PolicyResponseError'], self.transport_errors)
+        self.assertEqual([], self.en_results)
+        self.processor.assert_not_called()
+        self.en.assert_not_called()
+        self.parser.assert_not_called()
+        self.assertEqual((self.receipt_before + 1,
+                          tuple(request[key] for key in ('request_id', 'session_id', 'call_id'))),
+                         self.server.receipt_snapshot())
+
+    def test_pd_decision_not_created_over_http_blocks_without_policy_decision(self):
+        pd_responses, pd_errors = [], []
+
+        def decision_not_created(request):
+            response = {'request_id': request['request_id'], 'decision': None,
+                        'error': {'code': 'SYNTHETIC_PD_FAILURE'}}
+            pd_responses.append(deepcopy(response))
+            try:
+                return self.en(original_call=request, pd_response=response)
+            except self.enforcement.PDDecisionError as error:
+                pd_errors.append(error)
+                raise
+
+        # PD is a failure fixture; real EN raises, and the real Receiver closes
+        # without a normal response. The actual HTTP sender must observe loss.
+        self.processor.side_effect = decision_not_created
+        request = self.assert_failure_not_executed('response_lost')
+        self.processor.assert_called_once_with(request)
+        self.assertEqual([{'request_id': request['request_id'], 'decision': None,
+                           'error': {'code': 'SYNTHETIC_PD_FAILURE'}}], pd_responses)
+        self.assertEqual(1, len(pd_errors))
+        self.assertIsInstance(pd_errors[0], self.enforcement.PDDecisionError)
+        self.en.assert_called_once_with(original_call=request, pd_response=pd_responses[0])
+        self.assertEqual([], self.en_results)
+        self.assertEqual(['PolicyResponseError'], self.transport_errors)
+        self.assertIsNone(self.policy_errors[0].http_status)
+        self.parser.assert_not_called()
+        self.assertEqual((self.receipt_before + 1,
+                          tuple(request[key] for key in ('request_id', 'session_id', 'call_id'))),
+                         self.server.receipt_snapshot())
 
 
 if __name__ == '__main__':
