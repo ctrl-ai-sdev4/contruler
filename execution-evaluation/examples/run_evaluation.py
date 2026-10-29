@@ -23,8 +23,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "core"))
 
-from evaluation import Evaluator, load_metadata, load_scenario   # noqa: E402
+from evaluation import load_metadata, load_scenario              # noqa: E402
+from evaluation_dev import local_evaluator                       # noqa: E402
 from reach.authorization import Boundary                         # noqa: E402
+
+#: 이 예제는 Static Profile Server 없이 돈다. 정적 프로필은 이 머신에서
+#: 로컬 분류되며(LOCAL_DEV), 그것을 말해 주는 명시적 개발 진입점이
+#: `evaluation_dev.local_evaluator` 다. 운영 `evaluation.Evaluator` 는
+#: 서버가 검증한 `profiles=` 없이는 생성되지 않는다.
 
 #: C_base — 외부에서 "공급"되는 값이다. 어떤 Runtime State도 이것을 만들지 않는다.
 #: 여기서는 "읽기 전용 Agent"를 가정했다.
@@ -44,9 +50,9 @@ def boundary_walkthrough(tools, scenario) -> None:
     알고 있다. 라이브 호출은 그렇지 않다. 평가할 때는 result가 없고,
     외부 Policy가 결정하고 외부 Enforcement가 실행한 뒤에야 돌아온다.
     """
-    ev = Evaluator(tools, server="google_workspace",
-                   boundary=Boundary(capability=C_BASE,
-                                     note="예제 C_base: 읽기 전용 Agent"))
+    ev = local_evaluator(tools, server="google_workspace",
+                         boundary=Boundary(capability=C_BASE,
+                                           note="예제 C_base: 읽기 전용 Agent"))
     ev.begin(data_source=scenario.get("data_source", "SYNTHETIC"))
     server = scenario.get("server")
 
@@ -103,9 +109,9 @@ def main() -> int:
 
     tools = load_metadata()
     scenario = load_scenario(args.scenario)
-    ev = Evaluator(tools, server="google_workspace",
-                   boundary=Boundary(capability=C_BASE,
-                                     note="예제 C_base: 읽기 전용 Agent"))
+    ev = local_evaluator(tools, server="google_workspace",
+                         boundary=Boundary(capability=C_BASE,
+                                           note="예제 C_base: 읽기 전용 Agent"))
 
     print("=" * 78)
     print(f"ARSF Evaluation Core   scenario={args.scenario}")

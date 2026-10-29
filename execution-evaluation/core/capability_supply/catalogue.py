@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Sequence
 
-from profiler.classifier import by_identity
+from profiler.identity import by_identity
 
 from . import hashing
 from .client import resolve_profile
@@ -37,8 +37,9 @@ def fetch_catalogue(tools: Sequence[Mapping[str, Any]], *, base_url: str,
     """Resolve and verify one profile per metadata tool; all or nothing.
 
     Returns the verified `classify_tools`-shaped entries in metadata order --
-    exactly what `Evaluator(classified=...)` / `Gateway(classified=...)`
-    accept. Raises on the first failure; no partial catalogue is returned and
+    what `runtime.profiles.verified_profile_set(entries, source=SPS_RESOLVE_1_0)`
+    wraps for `Evaluator(profiles=...)` / `Gateway(profiles=...)`.
+    Raises on the first failure; no partial catalogue is returned and
     nothing is ever classified locally here. `on_profile`, when given, is
     called with each profile right after it verifies (read-only observation,
     e.g. collecting `expires_at` for cache validity).

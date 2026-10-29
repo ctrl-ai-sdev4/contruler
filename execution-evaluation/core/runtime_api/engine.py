@@ -1,16 +1,20 @@
 """Stages P2+P3: PEI from a PROFILE_READY record; confirmed results folded back.
 
 When a record reaches PROFILE_READY (P1), the engine builds -- or reuses, per
-session -- an `Evaluator(tools=raw_metadata, server=..., classified=verified)`
+session -- an `Evaluator(tools=raw_metadata, server=..., profiles=verified)`
 and runs `evaluate_call(tool_name, arguments)`. The returned
 `policy_evaluation_input` is stored VERBATIM and the record transitions to
 PEI_READY. Nothing here decides anything: a PEI is pre-execution evidence, not
 a verdict and not permission to run the tool. There is no Decision Engine and
 no Enforcement here; the P3 result callback is `apply_result()` below.
 
-NO LOCAL CLASSIFICATION. The Evaluator is built with `classified=`, so the
-Gateway skips `classify_tools()`. If local classification were ever reached on
-this path it would be a defect; the tests forbid it outright.
+NO LOCAL CLASSIFICATION. The Evaluator is built with `profiles=`, a
+`runtime.profiles.ProfileSet` the supply layer verified against the Static
+Profile Server, and the Core has no other constructor: without a set the
+Evaluator raises `ProfilesRequired`, and neither `runtime.gateway` nor this
+package imports `profiler.classifier`. A record whose profile supply failed is
+FAILED with the supply's error code; it is never evaluated against anything
+built here.
 
 SESSION STATE (P2+P3). Each session keeps ONE `Evaluator` holding its `S(t)`
 for its whole life. A PRE evaluation leaves the call pending; the P3 result
@@ -55,6 +59,7 @@ from typing import Any, Mapping
 
 from evaluation import Evaluator
 from reach.authorization import Boundary
+from runtime.profiles import LOCAL_DEV, ProfileSet, ProfilesRequired
 
 from .d1 import capture_d1_context
 from .store import EvaluationStore, IllegalTransition, canonical_body
@@ -427,14 +432,18 @@ class EvaluationEngine:
                 return existing, False
             if len(self._sessions) >= self.max_sessions:
                 raise _SessionCapacity()
-            # Per-session deep copy of the verified entries: the cached
-            # catalogue tuple is SHARED by reference across evaluations, and
+            # Per-session deep copy of the verified set: the cached
+            # ProfileSet is SHARED by reference across evaluations, and
             # the Gateway indexes the entry dicts directly, so a private copy
             # keeps one session from mutating another's profiles. Cost: one
             # ~catalogue-sized copy per live session, bounded by max_sessions.
-            classified = copy.deepcopy(list(catalogue))
+            if not isinstance(catalogue, ProfileSet) or catalogue.source == LOCAL_DEV:
+                # Unreachable through the store (it refuses both), kept as the
+                # engine's own statement of what it evaluates against.
+                raise ProfilesRequired("a session needs a server-verified ProfileSet")
+            profiles = copy.deepcopy(catalogue)
             evaluator = Evaluator(tools, server=server, boundary=self.boundary,
-                                  classified=classified,
+                                  profiles=profiles,
                                   content_evidence=self.content_evidence)
             evaluator.begin(data_source="SYNTHETIC")
             state = _SessionState(evaluator, server=server,

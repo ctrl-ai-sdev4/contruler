@@ -28,6 +28,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
+from runtime.profiles import LOCAL_DEV, ProfileSet, ProfilesRequired
+
 RECEIVED = "RECEIVED"
 RESOLVING_PROFILE = "RESOLVING_PROFILE"
 PROFILE_READY = "PROFILE_READY"
@@ -98,12 +100,14 @@ class EvaluationRecord:
     failure: Mapping[str, Any] | None = None
     #: PROFILE_READY only: safe summary (sizes and server-made hashes).
     profile_supply: Mapping[str, Any] | None = None
-    #: PROFILE_READY only: the complete verified catalogue, held for the
-    #: stage that will evaluate this request (P2). INTERNAL state: never
-    #: serialized by `public_view()`, never logged. RELEASED (set back to
-    #: None, with `profile_refs` and `supply_valid_until`) when the record
-    #: reaches PEI_READY or FAILED, so terminal records pin no catalogue.
-    catalogue: tuple | None = field(repr=False, default=None)
+    #: PROFILE_READY only: the complete verified catalogue as a
+    #: `runtime.profiles.ProfileSet` (source SPS_CATALOGUE_1_1 or
+    #: SPS_RESOLVE_1_0), held for the stage that will evaluate this request
+    #: (P2). INTERNAL state: never serialized by `public_view()`, never
+    #: logged. RELEASED (set back to None, with `profile_refs` and
+    #: `supply_valid_until`) when the record reaches PEI_READY or FAILED, so
+    #: terminal records pin no catalogue.
+    catalogue: ProfileSet | None = field(repr=False, default=None)
     #: PROFILE_READY only: {tool_name: {profile_id, profile_version,
     #: profile_digest, ...}} -- the ORIGINAL server-sent identifiers each
     #: profile verified with. INTERNAL; released with `catalogue`.
@@ -271,14 +275,24 @@ class EvaluationStore:
             return False
 
     def complete_profile_supply(self, evaluation_id: str,
-                                catalogue, summary: Mapping[str, Any],
+                                catalogue: ProfileSet, summary: Mapping[str, Any],
                                 profile_refs: Mapping[str, Any] | None = None,
                                 valid_until: float | None = None) -> EvaluationRecord:
         """RESOLVING_PROFILE -> PROFILE_READY with the COMPLETE verified
-        catalogue. A partial catalogue never reaches this method: the
-        supplier verifies all-or-nothing before calling it."""
+        catalogue, as a `ProfileSet` whose source names the server
+        verification path. A partial catalogue never reaches this method: the
+        supplier verifies all-or-nothing before calling it. A bare list, or a
+        set labelled LOCAL_DEV, is refused: this store holds nothing that
+        did not come from the Static Profile Server."""
+        if not isinstance(catalogue, ProfileSet):
+            raise ProfilesRequired(
+                "complete_profile_supply takes a runtime.profiles.ProfileSet, "
+                f"got {type(catalogue).__name__}")
+        if catalogue.source == LOCAL_DEV:
+            raise ProfilesRequired(
+                "a LOCAL_DEV profile set cannot enter the Runtime API store")
         return self._transition(evaluation_id, PROFILE_READY,
-                                catalogue=tuple(catalogue),
+                                catalogue=catalogue,
                                 profile_refs=profile_refs,
                                 supply_valid_until=valid_until,
                                 profile_supply=dict(summary))

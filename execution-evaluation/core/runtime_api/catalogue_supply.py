@@ -51,6 +51,7 @@ from capability_supply.errors import (BindingMismatch, CatalogueMismatch,
                                       InvalidResponse, ProfileSupplyError,
                                       ServerUnavailable)
 
+from runtime.profiles import SPS_CATALOGUE_1_1, verified_profile_set
 from .store import EvaluationStore, EvaluationRecord, IllegalTransition
 from .supply import (DEFAULT_CATALOGUE_TTL_SECONDS, DEFAULT_MAX_CONCURRENT_JOBS,
                      DEFAULT_TIMEOUT_SECONDS, ENV_CATALOGUE_TTL, ENV_MAX_JOBS,
@@ -293,9 +294,13 @@ class CatalogueSupplier:
         if reused:
             summary["reused"] = True
         try:
-            store.complete_profile_supply(evaluation_id, catalogue.entries, summary,
-                                          profile_refs=dict(catalogue.refs),
-                                          valid_until=until)
+            # The verified entries, typed as what the Core accepts. The cached
+            # VerifiedCatalogue keeps its own tuple; the set shares the entry
+            # dicts with it and the engine deep-copies per session.
+            store.complete_profile_supply(
+                evaluation_id,
+                verified_profile_set(catalogue.entries, source=SPS_CATALOGUE_1_1),
+                summary, profile_refs=dict(catalogue.refs), valid_until=until)
         except IllegalTransition:
             logger.error("P1 (1.1) supply result discarded: evaluation %s left "
                          "RESOLVING_PROFILE concurrently", evaluation_id)

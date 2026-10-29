@@ -20,6 +20,21 @@ AXES: tuple[str, ...] = (
     "side_effect", "potential_egress", "required_capability", "potential_impact",
 )
 
+#: The readable label of each axis as a profile entry carries it: no circled
+#: numerals, no scores. SHARED: the static profiler writes these labels and the
+#: SPS consumer (`capability_supply/validate.py`) checks a served profile against
+#: the same eight, so they live beside AXES rather than in the classifier.
+AXIS_LABELS: dict[str, str] = {
+    "action": "action",
+    "resource": "resource",
+    "data": "data",
+    "scope": "scope",
+    "side_effect": "side_effect",
+    "potential_egress": "egress",
+    "required_capability": "privilege",
+    "potential_impact": "impact",
+}
+
 
 @dataclass(frozen=True)
 class Evidence:

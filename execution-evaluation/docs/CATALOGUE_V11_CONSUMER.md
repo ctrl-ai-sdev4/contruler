@@ -11,6 +11,7 @@
 - 실제 Hermes v0.22.2 설치본 → Adapter pre_intake → 로컬 ARSF → 로컬 SPS·기존 AWS PostgreSQL → PEI/D1 단일 호출을 확인했다. D1 스키마 검증이 통과했고, 계측상 로컬 정적 분류·Legacy resolve 호출은 0회, Evaluator 입력은 서버 core_result와 일치했다.
 - 해당 확인은 로컬 서비스와 AWS DB의 조합이다. 서비스의 AWS 배포, DE·Enforcement 연결 또는 결과 callback을 통한 전체 loop 완료가 아니다. Adapter는 시험 모드에서 Tool 실행을 차단했고 Tool Search는 off로 설정했다.
 - SPS는 프로필을 생성한다. ARSF의 수신 검증기는 서버 응답을 검증할 뿐 프로필을 생성하거나 로컬 분류로 대체하지 않는다. 수신 검증은 실제 운영 경로에도 유지한다.
+- **책임 분담(2026-10-29 리팩터링 반영):** 정적 프로필 **생성**은 SPS, 수신 **검증**(identity·origin·catalogue/snapshot 바인딩·`metadata_hash`·`tool_schema_hash`·profile id/version/digest·개수/중복/누락·만료·스키마)은 ARSF `capability_supply`, **동적 평가**는 ARSF Core(`evaluation`·`runtime`)가 맡는다. 검증된 entries는 `runtime.profiles.verified_profile_set(entries, source=SPS_CATALOGUE_1_1)`로 `ProfileSet`이 되어 Core에 들어가며, Core는 `ProfileSet` 없이는 생성되지 않는다(`ProfilesRequired`). 로컬 정적 분류는 `evaluation_dev.local_evaluator`/`profiler.local_dev.classify_locally`라는 개발·중간보고 전용 진입점에만 있고, Runtime API는 그 모듈을 import하지 않으며 저장소는 `LOCAL_DEV` 집합을 거부한다.
 
 ## 1. 선택 방법 (기본값은 1.0 그대로)
 
@@ -34,13 +35,13 @@ POST /v1/runtime/evaluations (origin=mcp)   → 202 RECEIVED            (실행 
     캐시(같은 catalogue_id + 같은 catalogue 수준 바인딩)  또는
     GET /v1/capability-profiles/catalogues/{catalogue_id}  → verify_catalogue (전체, 전부 아니면 실패)
     요청 Tool이 검증된 snapshot.tools에 있는지 확인 (없으면 TOOL_NOT_IN_METADATA)
-  PROFILE_READY   (기록에는 검증된 entries, Evaluator에는 검증된 snapshot.tools 사본)
-  EVALUATING → PEI_READY   (기존 엔진 그대로: Evaluator(tools=snapshot.tools, classified=entries))
+  PROFILE_READY   (기록에는 ProfileSet(source=SPS_CATALOGUE_1_1), Evaluator에는 검증된 snapshot.tools 사본)
+  EVALUATING → PEI_READY   (기존 엔진 그대로: Evaluator(tools=snapshot.tools, profiles=<ProfileSet 사본>))
   /pei, /d1, /result       (기존과 같음. /pei profile_ref에 catalogue_id·snapshot_id·profile_schema_version 추가)
 ```
 
 - `built_in`은 1.1 모드에서도 `UNSUPPORTED_TOOL_ORIGIN`이며, 서버를 한 번도 호출하지 않는다.
-- 로컬 `classify_tools`/`classify_tool`을 공급 성공이나 실패의 대체 경로로 호출하지 않는다.
+- 로컬 `classify_tools`/`classify_tool`을 공급 성공이나 실패의 대체 경로로 호출하지 않는다. 호출할 코드 경로가 없다: `runtime/gateway.py`에 있던 `classified is None → classify_tools()` 폴백은 제거됐고, `runtime_api/`·`runtime/`·`capability_supply/`는 `profiler.classifier`를 import하지 않는다(격리 사본에서 분류기 import와 정적 전용 규칙 파일 읽기를 차단한 채 1.1·1.0 두 모드 모두 PEI_READY 도달을 확인).
 - 1.1 실패를 1.0 resolve, 로컬 Profile 파일 또는 로컬 분류로 대신하지 않는다. 서버에서 검증한 Catalogue의 유효한 캐시만 재사용할 수 있다.
 
 ### 실패 코드 (1.1 모드)
@@ -159,4 +160,4 @@ ARSF의 built-in 공급·평가 경로는 미구현이다. 현재 요청은 `UNS
 - `TOOL_NOT_IN_METADATA`가 1.1에서는 서버 Snapshot 기준이라는 점. Adapter가 보는 실제 `tools/list`와 서버 Snapshot이 어긋날 때의 처리
 
 - MCP wire 밖 metadata(예: 별도 scope 선언)의 신뢰 출처·완전성 기준은 SPS 담당자와 확정해야 한다.
-- 직접 호출용 Core의 로컬 분류 경로를 시험·중간보고 전용으로 분리하는 작업은 아직 미완료다. Runtime API의 SPS 소비와 구분한다.
+- (해결, 2026-10-29) 직접 호출용 Core의 로컬 분류 경로는 `evaluation_dev.local_evaluator`(개발·중간보고 전용)로 분리됐고, 운영 `Evaluator`는 서버 검증 `ProfileSet`을 필수로 받는다. 남은 한계: `ProfileSet`은 코드 경계이지 서명 검증이 아니며, 서버 응답의 진위는 3절의 검증 범위까지만 보장된다. 기본 공급 모드는 여전히 `resolve-1.0`이고(권장은 `catalogue-1.1` 명시), 1.0 기본값 변경·폐기는 별도 호환성 변경으로 다룬다.

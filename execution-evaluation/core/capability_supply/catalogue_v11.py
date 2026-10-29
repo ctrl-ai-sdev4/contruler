@@ -95,9 +95,11 @@ _PROFILE_TOOL_OPTIONAL = frozenset({"mcp_server_version"})
 @dataclass(frozen=True)
 class VerifiedCatalogue:
     """One catalogue, verified whole. `entries` are the `classify_tools`-shaped
-    core_results in snapshot order -- what `Evaluator(classified=...)` takes;
-    `tools` is the verified normalized snapshot -- what `Evaluator(tools)`
-    takes in 1.1 mode instead of any locally held metadata file."""
+    core_results in snapshot order -- what the supplier wraps as
+    `runtime.profiles.verified_profile_set(entries, source=SPS_CATALOGUE_1_1)`
+    for `Evaluator(profiles=...)`; `tools` is the verified normalized snapshot
+    -- what `Evaluator(tools)` takes in 1.1 mode instead of any locally held
+    metadata file."""
     catalogue_id: str
     snapshot_id: str
     metadata_hash: str

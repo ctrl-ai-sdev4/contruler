@@ -61,6 +61,7 @@ from capability_supply.errors import (BindingMismatch, ExpiredProfile,
                                       InvalidResponse, ProfileSupplyError,
                                       ServerUnavailable)
 
+from runtime.profiles import SPS_RESOLVE_1_0, ProfileSet, verified_profile_set
 from .store import EvaluationStore, EvaluationRecord, IllegalTransition
 
 logger = logging.getLogger("arsf.runtime_api")
@@ -140,8 +141,8 @@ class ProfileSupplier:
         self._cache_lock = threading.Lock()
         self._jobs_lock = threading.Lock()
         self._active_jobs = 0
-        #: (base_url, server_id, metadata_hash) -> {"entries": tuple,
-        #: "summary": dict, "refs": dict, "valid_until": float}. The tuple is
+        #: (base_url, server_id, metadata_hash) -> {"profiles": ProfileSet,
+        #: "summary": dict, "refs": dict, "valid_until": float}. The set is
         #: shared BY REFERENCE with every record it serves.
         self._catalogue_cache: dict[tuple, dict] = {}
         #: Stage P2 seam: called as (store, evaluation_id, tools) right after
@@ -223,7 +224,7 @@ class ProfileSupplier:
             if store.begin_profile_supply(evaluation_id):
                 try:
                     store.complete_profile_supply(
-                        evaluation_id, cached["entries"],
+                        evaluation_id, cached["profiles"],
                         {**cached["summary"], "reused": True},
                         profile_refs=cached.get("refs"),
                         valid_until=cached["valid_until"])
@@ -284,7 +285,7 @@ class ProfileSupplier:
             return entry
 
     def _store_catalogue(self, server_id: str, corpus_hash: str,
-                         entries: tuple, summary: Mapping,
+                         profiles: ProfileSet, summary: Mapping,
                          refs: Mapping, earliest_expiry: float | None) -> float:
         """Cache the verified catalogue; return how long it may be used
         (epoch seconds), whether or not it was cached."""
@@ -306,7 +307,7 @@ class ProfileSupplier:
                 oldest = min(self._catalogue_cache,
                              key=lambda k: self._catalogue_cache[k]["valid_until"])
                 del self._catalogue_cache[oldest]
-            self._catalogue_cache[key] = {"entries": entries,
+            self._catalogue_cache[key] = {"profiles": profiles,
                                           "summary": dict(summary),
                                           "refs": dict(refs),
                                           "valid_until": valid_until}
@@ -379,7 +380,9 @@ class ProfileSupplier:
             # exception text in the log (it could carry snapshot strings).
             self._fail(store, evaluation_id, "PROFILE_SUPPLY_ERROR")
         else:
-            shared = tuple(entries)
+            # Verified by `fetch_catalogue` (single-call contract), typed as
+            # what the Core accepts and labelled with this path.
+            shared = verified_profile_set(entries, source=SPS_RESOLVE_1_0)
             summary = {"catalogue_size": len(shared),
                        "metadata_hash": corpus_hash,
                        "verified_at": _utc_now()}

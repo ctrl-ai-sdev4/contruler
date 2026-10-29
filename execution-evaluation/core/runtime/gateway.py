@@ -15,16 +15,16 @@ the order the live gate would: the arguments of call N are decided while only th
 results of calls before N exist. That ordering is the one thing a replay can get
 wrong invisibly, so it is the structure of this module rather than a convention.
 
-The static layer is never re-run. Profiles are classified once, at construction,
-which is the connect-time step; the loop reads them.
+The static layer is never run here. Profiles arrive verified, at construction,
+as a `ProfileSet` (the connect-time step); the loop only reads them.
 """
 
 from __future__ import annotations
 
 from typing import Sequence
 
-from profiler.classifier import (AmbiguousTool, by_identity, classify_tools,
-                                 identity, with_belief)
+from profiler.identity import AmbiguousTool, by_identity, identity
+from profiler.profile_forms import with_belief
 from profiler.context import corpus_suppression
 from profiler.edge import edge_belief
 from profiler.flow import endpoint_profile
@@ -33,34 +33,46 @@ from profiler.runtime import observe
 from invariant.evaluator import load as load_invariants
 from enforcement.interface import EXECUTED, NOT_ATTEMPTED
 
+from .profiles import ProfileSet, ProfilesRequired
 from .session import Session
 from .trace import Trace
 
 
 class Gateway:
-    """One MCP server's tools, classified once, replayed over trajectories."""
+    """One MCP server's tools, their verified profiles, replayed over trajectories."""
 
     def __init__(self, tools: Sequence[dict], config, policy: dict, *,
+                 profiles: ProfileSet | None = None,
                  mode: str = "SHADOW", server: str | None = None,
-                 content_evidence: bool = False,
-                 classified: "Sequence[dict] | None" = None) -> None:
-        """`classified` is the ONE seam a precomputed classification arrives by.
+                 content_evidence: bool = False) -> None:
+        """`profiles` is the ONE seam static profiles arrive by, and it is REQUIRED.
 
-        It is a list of entries in exactly the shape `classify_tools` returns,
-        and NOTHING ELSE CHANGES: the raw tools/list is still the argument, the
+        It is a `runtime.profiles.ProfileSet`: entries in exactly the shape the
+        Static Profile Server serves (the `classify_tools` shape), already
+        verified by the supply layer and labelled with where they came from.
+        NOTHING ELSE CHANGES: the raw tools/list is still the argument, the
         suppression is still computed here from it, the metadata index is still
         built here, and both profile forms are still indexed by `by_identity`.
 
-        What this Gateway deliberately does NOT know: that such a list might come
-        from a repository, that it might be signed, what a catalogue digest is,
-        or that HTTP exists. Whoever supplies the list is responsible for having
-        earned it; `runtime/precomputed.py` is the component that does that, and
-        a future network client replaces that component without this file
-        changing again.
+        What this Gateway deliberately does NOT know: how the set was earned --
+        that it came from a repository, that it was signed, what a catalogue
+        digest is, or that HTTP exists. `runtime_api/catalogue_supply.py` and
+        `runtime_api/supply.py` are the components that earn one, and
+        `profiler/local_dev.py` is the development path that builds one by
+        classifying locally, labelled `LOCAL_DEV`.
 
-        `None` means classify locally, which is the production path and stays
-        the default.
+        What this Gateway REFUSES: no set (`None`), a bare list, an empty set,
+        and a set that does not cover the metadata exactly. There is no local
+        classification fallback here any more: a missing profile is a failed
+        evaluation, never a locally classified one. The static classifier
+        (`profiler.classifier`) is not imported by this module.
         """
+        if not isinstance(profiles, ProfileSet):
+            raise ProfilesRequired(
+                "Gateway requires a runtime.profiles.ProfileSet of verified static "
+                f"profiles, got {type(profiles).__name__}; the production supply "
+                "layer builds one, and development code uses "
+                "evaluation_dev.local_evaluator / profiler.local_dev.classify_locally")
         self.tools = list(tools)
         self.config = config
         self.policy = policy
@@ -75,12 +87,17 @@ class Gateway:
         # read off the file and is never inferred.
         self.server = server
         self.suppression = corpus_suppression(self.tools)
-        #: Whether this catalogue was classified here or handed in. Recorded
-        #: because a measurement that cannot say which path produced it is not a
-        #: measurement; nothing reads it to decide anything.
-        self.classification_source = "LOCAL" if classified is None else "PRECOMPUTED"
-        if classified is None:
-            classified = classify_tools(self.tools, config, server=server)
+        #: Where this catalogue's profiles came from (`SPS_CATALOGUE_1_1`,
+        #: `SPS_RESOLVE_1_0` or `LOCAL_DEV`). Recorded because a measurement
+        #: that cannot say which path produced it is not a measurement;
+        #: nothing reads it to decide anything. There is no "LOCAL" value any
+        #: more: this object never classifies.
+        self.classification_source = profiles.source
+        # The set must cover the metadata exactly, by identity: a tool with no
+        # profile cannot be evaluated, and a profile with no tool cannot be
+        # observed. Refused here, before any index is built.
+        profiles.require_coverage(self.tools, server)
+        classified = profiles.entries
         # Both forms. The readable one carries fill_state and `possible`, which
         # containment and reach need; the belief one carries the per-axis beliefs
         # the relation features discount themselves by. Converting one into the

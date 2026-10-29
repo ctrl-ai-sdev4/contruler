@@ -12,13 +12,19 @@ In dependency order:
                   shape with caller-supplied identifiers; it computes no
                   evidence, no digest, and is wired into no execution path
 
+    profiles.py   the verified profile set (`ProfileSet`) that is the ONLY
+                  form in which static profiles enter `Gateway`/`Evaluator`;
+                  it names its source (SPS_CATALOGUE_1_1, SPS_RESOLVE_1_0 or
+                  the development-only LOCAL_DEV) and refuses an empty,
+                  duplicated or non-covering set. `Gateway(profiles=...)` is
+                  required; there is no local classification fallback here.
+
 THE PRIVATE TREE HAS TWO MORE MODULES HERE, `precomputed.py` and
 `precomputed_cache.py`. They turn an already-classified artifact set into the
-list `Gateway(classified=...)` accepts, and cache whole prepared catalogues in
-memory. Neither is on the evaluation path -- they belong to the Capability
-Service, which this repository does not publish -- so they are absent rather
-than shipped unused. `Gateway(classified=...)` still exists and still accepts a
-precomputed classification from any source.
+list the Gateway accepts, and cache whole prepared catalogues in memory.
+Neither is on the evaluation path -- they belong to the Capability Service,
+which this repository does not publish -- so they are absent rather than
+shipped unused.
 
 Two modules left this package on 2026-10-03, each because it was something both
 this package and another one read rather than something this package owns:

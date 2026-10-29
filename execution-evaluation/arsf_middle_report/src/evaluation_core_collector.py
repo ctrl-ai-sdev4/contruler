@@ -206,14 +206,20 @@ def collect(config: dict | None = None, *, scenario_ids: list[str] | None = None
 
     core_root = core_source.bind((config.get("evaluation_core") or {}).get("root"))
     import evaluation as E                                   # the public Core
+    # The EXPLICIT local-classification entry. The middle report runs with no
+    # Static Profile Server; its static profiles are classified on this
+    # machine and are labelled LOCAL_DEV on the Evaluator
+    # (`evaluator.gateway.classification_source`). The production Core's own
+    # constructor refuses to run without server-verified profiles.
+    from evaluation_dev import local_evaluator
 
     tools = E.load_metadata()
     spec = load_boundary_spec(config)
     boundary = E.Boundary(tools=spec["tools"], capability=spec["capability"],
                           note=spec["note"])
     server = config.get("server", "google_workspace")
-    evaluator = E.Evaluator(tools, server=server, boundary=boundary,
-                            mode=config.get("mode", "SHADOW"))
+    evaluator = local_evaluator(tools, server=server, boundary=boundary,
+                                mode=config.get("mode", "SHADOW"))
 
     published = set(evaluator.tool_names())
     profiles = []

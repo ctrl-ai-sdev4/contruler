@@ -118,7 +118,27 @@ ARSF ──Profile 공급 (모드별, 상대 서버 소유 API)──▶ Static 
 - 1.0의 로컬 JSON은 비교용 metadata Snapshot이지 로컬에서 발행한 Profile이 아니다. 1.1은 그 로컬 파일도 사용하지 않고 SPS의 Snapshot과 Profile을 함께 검증한다.
 - `capability_supply`의 검증기는 운영 경로에도 필요하다. 해시·버전·식별자·전체 개수·만료를 검증하는 것은 정적 Capability를 새로 분류하는 작업이 아니다.
 - 서버에서 검증한 Catalogue의 메모리 캐시는 같은 서버 발행 프로필의 재사용이다. 로컬 fixture나 분류 결과를 대체 공급원으로 사용하는 경로와 구분한다.
-- 현재 직접 호출용 Core의 `Evaluator(classified=None)`에는 로컬 분류 경로가 남아 있다. Runtime API는 검증된 entries를 `classified`로 명시해 전달한다. 공유 유틸리티와 분류기의 import가 섞여 있으므로, 로컬 분류를 시험·중간보고 경로로 완전히 분리하는 리팩터링은 별도 작업이다. 아직 분리가 완료됐다고 주장하지 않는다.
+- **운영 Core는 로컬 분류를 하지 않는다(2026-10-29 분리 완료).** `evaluation.Evaluator`·`runtime.gateway.Gateway`는
+  `profiles=`로 `runtime.profiles.ProfileSet`(공급 계층이 서버 응답을 검증해 만든 집합, 출처 `SPS_CATALOGUE_1_1` 또는
+  `SPS_RESOLVE_1_0`)을 **반드시** 받는다. `None`·bare list·빈 집합·metadata와 1:1로 맞지 않는 집합은 `ProfilesRequired`로
+  거부되며, 그 자리에서 `classify_tools()`를 부르는 폴백은 없다. `runtime/`, `runtime_api/`, `capability_supply/`는
+  정적 분류기 `profiler.classifier`를 import하지 않는다(공용 identity·belief 처리는 `profiler.identity`·
+  `profiler.profile_forms`·`profiler.models`로 분리). Runtime API의 저장소(`store.complete_profile_supply`)는
+  ProfileSet만 받고 `LOCAL_DEV` 집합은 거부한다. HTTP 요청·Tool 인자·설정 파일로 프로필 본문·fixture 경로·로컬 모드를
+  지정할 수 있는 옵션은 없다.
+- **로컬 정적 분류는 명시적 개발 진입점에만 있다.** 서버 없이 Core를 돌리는 예제(`examples/run_evaluation.py`),
+  중간보고(`arsf_middle_report`), 시험은 `evaluation_dev.local_evaluator(tools, server=...)`
+  (내부적으로 `profiler.local_dev.classify_locally` → `ProfileSet(source=LOCAL_DEV)`)를 쓴다. 이름과
+  `evaluator.gateway.classification_source == "LOCAL_DEV"`가 "이 프로필은 이 머신에서 분류됐다"를 드러낸다.
+  `ProfileSet`은 코드 경계이지 암호학적 증명이 아니다. 서버 응답의 진위는 `capability_supply`의 검증 범위(해시·바인딩·개수·만료)까지만 보장된다.
+- 운영 Evaluator의 기본 설정은 `profiler.loader.runtime_config()`로, 동적 관측이 읽는 taxonomy·schema·규칙 파일
+  (`_defaults`, `data`, `resource`, `egress`, `annotation`)만 로딩한다. 정적 분류 전용 규칙 파일
+  (`action.rules.json`, `side_effect.rules.json`, `derivation.json`)은 운영 경로에서 읽지 않는다. 공유 taxonomy·invariant·schema는 그대로 공유 자산이다.
+- 옛 호출 방식에서의 이행: `Evaluator(tools, server=s)`(암묵적 로컬 분류) → 서버가 없는 개발·중간보고 코드는
+  `local_evaluator(tools, server=s)`; 검증된 entries를 쥔 코드는 `Evaluator(tools, server=s,
+  profiles=verified_profile_set(entries, source=SPS_CATALOGUE_1_1 | SPS_RESOLVE_1_0))`;
+  `Evaluator(..., classified=entries)`는 더 이상 받지 않는다(TypeError). 변경 전/후 인터페이스와 이행 표:
+  [`../docs/SPS_PROFILE_REQUIRED_INTERFACE_CHANGE.md`](../docs/SPS_PROFILE_REQUIRED_INTERFACE_CHANGE.md)
 
 **실제 연결 확인 범위(2026-10-29):** Hermes v0.22.2의 설치된 Adapter에서 MCP 호출 한 건을 전송하고, 로컬 ARSF/SPS와 기존 AWS PostgreSQL을 통해 PEI/D1 및 D1 스키마 적합성을 확인했다. 계측상 로컬 분류·Legacy resolve는 0회이고 Evaluator 입력은 서버 core_result와 일치했다. 시험 조건은 `pre_intake`와 `tools.tool_search.enabled: "off"`이며 Tool 실행은 차단했다. DE 판단·결과 callback·연속 호출 loop는 이 확인 범위에 포함하지 않는다.
 
@@ -420,9 +440,9 @@ RECEIVED → RESOLVING_PROFILE → PROFILE_READY → EVALUATING → PEI_READY �
 
 ### 8.3 PRE 평가와 세션 (P2)
 
-- `PROFILE_READY` 기록은 검증된 catalogue로 `Evaluator(..., classified=...)`를 만들어
+- `PROFILE_READY` 기록은 검증된 catalogue(`runtime.profiles.ProfileSet`)로 `Evaluator(..., profiles=...)`를 만들어
   `evaluate_call()`을 실행하고, `policy_evaluation_input`을 **변형 없이** 저장한다
-  (`PEI_READY`). 로컬 `classify_tools()`는 호출되지 않는다.
+  (`PEI_READY`). 로컬 `classify_tools()`는 호출되지 않으며, 호출할 코드 경로 자체가 없다(2.1절).
 - 세션마다 `S(t)`를 가진 Evaluator 하나, 미해결 호출 하나. 결과 callback 전의 같은 세션 다음 호출은
   `SESSION_BUSY`. callback 뒤의 호출은 같은 Evaluator의 `S(t+1)`로 평가된다. MCP 서버·metadata
   해시·프로필 버전 집합·`data_source` 주장이 세션과 다르면 `SESSION_CONTEXT_MISMATCH`.

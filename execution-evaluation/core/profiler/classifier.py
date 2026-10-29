@@ -25,22 +25,16 @@ from typing import Any, Sequence
 from . import derivation, impact, relationships, rule_engine, schema_analyzer, scope_enricher
 from .classify import classify_axis, set_valued_axes
 from .context import (MatchContext, build_context, corpus_suppression, scope_keys)
+# Re-exported for the DEVELOPMENT path only (scripts and tests that always took
+# identity / with_belief from here). The production evaluation and the SPS
+# consumers import `profiler.identity`, `profiler.profile_forms` and
+# `profiler.models` directly and never load this module.
+from .identity import AmbiguousTool, by_identity, identity, resolve  # noqa: F401
 from .loader import Config, default_config
-from .models import AXES, Claim, empty_runtime_profile
+from .models import AXES, AXIS_LABELS, Claim, empty_runtime_profile  # noqa: F401
+from .profile_forms import document, readable, with_belief  # noqa: F401
 
 RULE_AXES = ("action", "resource", "data", "potential_egress", "side_effect")
-
-# The readable output names the axes plainly: no circled numerals, no scores.
-AXIS_LABELS = {
-    "action": "action",
-    "resource": "resource",
-    "data": "data",
-    "scope": "scope",
-    "side_effect": "side_effect",
-    "potential_egress": "egress",
-    "required_capability": "privilege",
-    "potential_impact": "impact",
-}
 
 
 @dataclass
@@ -294,109 +288,3 @@ def classify_tools(tools: Sequence[dict], config: Config | None = None,
     return [classify_tool(t, config, namespace, sup.params, sup.description,
                           sup.annotations, drop_sources, sup.param_descriptions)
             for t in tools]
-
-
-def identity(entry: dict) -> tuple[str | None, str]:
-    """A tool's key: the server it came from and its name.
-
-    Everything that looks a profile up must use this rather than the name. The
-    name alone is unique only within one server -- `create_branch` exists on both
-    github and gitlab with different classifications -- so `{p["tool"]: p}` kept
-    whichever came last and answered with the wrong profile, silently.
-    """
-    # A profile entry carries `server`; raw tools/list metadata carries `_server`,
-    # which is where a collector writes it. Both are the same fact.
-    return (entry.get("server") or entry.get("_server"),
-            entry.get("tool") or entry.get("name") or "")
-
-
-class AmbiguousTool(LookupError):
-    """A tool name that more than one connected server publishes."""
-
-
-def resolve(entries: Sequence[dict], name: str, server: str | None = None) -> dict:
-    """Find the entry for one call.
-
-    A call record names a tool and, when the client recorded it, the server it was
-    sent to. With the server it is an exact lookup. Without it the name is resolved
-    only when it is unambiguous, and an ambiguous one RAISES rather than picking a
-    side: `create_branch` exists on github with no asserted ACTION and on gitlab
-    with CREATE, and answering with either is answering the wrong question. A loud
-    failure is the point -- keying by name alone used to answer silently.
-    """
-    if server is not None:
-        for e in entries:
-            if identity(e) == (server, name):
-                return e
-        raise LookupError(f"no tool {name!r} on server {server!r}")
-    hits = [e for e in entries if (e.get("tool") or e.get("name")) == name]
-    if not hits:
-        raise LookupError(f"no tool named {name!r}")
-    if len(hits) > 1:
-        servers = sorted(str(e.get("server")) for e in hits)
-        raise AmbiguousTool(
-            f"{name!r} is published by {len(hits)} servers ({', '.join(servers)}); "
-            f"the call record must say which one it was sent to")
-    return hits[0]
-
-
-def by_identity(entries: Sequence[dict]) -> dict[tuple[str | None, str], dict]:
-    """Index entries by `identity`, refusing to lose one to a collision."""
-    out: dict[tuple[str | None, str], dict] = {}
-    for e in entries:
-        key = identity(e)
-        if key in out:
-            raise ValueError(f"two entries share the identity {key!r}: a server must "
-                             f"not publish one tool name twice")
-        out[key] = e
-    return out
-
-
-def readable(results: Sequence[dict]) -> list[dict]:
-    """The file a person reads: tool name, then one entry per axis.
-
-    `possible` appears only when an axis has a candidate the evidence supports
-    but weakly. Dropping those would hide a classification the evidence does
-    support; listing them beside the well-supported ones would overstate them.
-    """
-    out = []
-    for r in results:
-        entry = {"tool": r["tool"], "server": r.get("server")}
-        if r.get("service"):
-            entry["service"] = r["service"]
-        entry["static_profile"] = r["static_profile"]
-        if r.get("possible"):
-            entry["possible"] = r["possible"]
-        entry["fill_state"] = r["fill_state"]
-        out.append(entry)
-    return out
-
-
-def with_belief(results: Sequence[dict]) -> list[dict]:
-    """The file the dynamic stage reads: the same labels plus [Bel, Pl] and ignorance."""
-    return [{"tool": r["tool"],
-             "server": r.get("server"),
-             **({"service": r["service"]} if r.get("service") else {}),
-             "static_profile": r["detail"],
-             "relationships": r["relationships"],
-             "runtime_profile": r["runtime_profile"]} for r in results]
-
-
-def document(entries: Sequence[dict]) -> dict:
-    """Wrap the entries in an envelope that says what they are a classification OF.
-
-    A bare array cannot answer "which server is this?", so a reader of one of these
-    files had to know already, and two files from different servers were
-    indistinguishable once opened. The envelope carries the identity that the
-    entries are keyed on, plus the inferred service labels, which are descriptive
-    only.
-    """
-    servers = sorted({e.get("server") for e in entries if e.get("server")})
-    services = sorted({e["service"] for e in entries if e.get("service")})
-    source: dict[str, Any] = {
-        "server": servers[0] if len(servers) == 1 else (servers or None),
-        "tools": len(entries),
-    }
-    if services:
-        source["services"] = services
-    return {"source": source, "tools": list(entries)}
