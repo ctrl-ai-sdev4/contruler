@@ -272,6 +272,13 @@ class AllowHermesDispatchTests(unittest.TestCase):
         self.phase = 'idle'
         self.callback_result = 'not called'
         self.manager._hooks.clear()
+        while self.adapter.take_post_tool_observation() is not None:
+            pass
+        self.addCleanup(self.drain_observations)
+        # The display classifier imports unrelated Agent code. Supply only the
+        # observer status for this success fixture, not an execution verdict.
+        self.enterContext(patch.object(
+            self.model_tools, '_tool_result_observer_fields', return_value=('ok', None, None)))
         self.assertIs(self.model_tools.registry, self.registry)
         self.assertIs(self.registry_module.registry, self.registry)
         self.assertIs(self.coercion.registry, self.registry)
@@ -322,11 +329,15 @@ class AllowHermesDispatchTests(unittest.TestCase):
             return result
 
         settings = {'ctrlai_execution_mode': 'policy', 'ctrlai_guard_port': self.guard_port}
-        context = SimpleNamespace(get_config=settings.get, register_hook=Mock())
+        context = SimpleNamespace(get_config=settings.get, register_hook=Mock(), on_unload=Mock())
         self.adapter.register(context)
-        context.register_hook.assert_called_once()
-        hook_name, router = context.register_hook.call_args.args
-        self.assertEqual('pre_tool_call', hook_name)
+        self.assertEqual(2, context.register_hook.call_count)
+        hooks = dict(call.args for call in context.register_hook.call_args_list)
+        self.assertEqual({'pre_tool_call', 'post_tool_call'}, set(hooks))
+        router = hooks['pre_tool_call']
+        self.assertIs(self.adapter._on_post_tool_call, hooks['post_tool_call'])
+        context.on_unload.assert_called_once()
+        self.manager._hooks['post_tool_call'] = [hooks['post_tool_call']]
 
         def callback(**kwargs):
             self.events.append('callback_enter')
@@ -350,6 +361,10 @@ class AllowHermesDispatchTests(unittest.TestCase):
         # Broad production catches must not turn an attempted forbidden action
         # into a passing DENY test. All violations remain fatal to this test.
         self.assertEqual([], VIOLATIONS)
+
+    def drain_observations(self):
+        while self.adapter.take_post_tool_observation() is not None:
+            pass
 
     def invoke(self, tool_name='terminal', args=None):
         args = {'command': 'pwd'} if args is None else args
@@ -390,10 +405,21 @@ class AllowHermesDispatchTests(unittest.TestCase):
         self.assertEqual({'command': 'pwd'}, args)
         self.assertEqual('synthetic_task', kwargs['task_id'])
         self.assertEqual('synthetic_session', kwargs['session_id'])
+        observation = self.adapter.take_post_tool_observation()
+        self.assertEqual({'synthetic_handler': True}, json.loads(observation.fields['result']))
+        self.assertEqual('ok', observation.fields['status'])
+        self.assertEqual('synthetic_call', observation.fields['tool_call_id'])
+        self.assertEqual('synthetic_session', observation.fields['session_id'])
+        self.assertEqual('hermes.observer.v1', observation.fields['telemetry_schema_version'])
+        # The spy proves Handler entry here; a generic POST record alone cannot.
+        assessment = self.adapter.assess_post_tool_execution(observation)
+        self.assertEqual('EXECUTION_UNKNOWN', assessment.execution_states['handler_entry'])
+        self.assertEqual('EXECUTION_UNKNOWN', assessment.execution_states['external_effect'])
+        self.assertIsNone(self.adapter.take_post_tool_observation())
 
     def prepare_deny(self):
         self.decision = 'DENY'
-        self.post_hook = Mock(return_value=None)
+        self.post_hook = Mock(side_effect=self.adapter._on_post_tool_call)
         self.manager._hooks['post_tool_call'] = [self.post_hook]
 
     def assert_deny_not_executed(self, result, *, tool_name='terminal'):
@@ -413,6 +439,21 @@ class AllowHermesDispatchTests(unittest.TestCase):
         self.assertEqual('blocked', post['status'])
         self.assertEqual('plugin_block', post['error_type'])
         self.assertEqual(self.callback_result['message'], post['error_message'])
+        observation = self.adapter.take_post_tool_observation()
+        self.assertEqual(post, dict(observation.fields))
+        self.assertEqual('PRESENT', observation.field_states['status'])
+        self.assertNotIn('execution', observation.fields)
+        # assert_not_called above verifies this branch's non-entry. Those spies
+        # are not part of the product record: preserve a reported block without
+        # claiming independent branch verification or a policy DENY cause.
+        assessment = self.adapter.assess_post_tool_execution(observation)
+        self.assertIn('PRE_DISPATCH_BLOCK_REPORTED', assessment.evidence)
+        self.assertIn('PRE_BLOCK_BRANCH_UNVERIFIED', assessment.unknown_reasons)
+        self.assertIn('BLOCK_CAUSE_UNCONFIRMED', assessment.unknown_reasons)
+        self.assertEqual('EXECUTION_UNKNOWN', assessment.execution_states['handler_entry'])
+        self.assertEqual('EXECUTION_UNKNOWN', assessment.execution_states['external_request'])
+        self.assertEqual('EXECUTION_UNKNOWN', assessment.execution_states['external_effect'])
+        self.assertIsNone(self.adapter.take_post_tool_observation())
 
     def test_deny_blocks_before_real_registry_dispatch(self):
         self.prepare_deny()

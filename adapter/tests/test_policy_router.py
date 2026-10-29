@@ -30,6 +30,7 @@ class FakeContext:
         self.queries = []
         self.defaults = []
         self.hooks = []
+        self.unload_callbacks = []
 
     def get_config(self, key, default=None):
         self.queries.append(key)
@@ -40,6 +41,9 @@ class FakeContext:
 
     def register_hook(self, name, callback):
         self.hooks.append((name, callback))
+
+    def on_unload(self, callback):
+        self.unload_callbacks.append(callback)
 
 
 class PolicyRouterTests(unittest.TestCase):
@@ -80,10 +84,12 @@ class PolicyRouterTests(unittest.TestCase):
     def register_route(self, settings=None, **errors):
         context = FakeContext(settings, **errors)
         adapter.register(context)
-        self.assertEqual(1, len(context.hooks))
+        self.assertEqual(2, len(context.hooks))
         name, callback = context.hooks[0]
         self.assertEqual("pre_tool_call", name)
         self.assertTrue(callable(callback))
+        self.assertEqual(("post_tool_call", adapter._on_post_tool_call), context.hooks[1])
+        self.assertEqual(1, len(context.unload_callbacks))
         return context, callback
 
     def policy_route(self, port=12345):
