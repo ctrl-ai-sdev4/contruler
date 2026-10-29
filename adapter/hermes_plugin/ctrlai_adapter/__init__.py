@@ -1,4 +1,4 @@
-"""Observe Hermes calls; register one legacy or local development policy route."""
+"""Observe Hermes calls; register one legacy, policy or PRE-intake development route."""
 
 import logging
 import os
@@ -181,6 +181,8 @@ def register(ctx) -> None:
     Mode/port are registration snapshots; G3 conflicts are checked again on
     policy calls. Hermes get_config may mask file-read errors as missing keys.
     Legacy retains its original callback and per-call G3 behavior.
+    pre_intake sends native-MCP PRE requests to the configured ARSF address and
+    always blocks: a 202 receipt is not an execution decision (see pre_intake).
     """
     callback = _on_router_block
     try:
@@ -191,6 +193,16 @@ def register(ctx) -> None:
             port = ctx.get_config("ctrlai_guard_port", _NOT_PROVIDED)
             if type(port) is int and 1 <= port <= 65535 and _policy_g3_disabled():
                 callback = _make_policy_router(port)
+        elif type(mode) is str and mode == "pre_intake":
+            url = ctx.get_config("ctrlai_arsf_url", _NOT_PROVIDED)
+            timeout = ctx.get_config("ctrlai_arsf_timeout_seconds", _NOT_PROVIDED)
+            if type(url) is str and _policy_g3_disabled():
+                from .pre_intake import make_intake_router
+                router = make_intake_router(
+                    url, g3_disabled=_policy_g3_disabled,
+                    **({} if timeout is _NOT_PROVIDED else {"timeout": timeout}))
+                if router is not None:
+                    callback = router
     except (Exception, SystemExit):
         # Query failures are distinct from explicit invalid values above,
         # but both register a rejecting callback with the same safe message.
