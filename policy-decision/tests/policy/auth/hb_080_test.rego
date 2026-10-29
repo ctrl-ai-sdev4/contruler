@@ -183,6 +183,27 @@ test_unknown_count_modify_irreversible_escalates if {
 	eval(v, not_provided).requirement_ids == ["BULK"]
 }
 
+action(categories, state) := f([{"category": c, "types": []} | some c in categories], state)
+
+multi := view(["NONE"], ["NONE"], ["NONE", "DELETE_STATE"], ["IRREVERSIBLE", "REVERSIBLE"], uncounted)
+
+# 다기능 Tool의 생성 호출: Tool 후보에 삭제가 있어도 관측 행동이 CREATE뿐이면 대량 변경 아님 (ADR-018 개정)
+test_unknown_count_observed_create_not_bulk if {
+	v := json.patch(multi, [{"op": "add", "path": "/observed/actual_action", "value": action(["CREATE"], "OBSERVED")}])
+	eval(v, not_provided).reason_code == "NO_APPROVAL_REQUIRED"
+}
+
+test_unknown_count_observed_delete_still_bulk if {
+	v := json.patch(multi, [{"op": "add", "path": "/observed/actual_action", "value": action(["DELETE"], "OBSERVED")}])
+	eval(v, not_provided).requirement_ids == ["BULK"]
+}
+
+# Tool 선언(static_action)만 CREATE인 것은 근거가 아니다 (ADR-037)
+test_unknown_count_declared_create_still_bulk if {
+	v := object.union(multi, {"schema": {"static_action": action(["CREATE"], "ASSERTED")}})
+	eval(v, not_provided).requirement_ids == ["BULK"]
+}
+
 # ---------- 평가 시각·근거 기록 ----------
 
 eval_at(v, approvals, at) := r if {

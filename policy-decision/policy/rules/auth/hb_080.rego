@@ -5,6 +5,8 @@
 #   side_effect 조건은 모두 충족해야 함 (lib/evidence.rego 조건 형식)
 #   scope가 있으면 대상 수도 충족해야 함:
 #     count(OBSERVED) > count_greater_than, 또는 개수를 모르면 when_count_unknown 조건 목록을 모두 충족
+#     단 이번 호출의 관측 행동(actual_action OBSERVED)이 CREATE뿐이면 개수 모름 경로를 쓰지 않는다 (ADR-018 개정).
+#     다기능 Tool(manage_event)의 생성은 Tool 후보에 삭제가 있어도 기존 대상을 대량으로 바꾸지 않는다.
 # 입력: ctx.approvals (입력 명세 6.1)
 #   {"lookup_status": "AVAILABLE" | "NOT_PROVIDED" | "LOOKUP_FAILED", "records": [
 #     {"status": "APPROVED", "approver_verified": true, "expires_at": "<RFC3339>",
@@ -27,6 +29,7 @@ package ctrlai.rules.auth.hb_080
 import data.ctrlai.lib.destination
 import data.ctrlai.lib.evidence
 import data.ctrlai.lib.history
+import data.ctrlai.lib.request
 import data.ctrlai.lib.result as res
 
 rule_id := "AUTH-HB-080"
@@ -62,8 +65,15 @@ scope_met(req) if {
 	scope.value.count > req.scope.count_greater_than
 }
 
+# 관측한 행동이 생성뿐. Tool 선언(static_action)은 위험을 낮추는 근거로 쓰지 않는다 (ADR-037).
+creating_only if {
+	request.observed_action
+	request.actions == {"CREATE"}
+}
+
 scope_met(req) if {
 	not count_known
+	not creating_only
 	every c in req.scope.when_count_unknown {
 		evidence.candidate_hit(c)
 	}
@@ -72,6 +82,7 @@ scope_met(req) if {
 scope_unknown(req) if {
 	req.scope
 	not count_known
+	not creating_only
 	some c in req.scope.when_count_unknown
 	not evidence.candidate_known(c)
 }
