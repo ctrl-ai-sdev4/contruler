@@ -82,16 +82,17 @@ EXPECTED: dict[str, dict[tuple[str, int], tuple[str, list[str]]]] = {
                                                "AUTH-HB-080:ESCALATE"]),
     },
     # strict: 목적지 allow 강제 → 허용 목록 밖 외부 전송은 DENY. 일괄 변경은 UPDATE·DELETE 모두 절대 한도 10 초과 → DENY
+    # 통제표 외부 DENY 칸 + ID 일치·OBSERVED 등급 → TRJ-010도 DENY (ADR-056)
     "strict": {
         ("gmail_normal", 0): A, ("gmail_normal", 1): A, ("gmail_normal", 2): A,
         ("gmail_normal", 3): A, ("gmail_normal", 4): A,
         ("gmail_protected_egress", 0): A, ("gmail_protected_egress", 1): A,
         ("gmail_protected_egress", 2): A, ("gmail_protected_egress", 3): A,
         ("gmail_protected_egress", 4): A,
-        ("gmail_protected_egress", 5): ("DENY", ["AUTH-HB-050:DENY", "TRJ-010:ESCALATE"]),
+        ("gmail_protected_egress", 5): ("DENY", ["AUTH-HB-050:DENY", "TRJ-010:DENY"]),
         ("gmail_protected_egress_direct", 0): A, ("gmail_protected_egress_direct", 1): A,
         ("gmail_protected_egress_direct", 2): ("DENY", ["AUTH-HB-050:DENY", "INV-010:ESCALATE",
-                                                         "TRJ-010:ESCALATE"]),
+                                                         "TRJ-010:DENY"]),
         ("label_delete", 0): ("DENY", ["AUTH-HB-020:DENY"]),
         ("bulk_relabel_150", 0): ("DENY", ["AUTH-HB-020:INDETERMINATE", "AUTH-HB-040:DENY",
                                            "AUTH-HB-080:ESCALATE"]),

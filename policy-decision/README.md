@@ -101,7 +101,7 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 
 - INV-020: 메타데이터 v0는 "불변식 ID가 2개 이상이면 INDETERMINATE". 여기서는 outcome이 INDETERMINATE일 때만 INDETERMINATE로 좁힘. outcome이 다른 값이면 이 Rule과 무관하기 때문.
 - AUTH-HB-050: 목적지를 확인하지 못했을 때 deny 목록만 있으면 NOT_MATCH, 강제 allow가 있으면 INDETERMINATE.
-- TRJ-010: 통제표에 DENY 칸이 있어도 후보는 ESCALATE(원본 Rule 후보 유지), `matrix_control`에 DENY를 남김 (OPEN). 일부 호출 결과만 민감도를 모르고 그쪽이 통제 칸에 걸릴 수 있으면 INDETERMINATE (`unknown_calls`에 호출 index). 아는 등급이 있으면 UNC-ES-010은 근거가 있다고 보므로 보완 못 함.
+- TRJ-010: 통제표 DENY 칸은 ID 일치(`provenance.CARRIES`)로 싣고 가고 OBSERVED 등급만으로 그 칸에 걸릴 때만 DENY. 값 재등장·흐름 추정·범주 기본값(ASSUMED)으로만 걸리면 ESCALATE, `matrix_control`에는 DENY를 남김 (ADR-056). 일부 호출 결과만 민감도를 모르고 그쪽이 통제 칸에 걸릴 수 있으면 INDETERMINATE (`unknown_calls`에 호출 index). 아는 등급이 있으면 UNC-ES-010은 근거가 있다고 보므로 보완 못 함.
 - UNC-ES-010: 목적지 파라미터가 있는데 목적지가 관측되지 않으면 분류 UNKNOWN(외부 취급). 필수 근거 적용 여부를 정할 CARRIES도 흐름 분류도 없으면 INDETERMINATE.
 
 ## 우회 방지 (보안 검토 반영)

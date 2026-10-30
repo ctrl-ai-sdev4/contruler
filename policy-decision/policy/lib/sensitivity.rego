@@ -77,6 +77,11 @@ max_rank := max({level_rank[i.level] | some i in known_items}) if known
 
 max_level := levels[max_rank] if known
 
+# OBSERVED 항목만으로 본 최고 등급. DENY 근거는 이것만 쓴다 (ASSUMED는 DENY 근거 아님)
+observed_items := [i | some i in known_items; i.state == "OBSERVED"]
+
+observed_max_rank := max({level_rank[i.level] | some i in observed_items}) if count(observed_items) > 0
+
 # 최고 등급의 근거 state. 최고 등급 항목 중 OBSERVED가 있으면 OBSERVED, 없으면 ASSUMED. 모르면 NO_EVIDENCE.
 state := "OBSERVED" if {
 	known
