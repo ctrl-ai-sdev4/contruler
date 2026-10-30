@@ -59,3 +59,15 @@ def test_real_pd_to_en():
     assert allow["tool_call"] == {"request_id": "req-enf-0", "session_id": "enf-0", "call_id": "call-0"}
     deny = decide_and_enforce(svc, body(extra("label_delete"), 1))
     assert (deny["decision"], deny["directive"]) == ("DENY", "BLOCK")
+
+
+@pytest.mark.opa
+def test_service_method_matches_function():
+    """DecisionService.decide_and_enforce()는 enforce.decide_and_enforce()와 같은 결과를 낸다."""
+    svc = DecisionService(Settings(enterprise_path=Path(__file__).resolve().parent.parent / "data" / "enterprise.demo-1.json"))
+    b = copy.deepcopy(load_steps("gmail_normal")[0])
+    b["request_id"] = "req-m-0"
+    b["policy_evaluation_input"].update(evaluation_id="eval-m-0", session_id="m-0", call_id="call-0")
+    out = svc.decide_and_enforce(b)
+    assert out == {"tool_call": {"request_id": "req-m-0", "session_id": "m-0", "call_id": "call-0"},
+                   "decision": "ALLOW", "directive": "CONTINUE"}
