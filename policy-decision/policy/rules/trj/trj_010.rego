@@ -27,6 +27,7 @@
 #   통제표 DENY 칸에 걸림 + 확정 근거                       → MATCH (DENY)
 #     확정 근거 = ID 일치로 싣고 감(carry_basis OBSERVED) + OBSERVED 등급만으로도 DENY 칸에 걸림 (ADR-056).
 #     재등장·흐름 추정·범주 기본값(ASSUMED)으로만 걸리면 ESCALATE (계약 9절). matrix_control에는 DENY가 남는다.
+#     한계: 등급은 실어 가는 데이터가 아니라 세션 최고 등급이다. 기밀 메일 A를 읽고 공개 메일 B를 외부로 전달해도 DENY.
 #
 # 미구현: 승인 기록(ctx.approvals) 확인.
 package ctrlai.rules.trj.trj_010

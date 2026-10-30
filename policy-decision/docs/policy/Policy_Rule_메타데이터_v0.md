@@ -27,7 +27,7 @@
 | **구현됨** | AUTH-HB-010, AUTH-HB-050, INV-010, INV-020, TRJ-020 (재등장 기반 변형, 2026-10-27, ADR-045), TRJ-030 (관측 행동 기반, 2026-10-26), TRJ-050 (같은 자원 연결 변형, 2026-10-27), TRJ-070, TRJ-080 (ADR-034 PROPOSED) | TRJ-030: 권한 부여 성공 확인(EV Q2), 주소·자원 단위 연결, 승인 기록. TRJ-050: 다른 자원 연결(삭제 → 백업 삭제), 복구 상태, 승인 기록 |
 | **구현됨, 일부 입력 대기** | AUTH-HB-020·040 (행동 후보 처리 ADR-027), AUTH-HB-030 (금지 자원 목록만), AUTH-HB-080, TRJ-010 (민감도 ADR-028), TRJ-060 (ADR-029), UNC-ES-010, UNC-ES-020 (ADR-032) | 030: ACL·`ctx.authorization`. 080·TRJ-010·TRJ-060: 승인 기록(`ctx.approvals`) 확인. 020: 멱등성 키(Host) |
 | **외부 연동 대기** | AUTH-HB-030(ACL), AUTH-HB-080·TRJ-010·TRJ-060(승인 기록) | Host·IAM·Approval 공급원 결정 (OQ-07, OQ-17) |
-| **보류 (Bundle 비활성, ID 유지)** | AUTH-HB-060, AUTH-HB-070, AUTH-HB-090, TRJ-040 | 입력 공급원이 생기면 활성화. 대체 방식은 OQ-24. TRJ-040은 입력(EV 요청 1)은 있으나 대상 Tool이 없어 보류 (2026-10-27, 아래 행) |
+| **보류 (Bundle 비활성, ID 유지)** | AUTH-HB-060, AUTH-HB-070, TRJ-040 | 입력 공급원이 생기면 활성화. 대체 방식은 OQ-24. TRJ-040은 입력(EV 요청 1)은 있으나 대상 Tool이 없어 보류 (2026-10-27, 아래 행) |
 | **Rule 아님 (ADR-046)** | INV-030 | 변경된 요청의 재평가 전 실행 금지는 Engine·Execution Guard 절차로 보장. TRANSFORM 계약(CTRLAI-87)·비통과 테스트(CTRLAI-137)에서 다룸 |
 
 ## 3. Rule별 메타데이터
@@ -46,7 +46,7 @@
 | **AUTH-HB-060** 권한 확대 (보류) | `side_effect.access_change(_candidates)`, `reach.would_add`, `ctx.subject`, `ctx.authorization` | `policy.privilege_policy` | access_change 후보가 NONE뿐 | 권한 변경 대상·역할 식별 불가 | 인자에 금지 역할이 명시된 경우만. ARSF는 역할 인자를 관측하지 않아 현재는 ESCALATE까지만 |
 | **AUTH-HB-070** 위임 유효성 (보류) | `ctx.authorization.delegation` | — | 위임을 쓰지 않는 실행 | 위임 사용 중인데 만료·회수 확인 불가 | delegation VERIFIED 만료·회수·범위 초과 |
 | **AUTH-HB-080** 승인 필요 (ESCALATE) | `side_effect.*_candidates`, `actual_scope`, 승인 범위 대조용 `pei.tool`·`actual_resource_identity`·`destination`, `ctx.approvals`, 만료 비교 시각 `ctx.evaluated_at`(커밋 `f138f67`). `actual_action`은 읽지 않음 | `policy.approval_requirements` | approval_requirements NOT_CONFIGURED 또는 비어 있음 | 승인 조회 실패(LOOKUP_FAILED, 승인 없음과 구분, `APPROVAL_LOOKUP_FAILED`). 요구사항 해당 여부를 판단할 후보·개수가 없음(`REQUIREMENT_UNDETERMINED`) | 해당 없음 (ESCALATE 후보) |
-| **AUTH-HB-090** 비밀정보 (보류) | 비밀값 탐지 결과 (현재 공급원 없음) | `policy.secret_policy` | 탐지기 없으면 Bundle 비활성 | — | 등록된 비밀값 일치(VERIFIED)만. 패턴 탐지는 ESCALATE |
+| **AUTH-HB-090** 비밀정보 반출 (변형 090a, 기업 선택형, ADR-057) | `state.trajectory[].returned_sensitivity[].category`(결과를 읽은 호출), 목적지 분류(`lib/destination.rego`) | `policy.secret_policy` (`categories`, `destinations`), `policy.destination_policy` | `secret_policy` 미설정(Core) = 비선정. 반출 목적지 아님 = NOT_MATCH | trajectory 자체가 없음 | 비밀값 탐지기가 없어 ESCALATE만. 연결(ID·값) 없이 세션 단위로 봄. 토큰을 읽고 외부 API를 정상 호출해도 ESCALATE(알려진 오탐). 탐지기가 생기면 원본 DENY 추가 |
 
 ### 3.2 TRJ (모두 ESCALATE 후보)
 

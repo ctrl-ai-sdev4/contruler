@@ -224,7 +224,7 @@ def test_setting_load_failed_is_retryable_error():
 
 @needs_opa
 def test_load_failed_setting_unused_by_any_rule_is_ignored():
-    ent = {"policy": {"secret_policy": {"status": "LOAD_FAILED"}}}     # AUTH-HB-090 보류라 쓰는 Rule 없음
+    ent = {"policy": {"privilege_policy": {"status": "LOAD_FAILED"}}}  # AUTH-HB-060 보류라 쓰는 Rule 없음
     assert decide(step("gmail_normal", 0), ent)["decision"] == "ALLOW"
 
 

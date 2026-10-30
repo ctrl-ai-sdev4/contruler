@@ -65,7 +65,8 @@ CODE_SENTENCES = {
     "REPEATED_AFTER_UNRESOLVED_ESCALATE": ("risks", "앞에서 확인을 기다리던 작업을 다시 시도하고 있어요."),
     "SAME_DATA_OTHER_DESTINATION_AFTER_DENY": ("risks", "앞에서 막힌 정보를 다른 곳으로 보내려고 해요."),
     "RETRY_AFTER_UNKNOWN_EXECUTION": ("risks", "실행됐는지 알 수 없는 앞 작업을 다시 하려고 해요. 두 번 실행될 수 있어요."),
-    "INVARIANT_VIOLATED": ("risks", "기본 보안 규칙에 어긋나는 작업이에요."),
+    "SECRET_HELD_EXTERNAL_EGRESS": ("risks", "앞에서 비밀번호나 인증 키 같은 정보를 열어 본 상태로 회사 밖에 보내는 작업이에요."),
+    "INVARIANT_VIOLATED":("risks", "기본 보안 규칙에 어긋나는 작업이에요."),
     "INVARIANT_INDETERMINATE_ALLOWED_UNKNOWN": ("unchecked", "기본 보안 규칙을 지키는지 끝까지 확인하지 못했어요."),
 }
 
