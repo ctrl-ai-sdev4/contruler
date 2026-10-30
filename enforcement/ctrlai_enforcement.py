@@ -153,10 +153,11 @@ def build_escalate_result(*, original_call: Mapping[str, Any],
     The three-field result is not an EN-to-Adapter HTTP contract; no external
     directive or new common trace-ID requirements are introduced here.
 
-    Reuse link_decision's provisional request_id identity assumption. Only this
-    path rejects explicitly supplied PD session_id/call_id that do not match
-    the original: there is no trusted mapping here. This conservative check is
-    not a final team ID-mapping contract or a full DecisionResult validator.
+    Reuse link_decision's provisional request_id identity assumption. Like the
+    internal TRANSFORM builder, reject explicitly supplied PD session_id/call_id
+    that do not match the original; omitted PD IDs leave the original IDs unchanged.
+    There is no trusted mapping here. This conservative check is not a final team
+    ID-mapping contract or a full DecisionResult validator.
 
     Validate message using minLength=1 (whitespace is preserved), accepting
     additional fields. Return the linker's independent snapshot unchanged.
@@ -185,7 +186,7 @@ def build_escalate_result(*, original_call: Mapping[str, Any],
 
 def build_escalate_adapter_result(*, original_call: Mapping[str, Any],
                                   pd_response: Mapping[str, Any]) -> dict[str, Any]:
-    """Build the ESCALATE v0.2 proposal adopted for this implementation stage.
+    """Build the ESCALATE control response for this implementation stage.
 
     This is not a final team contract. REQUEST_USER_DECISION requires the
     original Call to wait for user judgment; returning it does not perform
@@ -225,3 +226,114 @@ def build_escalate_adapter_result(*, original_call: Mapping[str, Any],
             "decision_id": decision_id, "evaluation_id": evaluation_id,
             "decision": internal["decision"],
             "directive": "REQUEST_USER_DECISION", "message": internal["message"]}
+
+
+def _is_nonnegative_json_integer(value: Any) -> bool:
+    # JSON Schema integer includes 1.0, but not bool, fractions or infinity.
+    return ((type(value) is int
+             or (type(value) is float and value.is_integer())) and value >= 0)
+
+
+def _validate_transform(transform: Any) -> None:
+    if not isinstance(transform, Mapping):
+        raise DecisionLinkError("pd_response.transform must be an object")
+    operation = transform.get("operation")
+    if type(operation) is not str or operation != "TARGETS_REDUCE":
+        raise DecisionLinkError("pd_response.transform.operation must be TARGETS_REDUCE")
+    if "target" not in transform:
+        raise DecisionLinkError("pd_response.transform.target is missing")
+    if transform["target"] is not None and type(transform["target"]) is not str:
+        raise DecisionLinkError("pd_response.transform.target must be text or None")
+    if not _is_nonnegative_json_integer(transform.get("max")):
+        raise DecisionLinkError("pd_response.transform.max must be a nonnegative integer")
+    if ("current" in transform and transform["current"] is not None
+            and not _is_nonnegative_json_integer(transform["current"])):
+        raise DecisionLinkError("pd_response.transform.current must be a nonnegative integer or None")
+    instruction = transform.get("instruction")
+    if type(instruction) is not str or len(instruction) < 1:
+        raise DecisionLinkError("pd_response.transform.instruction must be nonempty text")
+
+
+def build_transform_result(*, original_call: Mapping[str, Any],
+                           pd_response: Mapping[str, Any]) -> dict[str, Any]:
+    """Build an internal revision requirement: the original Call must not run.
+
+    Returning this result does not block actual execution, edit arguments,
+    create another Call, contact an agent, or re-evaluate policy. The exact
+    three-field result is not an EN-to-Adapter response contract.
+
+    Reuse link_decision's provisional request_id identity assumption. Explicit
+    PD session_id/call_id must match the original; omission is accepted only
+    by this internal contract, not a relaxation of the PD DecisionResult schema.
+    No trace IDs or external directive are required or generated here.
+
+    Validate the transform subset of the current PD schema, preserving empty
+    target text, whitespace instructions, integral floats and additional fields.
+    Do not compare current with max or reinterpret reason/policy/detail.
+    Return the linker's independent transform snapshot without normalization.
+    Invalid input raises DecisionLinkError; no PD Decision raises PDDecisionError.
+    Neither failure is converted to ALLOW or a normal DENY.
+    """
+    linked = link_decision(original_call=original_call, pd_response=pd_response)
+    if linked["kind"] == "pd_error":
+        raise PDDecisionError("PD could not produce a policy decision")
+    if linked["kind"] != "decision":
+        raise RuntimeError("unexpected linked result kind")
+
+    response = linked["pd_response"]
+    if response["decision"] != "TRANSFORM":
+        raise DecisionLinkError("TRANSFORM result requires a TRANSFORM Decision")
+    for field in ("session_id", "call_id"):
+        if field in response:
+            value = _identifier(response[field], f"pd_response.{field}")
+            if value != linked["tool_call"][field]:
+                raise DecisionLinkError(f"{field} mismatch")
+    if "message" in response:
+        raise DecisionLinkError("TRANSFORM must not contain message")
+
+    _validate_transform(response.get("transform"))
+    return {"tool_call": linked["tool_call"], "decision": "TRANSFORM",
+            "transform": response["transform"]}
+
+
+def build_transform_adapter_result(*, original_call: Mapping[str, Any],
+                                   pd_response: Mapping[str, Any]) -> dict[str, Any]:
+    """Build a TRANSFORM result using the proposed EN-to-Adapter response shape.
+
+    REQUEST_REVISION means the original Call must not execute unchanged. This
+    proposal is not a final team-approved interface. Returning it does not send
+    HTTP, block actual execution, edit arguments, or contact an agent.
+
+    Capture original IDs and the PD response together, then reuse the internal
+    TRANSFORM builder for correlation, Decision, message and transform checks.
+    Read PD trace IDs from the same snapshot; never generate or normalize IDs.
+    The linker's request_id identity assumption remains provisional, and the
+    internal builder's optional PD session_id/call_id checks remain unchanged.
+
+    Only this TRANSFORM response builder requires decision_id/evaluation_id;
+    it does not change the internal three-field result contract. Invalid input
+    raises DecisionLinkError; missing PD Decisions retain PDDecisionError.
+    Neither failure becomes a normal ALLOW or DENY. No HTTP Failure is defined.
+    """
+    if not isinstance(original_call, Mapping):
+        raise DecisionLinkError("original_call must be a mapping")
+    if not isinstance(pd_response, Mapping):
+        raise DecisionLinkError("pd_response must be a mapping")
+    try:
+        call_snapshot, response_snapshot = deepcopy((
+            {field: original_call.get(field) for field in _IDS},
+            dict(pd_response),
+        ))
+    except (TypeError, ValueError, RecursionError):
+        raise DecisionLinkError("TRANSFORM inputs cannot be copied") from None
+
+    internal = build_transform_result(
+        original_call=call_snapshot, pd_response=response_snapshot)
+    decision_id = _identifier(response_snapshot.get("decision_id"),
+                              "pd_response.decision_id")
+    evaluation_id = _identifier(response_snapshot.get("evaluation_id"),
+                                "pd_response.evaluation_id")
+    return {"tool_call": internal["tool_call"],
+            "decision_id": decision_id, "evaluation_id": evaluation_id,
+            "decision": internal["decision"],
+            "directive": "REQUEST_REVISION", "transform": internal["transform"]}

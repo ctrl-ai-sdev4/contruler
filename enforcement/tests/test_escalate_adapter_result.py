@@ -1,4 +1,4 @@
-"""Synthetic EN v0.2 builder tests; no PD, Guard, Adapter or Hermes integration."""
+"""Synthetic EN ESCALATE control response tests; no PD, Guard, Adapter or Hermes integration."""
 
 from contextlib import ExitStack
 from copy import deepcopy
