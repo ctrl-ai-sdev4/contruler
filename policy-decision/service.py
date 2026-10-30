@@ -159,8 +159,14 @@ class DecisionService:
         except opa_client.EvaluationUnavailable as e:
             log.error("OPA 점검 실패: %s", e)
             checks["opa"] = "UNAVAILABLE"
+        merged = None
         if checks["core_bundle"] == "OK" and checks["enterprise_config"] != "LOAD_FAILED":
-            merged = config.merge(self.core, self.enterprise)
+            try:
+                merged = config.merge(self.core, self.enterprise)
+            except ValueError as e:
+                log.error("Enterprise 설정 형식 오류: %s", e)
+                self.enterprise, checks["enterprise_config"] = None, "LOAD_FAILED"
+        if merged is not None:
             p = merged["policy"]
             self.policy_version = response.policy_version(p.get("bundle_version"), p.get("enterprise_version"))
             self._policy_path = opa_client.write_data(merged)
