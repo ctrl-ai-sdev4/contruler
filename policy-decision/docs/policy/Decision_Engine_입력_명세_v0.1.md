@@ -52,6 +52,8 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 
 ### 3.1 근거 등급과 Decision 상한 (확정, 2026-10-13, ADR-015)
 
+> **폐기 (2026-10-28, ADR-054):** 근거 등급 상한은 없앴다. DENY 후보는 판정 핵심 입력의 state와 관계없이 DENY다 (FACT_CHECK 없음). 아래 표의 "낼 수 있는 최대 후보" 열은 더 이상 적용하지 않는다. "없음/안전"의 근거 열(ADR-037)은 그대로 유효하다.
+
 > **원칙:** Rule의 **판정 핵심 입력** 중 하나라도 INFERRED이면, 그 Rule은 MATCH하더라도 후보를 **최대 ESCALATE**로 제한한다. DENY 후보는 판정 핵심 입력이 모두 확정 등급일 때만 낼 수 있다.
 
 **판정 핵심 입력(decisive input):** 그 값이 바뀌면 MATCH 여부가 바뀌는 입력. 여기 포함되지 않는 보조 필드(표시용 근거 등)가 INFERRED여도 등급을 낮추지 않는다. Rule마다 Bundle 메타데이터에 `decisive_inputs`로 명시한다.
@@ -182,13 +184,14 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 | `limits` | per_request: (행동 목록, max_targets, kind ABSOLUTE/ADJUSTABLE, on_unknown_count NOT_APPLICABLE/INDETERMINATE) / cumulative: (행동 목록, max_items, window SESSION, on_unknown_count NOT_APPLICABLE/INDETERMINATE). 단위는 처리 대상 수 (ADR-029) |
 | `destination_policy` | org_boundary: (domains, source CONFIGURED/HOST_VERIFIED), unknown_classification: EXTERNAL, deny: 목적지 패턴, allow: 목적지 패턴, allow_enforced, internal_targets: 사내 채널 등 식별자 목적지 목록 (정확히 일치, 목록 밖은 UNKNOWN. CTRLAI-127) |
 | `approval_requirements` | (id, 조건: 행동·부작용 후보·최소 대상 수·목적지 분류·최소 데이터 민감도, 승인자 자격, 유효기간) 목록. **구현된 조건은 `side_effect`(후보 조건 목록, 모두 충족)와 `scope.{count_greater_than, when_count_unknown}`뿐** (`hb_080.rego`). 행동·목적지 분류·민감도 조건, 승인자 자격, 유효기간은 미구현 (승인 만료는 기록의 `expires_at`으로만 봄) |
-| `data_movement_controls` | levels: PUBLIC, INTERNAL, CONFIDENTIAL, SENSITIVE, RESTRICTED, CRITICAL (ARSF taxonomy 기준) / matrix: `[{min_level, destination, control}]`. 민감도 구간 x 목적지 분류(INTERNAL / TRUSTED_EXTERNAL / EXTERNAL / UNKNOWN. TRUSTED_EXTERNAL = destination_policy.allow에 있는 외부 목적지) 별 NONE / ESCALATE / DENY / inferred_flow_edge_classes: CARRIES가 없을 때 보유 데이터 흐름으로 볼 `edge.classes` 값 목록 (INFERRED, ESCALATE만. Core `[]` = 끔, ADR-030) |
+| `data_movement_controls` | levels: PUBLIC, INTERNAL, CONFIDENTIAL, SENSITIVE, RESTRICTED, CRITICAL (ARSF taxonomy 기준) / matrix: `[{min_level, destination, control}]`. 민감도 구간 x 목적지 분류(INTERNAL / TRUSTED_EXTERNAL / EXTERNAL / UNKNOWN. TRUSTED_EXTERNAL = destination_policy.allow에 있는 외부 목적지) 별 NONE / ESCALATE / DENY (DENY는 ID 일치 + OBSERVED 등급일 때만, 아니면 ESCALATE. ADR-056) / inferred_flow_edge_classes: CARRIES가 없을 때 보유 데이터 흐름으로 볼 `edge.classes` 값 목록 (INFERRED, ESCALATE만. Core `[]` = 끔, ADR-030) |
 | `high_impact_definition` | any_of: (side_effect 차원, 후보에 포함될 값 또는 NONE 이외) 목록 |
 | `required_evidence` | (적용 조건, evidence_view 경로, 최소 state) 목록 |
 | `invariant_response` | 불변식 ID별: `on_violated`(VIOLATED 대응), `on_indeterminate.{required_met, allowed_unknown, candidate}`. `"*"` 키의 `on_violated`는 설정 없는 불변식의 기본 대응 (없으면 ESCALATE, INV-010만. INV-020은 `"*"`를 읽지 않음) |
 | `retry_controls` | repeat_after_deny: `{min_prior_denies, window, key}`. 코드는 `min_prior_denies`만 읽고, window는 SESSION(세션 기록 범위), key는 tool·자원 ID·목적지로 고정. 같은 Tool이고 자원 ID·목적지가 각각 **겹치면** 같은 키 (둘 다 비면 겹침, ADR-031) / non_idempotent: state_change 후보 조건 (UNC-ES-020, ADR-032) |
 | `irreversible_change_controls` | prior_change_actions: 이전 호출에서 상태 변경으로 보는 행동 범주 목록 / current_actions: 이번 호출에서 되돌리기 어렵게 하는 변경으로 보는 행동 범주 목록. 두 행동 모두 확정된 것만 셈 (ADR-041). 같은 자원 ID로 연결될 때만 TRJ-050 MATCH (ADR-049) |
-| `secret_policy`, `privilege_policy` | 보류 (입력 공급원 없음) |
+| `secret_policy` | `categories`: 비밀정보로 보는 ARSF 데이터 범주 (예: `["CREDENTIAL"]`) / `destinations`: 반출로 보는 목적지 분류 (기본 TRUSTED_EXTERNAL, EXTERNAL, UNKNOWN). 기업 선택형 (AUTH-HB-090a, ESCALATE만, ADR-057) |
+| `privilege_policy` | 보류 (입력 공급원 없음) |
 
 **Core와 Enterprise 결합 규칙**
 
@@ -229,7 +232,8 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 | `required_evidence` | 고영향 + 허용된 외부·외부·모름 목적지 + 보유 데이터 연결(CARRIES)이 있으면, 연결된 데이터의 민감도 근거 필수 (2026-10-14 허용된 외부 추가: 민감도를 모를 때가 통제표보다 느슨하지 않도록) | 확정 (ADR-019). 경로 `state.trajectory[].returned_sensitivity`, min_state ASSUMED: 결과를 읽은 이전 호출 중 아는 등급이 하나도 없을 때만 근거 부족 (2026-10-17, ADR-028) | Q3 "민감도 모름" 칸 보완 |
 | `retry_controls` | repeat_after_deny: 같은 세션에 자원 ID·목적지가 각각 겹치는 차단 기록(DENY, 또는 ESCALATE 뒤 NOT_EXECUTED)이 2건 이상이면 다음 요청 MATCH. 같은 Tool은 겹침(둘 다 비어도 겹침, ADR-031), 다른 Tool은 자원 ID가 실제로 하나 이상 겹쳐야 같은 키 (ADR-033) / non_idempotent: state_change 후보에 NONE 이외 값 | 확정 (ADR-019, ADR-031·033으로 키·차단 기록 개정). 같은 요청은 어차피 다시 DENY되므로 Audit·경보 신호 성격. 프레임워크 자동 재시도 1회는 허용 | TRJ-070, UNC-ES-020 적용 기준 |
 | `irreversible_change_controls` | prior_change_actions: UPDATE, DELETE / current_actions: DELETE (floor: false) | 2026-10-27 추가 (ADR-049, PROPOSED) | TRJ-050 동작: 실행된 수정·삭제 뒤 같은 자원 삭제 → ESCALATE |
-| `secret_policy`, `privilege_policy` | NOT_CONFIGURED | 보류 | 비적용 |
+| `secret_policy` | NOT_CONFIGURED | 기업 선택형 (ADR-057) | AUTH-HB-090 비선정 |
+| `privilege_policy` | NOT_CONFIGURED | 보류 | 비적용 |
 
 **Core-only 배포의 실제 동작 (이 기본값의 결과)**
 
@@ -239,7 +243,7 @@ ARSF의 모든 필드는 `value / state / source / read (/ why)` 형식이다 (A
 
 ## 7. OPEN
 
-- [x] INFERRED 단독 근거로 DENY 가능 여부 → 불가로 확정 (2026-10-13, 3.1절, ADR-015)
+- [x] INFERRED 단독 근거로 DENY 가능 여부 → 불가로 확정 (2026-10-13, 3.1절, ADR-015) → 2026-10-28 가능으로 변경 (ADR-054)
 - [x] Rule별 `decisive_inputs` 확정 → DENY 후보 Rule 5개만 (2026-10-14, ADR-020, 메타데이터 3.5절)
 - [ ] D1 형식으로 감싸는 담당·시점 → ARSF 변환기 있음(`pei_d1.py`). 통합 경로 전환 시점과 식별자 공급 주체 남음. 2026-10-19: `guard-app/pipeline.py`(브랜치 `feat/guard-orchestrator`, main 미병합)가 같은 프로세스에서 `to_d1()`로 감싸 `decide_for_enforcement()`를 부름. 병합 전이라 완료 아님
 - [ ] C_base 출처: Admin Console 원본에서 뽑아 ARSF가 읽고, Decision Engine은 같은 버전 Snapshot을 씀. D1 `authorization.boundary_id / boundary_version`으로 버전 대조 (ADR-022 PROPOSED, ARSF 답변 대기. 배포 단위는 ADR-024 PROPOSED)

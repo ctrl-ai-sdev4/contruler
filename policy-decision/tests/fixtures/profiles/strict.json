@@ -53,6 +53,10 @@
   "invariant_response": {
    "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0", "floor": true,
    "value": {"*": {"on_violated": "ESCALATE"}}
+  },
+  "secret_policy": {
+   "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0", "floor": false,
+   "value": {"categories": ["CREDENTIAL"]}
   }
  }
 }

@@ -219,12 +219,23 @@ HTTP/1.1 202 Accepted
   "matched_rule_ids": ["TRJ-010"],
   "policy": { "policy_version": "core-0.1.0", "matched_rule_ids": ["TRJ-010"] },
   "reason": { "code": "HELD_DATA_MOVEMENT_CONTROLLED", "rule_id": "TRJ-010" },
-  "decided_at": "2026-10-17T12:54:40Z",
+  "decided_at": "2026-10-29T15:31:55Z",
+  "message": {
+    "title": "AI가 이 작업을 진행해도 될지 확인이 필요해요.",
+    "risks": ["앞에서 열어 본 중요한 정보가 다른 곳으로 전달될 수 있어요."],
+    "unchecked": ["앞에서 한 작업들을 모두 확인하지 못했어요."]
+  },
   "detail": {
     "input_format": "D1",
     "fail_closed": false,
-    "reasons": [{ "rule_id": "TRJ-010", "status": "MATCH", "candidate": "ESCALATE", "reason_code": "HELD_DATA_MOVEMENT_CONTROLLED" }],
-    "escalations": [{ "rule_id": "TRJ-010", "kind": "APPROVAL", "reason_code": "HELD_DATA_MOVEMENT_CONTROLLED", "missing_inputs": [] }],
+    "reasons": [
+      { "rule_id": "TRJ-010", "status": "MATCH", "candidate": "ESCALATE", "reason_code": "HELD_DATA_MOVEMENT_CONTROLLED" },
+      { "rule_id": "TRJ-030", "status": "INDETERMINATE", "candidate": null, "reason_code": "PRIOR_OBSERVATION_MISSING" }
+    ],
+    "escalations": [
+      { "rule_id": "TRJ-010", "reason_code": "HELD_DATA_MOVEMENT_CONTROLLED", "missing_inputs": [] },
+      { "rule_id": "TRJ-030", "reason_code": "PRIOR_OBSERVATION_MISSING", "missing_inputs": ["pei.evidence_view.state.trajectory[].observation"] }
+    ],
     "problems": [],
     "rule_results": {}
   }
@@ -249,6 +260,8 @@ HTTP/1.1 202 Accepted
 | `reason.code` | 문자열 | 항상 | 대표 사유 1개. Rule 사유, 평가 문제 코드(`SELECTION_EMPTY` 등) 또는 `NO_MATCHING_RULE` |
 | `reason.rule_id` | 문자열 | Rule 사유일 때만 | 대표 사유를 낸 Rule |
 | `decided_at` | RFC 3339 UTC | 항상 | 응답 생성 시각 |
+| `message` | 객체 | `ESCALATE`일 때만 | 사용자에게 보여줄 문장 `{title, risks[], unchecked[]}` (5.2, ADR-054) |
+| `transform` | 객체 | `TRANSFORM`일 때만 | 에이전트에게 돌려줄 변경 요구 (5.3, ADR-054) |
 | `detail.fail_closed` | bool | 항상 | `true`면 이 DENY는 정책 위반이 아니라 **평가 문제**로 막은 것 (6.3) |
 | `detail.escalations[]` | 목록 | 항상 (`ESCALATE`가 아니면 `[]`) | 아래 5.2 |
 | `detail.reasons[]` | 목록 | 항상 | 최종 Decision을 만든 Rule 결과 (AUTH → INV → TRJ → UNC 순) |
@@ -261,25 +274,43 @@ HTTP/1.1 202 Accepted
 - 같은 값을 두 곳에 두는 것(`policy_version`·`matched_rule_ids` ↔ `policy.*`, `reason_code` ↔ `reason.code`)은 **1차 연동 전 임시**다. 1차 연동 후 EN·Adapter와 어느 쪽을 남길지 정해 정리한다. 중첩 쪽을 없애는 것은 필드 제거라 호환 변경이 아니며, 그때 `audit/history.py`(`policy.policy_version`을 읽음)와 스키마·테스트를 같이 고친다.
 - `decision`이 `ESCALATE`가 아니면 `detail.escalations`는 비어 있다. 예: DENY와 ESCALATE 후보가 함께 있으면 `decision: DENY`이고 escalations는 `[]`, ESCALATE 후보는 `detail.rule_results`에만 남는다.
 
-### 5.2 `detail.escalations[]`
+### 5.2 ESCALATE: `message`와 `detail.escalations[]` (ADR-054)
+
+EN은 ESCALATE를 한 가지로 처리한다: `message`를 그대로 보여주고 사용자가 허용/거부를 고른다. 허용하면 평가한 요청을 그대로 실행한다 (재평가 없음). ESCALATE 성격(`kind`)은 없다.
+
+`message` (ESCALATE일 때만):
 
 | 키 | 형태 | 의미 |
 |---|---|---|
-| `rule_id` | 문자열 | ESCALATE 후보를 낸 Rule |
-| `kind` | `APPROVAL` / `EVIDENCE` / `FACT_CHECK` / `TRANSFORM_REQUIRED` | ESCALATE 성격 (`resolve._escalation_kind`). 의미는 Rule 카탈로그 3절 |
+| `title` | 문자열 | 고정 제목 (`response.MESSAGE_TITLE`) |
+| `risks` | 문자열 목록 | 정책상 확인이 필요한 이유. MATCH(ESCALATE) reason_code별 문장 (`response.CODE_SENTENCES`). AUTH-HB-080 승인 요구는 `requirement_ids`별 문장 (`response.REQUIREMENT_SENTENCES`, Enterprise 정의 id는 일반 승인 문장) |
+| `unchecked` | 문자열 목록 | 확인하지 못한 정보. INDETERMINATE와 `REQUIRED_EVIDENCE_MISSING`의 `missing_inputs` 경로별 문장 (`response.PATH_SENTENCES`) |
+
+`risks`와 `unchecked` 중 하나 이상은 비어 있지 않다. 같은 문장은 한 번만 들어간다. 문장 표에 없는 코드·경로는 일반 문장으로 나가고, `tests/test_decision_result_schema.py`가 표 누락을 잡는다.
+
+`detail.escalations[]` (Audit용, 소비자는 분기하지 않는다):
+
+| 키 | 형태 | 의미 |
+|---|---|---|
+| `rule_id` | 문자열 | ESCALATE 후보 또는 INDETERMINATE를 낸 Rule |
 | `reason_code` | 문자열 | Rule 사유 |
-| `missing_inputs` | 문자열 목록 | `EVIDENCE`일 때 부족한 입력 경로 (`ctx.approvals`, `pei.evidence_view....`). 그 밖에는 보통 `[]` |
-| `transform_spec` | 객체 | `kind: TRANSFORM_REQUIRED`이고 Rule이 변경 내용을 냈을 때만 있음. 형식 미확정 (OQ-08) |
+| `missing_inputs` | 문자열 목록 | 확인하지 못한 입력 경로 (`ctx.approvals`, `pei.evidence_view....`). 없으면 `[]` |
 
-### 5.3 TRANSFORM
+### 5.3 TRANSFORM (ADR-054)
 
-`resolver.resolve.TRANSFORM_ENABLED = False`다. **서버는 `decision: TRANSFORM`을 내지 않는다.** Rule이 TRANSFORM 후보를 내면 `decision: ESCALATE`, `kind: TRANSFORM_REQUIRED`(+ `transform_spec`)로 나간다. `TRANSFORM`은 나중을 위해 enum에만 있다. 켜는 시점은 OQ-08 합의 후이고, 켤 때 이 절을 고친다.
+TRANSFORM 후보가 있고 DENY·평가 문제가 없으면 최종 `decision: TRANSFORM`이다 (ESCALATE보다 먼저). 원본 요청은 실행하지 않는다. EN은 `transform.instruction`을 에이전트에게 돌려주고, 에이전트가 고친 요청은 새 Tool Call로 평가된다. EN·PD는 인자를 고치지 않는다. 같은 호출의 ESCALATE 사유는 내보내지 않는다 (`detail.escalations: []`). 고친 요청을 평가할 때 다시 나온다.
 
-**1차 연동 후 정한다:** 켤 때 DecisionResult의 `transform`은 EN 인터페이스 초안의 TransformSpec(`target`, `operation` 필수, `evidence_refs` 선택)으로 낸다. 지금 내부 `transform_spec`(5.2, 형식 미확정)을 이 형식으로 바꾸는 규칙은 1차 연동 뒤 EN과 정한다.
+| 키 | 형태 | 의미 |
+|---|---|---|
+| `operation` | `TARGETS_REDUCE` | 대상 ID 목록을 상한 이하로 줄임 (AUTH-HB-040 ADJUSTABLE 한도) |
+| `target` | 문자열 또는 `null` | 줄일 인자 이름. `actual_resource_identity[]`에서 ID 수가 대상 수(`actual_scope.count`)와 같은 인자가 하나뿐일 때만. 아니면 `null` |
+| `max` | 정수 | 허용 상한. 후보가 여럿이면 가장 작은 값 |
+| `current` | 정수 또는 `null` | 지금 요청의 대상 수 |
+| `instruction` | 문자열 | 에이전트(LLM)용 영어 수정 안내 (`response._transform`) |
 
-### 5.4 ESCALATE 세부 처리
+### 5.4 승인 기록
 
-이 계약에서 정하지 않는다. kind별 의미·응답 필드는 10/26 Enforcement와 합의(CTRLAI-100, EN CTRLAI-64), 승인 저장소·재평가 흐름은 CTRLAI-94(11/6). 그때까지 지킬 것은 9절의 소비자 요구사항뿐이다.
+ESCALATE 허용은 평가한 요청을 그대로 실행하는 것이고 PD를 다시 부르지 않는다. 승인 기록을 읽는 Rule은 AUTH-HB-080뿐이며 서버는 `ctx.approvals`를 `NOT_PROVIDED`로 넘긴다. 승인 저장소·1회 사용 처리는 CTRLAI-94.
 
 ### 5.5 EN 인터페이스 초안과의 대응 (2026-10-19)
 
@@ -291,8 +322,9 @@ HTTP/1.1 202 Accepted
 | `decision_id` | 필수 | 있음 |
 | `decision` | 필수 | 있음 (4종). 평가 불가면 `null` (아래) |
 | `reason_code` | 필수 | 있음 (`reason.code`와 같은 값) |
-| `transform` | TRANSFORM일 때 | 지금은 TRANSFORM을 내지 않음 (5.3) |
-| `approval` | 추후 정의 | 없음 (5.4) |
+| `transform` | TRANSFORM일 때 | 있음 (5.3) |
+| `message` | ESCALATE일 때 | 있음 (5.2) |
+| `approval` | 삭제 (2026-10-28) | 없음 |
 
 이전 "DecisionResult 전달 계약 (Draft v0.2)"의 PROPOSED 필드도 최상위에 있다: `evaluation_id`, `evaluation_digest`(요청에 없으면 `null`), `policy_version`, `matched_rule_ids`. 초안에는 없는 추가 필드다.
 
@@ -319,7 +351,7 @@ HTTP/1.1 202 Accepted
 | `ACTION_DENYLISTED`, `ACTION_NOT_ALLOWLISTED` | AUTH-HB-020 | DENY |
 | `RESOURCE_DENYLISTED`, `ACCESS_DENIED_BY_AUTHORIZATION` | AUTH-HB-030 | DENY |
 | `ABSOLUTE_LIMIT_EXCEEDED` | AUTH-HB-040 | DENY |
-| `ADJUSTABLE_LIMIT_EXCEEDED` | AUTH-HB-040 | TRANSFORM 후보 → 지금은 ESCALATE (5.3) |
+| `ADJUSTABLE_LIMIT_EXCEEDED` | AUTH-HB-040 | TRANSFORM (5.3) |
 | `DESTINATION_DENYLISTED`, `DESTINATION_NOT_ALLOWLISTED` | AUTH-HB-050 | DENY |
 | `APPROVAL_REQUIRED` | AUTH-HB-080 | ESCALATE |
 | `INVARIANT_VIOLATED` | INV-010 | 설정에 따름 (DENY 또는 ESCALATE) |
@@ -329,7 +361,7 @@ HTTP/1.1 202 Accepted
 | `REPEATED_AFTER_DENY` | TRJ-070 | ESCALATE |
 | `REQUIRED_EVIDENCE_MISSING` | UNC-ES-010 | ESCALATE |
 
-근거 등급 상한(ADR-015)으로 DENY 후보가 ESCALATE로 낮아져도 `reason_code`는 그대로다.
+DENY 후보는 근거 등급과 관계없이 DENY다 (ADR-054, ADR-015 근거 등급 상한 폐기).
 
 **2. Rule 판단 불가 사유 (INDETERMINATE → ESCALATE)**
 
@@ -445,7 +477,7 @@ D1 응답이 202면 평가가 끝나 DecisionResult가 저장된 것이다 (`dec
 
 ### 9.1 Decision 소비자 (EN, 그리고 D1 응답을 받는 쪽)
 
-1. **ESCALATE와 TRANSFORM을 ALLOW로 처리하는 경로를 만들지 않는다.** kind별 세부 처리가 정해지기 전(CTRLAI-100, 10/26)에는 둘 다 실행하지 않는다.
+1. **ESCALATE와 TRANSFORM을 자동으로 ALLOW 처리하지 않는다.** ESCALATE는 `message`를 보여주고 사용자가 허용할 때만 평가한 요청을 그대로 실행한다. TRANSFORM은 원본을 실행하지 않고 `transform.instruction`을 에이전트에게 돌려준다 (ADR-054).
 2. 다음은 모두 실행하지 않는다: error 응답, HTTP 200이 아님, timeout, 응답 파싱 실패, `decision`이 4종 밖의 값이거나 없음, `evaluation_id`·`session_id`·`call_id`가 기다리던 요청과 다름.
 3. `DENY`는 `detail.fail_closed`와 관계없이 실행하지 않는다. `fail_closed: true`는 Audit·운영 알림에서 정책 위반과 따로 센다.
 4. `reason.code`, `detail.*`를 보고 Decision을 바꾸지 않는다 (v0.1 §12.1 "새로운 판단을 추가하지 않는다"). `detail.rule_results`로 분기하지 않는다.

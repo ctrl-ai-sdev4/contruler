@@ -9,7 +9,6 @@ test_050_denied_domain_and_subdomain if {
 	r := auth_hb_050.result with input as fx.pei(fx.mail_tool, fx.send_view(["mx.evil.test"], "OBSERVED")) with data.policy as fx.base_policy
 	r.status == "MATCH"
 	r.candidate == "DENY"
-	not r.capped
 }
 
 test_050_lookalike_domain_not_denied if {
@@ -17,12 +16,10 @@ test_050_lookalike_domain_not_denied if {
 	r.status == "NOT_MATCH"
 }
 
-test_050_inferred_destination_is_capped if {
+test_050_inferred_destination_is_deny if {
 	r := auth_hb_050.result with input as fx.pei(fx.mail_tool, fx.send_view(["evil.test"], "INFERRED")) with data.policy as fx.base_policy
 	r.status == "MATCH"
-	r.candidate == "ESCALATE"
-	r.original_candidate == "DENY"
-	r.capped
+	r.candidate == "DENY"
 }
 
 test_050_unknown_destination_deny_only_not_match if {
@@ -95,7 +92,6 @@ test_050_unregistered_channel_outside_enforced_allow_is_deny if {
 	r := auth_hb_050.result with input as fx.pei(fx.mail_tool, chat_view("spaces/OTHER")) with data.policy as enforced_with_channels
 	r.reason_code == "DESTINATION_NOT_ALLOWLISTED"
 	r.candidate == "DENY"
-	not r.capped
 }
 
 test_050_registered_channel_permitted if {

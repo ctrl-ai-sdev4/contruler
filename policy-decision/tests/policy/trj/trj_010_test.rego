@@ -98,9 +98,33 @@ test_highest_level_across_calls_wins if {
 	r.held_level == "SENSITIVE"
 }
 
-test_deny_cell_reported_but_candidate_stays_escalate if {
-	p := json.patch(policy, [{"op": "add", "path": "/data_movement_controls/value/matrix/-", "value": {"min_level": "RESTRICTED", "destination": "EXTERNAL", "control": "DENY"}}])
-	r := trj_010.result with input as req(view(["outside.test"], ["m1"], [read(0, [lv("CRITICAL")])])) with data.policy as p
+# ---------- 통제표 DENY 칸 (ADR-056) ----------
+
+deny_policy := json.patch(policy, [{"op": "add", "path": "/data_movement_controls/value/matrix/-", "value": {"min_level": "RESTRICTED", "destination": "EXTERNAL", "control": "DENY"}}])
+
+eval_deny(v) := r if {
+	r := trj_010.result with input as req(v) with data.policy as deny_policy
+}
+
+# ID 일치로 싣고 감 + OBSERVED 등급 → DENY
+test_deny_cell_with_confirmed_evidence_denies if {
+	r := eval_deny(view(["outside.test"], ["m1"], [read(0, [lv("CRITICAL")])]))
+	r.candidate == "DENY"
+	r.matrix_control == "DENY"
+}
+
+# 범주 기본값(ASSUMED)으로만 DENY 칸에 걸림 → ESCALATE
+test_deny_cell_with_assumed_level_escalates if {
+	r := eval_deny(view(["outside.test"], ["m1"], [read(0, [lv("CONFIDENTIAL"), assumed("CRITICAL")])]))
+	r.candidate == "ESCALATE"
+	r.matrix_control == "DENY"
+}
+
+# 값 재등장으로만 싣고 감 → ESCALATE
+test_deny_cell_with_recurrence_escalates if {
+	recur := {"provenance": {"CARRIES": f([], "OBSERVED"), "recurrences": f([{"parameter": "body", "role": "VALUE", "from_index": 0}], "OBSERVED")}}
+	r := eval_deny(object.union(view(["outside.test"], [], [read(0, [lv("CRITICAL")])]), recur))
+	r.carry_basis == "RECURRENCE"
 	r.candidate == "ESCALATE"
 	r.matrix_control == "DENY"
 }

@@ -12,7 +12,7 @@
 # 결과:
 #   고영향 아님                         → NOT_MATCH
 #   고영향 여부를 판단할 후보가 없음      → INDETERMINATE
-#   적용되는 필수 근거가 하나라도 부족    → MATCH (ESCALATE, escalation_kind EVIDENCE)
+#   적용되는 필수 근거가 하나라도 부족    → MATCH (ESCALATE)
 #   적용 여부를 정할 입력(CARRIES)이 없음 → INDETERMINATE
 package ctrlai.rules.unc.es_010
 
@@ -119,7 +119,7 @@ result := res.not_match(rule_id, "NOT_HIGH_IMPACT") if {
 	high_impact_unknown
 } else := object.union(
 	res.match(rule_id, "ESCALATE", decisive, "REQUIRED_EVIDENCE_MISSING"),
-	{"escalation_kind": "EVIDENCE", "missing_inputs": missing},
+	{"missing_inputs": missing},
 ) if {
 	count(missing) > 0
 } else := res.indeterminate(rule_id, "REQUIREMENT_APPLICABILITY_UNKNOWN", ["pei.evidence_view.provenance.CARRIES"]) if {

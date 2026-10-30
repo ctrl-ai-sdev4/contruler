@@ -4,7 +4,6 @@
 #       value["*"].on_violated: 대응이 설정되지 않은 불변식의 기본 대응 (없으면 ESCALATE)
 # 입력: invariant.ids, invariant.violated (모두 INFERRED)
 #   outcome은 첫 번째 불변식만 담으므로 읽지 않는다 (Rule 메타데이터 3.3).
-# 근거가 INFERRED라 설정이 DENY여도 상한으로 ESCALATE가 된다 (ADR-015).
 # 설정에 없는 불변식 위반도 통과시키지 않는다. ARSF에 불변식이 추가될 때 fail-open을 막는다.
 package ctrlai.rules.inv.inv_010
 

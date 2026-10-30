@@ -59,7 +59,7 @@ outside_allow := {d |
 	destination.classify_target(v) != "INTERNAL"
 }
 
-# 실제로 관측한 목적지 필드만 근거로 둔다 (식별자만 관측했는데 도메인 NO_EVIDENCE로 DENY가 상한에 걸리지 않게)
+# 실제로 관측한 목적지 필드만 근거로 둔다 (식별자만 관측했으면 도메인 NO_EVIDENCE는 근거에 넣지 않는다)
 observed_inputs contains {"path": "pei.evidence_view.observed.destination", "state": dest.state} if evidence.has_value(dest)
 
 observed_inputs contains {"path": "pei.evidence_view.observed.destination_targets", "state": destination.targets.state} if {

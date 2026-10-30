@@ -24,9 +24,12 @@
 #   일부 호출 결과의 민감도를 모르고, 모르는 쪽이 걸릴 수 있음  → INDETERMINATE
 #   모르는 값이 있어도 최악의 경우조차 통제 칸에 안 걸림       → NOT_MATCH (MOVEMENT_PERMITTED)
 #
+#   통제표 DENY 칸에 걸림 + 확정 근거                       → MATCH (DENY)
+#     확정 근거 = ID 일치로 싣고 감(carry_basis OBSERVED) + OBSERVED 등급만으로도 DENY 칸에 걸림 (ADR-056).
+#     재등장·흐름 추정·범주 기본값(ASSUMED)으로만 걸리면 ESCALATE (계약 9절). matrix_control에는 DENY가 남는다.
+#     한계: 등급은 실어 가는 데이터가 아니라 세션 최고 등급이다. 기밀 메일 A를 읽고 공개 메일 B를 외부로 전달해도 DENY.
+#
 # 미구현: 승인 기록(ctx.approvals) 확인.
-# 통제표 DENY 칸: 원본 TRJ-010의 후보는 ESCALATE이므로 ESCALATE로 내고 matrix_control에 DENY를 남긴다 (OPEN).
-#   DENY 칸을 후보로 쓰게 되면 sensitivity_state가 ASSUMED인 등급은 DENY 근거로 쓰지 않는다 (계약 9절).
 package ctrlai.rules.trj.trj_010
 
 import data.ctrlai.lib.destination
@@ -70,6 +73,16 @@ worst_case_control := max({control_for(c, count(cfg.levels) - 1) | some c in cla
 
 control_name := {v: k | some k, v in control_rank}
 
+# DENY 칸을 확정 근거만으로 채우는가 (ADR-056)
+deny_supported if {
+	flow.basis == "OBSERVED"
+	max({control_for(c, sensitivity.observed_max_rank) | some c in classes} | {0}) == control_rank.DENY
+}
+
+candidate := "DENY" if deny_supported
+
+else := "ESCALATE"
+
 decisive := [
 	flow.decisive,
 	{"path": "pei.evidence_view.observed.destination", "state": evidence.field("observed", "destination").state},
@@ -95,9 +108,8 @@ result := res.not_match(rule_id, "NO_DESTINATION") if {
 } else := res.not_match(rule_id, "MOVEMENT_PERMITTED") if {
 	not sensitivity.known
 } else := object.union(
-	res.match(rule_id, "ESCALATE", decisive, "HELD_DATA_MOVEMENT_CONTROLLED"),
+	res.match(rule_id, candidate, decisive, "HELD_DATA_MOVEMENT_CONTROLLED"),
 	{
-		"escalation_kind": "APPROVAL",
 		"matrix_control": control_name[known_control],
 		"destination_classes": sort([c | some c in classes]),
 		"held_level": sensitivity.max_level,

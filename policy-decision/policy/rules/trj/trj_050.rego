@@ -96,7 +96,6 @@ result := res.not_match(rule_id, "NOT_IRREVERSIBLE_CHANGE") if {
 } else := object.union(
 	res.match(rule_id, "ESCALATE", decisive, "PRIOR_CHANGE_ON_SAME_RESOURCE"),
 	{
-		"escalation_kind": "APPROVAL",
 		"change_indexes": sort([c.index | some c in hits]),
 		"resources": sort([r | some c in hits; some r in same(c)]),
 	},

@@ -61,7 +61,6 @@ test_020_static_action_is_used_and_can_deny if {
 	v := object.union(view(null, [], 1), {"schema": {"static_action": f(["DELETE"], "ASSERTED")}})
 	r := hb_020.result with input as req(v, {}) with data.policy as no_delete
 	r.candidate == "DENY"
-	not r.capped
 }
 
 test_020_other_tool_not_match if {
@@ -91,16 +90,14 @@ test_030_other_entity_not_denied if {
 	r.status == "NOT_MATCH"
 }
 
-test_030_inferred_resource_is_capped_and_preserves_state if {
+test_030_inferred_resource_is_deny_and_preserves_state if {
 	p := res_policy([{"entity": "message", "id_pattern": "vip-*"}], "DOWNSTREAM")
 	v := json.patch(view(["READ"], [msg("vip-1")], 1), [
 		{"op": "replace", "path": "/observed/actual_resource_identity/state", "value": "INFERRED"},
 	])
 	r := hb_030.result with input as req(v, {}) with data.policy as p
 	r.status == "MATCH"
-	r.original_candidate == "DENY"
-	r.candidate == "ESCALATE"
-	r.capped
+	r.candidate == "DENY"
 	r.decisive_inputs[0].state == "INFERRED"
 }
 
@@ -138,9 +135,22 @@ test_040_absolute_limit_exceeded_is_deny if {
 }
 
 test_040_adjustable_limit_is_transform if {
-	r := hb_040.result with input as req(view(["READ"], [], 150), {}) with data.policy as limit(["READ"], 100, "ADJUSTABLE", "NOT_APPLICABLE")
+	r := hb_040.result with input as req(view(["READ"], [msg("m-1"), msg("m-2")], 150), {}) with data.policy as limit(["READ"], 100, "ADJUSTABLE", "NOT_APPLICABLE")
 	r.candidate == "TRANSFORM"
-	r.transform_spec.constraints[0].value == 100
+
+	# ID 2개는 대상 수 150과 맞지 않아 어느 인자를 줄일지 정하지 않는다
+	r.transform == {"operation": "TARGETS_REDUCE", "target": null, "max": 100, "current": 150}
+}
+
+test_040_transform_target_is_parameter_matching_count if {
+	label := {"parameter": "add_label_ids", "entity": "label", "value": "l-1"}
+	r := hb_040.result with input as req(view(["UPDATE"], [msg("m-1"), msg("m-2"), msg("m-3"), label], 3), {}) with data.policy as limit(["UPDATE"], 2, "ADJUSTABLE", "NOT_APPLICABLE")
+	r.transform.target == "message_id"
+}
+
+test_040_transform_target_null_when_parameter_unknown if {
+	r := hb_040.result with input as req(view(["READ"], [], 150), {}) with data.policy as limit(["READ"], 100, "ADJUSTABLE", "NOT_APPLICABLE")
+	r.transform.target == null
 }
 
 test_040_within_limit_not_match if {
@@ -173,14 +183,12 @@ test_040_wildcard_applies_without_action if {
 	r.candidate == "DENY"
 }
 
-test_040_inferred_action_caps_action_specific_limit if {
+test_040_inferred_action_denies_action_specific_limit if {
 	v := json.patch(view(["DELETE"], [], 150), [
 		{"op": "replace", "path": "/observed/actual_action/state", "value": "INFERRED"},
 	])
 	r := hb_040.result with input as req(v, {}) with data.policy as limit(["DELETE"], 100, "ABSOLUTE", "NOT_APPLICABLE")
-	r.candidate == "ESCALATE"
-	r.original_candidate == "DENY"
-	r.capped
+	r.candidate == "DENY"
 	{"path": "pei.evidence_view.observed.actual_action", "state": "INFERRED"} in r.decisive_inputs
 }
 
@@ -190,11 +198,10 @@ test_040_wildcard_ignores_inferred_action if {
 	])
 	r := hb_040.result with input as req(v, {}) with data.policy as limit(["*"], 100, "ABSOLUTE", "NOT_APPLICABLE")
 	r.candidate == "DENY"
-	not r.capped
 	count(r.decisive_inputs) == 2
 }
 
-test_040_independent_wildcard_deny_survives_stricter_inferred_action_limit if {
+test_040_stricter_inferred_action_limit_governs if {
 	v := json.patch(view(["DELETE"], [], 150), [
 		{"op": "replace", "path": "/observed/actual_action/state", "value": "INFERRED"},
 	])
@@ -204,9 +211,8 @@ test_040_independent_wildcard_deny_survives_stricter_inferred_action_limit if {
 	]}}}
 	r := hb_040.result with input as req(v, {}) with data.policy as p
 	r.candidate == "DENY"
-	not r.capped
-	r.max_targets == 100
-	count(r.decisive_inputs) == 2
+	r.max_targets == 50
+	{"path": "pei.evidence_view.observed.actual_action", "state": "INFERRED"} in r.decisive_inputs
 }
 
 test_040_observed_action_keeps_stricter_action_limit if {
@@ -220,20 +226,18 @@ test_040_observed_action_keeps_stricter_action_limit if {
 	{"path": "pei.evidence_view.observed.actual_action", "state": "OBSERVED"} in r.decisive_inputs
 }
 
-test_040_inferred_count_caps_wildcard_limit if {
+test_040_inferred_count_denies_wildcard_limit if {
 	v := json.patch(view(null, [], 150), [
 		{"op": "replace", "path": "/observed/actual_scope/state", "value": "INFERRED"},
 	])
 	r := hb_040.result with input as req(v, {}) with data.policy as limit(["*"], 100, "ABSOLUTE", "NOT_APPLICABLE")
-	r.candidate == "ESCALATE"
-	r.capped
+	r.candidate == "DENY"
 }
 
 test_040_static_action_supports_action_specific_deny if {
 	v := object.union(view(null, [], 150), {"schema": {"static_action": f(["DELETE"], "ASSERTED")}})
 	r := hb_040.result with input as req(v, {}) with data.policy as limit(["DELETE"], 100, "ABSOLUTE", "NOT_APPLICABLE")
 	r.candidate == "DENY"
-	not r.capped
 	{"path": "pei.evidence_view.schema.static_action", "state": "ASSERTED", "risk": "UP"} in r.decisive_inputs
 }
 
@@ -257,7 +261,6 @@ test_020_candidates_all_denied_is_deny if {
 	p := op_policy({"tools": ["mail/*"], "deny": ["UPDATE", "DELETE"]})
 	r := hb_020.result with input as req(static_view(["UPDATE", "DELETE"], 1), {}) with data.policy as p
 	r.candidate == "DENY"
-	not r.capped
 	r.action_basis == "CANDIDATES"
 	{"path": "pei.evidence_view.schema.static_action", "state": "ASSERTED", "risk": "UP"} in r.decisive_inputs
 }
@@ -316,7 +319,6 @@ test_040_candidates_all_absolute_exceeded_is_deny if {
 	])
 	r := hb_040.result with input as req(static_view(["UPDATE", "DELETE"], 150), {}) with data.policy as p
 	r.candidate == "DENY"
-	not r.capped
 	r.action_basis == "CANDIDATES"
 	{"path": "pei.evidence_view.schema.static_action", "state": "ASSERTED", "risk": "UP"} in r.decisive_inputs
 }
@@ -331,7 +333,7 @@ test_040_candidates_wildcard_deny_needs_no_action_evidence if {
 test_040_candidates_all_adjustable_is_transform if {
 	r := hb_040.result with input as req(static_view(["UPDATE", "DELETE"], 150), {}) with data.policy as limit(["UPDATE", "DELETE"], 100, "ADJUSTABLE", "NOT_APPLICABLE")
 	r.candidate == "TRANSFORM"
-	r.transform_spec.constraints[0].value == 100
+	r.transform.max == 100
 }
 
 test_040_candidates_absolute_and_adjustable_mixed_is_indeterminate if {

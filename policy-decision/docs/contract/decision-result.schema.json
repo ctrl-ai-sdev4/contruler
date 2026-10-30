@@ -1,58 +1,62 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "ctrlai/decision-api/decision-result.schema.json",
-  "title": "CTRL+AI DecisionResult (PD → EN, 초안 기준)",
-  "description": "팀 Notion \"Enforcement Engine에 넘길 인터페이스\" 초안의 DecisionResult. 필수 4개(request_id, decision_id, decision, reason_code), TRANSFORM일 때 transform, approval(추후 정의). PD가 더 담는 필드는 초안에 없는 추가 필드이며 소비자는 무시해도 된다. 평가 불가 결과(decision: null)는 초안에 정식으로 넣자고 제안한 형태다 (계약 5.5). 상세: Decision_API_계약_v0.1.md 5·6절.",
+  "title": "CTRL+AI DecisionResult (PD → EN, 2026-10-28 합의 기준)",
+  "description": "팀 Notion \"Enforcement Engine에 넘길 인터페이스\" 2026-10-28 수정안의 DecisionResult. 필수 4개(request_id, decision_id, decision, reason_code), ESCALATE일 때 message, TRANSFORM일 때 transform. ESCALATE kind·approval·transform_spec은 삭제했다 (ADR-054). PD가 더 담는 필드는 소비자가 무시해도 된다. 평가 불가 결과는 decision: null + error. 상세: Decision_API_계약_v0.1.md 5·6절.",
   "oneOf": [
     { "$ref": "#/$defs/decision_result" },
     { "$ref": "#/$defs/evaluation_unavailable" }
   ],
   "$defs": {
     "decision_result": {
-      "title": "DecisionResult (초안)",
-      "description": "최종 Decision이 있는 결과. 초안의 공통 필드 + PD 추가 필드.",
+      "title": "DecisionResult",
+      "description": "최종 Decision이 있는 결과. 필수 여부는 Notion \"Enforcement 인터페이스: DecisionResult (전체 정의)\" 3.1과 같다.",
       "type": "object",
-      "required": ["request_id", "decision_id", "decision", "reason_code"],
+      "required": ["request_id", "decision_id", "session_id", "call_id", "evaluation_id", "decision",
+                   "reason_code", "reason", "policy", "decided_at", "detail"],
       "properties": {
         "request_id": {
           "type": "string",
           "minLength": 1,
-          "description": "[초안 필수] 평가 입력으로 받은 Tool 요청 식별자를 그대로 반환"
+          "description": "[필수] 평가 입력으로 받은 Tool 요청 식별자를 그대로 반환"
         },
         "decision_id": {
           "type": "string",
           "minLength": 1,
-          "description": "[초안 필수] 최종 Decision 식별자 (Audit 연계). PD는 dec-<hex>"
+          "description": "[필수] 최종 Decision 식별자 (Audit 연계). PD는 dec-<hex>"
         },
         "decision": {
           "enum": ["ALLOW", "DENY", "ESCALATE", "TRANSFORM"],
-          "description": "[초안 필수] 최종 Decision. 현재 PD는 TRANSFORM을 내지 않는다 (TRANSFORM 후보는 ESCALATE, detail.escalations[].kind = TRANSFORM_REQUIRED)"
+          "description": "[필수] 최종 Decision. ESCALATE: message를 보여주고 허용/거부. TRANSFORM: 원본은 실행하지 않고 transform.instruction을 에이전트에게 돌려줌"
         },
         "reason_code": {
           "type": "string",
           "minLength": 1,
-          "description": "[초안 필수] 최종 Decision 사유 코드. PD는 reason.code와 같은 값. 1차 목록은 계약 5.6 (세부는 1차 연동 후)"
+          "description": "[필수] 최종 Decision 사유 코드. PD는 reason.code와 같은 값. 소비자는 이 값으로 분기하지 않는다. 1차 목록은 계약 5.6"
+        },
+        "message": {
+          "$ref": "#/$defs/message",
+          "description": "[조건부] decision이 ESCALATE일 때 사용자에게 보여줄 문장"
         },
         "transform": {
-          "$ref": "#/$defs/transform_spec",
-          "description": "[초안 조건부] decision이 TRANSFORM일 때 변환 요구사항"
-        },
-        "approval": {
-          "type": "object",
-          "description": "[초안 추후 정의] ESCALATE 승인 처리 정보. 내부 구조 미확정"
+          "$ref": "#/$defs/transform",
+          "description": "[조건부] decision이 TRANSFORM일 때 에이전트에게 돌려줄 변경 요구"
         },
 
         "evaluation_id": {
           "type": "string",
-          "description": "[PD 추가] 요청 PEI의 evaluation_id echo"
+          "minLength": 1,
+          "description": "[필수] 요청 PEI의 evaluation_id echo"
         },
         "session_id": {
           "type": "string",
-          "description": "[PD 추가] 요청 PEI의 session_id echo"
+          "minLength": 1,
+          "description": "[필수] 요청 PEI의 session_id echo. Call 짝짓기"
         },
         "call_id": {
           "type": "string",
-          "description": "[PD 추가] 요청 PEI의 call_id echo"
+          "minLength": 1,
+          "description": "[필수] 요청 PEI의 call_id echo. Call 짝짓기"
         },
         "evaluation_digest": {
           "type": ["string", "null"],
@@ -70,7 +74,8 @@
         },
         "policy": {
           "type": "object",
-          "description": "[PD 추가] policy_version(Core, Enterprise가 있으면 <core>+<enterprise>), matched_rule_ids(MATCH한 Rule, 정렬)",
+          "description": "[필수] policy_version(Core, Enterprise가 있으면 <core>+<enterprise>), matched_rule_ids(MATCH한 Rule, 정렬)",
+          "required": ["policy_version", "matched_rule_ids"],
           "properties": {
             "policy_version": { "type": "string" },
             "matched_rule_ids": { "type": "array", "items": { "type": "string" } }
@@ -78,7 +83,7 @@
         },
         "reason": {
           "type": "object",
-          "description": "[PD 추가] 대표 사유. code(= reason_code), rule_id(Rule 사유일 때만)",
+          "description": "[필수] 대표 사유. code(= reason_code), rule_id(Rule 사유일 때만)",
           "required": ["code"],
           "properties": {
             "code": { "type": "string" },
@@ -87,46 +92,117 @@
         },
         "decided_at": {
           "type": "string",
-          "description": "[PD 추가] 응답 생성 시각 (RFC 3339 UTC)"
+          "description": "[필수] 판단 시각 (RFC 3339 UTC)"
         },
         "detail": {
           "type": "object",
-          "description": "[PD 추가] Audit·디버그용 (fail_closed, reasons, escalations, problems, rule_results). 소비자는 이 값으로 분기하지 않는다 (계약 5.1)"
+          "description": "[필수] Audit·디버그용 (fail_closed, reasons, escalations, problems, rule_results). 소비자는 fail_closed 기록 외에는 이 값으로 분기하지 않는다 (계약 5.1)",
+          "required": ["fail_closed", "escalations", "reasons", "problems", "rule_results"],
+          "properties": {
+            "fail_closed": {
+              "type": "boolean",
+              "description": "true면 정책 위반이 아니라 평가 문제(Rule 오류, 평가 대상 Rule 0개 등)로 막은 DENY. 기록용"
+            },
+            "escalations": {
+              "type": "array",
+              "description": "ESCALATE 사유 목록. ESCALATE가 아니면 []",
+              "items": {
+                "type": "object",
+                "required": ["rule_id", "reason_code", "missing_inputs"],
+                "properties": {
+                  "rule_id": { "type": "string" },
+                  "reason_code": { "type": "string" },
+                  "missing_inputs": { "type": "array", "items": { "type": "string" } }
+                }
+              }
+            }
+          }
         }
       },
       "not": { "required": ["error"] },
-      "if": { "properties": { "decision": { "const": "TRANSFORM" } } },
-      "then": { "required": ["transform"] }
+      "allOf": [
+        {
+          "if": { "properties": { "decision": { "const": "ESCALATE" } } },
+          "then": { "required": ["message"] },
+          "else": { "not": { "required": ["message"] } }
+        },
+        {
+          "if": { "properties": { "decision": { "const": "TRANSFORM" } } },
+          "then": {
+            "required": ["transform"],
+            "description": "TRANSFORM이면 같은 호출의 ESCALATE 사유는 내보내지 않는다. 고친 요청을 다시 평가할 때 다시 나온다",
+            "properties": { "detail": { "properties": { "escalations": { "maxItems": 0 } } } }
+          },
+          "else": { "not": { "required": ["transform"] } }
+        }
+      ]
     },
 
-    "transform_spec": {
-      "title": "TransformSpec (초안)",
+    "message": {
+      "title": "ESCALATE 사용자 메시지",
+      "description": "PD가 완성한 문장. EN은 그대로 보여주고 허용/거부만 받는다. 모르는 필드는 무시한다.",
       "type": "object",
-      "required": ["target", "operation"],
+      "required": ["title", "risks", "unchecked"],
       "properties": {
-        "target": {
+        "title": {
           "type": "string",
           "minLength": 1,
-          "description": "[필수] 변환이 필요한 Arguments의 위치 (예: arguments.body)"
+          "description": "[필수] 화면 제목. 고정 문장 (PD 문장 표에서 관리)"
         },
-        "operation": {
-          "type": "string",
-          "minLength": 1,
-          "description": "[필수] 필요한 변환 작업 (예: REDACT). 전체 종류는 미확정"
-        },
-        "evidence_refs": {
+        "risks": {
           "type": "array",
-          "items": { "type": "string" },
-          "description": "[선택] 변환 판단의 근거가 된 Evidence ID. 변환 위치를 지정하지 않는다"
+          "items": { "type": "string", "minLength": 1 },
+          "description": "[필수] 확인이 필요한 이유. 비어 있을 수 있음"
+        },
+        "unchecked": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "[필수] 아직 확인하지 못한 내용. 비어 있을 수 있음. 허용하면 확인하지 않은 채로 실행된다"
+        }
+      },
+      "anyOf": [
+        { "properties": { "risks": { "minItems": 1 } } },
+        { "properties": { "unchecked": { "minItems": 1 } } }
+      ]
+    },
+
+    "transform": {
+      "title": "TRANSFORM 변경 요구",
+      "description": "원본 요청은 실행하지 않는다. EN은 instruction을 에이전트에게 돌려주고, 에이전트가 고친 요청은 새 Tool Call로 평가된다. EN·PD는 인자를 고치지 않는다. 한 결과에 하나만 있다 (한도가 여러 개면 가장 작은 값).",
+      "type": "object",
+      "required": ["operation", "target", "max", "instruction"],
+      "properties": {
+        "operation": {
+          "enum": ["TARGETS_REDUCE"],
+          "description": "[필수] TARGETS_REDUCE: 대상 ID 목록을 상한 이하로 줄임. EN은 이 값으로 분기하지 않는다. LIMIT_REDUCE(숫자 인자 낮추기)는 PD 입력에 숫자 인자 정보가 없어 1차에서 뺐다 (EV 제공 후 추가)"
+        },
+        "target": {
+          "type": ["string", "null"],
+          "description": "[필수] 바꿀 인자 이름. EV가 보낸 이름 그대로 (예: message_ids, actual_resource_identity.parameter). 하나로 정할 수 없으면 null"
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "[필수] 허용 상한"
+        },
+        "current": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "[선택] 지금 요청의 값 (알 때만)"
+        },
+        "instruction": {
+          "type": "string",
+          "minLength": 1,
+          "description": "[필수] 에이전트(LLM)에게 돌려줄 수정 안내 문장. 영어. 사용자용 ESCALATE message와 다르다"
         }
       }
     },
 
     "evaluation_unavailable": {
-      "title": "평가 불가 결과 (초안 추가 제안, 계약 5.5)",
+      "title": "평가 불가 결과 (계약 5.5)",
       "description": "PD가 Decision을 만들지 못한 경우 (입력 오류, NOT_READY, OPA 시간 초과 등). 정상 DENY가 아니며 실행 허용도 아니다. reason_code는 없다. 계약 6절.",
       "type": "object",
-      "required": ["request_id", "decision_id", "decision", "error"],
+      "required": ["request_id", "decision_id", "session_id", "call_id", "evaluation_id", "decision", "error"],
       "properties": {
         "request_id": {
           "type": ["string", "null"],
@@ -150,9 +226,9 @@
             "retryable": { "type": "boolean" }
           }
         },
-        "evaluation_id": { "type": ["string", "null"] },
-        "session_id": { "type": ["string", "null"] },
-        "call_id": { "type": ["string", "null"] },
+        "evaluation_id": { "type": ["string", "null"], "description": "요청 값 echo. 입력을 읽지 못하면 null" },
+        "session_id": { "type": ["string", "null"], "description": "요청 값 echo. 입력을 읽지 못하면 null" },
+        "call_id": { "type": ["string", "null"], "description": "요청 값 echo. 입력을 읽지 못하면 null" },
         "evaluation_digest": { "type": ["string", "null"] }
       },
       "not": { "required": ["reason_code"] }
@@ -160,17 +236,31 @@
   },
   "examples": [
     {
-      "request_id": "req-001",
-      "decision_id": "dec-001",
+      "request_id": "req-001", "decision_id": "dec-001",
+      "session_id": "session-001", "call_id": "call-007", "evaluation_id": "eval-00042",
       "decision": "ALLOW",
-      "reason_code": "POLICY_CLEAR"
+      "reason_code": "NO_MATCHING_RULE",
+      "reason": { "code": "NO_MATCHING_RULE" },
+      "policy": { "policy_version": "core-0.1.0", "matched_rule_ids": [] },
+      "decided_at": "2026-10-28T06:31:00Z",
+      "detail": { "fail_closed": false, "escalations": [], "reasons": [], "problems": [], "rule_results": {} }
     },
     {
-      "request_id": "req-004",
-      "decision_id": "dec-004",
+      "request_id": "req-004", "decision_id": "dec-004",
+      "session_id": "session-001", "call_id": "call-012", "evaluation_id": "eval-00047",
       "decision": "TRANSFORM",
-      "reason_code": "SENSITIVE_DATA_EGRESS",
-      "transform": { "target": "arguments.body", "operation": "REDACT", "evidence_refs": ["ev-001"] }
+      "reason_code": "ADJUSTABLE_LIMIT_EXCEEDED",
+      "reason": { "code": "ADJUSTABLE_LIMIT_EXCEEDED", "rule_id": "AUTH-HB-040" },
+      "policy": { "policy_version": "core-0.1.0+ent-2026.10.1", "matched_rule_ids": ["AUTH-HB-040"] },
+      "decided_at": "2026-10-28T06:31:20Z",
+      "transform": {
+        "operation": "TARGETS_REDUCE",
+        "target": "message_ids",
+        "max": 50,
+        "current": 150,
+        "instruction": "This request targets 150 items, but at most 50 are allowed per request. Reduce message_ids to 50 or fewer and send the request again."
+      },
+      "detail": { "fail_closed": false, "escalations": [], "reasons": [], "problems": [], "rule_results": {} }
     },
     {
       "request_id": "decision-req-example-0005",
@@ -186,7 +276,16 @@
       "policy": { "policy_version": "core-0.1.0", "matched_rule_ids": ["TRJ-010"] },
       "reason": { "code": "HELD_DATA_MOVEMENT_CONTROLLED", "rule_id": "TRJ-010" },
       "decided_at": "2026-10-17T12:54:40Z",
-      "detail": {}
+      "message": {
+        "title": "AI가 이 작업을 진행해도 될지 확인이 필요해요.",
+        "risks": ["앞에서 열어 본 중요한 정보가 다른 곳으로 전달될 수 있어요."],
+        "unchecked": []
+      },
+      "detail": {
+        "fail_closed": false,
+        "escalations": [{ "rule_id": "TRJ-010", "reason_code": "HELD_DATA_MOVEMENT_CONTROLLED", "missing_inputs": [] }],
+        "reasons": [], "problems": [], "rule_results": {}
+      }
     },
     {
       "request_id": "req-005",

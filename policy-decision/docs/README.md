@@ -27,7 +27,7 @@ Notion 페이지 사본. 원본 링크와 사본 시점은 각 파일 머리말�
 |---|---|---|---|
 | [Policy_Rule_원본.md](policy/Policy_Rule_원본.md) | Rule 20개(AUTH/TRJ/INV/UNC)의 Match 의미, 후보 Decision, 충돌 처리, Resolver 원칙 | Rule 구현 전 항상 | 원본 (본문 수정 안 함) |
 | [Policy_Rule_메타데이터_v0.md](policy/Policy_Rule_메타데이터_v0.md) | Rule별 입력 경로, 필요한 설정, 비적용·INDETERMINATE 조건, `decisive_inputs`, 구현 상태 | Rule 구현할 때 | PROPOSED, 3.5절 확정 (ADR-020) |
-| [Decision_Engine_입력_명세_v0.1.md](policy/Decision_Engine_입력_명세_v0.1.md) | 입력 세 갈래(PEI / 추가 요청 / ctx·policy), 근거 등급, `data.policy` 형식, Core 기본값 | 설정·입력을 다룰 때 | PROPOSED, 일부 확정 (ADR-015~019) |
+| [Decision_Engine_입력_명세_v0.1.md](policy/Decision_Engine_입력_명세_v0.1.md) | 입력 세 갈래(PEI / 추가 요청 / ctx·policy), 근거 등급, `data.policy` 형식, Core 기본값 | 설정·입력을 다룰 때 | PROPOSED, 일부 확정 (ADR-016~019. ADR-015는 ADR-054로 폐기) |
 | [시나리오_기대_결과표_v0.md](policy/시나리오_기대_결과표_v0.md) | 시나리오 S1~S17 기대 Decision, 과잉·누락 발견 F1~F9 | 테스트 기대값 정할 때 | PROPOSED |
 | [OWASP_KISA_보안_요구사항.md](policy/OWASP_KISA_보안_요구사항.md) | 보안 요구사항 SR-01~10(+02B)과 Policy 계열 매핑. Rule 설계의 근거 | 왜 이 Rule이 있는지 볼 때 | PROPOSED (참고) |
 | [Core_Enterprise_Policy_구조_설계안.md](policy/Core_Enterprise_Policy_구조_설계안.md) | Core Bundle + Enterprise 설정 + Runtime Authorization Context 구조와 이유 | 설정 구조를 바꿀 때 | 채택 방향 (참고) |

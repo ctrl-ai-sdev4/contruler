@@ -17,6 +17,11 @@ rules := {
 		"family": "AUTH", "pkg": ["auth", "hb_080"],
 		"settings": ["approval_requirements"], "optional": ["destination_policy"],
 	},
+	# 기업 선택형: Core는 secret_policy NOT_CONFIGURED라 비선정 (ADR-057)
+	"AUTH-HB-090": {
+		"family": "AUTH", "pkg": ["auth", "hb_090"],
+		"settings": ["secret_policy", "destination_policy"], "optional": ["data_movement_controls"],
+	},
 	"INV-010": {"family": "INV", "pkg": ["inv", "inv_010"], "settings": ["invariant_response"]},
 	"INV-020": {"family": "INV", "pkg": ["inv", "inv_020"], "settings": ["invariant_response"]},
 	"TRJ-010": {

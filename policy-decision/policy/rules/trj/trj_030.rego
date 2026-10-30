@@ -102,7 +102,6 @@ result := res.not_match(rule_id, "NO_EXTERNAL_DESTINATION") if {
 } else := object.union(
 	res.match(rule_id, "ESCALATE", decisive, "PRIOR_GRANT_USED"),
 	{
-		"escalation_kind": "APPROVAL",
 		"grant_indexes": sort([c.index | some c in hits]),
 		"granted_domains": sort([d | some c in hits; some d in used(c)]),
 	},

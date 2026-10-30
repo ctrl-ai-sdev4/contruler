@@ -66,7 +66,6 @@ test_external_send_of_held_data_without_sensitivity_escalates if {
 	r := unc_es_010.result with input as req(send_out) with data.policy as configured
 	r.status == "MATCH"
 	r.candidate == "ESCALATE"
-	r.escalation_kind == "EVIDENCE"
 	r.missing_inputs == ["pei.evidence_view.state.trajectory[].returned_sensitivity"]
 }
 
@@ -189,7 +188,6 @@ test_inferred_flow_requires_sensitivity if {
 	v := object.union(view(["IRREVERSIBLE"], ["outside.test"], []), edge_flow)
 	r := unc_es_010.result with input as req(v) with data.policy as flow_configured
 	r.status == "MATCH"
-	r.escalation_kind == "EVIDENCE"
 }
 
 # CARRIES가 없어도 흐름 분류로 적용 여부를 정할 수 있다

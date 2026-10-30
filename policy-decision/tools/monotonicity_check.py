@@ -8,7 +8,7 @@ ARSF 고정 시나리오(tests/fixtures/arsf/, D1 본문)의 호출마다 eviden
   unknown:  NO_EVIDENCE + value null      missing: 필드 자체를 뺌      inferred: 값은 그대로, 등급만 INFERRED
  순서 ALLOW < TRANSFORM < ESCALATE < DENY에서 원래보다 낮아지면 보고한다.
   TO_ALLOW: 원래 막히던(보류·차단) 호출이 모르게 되자 실행됨. 구멍 후보
-  WEAKER:   그 밖의 하강 (예: DENY → ESCALATE. ADR-015 근거 등급 상한처럼 의도된 경우가 많다)
+  WEAKER:   그 밖의 하강 (예: DENY → ESCALATE)
 보고는 구멍 확정이 아니다. 의도된 예외(예: 목적지 미관측 + deny 목록만 → AUTH-HB-050 NOT_MATCH)는 사람이 거른다.
 """
 
@@ -64,7 +64,7 @@ def drop(step: dict[str, Any], name: str) -> dict[str, Any]:
 
 
 def infer(step: dict[str, Any], name: str) -> dict[str, Any]:
-    """값은 그대로, 근거 등급만 INFERRED로 낮춘다 (ADR-015: 상한은 ESCALATE까지, ALLOW로 내려가면 안 됨)."""
+    """값은 그대로, 근거 등급만 INFERRED로 낮춘다 (ALLOW로 내려가면 안 됨)."""
     out = copy.deepcopy(step)
     fields(out)[name]["state"] = "INFERRED"
     return out
