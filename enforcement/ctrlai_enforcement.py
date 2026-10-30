@@ -1,4 +1,6 @@
-"""Provisional E1-1 linking and E1-2 directives; no HTTP or Tool execution.
+"""Provisional linking, ALLOW/DENY directives and internal ESCALATE results.
+
+No HTTP or Tool execution is performed.
 
 Assumption: the PD response request_id equals the Adapter's original request_id.
 This identity is NOT a confirmed team contract. The function/return shape below
@@ -124,3 +126,102 @@ def build_allow_deny_result(*, original_call: Mapping[str, Any],
 
     return {"tool_call": linked["tool_call"],
             "decision": decision, "directive": directive}
+
+
+def _validate_escalate_message(message: Any) -> None:
+    if not isinstance(message, Mapping):
+        raise DecisionLinkError("pd_response.message must be an object")
+    title = message.get("title")
+    if type(title) is not str or len(title) < 1:
+        raise DecisionLinkError("pd_response.message.title must be nonempty text")
+    for field in ("risks", "unchecked"):
+        items = message.get(field)
+        if (type(items) is not list
+                or any(type(item) is not str or len(item) < 1 for item in items)):
+            raise DecisionLinkError(f"pd_response.message.{field} must be an array of nonempty text")
+    if not message["risks"] and not message["unchecked"]:
+        raise DecisionLinkError("pd_response.message requires risks or unchecked items")
+
+
+def build_escalate_result(*, original_call: Mapping[str, Any],
+                          pd_response: Mapping[str, Any]) -> dict[str, Any]:
+    """Build an internal user-decision requirement, never execution permission.
+
+    A returned ESCALATE means the original Call must not proceed before the
+    user's allow/deny decision. This function neither stores nor executes the
+    Call, makes an approval decision, re-evaluates PD, nor implements resumption.
+    The three-field result is not an EN-to-Adapter HTTP contract; no external
+    directive or new common trace-ID requirements are introduced here.
+
+    Reuse link_decision's provisional request_id identity assumption. Only this
+    path rejects explicitly supplied PD session_id/call_id that do not match
+    the original: there is no trusted mapping here. This conservative check is
+    not a final team ID-mapping contract or a full DecisionResult validator.
+
+    Validate message using minLength=1 (whitespace is preserved), accepting
+    additional fields. Return the linker's independent snapshot unchanged.
+    Malformed input raises DecisionLinkError; no PD decision raises
+    PDDecisionError. Neither failure becomes a normal ESCALATE or DENY.
+    """
+    linked = link_decision(original_call=original_call, pd_response=pd_response)
+    if linked["kind"] == "pd_error":
+        raise PDDecisionError("PD could not produce a policy decision")
+    if linked["kind"] != "decision":
+        raise RuntimeError("unexpected linked result kind")
+
+    response = linked["pd_response"]
+    if response["decision"] != "ESCALATE":
+        raise DecisionLinkError("ESCALATE result requires an ESCALATE Decision")
+    for field in ("session_id", "call_id"):
+        if field in response:
+            value = _identifier(response[field], f"pd_response.{field}")
+            if value != linked["tool_call"][field]:
+                raise DecisionLinkError(f"{field} mismatch")
+
+    _validate_escalate_message(response.get("message"))
+    return {"tool_call": linked["tool_call"], "decision": "ESCALATE",
+            "message": response["message"]}
+
+
+def build_escalate_adapter_result(*, original_call: Mapping[str, Any],
+                                  pd_response: Mapping[str, Any]) -> dict[str, Any]:
+    """Build the ESCALATE v0.2 proposal adopted for this implementation stage.
+
+    This is not a final team contract. REQUEST_USER_DECISION requires the
+    original Call to wait for user judgment; returning it does not perform
+    execution suspension, approval handling, Tool execution or HTTP transport.
+
+    Capture original IDs and the PD response once, then use that snapshot for
+    both internal validation and PD trace IDs. Reuse build_escalate_result's
+    correlation, Decision and message checks without changing its contract.
+    The provisional request_id identity restriction still applies; no mapping
+    between different Adapter and PD request IDs is implemented here.
+
+    Only this response builder requires decision_id/evaluation_id and rejects
+    a top-level transform key. Invalid inputs raise DecisionLinkError; missing
+    PD decisions retain PDDecisionError. No fallback Decision is generated.
+    """
+    if not isinstance(original_call, Mapping):
+        raise DecisionLinkError("original_call must be a mapping")
+    if not isinstance(pd_response, Mapping):
+        raise DecisionLinkError("pd_response must be a mapping")
+    try:
+        call_snapshot, response_snapshot = deepcopy((
+            {field: original_call.get(field) for field in _IDS},
+            dict(pd_response),
+        ))
+    except (TypeError, ValueError, RecursionError):
+        raise DecisionLinkError("ESCALATE inputs cannot be copied") from None
+
+    internal = build_escalate_result(
+        original_call=call_snapshot, pd_response=response_snapshot)
+    if "transform" in response_snapshot:
+        raise DecisionLinkError("ESCALATE must not contain transform")
+    decision_id = _identifier(response_snapshot.get("decision_id"),
+                              "pd_response.decision_id")
+    evaluation_id = _identifier(response_snapshot.get("evaluation_id"),
+                                "pd_response.evaluation_id")
+    return {"tool_call": internal["tool_call"],
+            "decision_id": decision_id, "evaluation_id": evaluation_id,
+            "decision": internal["decision"],
+            "directive": "REQUEST_USER_DECISION", "message": internal["message"]}
