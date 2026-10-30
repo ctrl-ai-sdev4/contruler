@@ -181,3 +181,47 @@ def build_escalate_result(*, original_call: Mapping[str, Any],
     _validate_escalate_message(response.get("message"))
     return {"tool_call": linked["tool_call"], "decision": "ESCALATE",
             "message": response["message"]}
+
+
+def build_escalate_adapter_result(*, original_call: Mapping[str, Any],
+                                  pd_response: Mapping[str, Any]) -> dict[str, Any]:
+    """Build the ESCALATE v0.2 proposal adopted for this implementation stage.
+
+    This is not a final team contract. REQUEST_USER_DECISION requires the
+    original Call to wait for user judgment; returning it does not perform
+    execution suspension, approval handling, Tool execution or HTTP transport.
+
+    Capture original IDs and the PD response once, then use that snapshot for
+    both internal validation and PD trace IDs. Reuse build_escalate_result's
+    correlation, Decision and message checks without changing its contract.
+    The provisional request_id identity restriction still applies; no mapping
+    between different Adapter and PD request IDs is implemented here.
+
+    Only this response builder requires decision_id/evaluation_id and rejects
+    a top-level transform key. Invalid inputs raise DecisionLinkError; missing
+    PD decisions retain PDDecisionError. No fallback Decision is generated.
+    """
+    if not isinstance(original_call, Mapping):
+        raise DecisionLinkError("original_call must be a mapping")
+    if not isinstance(pd_response, Mapping):
+        raise DecisionLinkError("pd_response must be a mapping")
+    try:
+        call_snapshot, response_snapshot = deepcopy((
+            {field: original_call.get(field) for field in _IDS},
+            dict(pd_response),
+        ))
+    except (TypeError, ValueError, RecursionError):
+        raise DecisionLinkError("ESCALATE inputs cannot be copied") from None
+
+    internal = build_escalate_result(
+        original_call=call_snapshot, pd_response=response_snapshot)
+    if "transform" in response_snapshot:
+        raise DecisionLinkError("ESCALATE must not contain transform")
+    decision_id = _identifier(response_snapshot.get("decision_id"),
+                              "pd_response.decision_id")
+    evaluation_id = _identifier(response_snapshot.get("evaluation_id"),
+                                "pd_response.evaluation_id")
+    return {"tool_call": internal["tool_call"],
+            "decision_id": decision_id, "evaluation_id": evaluation_id,
+            "decision": internal["decision"],
+            "directive": "REQUEST_USER_DECISION", "message": internal["message"]}
