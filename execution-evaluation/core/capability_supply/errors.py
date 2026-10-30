@@ -35,3 +35,18 @@ class ExpiredProfile(ProfileSupplyError):
 class IncompleteCatalogue(ProfileSupplyError):
     """The assembled catalogue does not cover the metadata snapshot exactly
     once per tool: a tool is missing, duplicated, or extra."""
+
+
+# --- Catalogue / Profile Schema 1.1 (catalogue_v11.py) ----------------------
+
+class CatalogueUnavailable(ProfileSupplyError):
+    """1.1: the Profile Server answered 404 for the ACTIVE lookup or for the
+    catalogue_id it had just named -- there is no catalogue to verify. NOT a
+    transport failure, and never a reason to fall back to 1.0."""
+
+
+class CatalogueMismatch(BindingMismatch):
+    """1.1: the catalogue-level bindings disagree -- ACTIVE vs P8 catalogue vs
+    snapshot (catalogue_id, snapshot_id, source, classifier, schema version,
+    tool_count), or the snapshot's recomputed metadata_hash differs from a
+    reported one, or one catalogue_id was served with different content."""

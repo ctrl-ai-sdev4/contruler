@@ -1,134 +1,91 @@
-# CTRL+AI Static Capability Profile Server — PostgreSQL integration
+# CTRL+AI Static Capability Profile Server
 
-Tool Metadata는 루트의 `google_workspace_tools.json`(123 Tool)을 계속 사용합니다. 내부 Static Classifier/8축 계산은 변경하지 않았습니다. 실행 기본 Profile 저장소는 AWS RDS PostgreSQL의 `public.static_capability_profiles`입니다. 외부 ARSF-core는 필요하지 않습니다.
+한 서버에서 검증된 Legacy MCP Profile Schema 1.0과 Snapshot/Catalogue Profile Schema 1.1을 명시적으로 선택한다. MCP 123개와 Hermes built-in 개발 fixture 83개를 지원하며, 기존 분류기와 8축 Evidence 계산은 유지한다.
 
-## 로컬 Windows 실행
+## 요청 모드
 
-프로젝트 루트 PowerShell에서:
+| 요청 | 경로 |
+|---|---|
+| MCP, supported=["1.0"], pin 없음 | 기존 Legacy 조회/생성. 기존 Profile Shape·해시·ID·버전·digest 유지 |
+| supported에 "1.1" 포함 | Catalogue 1.1. 1.0도 함께 지원하더라도 1.1 선택 |
+| catalogue_id 지정 | 정확히 해당 1.1 Catalogue 사용. 현재 ACTIVE와 비교해 대체하지 않음 |
+| Catalogue 조회 실패 | 명시 오류. Legacy 자동 fallback 없음 |
+
+Legacy 1.0의 MISS는 기존 로컬 MCP JSON → 전체 분류 → 요청 Profile 저장 동작을 유지한다. Catalogue 1.1 Runtime은 MISS에서 파일 로드/분류를 하지 않는다. 1.1은 사전에 Source 전체를 로컬 importer로 등록한다. built-in은 1.1 전용이며 mcp_server_id=null이다.
+
+## 설치와 DB 없는 테스트
 
 ```powershell
-# 최초 설치 또는 의존성 변경 시
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-
-# 프로젝트 루트 .env를 자동으로 읽어 실행
-.\.venv\Scripts\python.exe -B -m capability_server
+python -m pip install -r requirements.txt
+python -B -m unittest discover -s tests -v
 ```
 
-기본 주소는 `http://127.0.0.1:8000`이며 종료는 Ctrl+C입니다. 지원 옵션은 `--host`, `--port`, `--metadata`, `--server-id`, `--mcp-server-version`입니다. 이전 `--repository` 옵션은 Runtime JSON 저장소 전환을 방지하기 위해 제거했습니다.
+실제 PostgreSQL 테스트는 CAPABILITY_TEST_PG_PORT가 없으면 skip이다. localhost 전용 격리 cluster에서 실행하는 방법은 아래 1.1 문서를 참고한다. 공유 RDS는 테스트 대상으로 사용하지 않는다.
 
-Python 3.10 이상, psycopg 3 및 python-dotenv가 필요합니다. 이번 검증 환경은 Python 3.13, psycopg/psycopg-binary 3.3.6, python-dotenv 1.2.4입니다.
+## 로컬 JSON으로 Catalogue 등록
 
-## 설정 및 Secret
-
-기존 설정 로더가 없었으므로 `db_config.py`에서 프로젝트 루트 `.env`를 명시적으로 로드합니다. 현재 작업 디렉터리로 `.env`를 탐색하지 않습니다. 동일 이름의 프로세스 환경변수가 있으면 우선합니다. 비밀번호의 `${...}`가 변형되지 않도록 dotenv interpolation은 비활성화합니다.
-
-필수 변수 이름은 `.env.example`에 값 없이 기록했습니다:
-
-```text
-CAPABILITY_DB_HOST
-CAPABILITY_DB_PORT
-CAPABILITY_DB_NAME
-CAPABILITY_DB_USER
-CAPABILITY_DB_PASSWORD
-CAPABILITY_DB_SSLMODE
+```powershell
+python -B scripts/import_catalogue.py --metadata google_workspace_tools.json --tool-origin MCP --source-id google_workspace --fixture-repository work/catalogues-1.1.json
+python -B scripts/import_catalogue.py --metadata Hermes_v0.22.2_Builtin_Tool_Registry.json --tool-origin HERMES_BUILTIN --source-id hermes --fixture-repository work/catalogues-1.1.json
+python -B -m capability_server --port 8000 --fixture-repository work/catalogues-1.1.json --legacy-fixture-repository work/legacy-profiles-1.0.json
 ```
 
-`.env`와 `.env.*`는 Git 제외 대상이며 `.env.example`만 예외입니다. 비밀번호는 로그, 예외 메시지, README 또는 소스에 기록하지 않습니다. DB 설정 객체의 repr에도 값을 표시하지 않습니다.
+두 JSON 저장소는 별도 파일이다. format_version=2 Legacy 파일을 Catalogue 저장소로 사용하거나 덮어쓰지 않는다. JSON 저장소는 단일 프로세스 테스트용이다. 여러 등록 프로세스의 동시성은 PostgreSQL이 보장한다. `--legacy-fixture`는 예전 독립 배포 회귀 테스트를 위한 Legacy 전용 옵션이다. 일반 서버에서는 위 요청 버전으로 두 모드를 선택한다.
 
-SSL mode는 require/verify-ca/verify-full만 허용합니다. require는 암호화를 요구하지만 서버 호스트명 검증을 보장하지 않습니다. verify-full을 사용할 때는 libpq가 신뢰할 RDS CA 인증서를 구성해야 합니다. 인증서 번들은 DB 비밀번호와 별개입니다.
+Hermes 파일은 source-code default registrations 기반 개발/계약 fixture다. 운영 시점 Registry를 대신하는 영구 원본이 아니다. 실제 Hermes 수집/Push는 이번 범위 밖이다.
 
 ## API
 
-| Method | Endpoint | 역할 |
+| Method | Route | 역할 |
 |---|---|---|
-| POST | /v1/capability-profiles/resolve | Profile 조회, 없으면 기존 Classifier 산정 및 INSERT |
-| POST | /v1/capability-profiles/batch-resolve | 요청한 여러 Tool Profile 조회, 항목별 부분 실패 지원 |
-| GET | /healthz | 프로세스 생존 UP |
-| GET | /readyz | DB 연결·컬럼 조회·SELECT/INSERT 권한, Metadata, Classifier 준비 확인 |
+| POST | /v1/capability-profiles/resolve | 요청 버전에 따른 Legacy 1.0 / Catalogue 1.1 조회 |
+| POST | /v1/capability-profiles/batch-resolve | 항목별 결과. 1.1 Batch는 한 Catalogue를 고정 |
+| GET | /v1/capability-profiles/catalogues/active | P9, Source별 ACTIVE 1.1 탐색 |
+| GET | /v1/capability-profiles/catalogues/{catalogue_id} | P8, complete normalized snapshot + 전체 {profile,integrity} |
+| GET | /v1/capability-profiles/{profile_id}/versions/{profile_version} | P3, 정확한 불변 Profile Version |
+| GET | /healthz | 프로세스 생존 |
+| GET | /readyz | Catalogue 저장소/Metadata Storage/Classifier 준비 상태, 분류 실행 없음 |
 
-다른 PowerShell에서:
+P9 예: `?tool_origin=MCP&mcp_server_id=google_workspace` 또는 `?tool_origin=HERMES_BUILTIN&agent_id=hermes`.
+
+P8은 pagination 없이 `{status,catalogue,snapshot,profiles}`를 반환한다. metadata_hash 검증 대상은 snapshot에서 snapshot_schema_version/source/tools만 추출한 Complete Normalized Snapshot이다. snapshot_id, normalizer_version, raw_metadata, 발급/관측 시각은 metadata_hash에서 제외한다. Profile digest는 Profile 객체 전체의 기존 canonical SHA-256이다.
+
+1.1 exact pin은 이전 INACTIVE Catalogue에도 성공한다. FAILED/READY/CLASSIFYING/REVOKED는 평가용으로 반환하지 않는다. Batch 최상위 catalogue_id를 지정하면 모든 항목이 같은 Catalogue를 사용한다. pin 없는 1.1 Batch도 첫 Source의 ACTIVE를 고정하며 다른 Source 항목은 거부한다. 여러 Source는 별도 Batch를 사용한다. 기존 Legacy 1.0 Batch 동작은 유지한다.
 
 ```powershell
+$active = Invoke-RestMethod 'http://127.0.0.1:8000/v1/capability-profiles/catalogues/active?tool_origin=HERMES_BUILTIN&agent_id=hermes'
+$catalogue = Invoke-RestMethod "http://127.0.0.1:8000/v1/capability-profiles/catalogues/$($active.catalogue_id)"
 $body = @{
-  request_id = 'profile-req-001'
-  tool = @{mcp_server_id='google_workspace'; tool_name='send_gmail_message'}
-  client = @{arsf_version='1.0'; profile_schema_versions_supported=@('1.0')}
+  request_id = 'test-1.1'
+  catalogue_id = $active.catalogue_id
+  tool = @{ tool_origin='HERMES_BUILTIN'; mcp_server_id=$null; agent_id='hermes'; tool_name='terminal' }
+  client = @{ profile_schema_versions_supported=@('1.1') }
 } | ConvertTo-Json -Depth 10
-$uri = 'http://127.0.0.1:8000/v1/capability-profiles/resolve'
-$response = Invoke-RestMethod -Method Post -Uri $uri -ContentType 'application/json' -Body $body
-$response.source
-$response.profile.capability | ConvertTo-Json -Depth 100
+Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8000/v1/capability-profiles/resolve' -ContentType 'application/json; charset=utf-8' -Body $body
 ```
 
-비어 있는 Tool은 첫 요청 generated, 이후 repository입니다. 이번 실제 검증으로 send_gmail_message/search_gmail_messages는 이미 저장되어 있으므로 재요청은 repository가 정상입니다. 이 API는 Tool 자체를 실행하거나 메일을 발송하지 않습니다.
+## PostgreSQL
 
-Request/Response Contract는 기존 [API_CONTRACT.md](docs/API_CONTRACT.md)를 유지합니다. 응답의 profile/core_result, integrity 및 source 의미를 변경하지 않았습니다.
+기존 DB 연결/환경변수 로더를 사용한다. 프로젝트 루트의 명시적 .env와 프로세스 환경변수를 읽으며 비밀번호 값은 로그/repr에 출력하지 않는다. 설정 이름: CAPABILITY_DB_HOST, CAPABILITY_DB_PORT, CAPABILITY_DB_NAME, CAPABILITY_DB_USER, CAPABILITY_DB_PASSWORD, CAPABILITY_DB_SSLMODE. 운영 연결은 SSL require/verify-ca/verify-full만 허용한다.
 
-## 저장 및 복원
-
-```text
-resolve → PostgreSQL SELECT (mcp_server_id, tool_name)
-  HIT → 저장 Object 검증 → 반환 source=repository (Classifier/Metadata 재조회 없음)
-  MISS → Metadata JSON 전체 123 Tool → 기존 Classifier → Profile 생성
-       → PostgreSQL INSERT → 반환 source=generated
-```
-
-8축은 각각 JSONB, 전체 원본 결과는 core_result JSONB, Digest는 integrity_digest TEXT에 저장합니다. 현재 unsigned Contract의 SHA-256 알고리즘은 integrity_algorithm, key/signature는 NULL로 저장하며 signature_status=NOT_CONFIGURED로 복원합니다. 실제 서명 기능은 추가하지 않았습니다.
-
-읽은 행은 기존 validate_record로 무결성을 검증합니다. 손상된 행, 지원하지 않는 확장/서명 표현 또는 DB 장애는 RepositoryError(503, cause_code=REPOSITORY_ERROR)이며 MISS로 처리하지 않습니다. 만료 Profile은 기존처럼 410입니다.
-
-조회는 발급 시각·생성 시각·버전 기준 최신 행을 선택합니다. 저장은 기존 JSON 저장 정책과 마찬가지로 기존 Tool Profile을 다른 내용으로 교체하지 않습니다. 동일 내용 경쟁 생성은 원래 발급 시각/Digest를 반환합니다. Tool별 트랜잭션 advisory lock 및 PK ON CONFLICT DO NOTHING을 사용하며 UPDATE/DELETE를 수행하지 않습니다. 버전 등록/폐기 정책 전체는 별도 작업입니다.
-
-DB 연결은 작업마다 열고 context manager로 commit/rollback/close합니다. connect timeout 10초, statement timeout 15초입니다. 런타임에서 테이블/컬럼을 생성·변경하지 않습니다.
-
-## 테스트
+서버는 DDL/초기화를 실행하지 않는다. 사용자 검토 후 migration 003(미적용 시) → 004 순으로 수동 적용하고 두 Source를 import한다. 원래 Legacy MCP 행은 그대로 조회 가능하다. 실제 RDS DDL/constraint는 직접 확인하지 않았으므로 preflight SQL과 비교해야 한다.
 
 ```powershell
-# DB 접속 없이 수행하는 회귀 및 P2 계약 테스트
-.\.venv\Scripts\python.exe -B -m unittest discover -s tests -v
-
-# 읽기 전용 실제 SSL/스키마 검증
-.\.venv\Scripts\python.exe -B scripts\smoke_postgres.py
-
-# 실제 RDS에 최대 2개 미존재 Profile을 INSERT하는 명시적 통합 테스트
-# 기존 행을 삭제하거나 테스트마다 초기화하지 않습니다.
-.\.venv\Scripts\python.exe -B scripts\verify_postgres.py
-
-# CLI 시작/CP949 부모 환경/UTF-8 로그/RDS HIT/123 Tool 기준 비교
-# verify_postgres.py 실행 후 사용합니다.
-.\.venv\Scripts\python.exe -B scripts\verify_runtime.py
-
-# 외부 Core 독립성: 과거 JSON fixture 전용 격리 테스트
-.\.venv\Scripts\python.exe -B scripts\verify_standalone.py
+# 검토한 DB 설정에서 사용자가 실행. 아래 명령은 자동 실행되지 않는다.
+psql -v ON_ERROR_STOP=1 -f migrations/003_preflight_readonly.sql
+psql -v ON_ERROR_STOP=1 -f migrations/003_snapshot_catalogues.sql
+psql -v ON_ERROR_STOP=1 -f migrations/004_catalogue_1_1_contract.sql
+psql -v ON_ERROR_STOP=1 -f migrations/004_verify_readonly.sql
 ```
 
-JsonProfileRepository, 기존 data/static_capability_profiles.json 및 JSON migration 스크립트는 회귀 자료용으로 유지했습니다. JSON fixture 테스트는 명시적으로 repository_backend=json-fixture를 지정하며 운영 기본값이 아닙니다. 숨김 --fixture-repository 옵션은 verify_standalone의 테스트 서버에서만 사용합니다. 격리 검증은 일회성 임시 배포를 사용하며 원본 프로젝트를 이동하거나 별도 개발 복사본을 유지하지 않습니다.
+상세 변경 파일·정확한 해시 입력·DB 적용 안내·테스트 결과는 [Catalogue/Profile Schema 1.1](docs/catalogue-profile-schema-1.1.md)을 참고한다. [이전 v0.3 설명](docs/snapshot-catalogues-v3.md)은 과거 구현 기록이며 현재 1.1 계약을 대체하지 않는다.
 
-자식 Python 로그는 PYTHONIOENCODING=utf-8로 통일하고, 서버도 stdout/stderr를 UTF-8로 설정합니다. compare_reference의 별도 프로세스도 같은 인코딩을 지정합니다.
-
-## 검증 기록과 범위
-
-- [연동 보고서](docs/POSTGRES_INTEGRATION.md)
-- test_artifacts/postgres_integration_report.json: 첫 실행의 실제 MISS/INSERT/HIT 결과
-- test_artifacts/postgres_runtime_report.json: CLI 및 123 Tool 전체 비교
-- test_artifacts/postgres_immutability_report.json: 기존 행 보존/충돌 거부
-
-기존 TEST_RESULTS.md와 STANDALONE_MIGRATION.md는 PostgreSQL 전환 이전의 역사적 기록을 포함합니다. 현재 실행 방법은 이 README를 기준으로 합니다.
-
-Terraform/AWS 네트워크/RDS 구조/Classifier/Metadata는 변경하지 않았습니다. ECS 배포, 실제 MCP Metadata 수집, Signature, 전체 Version Management, Runtime/Decision/Enforcement는 추가하지 않았습니다.
-
-
-## P2 Batch 및 1차 서버 계약 검증
-
-[1차 테스트 요구사항과 P2 계약](docs/PHASE1_TEST_REQUIREMENTS.md)에 요청 예제, 부분 실패 처리, Snapshot 갱신 정책, 성능 기준 및 상대 Core 체크리스트를 정리했습니다.
+## Golden fixture
 
 ```powershell
-# DB 접속 없이 기존 회귀 + P2 HTTP 계약 테스트
-.\.venv\Scripts\python.exe -B -m unittest discover -s tests -v
-
-# 임시 JSON 저장소로 전체 123 Tool HTTP 검증 및 성능 보고서 생성
-.\.venv\Scripts\python.exe -B scripts\verify_phase1.py
+python -B scripts/export_catalogue_fixtures.py --output tests/fixtures/hermes_catalogue_contract.json
 ```
 
-검증은 임시 저장소만 사용하며 실제 RDS의 전체 Profile을 미리 생성하지 않습니다. 실제 Core 수신·평가 검증은 상대측에서 별도로 수행합니다. 실행 중 서버에는 재시작 후 P2가 적용됩니다.
+`tests/fixtures/contracts/catalogues/`에 MCP/Hermes 전체 P8 응답, `mcp/`와 `hermes/`에 원본/정규화/{profile,integrity} 대표 fixture를 생성한다. `legacy/profiles-1.0.json`은 변경 전 Builder에서 고정 시각으로 생성한 회귀 기준이며 exporter가 덮어쓰지 않는다.
+
+P7/P10 실제 Hermes 연결, 운영 인증/mTLS, 전자서명/Key rotation, ARSF 내부 구현, ECS/Terraform, 실제 RDS migration은 이번 범위 밖이다.

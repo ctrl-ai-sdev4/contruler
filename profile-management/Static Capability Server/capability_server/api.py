@@ -1,5 +1,6 @@
 import json
 import logging
+from urllib.parse import parse_qs, unquote, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .errors import InvalidRequest, ServerError
@@ -44,17 +45,35 @@ def create_http_server(service, host="127.0.0.1", port=8000):
                                 "error": {"code": code, "message": message, "retryable": False}})
 
         def do_GET(self):
-            if self.path == "/healthz":
-                self._send(200, {"status": "UP"})
-            elif self.path == "/readyz":
-                try:
+            try:
+                url = urlsplit(self.path)
+                path = url.path
+                prefix = "/v1/capability-profiles/catalogues/"
+                if path == "/healthz":
+                    self._send(200, {"status": "UP"})
+                elif path == "/readyz":
                     status, body = service.readiness()
                     self._send(status, body)
-                except Exception:
-                    LOG.exception("Unexpected readiness failure")
-                    self._send(503, {"status": "NOT_READY", "dependencies": {"internal": "ERROR"}})
-            else:
-                self._error(404, "ENDPOINT_NOT_FOUND", "Endpoint not found.")
+                elif path == prefix + "active" and hasattr(service, "active"):
+                    query = parse_qs(url.query, keep_blank_values=True)
+                    if any(len(v) != 1 for v in query.values()):
+                        raise InvalidRequest("Query parameters must be unique.")
+                    self._send(200, service.active({k: v[0] for k, v in query.items()}))
+                elif path.startswith(prefix) and hasattr(service, "catalogue"):
+                    self._send(200, service.catalogue(unquote(path[len(prefix):])))
+                elif hasattr(service, "version") and path.startswith("/v1/capability-profiles/"):
+                    parts = path.split("/")
+                    if len(parts) != 6 or parts[4] != "versions":
+                        self._error(404, "ENDPOINT_NOT_FOUND", "Endpoint not found.")
+                    else:
+                        self._send(200, service.version(unquote(parts[3]), unquote(parts[5])))
+                else:
+                    self._error(404, "ENDPOINT_NOT_FOUND", "Endpoint not found.")
+            except ServerError as exc:
+                self._send(exc.status, exc.as_dict())
+            except Exception:
+                LOG.exception("Unexpected catalogue lookup failure")
+                self._error(500, "INTERNAL_ERROR", "Unexpected server error.")
 
         def do_POST(self):
             if self.path not in {ENDPOINT, BATCH_ENDPOINT}:

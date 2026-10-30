@@ -80,17 +80,40 @@ class Config:
         return [r for r in self.all_rules() if r.get("axis") == axis]
 
 
+#: Rules files that ONLY the static profile generation reads. The dynamic
+#: observation (`profiler/runtime.py: observed_axes`) runs the rule engine over
+#: a call's arguments for the RESOURCE, DATA and EGRESS axes only, and the
+#: derivation table fills ACTION-derived defaults at classification time only.
+#: So these three files carry no meaning for an evaluation that receives its
+#: profiles from the Static Profile Server, and `runtime_config()` does not read
+#: them. `_defaults.json` (contexts/inherits), `data`, `resource`, `egress` and
+#: `annotation` (one egress rule) are shared and stay in both configurations.
+STATIC_ONLY_RULE_FILES: frozenset[str] = frozenset({"action.rules", "side_effect.rules", "derivation"})
+
+
 def load_config(taxonomy_dir: Path = TAXONOMY_DIR,
                 rules_dir: Path = RULES_DIR,
-                schema_path: Path = SCHEMA_PATH) -> Config:
-    """Read taxonomy/*.json, rules/*.json and the profile schema."""
+                schema_path: Path = SCHEMA_PATH, *,
+                exclude_rules: frozenset[str] = frozenset()) -> Config:
+    """Read taxonomy/*.json, rules/*.json (minus `exclude_rules` stems) and the profile schema."""
     taxonomy = {p.stem: _read(p) for p in sorted(taxonomy_dir.glob("*.json"))}
-    rules = {p.stem: _read(p) for p in sorted(rules_dir.glob("*.json"))} if rules_dir.exists() else {}
+    rules = ({p.stem: _read(p) for p in sorted(rules_dir.glob("*.json")) if p.stem not in exclude_rules}
+             if rules_dir.exists() else {})
     schema = _read(schema_path) if schema_path.exists() else {}
     return Config(taxonomy=taxonomy, rules=rules, schema=schema)
 
 
 @lru_cache(maxsize=1)
 def default_config() -> Config:
-    """Config singleton loaded from the default locations."""
+    """Config singleton loaded from the default locations: EVERYTHING, for the
+    static profile generation (development / middle-report path)."""
     return load_config()
+
+
+@lru_cache(maxsize=1)
+def runtime_config() -> Config:
+    """The production evaluation's configuration: taxonomy, schema and only the
+    rules the dynamic observation uses. Never reads STATIC_ONLY_RULE_FILES, so a
+    production process can run with those files absent; the observation results
+    are identical because `apply_rules(axes=...)` never selected them anyway."""
+    return load_config(exclude_rules=STATIC_ONLY_RULE_FILES)

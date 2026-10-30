@@ -80,6 +80,10 @@ Content-Type: application/json
   읽지 않는다(중복 판정 지문에만 포함).
 - `EXECUTED` + `null`의 의미: **"실행됐으나 결과가 ARSF에 전달되지 않음"**. ARSF는 이를
   "아무것도 반환하지 않음"이 아니라 **알 수 없음**으로 읽는다(SEC-INV-04 R2 = UNKNOWN).
+  다음 PRE의 `provenance.CARRIES`·`CONSUMED`·`PRODUCED`·`carries_origin`도 같은 규칙을
+  따른다. 읽은 결과에서 확인한 식별자가 없으면 `[]`(OBSERVED)가 아니라 `NO_EVIDENCE`이고,
+  확인한 식별자가 있으면 OBSERVED로 남기되 `read`에 "결과를 읽지 못한 호출이 있음"을 적는다.
+  `EXECUTION_UNKNOWN`도 같다.
   빈 결과를 실제로 받았다면 `""`를 보낸다(이 경우에만 "반환 없음"으로 읽힘).
 - **잘라내지 않는다.** 본문 상한은 256 KiB(정확히 256 KiB까지 허용).
 

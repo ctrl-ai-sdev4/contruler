@@ -164,7 +164,7 @@ def _belief(candidate: dict, state: RuntimeState, last_step: dict | None,
         if not is_belief_form(profile):
             raise ValueError(
                 f"{role} was given as the readable profile; the edge stage needs the "
-                "belief form (profiler.classifier.with_belief), or every feature reads "
+                "belief form (profiler.profile_forms.with_belief), or every feature reads "
                 "no belief and the edge reports ignorance 1.0 while looking correct")
     source = {"tool": "source",
               "static_profile": endpoint_profile(last_profile, last_step, config)["static_profile"]}

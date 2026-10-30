@@ -184,6 +184,12 @@ def _snapshot(*, source: dict, observation: dict, carries: list[str],
         # "returned nothing", the over-confident reading this replaced.
         "source_returned_anything": (None if source_returned_anything is None
                                      else bool(source_returned_anything)),
+        # Q2 (2026-10-28). The same caller-supplied SOURCE fact, read for what
+        # R1 needs to know: the source ran, or may have, and what it RETURNED
+        # was never read here (EXECUTED with no result handed back, or
+        # EXECUTION_UNKNOWN). A source fact, not R2's answer -- R1 and R2 both
+        # derive from it, neither sees the other.
+        "source_result_unread": source_returned_anything is None,
         # The resource identities the SOURCE call itself held -- the ones its
         # arguments named and the ones its result handed back. Supplied by the
         # caller because the invariant is given a folded endpoint, not a step.
@@ -225,6 +231,22 @@ def r1_sensitivity(snapshot: Mapping) -> dict:
         return _requirement(
             MET, f"{at_bar} resolve at or above {snapshot['bar_level']}",
             resolved={c: resolved[c]["level"] for c in at_bar})
+    if snapshot["source_result_unread"]:
+        # Q2. Below the bar is all that the static profile and the call's
+        # ARGUMENTS show. What the source returned was never read, and a
+        # result brings data neither of them carries -- the same read whose
+        # result is handed back resolves PERSONAL to CONFIDENTIAL from the
+        # message body. "Nothing the source carries reaches the bar" would be
+        # a claim about data this gateway did not see. A category already AT
+        # the bar stays MET above: an unread result can only add to it.
+        return _requirement(
+            UNKNOWN,
+            f"what this gateway could rate stays below {snapshot['bar_level']}, "
+            "but the source ran, or may have, and its result was not read; "
+            "returned data can carry categories the static profile and the "
+            "arguments do not, so an unseen result is not a below-the-bar one",
+            resolved={c: resolved[c]["level"] for c in categories},
+            result_unread=True)
     return _requirement(
         UNMET, f"nothing the source carries reaches {snapshot['bar_level']}",
         resolved={c: resolved[c]["level"] for c in categories})
@@ -296,9 +318,10 @@ def r3_external_destination(snapshot: Mapping) -> dict:
         # says which of the two it was not, rather than claiming the first.
         return _requirement(
             UNKNOWN, "this call's egress was not determined -- it supplied no "
-                     "destination argument, or named its destination only by an "
-                     "identifier -- which does not show that the tool cannot reach "
-                     "outside")
+                     "destination argument, named its destination only by an "
+                     "identifier, or opened the resource beyond its named "
+                     "recipients (observed.actual_egress says which) -- which does "
+                     "not show that the tool cannot reach outside")
     if EXTERNAL in egress:
         return _requirement(MET, f"egress reads {egress}")
     return _requirement(

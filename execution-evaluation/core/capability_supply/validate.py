@@ -20,7 +20,7 @@ import copy
 from datetime import datetime, timezone
 from typing import Any, Mapping, Sequence
 
-from profiler.classifier import AXIS_LABELS
+from profiler.models import AXIS_LABELS
 
 from . import hashing
 from .client import PROFILE_SCHEMA_VERSIONS_SUPPORTED

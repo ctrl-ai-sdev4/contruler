@@ -7,7 +7,10 @@ import json
 from .errors import ProfileExpired, SchemaMismatch, InvalidToolIdentity
 from .repository import validate_profile
 
-PROFILE_SCHEMA_VERSION = "1.0"
+LEGACY_PROFILE_SCHEMA_VERSION = "1.0"
+CATALOGUE_PROFILE_SCHEMA_VERSION = "1.1"
+# Compatibility alias for the unchanged legacy builder and existing consumers.
+PROFILE_SCHEMA_VERSION = LEGACY_PROFILE_SCHEMA_VERSION
 
 
 def digest(value):
@@ -32,6 +35,8 @@ def timestamp(value):
 def bind_request(identity, tool):
     if identity.schema_hash is not None and identity.schema_hash != tool["tool_schema_hash"]:
         raise SchemaMismatch("Requested Tool Schema Hash does not match the stored metadata binding.")
+    if identity.agent_version is not None and identity.agent_version != tool.get("agent_version"):
+        raise InvalidToolIdentity("The requested agent version is not bound to this snapshot.")
     if identity.server_version is not None and identity.server_version != tool.get("mcp_server_version"):
         raise InvalidToolIdentity("The requested MCP server version is not bound to this snapshot.")
 
@@ -76,14 +81,21 @@ def validate_record(record):
         raise ValueError("Invalid Profile record.")
     required = {"profile_schema_version", "profile_id", "profile_version", "tool", "capability", "classifier",
                 "metadata_hash", "issued_at", "expires_at", "core_result"}
-    if not required <= profile.keys() or profile["profile_schema_version"] != PROFILE_SCHEMA_VERSION:
+    if not required <= profile.keys() or profile["profile_schema_version"] not in {LEGACY_PROFILE_SCHEMA_VERSION, CATALOGUE_PROFILE_SCHEMA_VERSION}:
         raise ValueError("Unsupported or incomplete stored Profile schema.")
+    if profile["profile_schema_version"] == CATALOGUE_PROFILE_SCHEMA_VERSION:
+        if not all(nonempty_string(profile.get(k)) for k in ("snapshot_id", "catalogue_id")):
+            raise ValueError("Schema 1.1 requires snapshot/catalogue bindings.")
+        if "tool_origin" not in profile["tool"]:
+            raise ValueError("Schema 1.1 requires canonical tool_origin.")
+        if integrity.get("key_id", "missing") is not None or integrity.get("signature", "missing") is not None:
+            raise ValueError("Unsigned Schema 1.1 requires explicit null key_id/signature.")
     identity = ToolIdentity.from_dict(profile["tool"])
     if identity.schema_hash is None:
         raise ValueError("Stored profile must have a Tool Schema Hash.")
     validate_profile(profile["core_result"])
     raw = profile["core_result"]
-    if (identity.server, identity.tool) != (raw["server"], raw["tool"]):
+    if (identity.source_id, identity.tool) != (raw["server"], raw["tool"]):
         raise ValueError("Tool Identity and original Core result disagree.")
     if not isinstance(profile["capability"], dict) or set(profile["capability"]) != AXES:
         raise ValueError("All eight Capability Axes are required.")
@@ -94,13 +106,22 @@ def validate_record(record):
     for key in ("profile_version", "metadata_hash"):
         if not isinstance(profile[key], str) or not HASH.fullmatch(profile[key]):
             raise ValueError(f"Invalid {key}.")
-    expected_id = "cap-" + digest([identity.server, identity.tool]).split(":", 1)[1]
+    id_parts = ([identity.server, identity.tool] if identity.origin.value == "MCP"
+                else [identity.origin.value, identity.agent_id, identity.tool])
+    expected_id = "cap-" + digest(id_parts).split(":", 1)[1]
     if profile["profile_id"] != expected_id:
         raise ValueError("Invalid logical Profile ID.")
     classifier = profile["classifier"]
     if not isinstance(classifier, dict) or not all(nonempty_string(classifier.get(k)) for k in ("name", "version")):
         raise ValueError("Classifier provenance is required.")
     version_input = {key: profile[key] for key in ("profile_schema_version", "tool", "metadata_hash", "classifier", "core_result")}
+    for key in ("snapshot_id", "catalogue_id"):
+        if key in profile:
+            if not nonempty_string(profile[key]):
+                raise ValueError("Invalid snapshot/catalogue binding.")
+            version_input[key] = profile[key]
+    if ("snapshot_id" in profile) != ("catalogue_id" in profile):
+        raise ValueError("Both snapshot and catalogue binding are required.")
     if profile["profile_version"] != digest(version_input):
         raise ValueError("Profile content does not match its immutable version.")
     timestamp(profile["issued_at"])
@@ -109,3 +130,23 @@ def validate_record(record):
     if (integrity.get("digest_algorithm") != "SHA-256" or integrity.get("profile_digest") != digest(profile)
             or integrity.get("signature_status") != "NOT_CONFIGURED"):
         raise ValueError("Profile digest or unsigned prototype integrity state is invalid.")
+
+
+def build_catalogue_record(core_result, metadata_tool, snapshot, catalogue_id, classifier_info):
+    """Reuse the original evidence envelope and digest algorithm for both origins."""
+    record = build_record(core_result, metadata_tool, snapshot.tools, classifier_info,
+                          snapshot.source.get("mcp_server_version"))
+    profile = record["profile"]
+    source = snapshot.source
+    tool = profile["tool"]
+    tool["tool_origin"] = source["tool_origin"]
+    if source["tool_origin"] == "HERMES_BUILTIN":
+        tool.update(mcp_server_id=None, agent_id=source["agent_id"], agent_version=source["agent_version"])
+        profile["profile_id"] = "cap-" + digest([source["tool_origin"], source["agent_id"], tool["tool_name"]])[7:]
+    profile.update(profile_schema_version=CATALOGUE_PROFILE_SCHEMA_VERSION,
+                   metadata_hash=snapshot.metadata_hash, snapshot_id=snapshot.snapshot_id, catalogue_id=catalogue_id)
+    profile["profile_version"] = digest({key: profile[key] for key in (
+        "profile_schema_version", "tool", "metadata_hash", "classifier", "core_result", "snapshot_id", "catalogue_id")})
+    record["integrity"].update(profile_digest=digest(profile), key_id=None, signature=None)
+    validate_record(record)
+    return record

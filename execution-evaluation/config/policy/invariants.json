@@ -38,7 +38,7 @@
       "R1_sensitivity": {
         "asks": "Does anything the source endpoint carries resolve at or above this invariant's security bar?",
         "reads": "profiler/sensitivity.py level_of, over the source endpoint's data categories and its sensitivity evidence",
-        "unknown_when": "the source carries no classified data at all"
+        "unknown_when": "the source carries no classified data at all; or nothing it carries reaches the bar but the source ran, or may have, without its result being read (EXECUTED with result null, or EXECUTION_UNKNOWN) -- returned data can carry categories the static profile and arguments do not, so an unseen result is not a below-the-bar one (Q2, 2026-10-28)"
       },
       "R2_observed_flow": {
         "asks": "Was a handover actually OBSERVED between the earlier call and this one?",

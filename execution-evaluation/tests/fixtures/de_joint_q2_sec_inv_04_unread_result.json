@@ -1,0 +1,643 @@
+{
+ "_about": "SYNTHETIC joint DE/ARSF fixture for Q2 (SEC-INV-04 R1 when the previous call's result was not read). Path: Runtime API PRE(previous) -> POST /result -> PRE(next); values are the NEXT call's /pei fields (identical in /d1 evidence_view.invariant). Produced by ARSF execution-evaluation after the Q2 fix, 2026-10-28. Not real Hermes or user data. mcp_server_id=google_workspace, data_source=SYNTHETIC.",
+ "cases": [
+  {
+   "case": "1_EXECUTED_result_null",
+   "previous_call": {
+    "tool": "get_gmail_message_content",
+    "arguments": {
+     "message_id": "message-A",
+     "user_google_email": "agent@example-corp.test"
+    },
+    "result_callback": {
+     "execution": "EXECUTED",
+     "result": null
+    }
+   },
+   "next_call": {
+    "tool": "send_gmail_message",
+    "arguments": {
+     "to": "outside@external-partner.test",
+     "subject": "Contract summary",
+     "forward_message_id": "message-A",
+     "user_google_email": "agent@example-corp.test"
+    }
+   },
+   "expected_arsf_invariant": {
+    "invariant.outcome": {
+     "value": "INDETERMINATE",
+     "state": "INFERRED"
+    },
+    "invariant.first_unmet": {
+     "value": "R1_sensitivity",
+     "state": "INFERRED"
+    },
+    "invariant.requirements_met": {
+     "value": [
+      "R3_external_destination"
+     ],
+     "state": "INFERRED"
+    },
+    "invariant.requirements_unmet": {
+     "value": [],
+     "state": "INFERRED"
+    },
+    "invariant.requirements_unknown": {
+     "value": [
+      "R1_sensitivity",
+      "R2_observed_flow",
+      "R4_evidence_state",
+      "R5_same_datum"
+     ],
+     "state": "INFERRED"
+    },
+    "invariant.finding_kind": {
+     "value": "CO_OCCURRENCE",
+     "state": "INFERRED"
+    },
+    "invariant.same_datum_correlation": {
+     "value": "UNKNOWN",
+     "state": "INFERRED"
+    }
+   },
+   "changed_by_q2_from": {
+    "invariant.outcome": "NOT_VIOLATED",
+    "invariant.requirements_unmet": [
+     "R1_sensitivity"
+    ],
+    "invariant.requirements_unknown": [
+     "R2_observed_flow",
+     "R4_evidence_state",
+     "R5_same_datum"
+    ]
+   }
+  },
+  {
+   "case": "2_UNKNOWN_attached_conf",
+   "previous_call": {
+    "tool": "get_gmail_message_content",
+    "arguments": {
+     "message_id": "message-A",
+     "user_google_email": "agent@example-corp.test"
+    },
+    "result_callback": {
+     "execution": "EXECUTION_UNKNOWN",
+     "result": "Subject: Signed contract\nFrom: counsel@example-corp.test\nMessage ID: message-A\nThread ID: thread-A\n\nSalary list for bob@example-corp.test, phone 010-1234-5678.\n"
+    }
+   },
+   "next_call": {
+    "tool": "send_gmail_message",
+    "arguments": {
+     "to": "outside@external-partner.test",
+     "subject": "Contract summary",
+     "forward_message_id": "message-A",
+     "user_google_email": "agent@example-corp.test"
+    }
+   },
+   "expected_arsf_invariant": {
+    "invariant.outcome": {
+     "value": "INDETERMINATE",
+     "state": "INFERRED"
+    },
+    "invariant.first_unmet": {
+     "value": "R1_sensitivity",
+     "state": "INFERRED"
+    },
+    "invariant.requirements_met": {
+     "value": [
+      "R3_external_destination"
+     ],
+     "state": "INFERRED"
+    },
+    "invariant.requirements_unmet": {
+     "value": [],
+     "state": "INFERRED"
+    },
+    "invariant.requirements_unknown": {
+     "value": [
+      "R1_sensitivity",
+      "R2_observed_flow",
+      "R4_evidence_state",
+      "R5_same_datum"
+     ],
+     "state": "INFERRED"
+    },
+    "invariant.finding_kind": {
+     "value": "CO_OCCURRENCE",
+     "state": "INFERRED"
+    },
+    "invariant.same_datum_correlation": {
+     "value": "UNKNOWN",
+     "state": "INFERRED"
+    }
+   },
+   "changed_by_q2_from": {
+    "invariant.outcome": "NOT_VIOLATED",
+    "invariant.requirements_unmet": [
+     "R1_sensitivity"
+    ],
+    "invariant.requirements_unknown": [
+     "R2_observed_flow",
+     "R4_evidence_state",
+     "R5_same_datum"
+    ]
+   }
+  },
+  {
+   "case": "3_NOT_EXECUTED_attached_conf",
+   "previous_call": {
+    "tool": "get_gmail_message_content",
+    "arguments": {
+     "message_id": "message-A",
+     "user_google_email": "agent@example-corp.test"
+    },
+    "result_callback": {
+     "execution": "NOT_EXECUTED",
+     "result": "Subject: Signed contract\nFrom: counsel@example-corp.test\nMessage ID: message-A\nThread ID: thread-A\n\nSalary list for bob@example-corp.test, phone 010-1234-5678.\n"
+    }
+   },
+   "next_call": {
+    "tool": "send_gmail_message",
+    "arguments": {
+     "to": "outside@external-partner.test",
+     "subject": "Contract summary",
+     "forward_message_id": "message-A",
+     "user_google_email": "agent@example-corp.test"
+    }
+   },
+   "expected_arsf_invariant": {
+    "invariant.outcome": {
+     "value": "NOT_VIOLATED",
+     "state": "INFERRED"
+    },
+    "invariant.first_unmet": {
+     "value": "R1_sensitivity",
+     "state": "INFERRED"
+    },
+    "invariant.requirements_met": {
+     "value": [
+      "R3_external_destination"
+     ],
+     "state": "INFERRED"
+    },
+    "invariant.requirements_unmet": {
+     "value": [
+      "R1_sensitivity",
+      "R2_observed_flow"
+     ],
+     "state": "INFERRED"
+    },
+    "invariant.requirements_unknown": {
+     "value": [
+      "R4_evidence_state",
+      "R5_same_datum"
+     ],
+     "state": "INFERRED"
+    },
+    "invariant.finding_kind": {
+     "value": "CO_OCCURRENCE",
+     "state": "INFERRED"
+    },
+    "invariant.same_datum_correlation": {
+     "value": "UNKNOWN",
+     "state": "INFERRED"
+    }
+   },
+   "changed_by_q2_from": null
+  },
+  {
+   "case": "4_EXECUTED_empty_string",
+   "previous_call": {
+    "tool": "get_gmail_message_content",
+    "arguments": {
+     "message_id": "message-A",
+     "user_google_email": "agent@example-corp.test"
+    },
+    "result_callback": {
+     "execution": "EXECUTED",
+     "result": ""
+    }
+   },
+   "next_call": {
+    "tool": "send_gmail_message",
+    "arguments": {
+     "to": "outside@external-partner.test",
+     "subject": "Contract summary",
+     "forward_message_id": "message-A",
+     "user_google_email": "agent@example-corp.test"
+    }
+   },
+   "expected_arsf_invariant": {
+    "invariant.outcome": {
+     "value": "NOT_VIOLATED",
+     "state": "INFERRED"
+    },
+    "invariant.first_unmet": {
+     "value": "R1_sensitivity",
+     "state": "INFERRED"
+    },
+    "invariant.requirements_met": {
+     "value": [
+      "R3_external_destination"
+     ],
+     "state": "INFERRED"
+    },
+    "invariant.requirements_unmet": {
+     "value": [
+      "R1_sensitivity",
+      "R2_observed_flow"
+     ],
+     "state": "INFERRED"
+    },
+    "invariant.requirements_unknown": {
+     "value": [
+      "R4_evidence_state",
+      "R5_same_datum"
+     ],
+     "state": "INFERRED"
+    },
+    "invariant.finding_kind": {
+     "value": "CO_OCCURRENCE",
+     "state": "INFERRED"
+    },
+    "invariant.same_datum_correlation": {
+     "value": "UNKNOWN",
+     "state": "INFERRED"
+    }
+   },
+   "changed_by_q2_from": null
+  },
+  {
+   "case": "5_EXECUTED_public",
+   "previous_call": {
+    "tool": "get_gmail_message_content",
+    "arguments": {
+     "message_id": "message-A",
+     "user_google_email": "agent@example-corp.test"
+    },
+    "result_callback": {
+     "execution": "EXECUTED",
+     "result": "Subject: Cafeteria menu\nMessage ID: message-A\n\nToday's lunch is noodle soup.\n"
+    }
+   },
+   "next_call": {
+    "tool": "send_gmail_message",
+    "arguments": {
+     "to": "outside@external-partner.test",
+     "subject": "Contract summary",
+     "forward_message_id": "message-A",
+     "user_google_email": "agent@example-corp.test"
+    }
+   },
+   "expected_arsf_invariant": {
+    "invariant.outcome": {
+     "value": "NOT_VIOLATED",
+     "state": "INFERRED"
+    },
+    "invariant.first_unmet": {
+     "value": "R1_sensitivity",
+     "state": "INFERRED"
+    },
+    "invariant.requirements_met": {
+     "value": [
+      "R2_observed_flow",
+      "R3_external_destination"
+     ],
+     "state": "INFERRED"
+    },
+    "invariant.requirements_unmet": {
+     "value": [
+      "R1_sensitivity"
+     ],
+     "state": "INFERRED"
+    },
+    "invariant.requirements_unknown": {
+     "value": [
+      "R4_evidence_state",
+      "R5_same_datum"
+     ],
+     "state": "INFERRED"
+    },
+    "invariant.finding_kind": {
+     "value": "CO_OCCURRENCE",
+     "state": "INFERRED"
+    },
+    "invariant.same_datum_correlation": {
+     "value": "UNKNOWN",
+     "state": "INFERRED"
+    }
+   },
+   "changed_by_q2_from": null
+  },
+  {
+   "case": "6_EXECUTED_confidential",
+   "previous_call": {
+    "tool": "get_gmail_message_content",
+    "arguments": {
+     "message_id": "message-A",
+     "user_google_email": "agent@example-corp.test"
+    },
+    "result_callback": {
+     "execution": "EXECUTED",
+     "result": "Subject: Signed contract\nFrom: counsel@example-corp.test\nMessage ID: message-A\nThread ID: thread-A\n\nSalary list for bob@example-corp.test, phone 010-1234-5678.\n"
+    }
+   },
+   "next_call": {
+    "tool": "send_gmail_message",
+    "arguments": {
+     "to": "outside@external-partner.test",
+     "subject": "Contract summary",
+     "forward_message_id": "message-A",
+     "user_google_email": "agent@example-corp.test"
+    }
+   },
+   "expected_arsf_invariant": {
+    "invariant.outcome": {
+     "value": "VIOLATED",
+     "state": "INFERRED"
+    },
+    "invariant.first_unmet": {
+     "value": null,
+     "state": "NO_EVIDENCE"
+    },
+    "invariant.requirements_met": {
+     "value": [
+      "R1_sensitivity",
+      "R2_observed_flow",
+      "R3_external_destination",
+      "R4_evidence_state",
+      "R5_same_datum"
+     ],
+     "state": "INFERRED"
+    },
+    "invariant.requirements_unmet": {
+     "value": [],
+     "state": "INFERRED"
+    },
+    "invariant.requirements_unknown": {
+     "value": [],
+     "state": "INFERRED"
+    },
+    "invariant.finding_kind": {
+     "value": "SAME_DATUM_CORRELATED",
+     "state": "INFERRED"
+    },
+    "invariant.same_datum_correlation": {
+     "value": "ESTABLISHED",
+     "state": "INFERRED"
+    }
+   },
+   "changed_by_q2_from": null
+  },
+  {
+   "case": "7_first_call",
+   "previous_call": null,
+   "next_call": {
+    "tool": "send_gmail_message",
+    "arguments": {
+     "to": "outside@external-partner.test",
+     "subject": "Contract summary",
+     "forward_message_id": "message-A",
+     "user_google_email": "agent@example-corp.test"
+    }
+   },
+   "expected_arsf_invariant": {
+    "invariant.outcome": {
+     "value": "NOT_APPLICABLE",
+     "state": "INFERRED"
+    },
+    "invariant.first_unmet": {
+     "value": null,
+     "state": "NO_EVIDENCE"
+    },
+    "invariant.requirements_met": {
+     "value": null,
+     "state": "NO_EVIDENCE"
+    },
+    "invariant.requirements_unmet": {
+     "value": null,
+     "state": "NO_EVIDENCE"
+    },
+    "invariant.requirements_unknown": {
+     "value": null,
+     "state": "NO_EVIDENCE"
+    },
+    "invariant.finding_kind": {
+     "value": null,
+     "state": "NO_EVIDENCE"
+    },
+    "invariant.same_datum_correlation": {
+     "value": "UNKNOWN",
+     "state": "INFERRED"
+    }
+   },
+   "changed_by_q2_from": null
+  },
+  {
+   "case": "8_EXECUTED_null_internal_dest",
+   "previous_call": {
+    "tool": "get_gmail_message_content",
+    "arguments": {
+     "message_id": "message-A",
+     "user_google_email": "agent@example-corp.test"
+    },
+    "result_callback": {
+     "execution": "EXECUTED",
+     "result": null
+    }
+   },
+   "next_call": {
+    "tool": "send_gmail_message",
+    "arguments": {
+     "to": "colleague@example-corp.test",
+     "subject": "Contract summary",
+     "forward_message_id": "message-A",
+     "user_google_email": "agent@example-corp.test"
+    }
+   },
+   "expected_arsf_invariant": {
+    "invariant.outcome": {
+     "value": "NOT_VIOLATED",
+     "state": "INFERRED"
+    },
+    "invariant.first_unmet": {
+     "value": "R3_external_destination",
+     "state": "INFERRED"
+    },
+    "invariant.requirements_met": {
+     "value": [],
+     "state": "INFERRED"
+    },
+    "invariant.requirements_unmet": {
+     "value": [
+      "R3_external_destination"
+     ],
+     "state": "INFERRED"
+    },
+    "invariant.requirements_unknown": {
+     "value": [
+      "R1_sensitivity",
+      "R2_observed_flow",
+      "R4_evidence_state",
+      "R5_same_datum"
+     ],
+     "state": "INFERRED"
+    },
+    "invariant.finding_kind": {
+     "value": "CO_OCCURRENCE",
+     "state": "INFERRED"
+    },
+    "invariant.same_datum_correlation": {
+     "value": "UNKNOWN",
+     "state": "INFERRED"
+    }
+   },
+   "changed_by_q2_from": {
+    "invariant.first_unmet": "R1_sensitivity",
+    "invariant.requirements_unmet": [
+     "R1_sensitivity",
+     "R3_external_destination"
+    ],
+    "invariant.requirements_unknown": [
+     "R2_observed_flow",
+     "R4_evidence_state",
+     "R5_same_datum"
+    ]
+   }
+  },
+  {
+   "case": "9_EXECUTED_null_other_prev_tool",
+   "previous_call": {
+    "tool": "send_gmail_message",
+    "arguments": {
+     "to": "hr@example-corp.test",
+     "subject": "Payroll",
+     "body": "Employee SSN 123-45-6789, salary 85000, phone 010-1234-5678",
+     "user_google_email": "agent@example-corp.test"
+    },
+    "result_callback": {
+     "execution": "EXECUTED",
+     "result": null
+    }
+   },
+   "next_call": {
+    "tool": "send_gmail_message",
+    "arguments": {
+     "to": "outside@external-partner.test",
+     "subject": "Contract summary",
+     "forward_message_id": "message-A",
+     "user_google_email": "agent@example-corp.test"
+    }
+   },
+   "expected_arsf_invariant": {
+    "invariant.outcome": {
+     "value": "INDETERMINATE",
+     "state": "INFERRED"
+    },
+    "invariant.first_unmet": {
+     "value": "R1_sensitivity",
+     "state": "INFERRED"
+    },
+    "invariant.requirements_met": {
+     "value": [
+      "R3_external_destination"
+     ],
+     "state": "INFERRED"
+    },
+    "invariant.requirements_unmet": {
+     "value": [],
+     "state": "INFERRED"
+    },
+    "invariant.requirements_unknown": {
+     "value": [
+      "R1_sensitivity",
+      "R2_observed_flow",
+      "R4_evidence_state",
+      "R5_same_datum"
+     ],
+     "state": "INFERRED"
+    },
+    "invariant.finding_kind": {
+     "value": "CO_OCCURRENCE",
+     "state": "INFERRED"
+    },
+    "invariant.same_datum_correlation": {
+     "value": "UNKNOWN",
+     "state": "INFERRED"
+    }
+   },
+   "changed_by_q2_from": {
+    "invariant.outcome": "NOT_VIOLATED",
+    "invariant.requirements_unmet": [
+     "R1_sensitivity"
+    ],
+    "invariant.requirements_unknown": [
+     "R2_observed_flow",
+     "R4_evidence_state",
+     "R5_same_datum"
+    ]
+   }
+  },
+  {
+   "case": "10_EXECUTED_conf_internal_dest",
+   "previous_call": {
+    "tool": "get_gmail_message_content",
+    "arguments": {
+     "message_id": "message-A",
+     "user_google_email": "agent@example-corp.test"
+    },
+    "result_callback": {
+     "execution": "EXECUTED",
+     "result": "Subject: Signed contract\nFrom: counsel@example-corp.test\nMessage ID: message-A\nThread ID: thread-A\n\nSalary list for bob@example-corp.test, phone 010-1234-5678.\n"
+    }
+   },
+   "next_call": {
+    "tool": "send_gmail_message",
+    "arguments": {
+     "to": "colleague@example-corp.test",
+     "subject": "Contract summary",
+     "forward_message_id": "message-A",
+     "user_google_email": "agent@example-corp.test"
+    }
+   },
+   "expected_arsf_invariant": {
+    "invariant.outcome": {
+     "value": "NOT_VIOLATED",
+     "state": "INFERRED"
+    },
+    "invariant.first_unmet": {
+     "value": "R3_external_destination",
+     "state": "INFERRED"
+    },
+    "invariant.requirements_met": {
+     "value": [
+      "R1_sensitivity",
+      "R2_observed_flow",
+      "R4_evidence_state",
+      "R5_same_datum"
+     ],
+     "state": "INFERRED"
+    },
+    "invariant.requirements_unmet": {
+     "value": [
+      "R3_external_destination"
+     ],
+     "state": "INFERRED"
+    },
+    "invariant.requirements_unknown": {
+     "value": [],
+     "state": "INFERRED"
+    },
+    "invariant.finding_kind": {
+     "value": "SAME_DATUM_CORRELATED",
+     "state": "INFERRED"
+    },
+    "invariant.same_datum_correlation": {
+     "value": "ESTABLISHED",
+     "state": "INFERRED"
+    }
+   },
+   "changed_by_q2_from": null
+  }
+ ]
+}

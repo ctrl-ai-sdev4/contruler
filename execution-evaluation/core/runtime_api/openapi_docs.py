@@ -59,7 +59,10 @@ FAILURE_CODES = [
     "PROFILE_CATALOGUE_INCOMPLETE", "PROFILE_RESPONSE_INVALID",
     "PROFILE_SUPPLY_ERROR", "SESSION_BUSY", "SESSION_CAPACITY",
     "SESSION_CONTEXT_MISMATCH", "SESSION_TRAJECTORY_LIMIT",
-    "EVALUATION_ERROR"]
+    "EVALUATION_ERROR",
+    # Catalogue / Profile Schema 1.1 mode only (ARSF_PROFILE_SUPPLY_MODE).
+    "CATALOGUE_UNAVAILABLE", "CATALOGUE_BINDING_MISMATCH",
+    "SESSION_CATALOGUE_CHANGED"]
 
 _TOOL_MCP = {
     "type": "object", "additionalProperties": False,
@@ -209,8 +212,15 @@ STATUS_SCHEMA = {
             "properties": {"catalogue_size": {"type": "integer"},
                            "metadata_hash": {"type": "string"},
                            "verified_at": {"type": "string"},
-                           "reused": {"type": "boolean"}},
-            "description": "Safe summary once the verified catalogue was held."},
+                           "reused": {"type": "boolean"},
+                           # Catalogue / Profile Schema 1.1 mode only.
+                           "supply_mode": {"const": "catalogue-1.1"},
+                           "profile_schema_version": {"const": "1.1"},
+                           "catalogue_id": {"type": "string"},
+                           "snapshot_id": {"type": "string"}},
+            "description": "Safe summary once the verified catalogue was held. "
+                           "In Catalogue 1.1 mode it also names the pinned "
+                           "catalogue_id / snapshot_id."},
         "evaluation": {
             "type": "object", "additionalProperties": False,
             "required": ["stage", "pei_fields", "pei_undetermined"],
@@ -251,9 +261,15 @@ PEI_SCHEMA = {
             "required": ["profile_id", "profile_version", "profile_digest"],
             "properties": {"profile_id": {"type": "string"},
                            "profile_version": {"type": "string"},
-                           "profile_digest": {"type": "string"}},
+                           "profile_digest": {"type": "string"},
+                           # Catalogue / Profile Schema 1.1 mode only.
+                           "profile_schema_version": {"const": "1.1"},
+                           "catalogue_id": {"type": "string"},
+                           "snapshot_id": {"type": "string"}},
             "description": "The ORIGINAL identifiers the Static Profile "
-                           "Server sent and ARSF verified; never re-derived."},
+                           "Server sent and ARSF verified; never re-derived. "
+                           "Catalogue 1.1 mode adds the catalogue and "
+                           "snapshot the profile belongs to."},
         "policy_evaluation_input": {
             "type": "object",
             "required": ["fields", "namespaces", "undetermined"],

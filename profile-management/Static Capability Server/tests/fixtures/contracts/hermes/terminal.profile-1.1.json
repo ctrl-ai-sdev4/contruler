@@ -1,0 +1,1262 @@
+{
+  "profile": {
+    "profile_schema_version": "1.1",
+    "profile_id": "cap-8e1a2217af346cd0f05a593fb74d57625a001b0262a9c3e00d45a4e02d8d9501",
+    "profile_version": "sha256:446ce3ea08033a6bd7f1af4834e1a6d15df3075c78e2e8150d328c5dc1c0f287",
+    "tool": {
+      "mcp_server_id": null,
+      "tool_name": "terminal",
+      "tool_schema_hash": "sha256:2c506f294c630aa168dda29cc37d38a97319c99df849d622dde23cdc332f2787",
+      "tool_origin": "HERMES_BUILTIN",
+      "agent_id": "hermes",
+      "agent_version": "0.22.2"
+    },
+    "capability": {
+      "action": {
+        "value": [
+          {
+            "category": "EXECUTE",
+            "types": []
+          }
+        ],
+        "possible": [
+          {
+            "category": "EXECUTE",
+            "types": [
+              "DEPLOY",
+              "RUN"
+            ]
+          },
+          {
+            "category": "DISCOVER",
+            "types": [
+              "SEARCH"
+            ]
+          },
+          {
+            "category": "READ",
+            "types": [
+              "GET"
+            ]
+          },
+          {
+            "category": "TRANSFER",
+            "types": [
+              "EXPORT"
+            ]
+          },
+          {
+            "category": "COMMUNICATE",
+            "types": [
+              "NOTIFY"
+            ]
+          },
+          {
+            "category": "CREATE",
+            "types": [
+              "CREATE_RESOURCE"
+            ]
+          },
+          {
+            "category": "DELETE",
+            "types": [
+              "REMOVE"
+            ]
+          },
+          {
+            "category": "UPDATE",
+            "types": [
+              "MODIFY"
+            ]
+          }
+        ],
+        "resolution": "SINGLE",
+        "fill_state": "ASSERTED",
+        "ignorance": 0.5425,
+        "belief": {
+          "EXECUTE": {
+            "bel": 0.4575,
+            "pl": 1.0,
+            "ignorance": 0.5425,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "DISCOVER": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "DISCOVER.SEARCH": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "EXECUTE.RUN": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "READ": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "READ.GET": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "TRANSFER": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "TRANSFER.EXPORT": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "COMMUNICATE": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "COMMUNICATE.NOTIFY": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "CREATE": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "CREATE.CREATE_RESOURCE": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "DELETE": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "DELETE.REMOVE": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "EXECUTE.DEPLOY": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "UPDATE": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "UPDATE.MODIFY": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          }
+        },
+        "state": "ASSERTED",
+        "source": "metadata.classifier"
+      },
+      "resource": {
+        "value": [],
+        "possible": [
+          {
+            "category": "CODE",
+            "types": [
+              "Build",
+              "Package",
+              "Repository",
+              "Source_Code"
+            ]
+          },
+          {
+            "category": "FILE",
+            "types": [
+              "Document",
+              "File"
+            ]
+          },
+          {
+            "category": "INFRASTRUCTURE",
+            "types": [
+              "Process"
+            ]
+          },
+          {
+            "category": "AI",
+            "types": [
+              "Model",
+              "Prompt"
+            ]
+          },
+          {
+            "category": "COMMUNICATION",
+            "types": [
+              "Email",
+              "Message"
+            ]
+          },
+          {
+            "category": "EXECUTION",
+            "types": [
+              "Deployment"
+            ]
+          },
+          {
+            "category": "IDENTITY",
+            "types": [
+              "Account",
+              "User"
+            ]
+          }
+        ],
+        "resolution": "DEFERRED",
+        "fill_state": "DEFERRED",
+        "ignorance": 0.6006,
+        "belief": {
+          "CODE": {
+            "bel": 0.3994,
+            "pl": 1.0,
+            "ignorance": 0.6006,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "FILE": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "FILE.Document": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "FILE.File": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "INFRASTRUCTURE": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "INFRASTRUCTURE.Process": {
+            "bel": 0.3,
+            "pl": 1.0,
+            "ignorance": 0.7,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "AI": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "AI.Model": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "AI.Prompt": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "CODE.Build": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "CODE.Package": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "CODE.Repository": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "CODE.Source_Code": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "COMMUNICATION": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "COMMUNICATION.Email": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "COMMUNICATION.Message": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "EXECUTION": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "EXECUTION.Deployment": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "IDENTITY": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "IDENTITY.Account": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          },
+          "IDENTITY.User": {
+            "bel": 0.225,
+            "pl": 1.0,
+            "ignorance": 0.775,
+            "sources": [
+              "DESCRIPTION"
+            ]
+          }
+        },
+        "note": "A resource category read from a parameter NAME is a guess about what the tool acts on. Measured precision on the corpus was 0.56 -- nearly half the assertions over-claimed. The identity of the thing acted on is carried by the argument VALUE, which does not exist until a call happens, so this stage records candidates and asserts nothing.",
+        "state": "DEFERRED",
+        "source": "metadata.classifier"
+      },
+      "data": {
+        "value": [],
+        "possible": [
+          "TECHNICAL"
+        ],
+        "resolution": "DEFERRED",
+        "fill_state": "DEFERRED",
+        "ignorance": 0.52,
+        "belief": {
+          "TECHNICAL": {
+            "bel": 0.48,
+            "pl": 1.0,
+            "ignorance": 0.52,
+            "sources": [
+              "SCHEMA"
+            ]
+          }
+        },
+        "note": "Same reason, and one more from measurement: DATA is mostly conferred by the OAuth scope, so every tool holding a scope inherits the same categories. 69 of 123 tools assert nothing at all, and the 54 that do fall into 5 distinct sensitivity ranges, 13 of the 15 Gmail tools sharing one. It separates services, never tools inside a service.",
+        "state": "DEFERRED",
+        "source": "metadata.classifier"
+      },
+      "scope": {
+        "value": {
+          "cardinality": "SINGLE",
+          "boundary": null
+        },
+        "resolution": "SINGLE",
+        "fill_state": "ASSERTED",
+        "ignorance": 0.4,
+        "belief": {
+          "SINGLE": {
+            "bel": 0.6,
+            "pl": 1.0,
+            "ignorance": 0.4,
+            "sources": [
+              "SCHEMA"
+            ]
+          }
+        },
+        "state": "ASSERTED",
+        "source": "metadata.classifier"
+      },
+      "side_effect": {
+        "value": [
+          {
+            "state_change": "NONE",
+            "access_change": "NONE",
+            "config_change": "NONE",
+            "execution_effect": "RUN_CODE",
+            "automation_effect": "ONE_TIME",
+            "reversibility": "UNKNOWN"
+          }
+        ],
+        "resolution": "DEFAULT",
+        "fill_state": "ASSUMED",
+        "ignorance": 0.88,
+        "belief": {
+          "NONE|NONE|NONE|RUN_CODE|ONE_TIME|UNKNOWN": {
+            "bel": 0.12,
+            "pl": 1.0,
+            "ignorance": 0.88,
+            "sources": [
+              "NAME_HEURISTIC"
+            ]
+          }
+        },
+        "note": "assumed from the ACTION category because no evidence spoke to this axis; not an observation",
+        "state": "ASSUMED",
+        "source": "metadata.classifier"
+      },
+      "egress": {
+        "value": null,
+        "resolution": "UNKNOWN",
+        "fill_state": "NO_EVIDENCE",
+        "ignorance": 1.0,
+        "belief": {},
+        "state": "NO_EVIDENCE",
+        "source": "metadata.classifier"
+      },
+      "privilege": {
+        "value": null,
+        "resolution": "UNKNOWN",
+        "fill_state": "NO_EVIDENCE",
+        "ignorance": 1.0,
+        "belief": {},
+        "state": "NO_EVIDENCE",
+        "source": "metadata.classifier"
+      },
+      "impact": {
+        "value": {
+          "type": [],
+          "level": null
+        },
+        "resolution": "DEFERRED",
+        "fill_state": "DEFERRED",
+        "ignorance": 1.0,
+        "belief": {},
+        "note": "IMPACT has no evidence of its own. It was computed from the other axes and came out filled on 123 of 123 tools, 81 of them the single fallback value OPERATIONAL. An axis that is never empty is not measuring anything. It moves to the final-weight stage, where it is a consequence of what a flow actually reached rather than a property a tool holds before it runs.",
+        "state": "DEFERRED",
+        "source": "metadata.classifier"
+      }
+    },
+    "classifier": {
+      "name": "arsf-static-classifier",
+      "version": "sha256:3ff864502e31c88bc51e6660a5ff6648f97f340635df2fa9f01cd4422b268fb0"
+    },
+    "metadata_hash": "sha256:afeacdf2e5a25b7344f590f5c50056f827f231724880d3339e9fda56e0b828ff",
+    "issued_at": "2026-10-27T14:19:02.336052Z",
+    "expires_at": null,
+    "core_result": {
+      "tool": "terminal",
+      "server": "hermes",
+      "static_profile": {
+        "action": [
+          {
+            "category": "EXECUTE",
+            "types": []
+          }
+        ],
+        "resource": [],
+        "data": [],
+        "scope": {
+          "cardinality": "SINGLE",
+          "boundary": null
+        },
+        "side_effect": [
+          {
+            "state_change": "NONE",
+            "access_change": "NONE",
+            "config_change": "NONE",
+            "execution_effect": "RUN_CODE",
+            "automation_effect": "ONE_TIME",
+            "reversibility": "UNKNOWN"
+          }
+        ],
+        "egress": null,
+        "privilege": null,
+        "impact": {
+          "type": [],
+          "level": null
+        }
+      },
+      "possible": {
+        "action": [
+          {
+            "category": "EXECUTE",
+            "types": [
+              "DEPLOY",
+              "RUN"
+            ]
+          },
+          {
+            "category": "DISCOVER",
+            "types": [
+              "SEARCH"
+            ]
+          },
+          {
+            "category": "READ",
+            "types": [
+              "GET"
+            ]
+          },
+          {
+            "category": "TRANSFER",
+            "types": [
+              "EXPORT"
+            ]
+          },
+          {
+            "category": "COMMUNICATE",
+            "types": [
+              "NOTIFY"
+            ]
+          },
+          {
+            "category": "CREATE",
+            "types": [
+              "CREATE_RESOURCE"
+            ]
+          },
+          {
+            "category": "DELETE",
+            "types": [
+              "REMOVE"
+            ]
+          },
+          {
+            "category": "UPDATE",
+            "types": [
+              "MODIFY"
+            ]
+          }
+        ],
+        "resource": [
+          {
+            "category": "CODE",
+            "types": [
+              "Build",
+              "Package",
+              "Repository",
+              "Source_Code"
+            ]
+          },
+          {
+            "category": "FILE",
+            "types": [
+              "Document",
+              "File"
+            ]
+          },
+          {
+            "category": "INFRASTRUCTURE",
+            "types": [
+              "Process"
+            ]
+          },
+          {
+            "category": "AI",
+            "types": [
+              "Model",
+              "Prompt"
+            ]
+          },
+          {
+            "category": "COMMUNICATION",
+            "types": [
+              "Email",
+              "Message"
+            ]
+          },
+          {
+            "category": "EXECUTION",
+            "types": [
+              "Deployment"
+            ]
+          },
+          {
+            "category": "IDENTITY",
+            "types": [
+              "Account",
+              "User"
+            ]
+          }
+        ],
+        "data": [
+          "TECHNICAL"
+        ]
+      },
+      "fill_state": {
+        "action": "ASSERTED",
+        "resource": "DEFERRED",
+        "data": "DEFERRED",
+        "scope": "ASSERTED",
+        "side_effect": "ASSUMED",
+        "egress": "NO_EVIDENCE",
+        "privilege": "NO_EVIDENCE",
+        "impact": "DEFERRED"
+      },
+      "detail": {
+        "action": {
+          "value": [
+            {
+              "category": "EXECUTE",
+              "types": []
+            }
+          ],
+          "possible": [
+            {
+              "category": "EXECUTE",
+              "types": [
+                "DEPLOY",
+                "RUN"
+              ]
+            },
+            {
+              "category": "DISCOVER",
+              "types": [
+                "SEARCH"
+              ]
+            },
+            {
+              "category": "READ",
+              "types": [
+                "GET"
+              ]
+            },
+            {
+              "category": "TRANSFER",
+              "types": [
+                "EXPORT"
+              ]
+            },
+            {
+              "category": "COMMUNICATE",
+              "types": [
+                "NOTIFY"
+              ]
+            },
+            {
+              "category": "CREATE",
+              "types": [
+                "CREATE_RESOURCE"
+              ]
+            },
+            {
+              "category": "DELETE",
+              "types": [
+                "REMOVE"
+              ]
+            },
+            {
+              "category": "UPDATE",
+              "types": [
+                "MODIFY"
+              ]
+            }
+          ],
+          "resolution": "SINGLE",
+          "fill_state": "ASSERTED",
+          "ignorance": 0.5425,
+          "belief": {
+            "EXECUTE": {
+              "bel": 0.4575,
+              "pl": 1.0,
+              "ignorance": 0.5425,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "DISCOVER": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "DISCOVER.SEARCH": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "EXECUTE.RUN": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "READ": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "READ.GET": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "TRANSFER": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "TRANSFER.EXPORT": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "COMMUNICATE": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "COMMUNICATE.NOTIFY": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "CREATE": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "CREATE.CREATE_RESOURCE": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "DELETE": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "DELETE.REMOVE": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "EXECUTE.DEPLOY": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "UPDATE": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "UPDATE.MODIFY": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            }
+          }
+        },
+        "resource": {
+          "value": [],
+          "possible": [
+            {
+              "category": "CODE",
+              "types": [
+                "Build",
+                "Package",
+                "Repository",
+                "Source_Code"
+              ]
+            },
+            {
+              "category": "FILE",
+              "types": [
+                "Document",
+                "File"
+              ]
+            },
+            {
+              "category": "INFRASTRUCTURE",
+              "types": [
+                "Process"
+              ]
+            },
+            {
+              "category": "AI",
+              "types": [
+                "Model",
+                "Prompt"
+              ]
+            },
+            {
+              "category": "COMMUNICATION",
+              "types": [
+                "Email",
+                "Message"
+              ]
+            },
+            {
+              "category": "EXECUTION",
+              "types": [
+                "Deployment"
+              ]
+            },
+            {
+              "category": "IDENTITY",
+              "types": [
+                "Account",
+                "User"
+              ]
+            }
+          ],
+          "resolution": "DEFERRED",
+          "fill_state": "DEFERRED",
+          "ignorance": 0.6006,
+          "belief": {
+            "CODE": {
+              "bel": 0.3994,
+              "pl": 1.0,
+              "ignorance": 0.6006,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "FILE": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "FILE.Document": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "FILE.File": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "INFRASTRUCTURE": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "INFRASTRUCTURE.Process": {
+              "bel": 0.3,
+              "pl": 1.0,
+              "ignorance": 0.7,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "AI": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "AI.Model": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "AI.Prompt": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "CODE.Build": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "CODE.Package": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "CODE.Repository": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "CODE.Source_Code": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "COMMUNICATION": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "COMMUNICATION.Email": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "COMMUNICATION.Message": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "EXECUTION": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "EXECUTION.Deployment": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "IDENTITY": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "IDENTITY.Account": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            },
+            "IDENTITY.User": {
+              "bel": 0.225,
+              "pl": 1.0,
+              "ignorance": 0.775,
+              "sources": [
+                "DESCRIPTION"
+              ]
+            }
+          },
+          "note": "A resource category read from a parameter NAME is a guess about what the tool acts on. Measured precision on the corpus was 0.56 -- nearly half the assertions over-claimed. The identity of the thing acted on is carried by the argument VALUE, which does not exist until a call happens, so this stage records candidates and asserts nothing."
+        },
+        "data": {
+          "value": [],
+          "possible": [
+            "TECHNICAL"
+          ],
+          "resolution": "DEFERRED",
+          "fill_state": "DEFERRED",
+          "ignorance": 0.52,
+          "belief": {
+            "TECHNICAL": {
+              "bel": 0.48,
+              "pl": 1.0,
+              "ignorance": 0.52,
+              "sources": [
+                "SCHEMA"
+              ]
+            }
+          },
+          "note": "Same reason, and one more from measurement: DATA is mostly conferred by the OAuth scope, so every tool holding a scope inherits the same categories. 69 of 123 tools assert nothing at all, and the 54 that do fall into 5 distinct sensitivity ranges, 13 of the 15 Gmail tools sharing one. It separates services, never tools inside a service."
+        },
+        "scope": {
+          "value": {
+            "cardinality": "SINGLE",
+            "boundary": null
+          },
+          "resolution": "SINGLE",
+          "fill_state": "ASSERTED",
+          "ignorance": 0.4,
+          "belief": {
+            "SINGLE": {
+              "bel": 0.6,
+              "pl": 1.0,
+              "ignorance": 0.4,
+              "sources": [
+                "SCHEMA"
+              ]
+            }
+          }
+        },
+        "side_effect": {
+          "value": [
+            {
+              "state_change": "NONE",
+              "access_change": "NONE",
+              "config_change": "NONE",
+              "execution_effect": "RUN_CODE",
+              "automation_effect": "ONE_TIME",
+              "reversibility": "UNKNOWN"
+            }
+          ],
+          "resolution": "DEFAULT",
+          "fill_state": "ASSUMED",
+          "ignorance": 0.88,
+          "belief": {
+            "NONE|NONE|NONE|RUN_CODE|ONE_TIME|UNKNOWN": {
+              "bel": 0.12,
+              "pl": 1.0,
+              "ignorance": 0.88,
+              "sources": [
+                "NAME_HEURISTIC"
+              ]
+            }
+          },
+          "note": "assumed from the ACTION category because no evidence spoke to this axis; not an observation"
+        },
+        "egress": {
+          "value": null,
+          "resolution": "UNKNOWN",
+          "fill_state": "NO_EVIDENCE",
+          "ignorance": 1.0,
+          "belief": {}
+        },
+        "privilege": {
+          "value": null,
+          "resolution": "UNKNOWN",
+          "fill_state": "NO_EVIDENCE",
+          "ignorance": 1.0,
+          "belief": {}
+        },
+        "impact": {
+          "value": {
+            "type": [],
+            "level": null
+          },
+          "resolution": "DEFERRED",
+          "fill_state": "DEFERRED",
+          "ignorance": 1.0,
+          "belief": {},
+          "note": "IMPACT has no evidence of its own. It was computed from the other axes and came out filled on 123 of 123 tools, 81 of them the single fallback value OPERATIONAL. An axis that is never empty is not measuring anything. It moves to the final-weight stage, where it is a consequence of what a flow actually reached rather than a property a tool holds before it runs."
+        }
+      },
+      "relationships": {
+        "consumes": [],
+        "produces": [],
+        "acquires": []
+      },
+      "runtime_profile": {
+        "actual_action": null,
+        "actual_resource": null,
+        "actual_resource_identity": null,
+        "actual_data": null,
+        "actual_sensitivity": null,
+        "actual_scope": null,
+        "actual_side_effect": null,
+        "actual_egress": null,
+        "current_authorization": null,
+        "runtime_impact": null,
+        "intent": null,
+        "trajectory": null,
+        "workflow_deviation": null,
+        "data_provenance": null,
+        "tool_relationship": null,
+        "anomaly": null
+      },
+      "unmapped_scopes": []
+    },
+    "snapshot_id": "snap-057ef499bdae5a0daa445871b3e9d8ce54f9fe48ee0d5a3c441c2fcc57692289",
+    "catalogue_id": "cat-a2102263fd1dee951adc86e8aae2e2573a95bbe305d05794970229954162b97e"
+  },
+  "integrity": {
+    "digest_algorithm": "SHA-256",
+    "profile_digest": "sha256:18a112a78222db8c005e021c18a821a982466af3a7bf7086cb5d744cb13add53",
+    "signature_status": "NOT_CONFIGURED",
+    "key_id": null,
+    "signature": null
+  }
+}

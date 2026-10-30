@@ -7,3 +7,6 @@ data/*.tmp
 
 .env.*
 !.env.example
+
+work/
+test_artifacts/*.log

@@ -44,6 +44,7 @@ from typing import Callable, Mapping, Sequence
 from .app import ENV_PEI_TOKEN, ENV_RESULT_TOKEN, create_app
 from .engine import content_evidence_from_environment, engine_from_environment
 from .settings import ConfigError, RuntimeSettings, resolve
+from .catalogue_supply import build_supplier, supply_mode_from_environment
 from .supply import ProfileSupplier
 
 logger = logging.getLogger("arsf.runtime_api")
@@ -82,10 +83,13 @@ def _build(settings: RuntimeSettings, environ: Mapping[str, str]):
         # Supply limits (ARSF_SUPPLY_MAX_JOBS, ARSF_CATALOGUE_TTL_SECONDS)
         # still come from the environment; URL and timeout from `settings`.
         base = ProfileSupplier.from_environment(environ)
-        supplier = ProfileSupplier(settings.profile_server_url,
-                                   timeout=settings.profile_timeout_seconds,
-                                   max_concurrent_jobs=base.max_concurrent_jobs,
-                                   catalogue_ttl=base.catalogue_ttl)
+        # ARSF_PROFILE_SUPPLY_MODE: resolve-1.0 (default, unchanged) or
+        # catalogue-1.1 (opt-in). Never a silent fallback between the two.
+        supplier = build_supplier(supply_mode_from_environment(environ),
+                                  settings.profile_server_url,
+                                  timeout=settings.profile_timeout_seconds,
+                                  max_concurrent_jobs=base.max_concurrent_jobs,
+                                  catalogue_ttl=base.catalogue_ttl)
         engine = engine_from_environment(environ)
         app = create_app(
             supplier=supplier, engine=engine,
@@ -130,7 +134,8 @@ def main(argv: Sequence[str] | None = None, *,
     effective = {**settings.describe(), "endpoints": _token_state(env),
                  # EV request 5: on/off only -- no key, token or digest exists here.
                  "evaluation": {"content_evidence":
-                                "on" if content_evidence_from_environment(env) else "off"}}
+                                "on" if content_evidence_from_environment(env) else "off"},
+                 "profile_supply": {"mode": supply_mode_from_environment(env)}}
     if args.print_config:
         print(json.dumps(effective, indent=2))
         return 0

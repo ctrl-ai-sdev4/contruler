@@ -1,0 +1,48 @@
+{
+  "name": "web_search",
+  "toolset": "web",
+  "schema": {
+    "name": "web_search",
+    "description": "Search the web for information. Returns up to 5 results by default with titles, URLs, and descriptions. The query is passed through to the configured backend, so operators such as site:domain, filetype:pdf, intitle:word, -term, and \"exact phrase\" may work when the backend supports them.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "The search query to look up on the web. You may include backend-supported operators such as site:example.com, filetype:pdf, intitle:word, -term, or \"exact phrase\"."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Maximum number of results to return. Defaults to 5.",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 5
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  },
+  "description": "Search the web for information. Returns up to 5 results by default with titles, URLs, and descriptions. The query is passed through to the configured backend, so operators such as site:domain, filetype:pdf, intitle:word, -term, and \"exact phrase\" may work when the backend supports them.",
+  "handler": "tools.web_tools.<lambda>",
+  "check_fn": "tools.web_tools.check_web_api_key",
+  "requires_env": [
+    "EXA_API_KEY",
+    "PARALLEL_API_KEY",
+    "TAVILY_API_KEY",
+    "PERPLEXITY_API_KEY",
+    "KEENABLE_API_KEY",
+    "FIRECRAWL_API_KEY",
+    "FIRECRAWL_API_URL",
+    "FIRECRAWL_GATEWAY_URL",
+    "PERPLEXITY_GATEWAY_URL",
+    "TOOL_GATEWAY_DOMAIN",
+    "TOOL_GATEWAY_SCHEME",
+    "TOOL_GATEWAY_USER_TOKEN"
+  ],
+  "is_async": false,
+  "emoji": "🔍",
+  "max_result_size_chars": 100000,
+  "dynamic_schema_overrides": null
+}

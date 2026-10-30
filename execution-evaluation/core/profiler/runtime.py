@@ -458,7 +458,73 @@ def observed_egress(tool: dict, args: dict, config: Config,
             "not an address; whether it is inside the organisation is not something "
             "this call shows" + (f", although {sorted(out_hosts)} is the caller's own "
                                  "domain" if out_hosts else ""))
+    widened = audience_widening(tool, args, config, suppression)
+    if widened:
+        # The named recipients are the caller's own domain, but a setting of
+        # this same call opens the resource beyond them ("share_type=anyone").
+        # INTERNAL_ONLY would describe the recipients, not who can reach it.
+        return None, _widening_why(widened, sorted(out_hosts))
     return ["INTERNAL_ONLY"], f"{sorted(dest)} -> {sorted(out_hosts)} (the caller's own domain)"
+
+
+def audience_widening(tool: dict, args: dict, config: Config,
+                      suppression: "Suppression | None" = None) -> list[tuple[str, str]]:
+    """Settings of this call that open the resource beyond any named recipient.
+
+    taxonomy/runtime.json destination.audience_widening. A supplied CONTENT
+    argument (a setting, never a destination) qualifies only when its value is
+    one of the options the parameter itself declares -- an `enum`, or a quoted
+    token in its own description -- AND either the value is an audience marker
+    (`anyone`, `public`) or the description's own line for that option grants
+    access to such an audience -- the line OPENS with the marker ('"reader":
+    Anyone with the link can view.'), so '"off": Disable "anyone with the link"
+    access' is not read, and neither is an action listing the audience among
+    others ('"grant": Share with a single user, group, domain, or anyone.').
+    A destination argument is never read here: its value belongs to the
+    destination path (`share_with='anyone'` is an unread destination value).
+    A body or a query that merely contains the word is never read: it declares
+    no options. Returns (parameter, value) pairs, sorted.
+    """
+    rule = _rt(config).get("destination", {}).get("audience_widening") or {}
+    markers = [m.lower() for m in rule.get("audience_markers", [])]
+    if not markers:
+        return []
+    props = (tool.get("inputSchema") or tool.get("input_schema") or {}).get("properties") or {}
+    roles = argument_roles(tool, args, config, suppression)
+    out: list[tuple[str, str]] = []
+    for name, value in args.items():
+        if roles.get(name) != CONTENT or not isinstance(value, str) or not value.strip():
+            continue
+        spec = props.get(name) or {}
+        if not isinstance(spec, dict):
+            continue
+        chosen = value.strip().lower()
+        prose = (spec.get("description") or "").lower()
+        options = {str(e).lower() for one in [spec, *(spec.get("anyOf") or [])]
+                   if isinstance(one, dict) for e in (one.get("enum") or [])}
+        options |= set(re.findall(r"['\"]([a-z0-9_-]+)['\"]", prose))
+        if chosen not in options:
+            continue
+        if chosen in markers:
+            out.append((name, value.strip()))
+            continue
+        line = re.search(r"['\"]" + re.escape(chosen) + r"['\"]\s*:\s*([^\n]*)", prose)
+        # The option's own line must OPEN with the audience it grants ("Anyone
+        # with the link can view."). A line that merely lists it among others
+        # ('"grant": Share with a single user, group, domain, or anyone.') is
+        # an action that may or may not open anything, and is not read.
+        text = line.group(1).strip().lstrip("-*").strip() if line else ""
+        if text and any(text.startswith(m) for m in markers):
+            out.append((name, value.strip()))
+    return sorted(out)
+
+
+def _widening_why(widened: list[tuple[str, str]], hosts: list[str]) -> str:
+    settings = ", ".join(f"{name}={value!r}" for name, value in widened)
+    return (f"{settings} opens the resource beyond the named recipients"
+            + (f" (who are the caller's own domain {hosts})" if hosts else "")
+            + "; the call names no destination that bounds who can reach it, so "
+              "whether it reaches outside the organisation is not something it shows")
 
 
 def _identifier_values(dest: dict[str, Any], address: re.Pattern, url: re.Pattern,

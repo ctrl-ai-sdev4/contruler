@@ -29,7 +29,7 @@ from __future__ import annotations
 
 from typing import Sequence
 
-from profiler.classifier import AmbiguousTool
+from profiler.identity import AmbiguousTool
 from profiler.flow import input_identities, returned_identities
 from profiler.result import read_result
 from profiler.runtime import contain, destination_hosts, observe

@@ -197,3 +197,59 @@ def test_r2_never_turns_an_unseen_result_into_an_empty_one(
     out = run(tools, classified, execution, result, monkeypatch)
     r2 = out["findings"][0]["requirements"]["R2_observed_flow"]
     assert r2["state"] == expected_state, r2
+
+
+# ----------------------------------------------------------------------------
+# provenance.* follows the same rule as R2 and the trajectory.
+#
+# Reproduced through the Runtime API against the real Static Profile Server
+# (2026-10-27): after `search_drive_files` was called back EXECUTED with
+# `result: null`, the next PRE carried provenance.CARRIES / CONSUMED /
+# PRODUCED / carries_origin = [] stamped OBSERVED, while the same PEI's
+# SEC-INV-04 R2 said UNKNOWN. The Decision Engine reads CARRIES (field
+# dictionary P-1) and treats NO_EVIDENCE and [] differently, so an unseen
+# result read as "no held datum is carried". The NO_EVIDENCE branch also said
+# "no call precedes this one" when a NOT_EXECUTED or EXECUTION_UNKNOWN call
+# did precede.
+
+_PROVENANCE = ("provenance.CARRIES", "provenance.CONSUMED",
+               "provenance.PRODUCED", "provenance.carries_origin")
+
+
+@pytest.mark.parametrize("execution,result,expected_state,why_says", [
+    ("NOT_EXECUTED", None, "NO_EVIDENCE", "NOT_EXECUTED"),
+    ("EXECUTION_UNKNOWN", SEARCH["result"], "NO_EVIDENCE", "may have run"),
+    ("EXECUTED", None, "NO_EVIDENCE", "ran or may have run"),
+    ("EXECUTED", "", "OBSERVED", None),        # read, and empty: a fact
+], ids=["not_executed", "unknown_with_result", "executed_null", "executed_empty"])
+def test_provenance_never_turns_an_unseen_result_into_an_empty_handover(
+        tools, classified, monkeypatch, execution, result, expected_state,
+        why_says):
+    out = run(tools, classified, execution, result, monkeypatch)
+    for name in _PROVENANCE:
+        field = out["pei_fields"][name]
+        assert field["state"] == expected_state, (name, field)
+        if expected_state == "NO_EVIDENCE":
+            assert field["value"] is None, (name, field)
+            assert why_says in field["why"], (name, field)
+            assert "no call precedes" not in field["why"], (name, field)
+        else:
+            assert field["value"] == [], (name, field)
+
+
+def test_a_seen_handover_stays_observed_beside_an_unread_result(tools, classified):
+    """Control: an identifier seen in an EXECUTED result is still a fact when a
+    LATER call ran without its result being read; only the read says the list
+    may be incomplete."""
+    ev = Evaluator(tools, server=SERVER, classified=copy.deepcopy(classified))
+    ev.begin()
+    ev.evaluate_call(SEARCH["tool"], SEARCH["arguments"])
+    ev.absorb_result(result=SEARCH["result"], execution="EXECUTED")
+    ev.evaluate_call(SEARCH["tool"], SEARCH["arguments"])
+    ev.absorb_result(result=None, execution="EXECUTED")
+    pre = ev.evaluate_call(READ["tool"], READ["arguments"])
+    fields = {f["field"]: f for f in pre["policy_evaluation_input"]["fields"]}
+    carries = fields["provenance.CARRIES"]
+    assert carries["state"] == "OBSERVED" and carries["value"] == ["message-A"]
+    assert "not necessarily all" in carries["read"]
+    assert fields["provenance.PRODUCED"]["state"] == "OBSERVED"

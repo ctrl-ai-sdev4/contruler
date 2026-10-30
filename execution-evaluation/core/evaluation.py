@@ -66,11 +66,12 @@ from invariant.evaluator import evaluate as evaluate_invariants
 from invariant.evaluator import source_returned_anything
 from profiler.flow import build as build_flow
 from profiler.flow import input_identities, returned_identities
-from profiler.loader import default_config
+from profiler.loader import runtime_config
 from profiler.runtime import contain, destination_hosts, observe
 from reach.authorization import Boundary
 from reach.projection import current_capability
 from runtime.gateway import Gateway
+from runtime.profiles import ProfileSet, ProfilesRequired
 from runtime.session import Session
 from runtime.state import build_evaluation_input, pre_call_evidence
 from runtime.trace import RuntimeEvent
@@ -119,9 +120,10 @@ def load_scenario(name_or_path: str | Path) -> dict:
 
 # -------------------------------------------------------------- the evaluator
 class Evaluator:
-    """One server's catalogue, classified once, plus one trajectory at a time.
+    """One server's catalogue with its verified profiles, plus one trajectory at a time.
 
-        ev = Evaluator(load_metadata(), server="google_workspace")
+        profiles = <ProfileSet the supply layer verified against the SPS>
+        ev = Evaluator(load_metadata(), server="google_workspace", profiles=profiles)
         ev.static_profile("send_gmail_message")        # before any call
 
         ev.begin(data_source="SYNTHETIC")
@@ -134,38 +136,55 @@ class Evaluator:
 
         ev.relationships()                              # the edges, at the end
 
-    `Evaluator` holds a `Gateway` (the catalogue, classified once) and a
+    `Evaluator` holds a `Gateway` (the catalogue and its profiles) and a
     `Session` (one trajectory). Both are ARSF's, unmodified, and are reachable
     as `.gateway` and `.session` if you want to drive them yourself.
+
+    `profiles` IS REQUIRED. This constructor never classifies anything: the
+    static profiles come from the Static Profile Server through the supply
+    layer (`runtime_api/catalogue_supply.py`, `runtime_api/supply.py`), which
+    verifies them and wraps them in a `runtime.profiles.ProfileSet`. Passing
+    `None`, a bare list or an empty set raises `ProfilesRequired`; there is no
+    local classification fallback. For development, examples and the middle
+    report -- where no server is available and a LOCALLY classified catalogue is
+    acceptable and SAID to be local -- use `evaluation_dev.local_evaluator()`.
     """
 
-    def __init__(self, tools: Sequence[dict], *, server: str | None = None,
+    def __init__(self, tools: Sequence[dict], *, profiles: ProfileSet | None = None,
+                 server: str | None = None,
                  config=None, boundary: Boundary | None = None,
                  mode: str = "SHADOW",
-                 classified: Sequence[dict] | None = None,
                  content_evidence: bool = False) -> None:
-        self.config = config if config is not None else default_config()
+        # `profiles=None` is the default only so that the OLD call style
+        # (`Evaluator(tools, server=...)`, which used to classify locally)
+        # fails with this message instead of a bare TypeError. It is required.
+        if not isinstance(profiles, ProfileSet):
+            raise ProfilesRequired(
+                "Evaluator requires profiles=<runtime.profiles.ProfileSet> of verified "
+                f"static profiles, got {type(profiles).__name__}. The production "
+                "Runtime API supplies one from the Static Profile Server; for "
+                "development or the middle report use evaluation_dev.local_evaluator()")
+        #: The runtime configuration: taxonomy, schema and the rule files the
+        #: dynamic observation reads. The static-only rule files (action,
+        #: side_effect, derivation) are NOT loaded here; nothing on this path
+        #: reads them.
+        self.config = config if config is not None else runtime_config()
         self.server = server
         #: `policy={}` and nothing ever reads it: this repository never calls
         #: the decision engine, and `Gateway` only carries the value through.
         #: Passing a rule set here would not produce a verdict -- `decide()` is
         #: the boundary marker in `core/policy/decision.py` and raises.
         #:
-        #: `classified` is the Gateway's precomputed-classification seam,
-        #: passed through verbatim. It is for a catalogue that has ALREADY
-        #: been earned -- in the integrated path, the entries that
-        #: `capability_supply.fetch_catalogue` verified against the Static
-        #: Capability Profile Server. With it, `classify_tools()` does not
-        #: run here (the Gateway skips local classification entirely);
-        #: without it, local classification remains the default. The raw
-        #: `tools` metadata stays REQUIRED either way: runtime observation
-        #: and corpus suppression read the metadata, not the profiles.
+        #: `profiles` is the Gateway's one profile seam, passed through
+        #: verbatim. The raw `tools` metadata stays REQUIRED as well: runtime
+        #: observation and corpus suppression read the metadata, not the
+        #: profiles, and the Gateway checks that the two cover each other.
         #: `content_evidence` (EV request 5) switches on EXACT_TOKEN_RECURRENCE
         #: for every session this Evaluator begins: OFF by default, so a caller
         #: that does not ask sees no change. Each `begin()` builds a fresh
         #: RuntimeState, and with it a fresh per-trajectory key.
         self.gateway = Gateway(list(tools), self.config, {}, mode=mode,
-                               server=server, classified=classified,
+                               server=server, profiles=profiles,
                                content_evidence=bool(content_evidence))
         #: C_base. SUPPLIED, never derived from a server, a catalogue or a
         #: runtime state. `Boundary(tools=None, capability={})` constrains

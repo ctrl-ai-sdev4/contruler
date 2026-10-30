@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-이 저장소는 ARSF가 직접 작성하지 않은 자료를 하나 포함한다. 그 출처와
+이 저장소는 ARSF가 직접 작성하지 않은 자료를 두 개 포함한다(두 번째는 TEST-ONLY fixture). 그 출처와
 라이선스를 여기에 남긴다.
 
 ARSF 자체의 오픈소스 라이선스는 아직 지정하지 않았다(README 참조). 그것과
@@ -88,3 +88,23 @@ TLD(`.test`)라 어디에도 연결되지 않는다.
 
 전부 ARSF 프로젝트가 직접 작성했다. 외부 런타임 의존성은 `jsonschema`
 하나이며, 이 저장소에 벤더링되어 있지 않고 `requirements.txt`로 설치된다.
+
+---
+
+## `tests/fixtures/hermes_builtin_tools_TEST_ONLY.json`
+
+| | |
+|---|---|
+| **용도** | **TEST-ONLY.** built-in Tool Profile을 ARSF가 소비하는 경로를 독립 시험하기 위한 fixture. Hermes Metadata Push나 Static Profile Server 응답이 아니다. |
+| **출처** | https://github.com/NousResearch/hermes-agent |
+| **버전** | `v0.22.2` (commit `d923a5eb487a17c0a68801bba9ef0f56c81040a8`) — `tools.registry.discover_builtin_tools()` export |
+| **라이선스** | MIT License — Copyright (c) 2025 Nous Research |
+
+### 포함하는 것
+
+- built-in Tool 6개(`terminal`, `read_file`, `write_file`, `web_extract`, `web_search`, `memory`)의 `schema`(`name`, `description`, `parameters`) 원문
+- toolset 이름, 동적 schema override·`check_fn` 존재 여부, `requires_env`의 **변수 이름**(값 없음)
+
+### 포함하지 않는 것
+
+- 환경 변수 값, credential, 사용자 데이터, 실행 결과

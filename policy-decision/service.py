@@ -252,6 +252,15 @@ class DecisionService:
         return {**ids, "decision_id": f"dec-{uuid.uuid4().hex}", "evaluation_digest": _digest(body),
                 "decision": None, "error": outcome.body["error"]}
 
+    def decide_and_enforce(self, body: Any) -> dict[str, Any]:
+        """PD → EN 같은 프로세스 연결 (enforce.py). 반환: {tool_call, decision, directive}.
+
+        ESCALATE·TRANSFORM·PD error·ID 불일치는 EN 예외 그대로 나간다 (호출자는 실행하지 않는다).
+        decide_for_enforcement()는 그대로 DecisionResult를 돌려준다. EN은 여기서만 import한다.
+        """
+        from enforce import decide_and_enforce
+        return decide_and_enforce(self, body)
+
     # ---------- 내부 ----------
 
     def _decide(self, body: dict[str, Any], ids: dict[str, Any]) -> Outcome:
