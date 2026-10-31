@@ -57,7 +57,8 @@ CODE_SENTENCES = {
     "APPROVAL_REQUIRED": ("risks", "회사 정책상 사람의 승인이 필요한 작업이에요."),
     "HELD_DATA_MOVEMENT_CONTROLLED": ("risks", "앞에서 열어 본 중요한 정보가 다른 곳으로 전달될 수 있어요."),
     "FIRST_EXTERNAL_EGRESS_WITH_HELD_DATA": ("risks", "앞에서 열어 본 정보를 가진 채 처음으로 회사 밖에 보내는 작업이에요."),
-    "PRIOR_GRANT_USED": ("risks", "앞에서 접근 권한을 준 외부 상대에게 다시 보내는 작업이에요."),
+    "PRIVILEGE_GRANT_NOT_ALLOWED": ("risks", "이 에이전트에게 허용되지 않은, 다른 사람에게 권한을 주는 작업이에요."),
+    "PRIOR_GRANT_USED":("risks", "앞에서 접근 권한을 준 외부 상대에게 다시 보내는 작업이에요."),
     "PRIOR_CHANGE_ON_SAME_RESOURCE": ("risks", "앞에서 바꾼 항목을 다시 바꾸는 작업이에요."),
     "EXTERNAL_CONTENT_USED_FOR_CHANGE": ("risks", "외부에서 받은 내용이 이번 작업에 그대로 쓰였어요."),
     "CUMULATIVE_LIMIT_EXCEEDED": ("risks", "이번 작업까지 합치면 정해진 처리 한도를 넘어요."),
@@ -87,8 +88,7 @@ PATH_SENTENCES = [
     ("pei.evidence_view.edge", "앞에서 가져온 정보가 이번 작업에 담기는지 확인하지 못했어요."),
     ("pei.evidence_view.invariant", "기본 보안 규칙을 지키는지 확인하지 못했어요."),
     ("ctx.approvals", "승인 기록을 확인하지 못했어요."),
-    ("ctx.authorization", "접근 권한을 확인하지 못했어요."),
-    ("ctx.decision_history", "이전 판단 기록을 확인하지 못했어요."),
+    ("ctx.authorization", "접근 권한을 확인하지 못했어요."),    ("ctx.decision_history", "이전 판단 기록을 확인하지 못했어요."),
 ]
 
 # AUTH-HB-080 승인 요구사항 id → 문장. 여기 없는 id(Enterprise 정의)는 APPROVAL_REQUIRED 문장을 쓴다.

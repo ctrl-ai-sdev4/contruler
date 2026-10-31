@@ -223,9 +223,11 @@ def test_setting_load_failed_is_retryable_error():
 
 
 @needs_opa
-def test_load_failed_setting_unused_by_any_rule_is_ignored():
-    ent = {"policy": {"privilege_policy": {"status": "LOAD_FAILED"}}}  # AUTH-HB-060 보류라 쓰는 Rule 없음
-    assert decide(step("gmail_normal", 0), ent)["decision"] == "ALLOW"
+def test_privilege_policy_load_failed_is_error():
+    # Core 키 중 안 쓰던 마지막 키였다. AUTH-HB-060a(ADR-060)가 읽으므로 이제 선정 오류
+    ent = {"policy": {"privilege_policy": {"status": "LOAD_FAILED"}}}
+    r = decide(step("gmail_normal", 0), ent)
+    assert r["decision"] is None and "privilege_policy" in r["error"]["message"]
 
 
 # ---------- 평가 문제 → Decision DENY ----------

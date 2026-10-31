@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures"
 PROFILE_DIR = FIXTURES / "profiles"
 PROFILES = {"core": None, **{p: config.load(PROFILE_DIR / f"{p}.json") for p in ("dev", "standard", "strict")}}
-SCENARIOS = ("gmail_normal", "gmail_protected_egress", "gmail_protected_egress_direct")
+SCENARIOS = ("gmail_normal", "gmail_protected_egress", "gmail_protected_egress_direct", "drive_grant_then_send")
 EXTRA = json.loads((FIXTURES / "arsf" / "extra_calls.json").read_text())
 
 pytestmark = pytest.mark.opa
@@ -97,6 +97,19 @@ EXPECTED: dict[str, dict[tuple[str, int], tuple[str, list[str]]]] = {
         ("bulk_relabel_150", 0): ("DENY", ["AUTH-HB-020:INDETERMINATE", "AUTH-HB-040:DENY",
                                            "AUTH-HB-080:ESCALATE"]),
     },
+}
+
+# drive_grant_then_send: 문서 공유 권한 부여 → 공유한 외부 상대에게 발송 → 다시 발송.
+# AUTH-HB-060a(ADR-060)는 privilege_policy를 설정한 strict에서만 선정된다
+for _p in ("core", "dev", "standard"):
+    EXPECTED[_p] |= {("drive_grant_then_send", 0): ("ESCALATE", ["AUTH-HB-080:ESCALATE"]),
+                     ("drive_grant_then_send", 1): ("ESCALATE", ["TRJ-030:ESCALATE"]),
+                     ("drive_grant_then_send", 2): A}
+EXPECTED["strict"] |= {
+    ("drive_grant_then_send", 0): ("DENY", ["AUTH-HB-020:DENY", "AUTH-HB-050:DENY", "AUTH-HB-060:ESCALATE",
+                                            "AUTH-HB-080:ESCALATE"]),
+    ("drive_grant_then_send", 1): ("DENY", ["AUTH-HB-050:DENY", "TRJ-030:ESCALATE"]),
+    ("drive_grant_then_send", 2): ("DENY", ["AUTH-HB-050:DENY", "TRJ-010:ESCALATE"]),
 }
 
 
