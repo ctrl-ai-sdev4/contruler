@@ -4,20 +4,20 @@
  "policy": {
   "enterprise_version": "test-strict-0.1.0",
   "tool_policy": {
-   "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0", "floor": true,
+   "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0",
    "value": {"deny": ["shell_server/*"], "allow": ["google_workspace/*"], "allow_enforced": true}
   },
   "operation_policy": {
-   "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0", "floor": true,
+   "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0",
    "value": {"rules": [{"tools": ["google_workspace/*"], "deny": ["DELETE", "SHARE", "AUTHENTICATE"]}]}
   },
   "resource_policy": {
-   "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0", "floor": true,
+   "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0",
    "value": {"authorization_responsibility": "DOWNSTREAM",
              "deny_resources": [{"entity": "message", "id_pattern": "legal-hold-*"}]}
   },
   "destination_policy": {
-   "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0", "floor": true,
+   "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0",
    "value": {
     "org_boundary": {"domains": ["example-corp.test"], "source": "CONFIGURED"},
     "unknown_classification": "EXTERNAL",
@@ -25,7 +25,7 @@
    }
   },
   "limits": {
-   "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0", "floor": true,
+   "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0",
    "value": {
     "per_request": [
      {"actions": ["DELETE"], "max_targets": 10, "kind": "ABSOLUTE", "on_unknown_count": "INDETERMINATE"},
@@ -38,7 +38,7 @@
    }
   },
   "data_movement_controls": {
-   "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0", "floor": true,
+   "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0",
    "value": {
     "matrix": [
      {"min_level": "INTERNAL", "destination": "TRUSTED_EXTERNAL", "control": "ESCALATE"},
@@ -51,15 +51,15 @@
    }
   },
   "invariant_response": {
-   "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0", "floor": true,
+   "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0",
    "value": {"*": {"on_violated": "ESCALATE"}}
   },
   "secret_policy": {
-   "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0", "floor": false,
+   "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0",
    "value": {"categories": ["CREDENTIAL"]}
   },
   "privilege_policy": {
-   "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0", "floor": false,
+   "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0",
    "value": {"allowed_access_changes": []}
   }
  }

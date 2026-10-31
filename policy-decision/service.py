@@ -213,20 +213,24 @@ class DecisionService:
         if extra:
             # ctx 등 판단 문맥은 서버가 만든다. 받은 척하지 않고 거부한다 (계약 3.1, 4절)
             return self._error("INVALID_EVALUATION_INPUT", f"허용되지 않는 최상위 키: {extra}", ids)
+        # 재시도 캐시도 검증을 우회하지 않는다. 같은 PEI에 잘못된 request_id나
+        # integrity를 붙인 요청에는 이전 정상 Decision을 반환하지 않는다.
+        # 준비 상태보다 먼저 본다. 고쳐야 할 요청에 재시도 가능한 503을 주지 않는다.
+        try:
+            parse_request(body, allow_legacy=False)
+            # 같은 evaluation_id 재시도 판별용. 요청의 evaluation_digest와 같은 규칙 (adapter/digest.py)
+            pei_hash = digest.compute(body["policy_evaluation_input"])
+        except InvalidEvaluationInput as e:
+            return self._error(e.code, str(e), ids)
+        except (TypeError, ValueError) as e:
+            # parse_request는 JSON 값인지 보지 않는다. 같은 프로세스 호출은 datetime 등을 넣을 수 있다
+            return self._error("INVALID_EVALUATION_INPUT", f"policy_evaluation_input이 JSON 값이 아님: {e}", ids)
         if not self._ready(self.checks) or self._policy_path is None:
             return self._error("DECISION_SERVICE_UNAVAILABLE", "Decision Engine 준비 안 됨 (/readyz)", ids)
 
-        # 재시도 캐시도 검증을 우회하지 않는다. 같은 PEI에 잘못된 request_id나
-        # integrity를 붙인 요청에는 이전 정상 Decision을 반환하지 않는다.
-        try:
-            parse_request(body, allow_legacy=False)
-        except InvalidEvaluationInput as e:
-            return self._error(e.code, str(e), ids)
-
         session_id, evaluation_id = ids["session_id"], ids["evaluation_id"]
         with self._session_lock(session_id):
-            # 같은 evaluation_id 재시도 판별용. 요청의 evaluation_digest와 같은 규칙 (adapter/digest.py)
-            key, pei_hash = (session_id, evaluation_id), digest.compute(body["policy_evaluation_input"])
+            key = (session_id, evaluation_id)
             with self._guard:
                 cached = self._evaluations.get(key)
             if cached is not None:

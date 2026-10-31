@@ -1,6 +1,7 @@
 """Malformed inputs never reach OPA or reuse a cached normal Decision."""
 
 import copy
+import datetime
 import json
 
 import pytest
@@ -48,6 +49,26 @@ def test_malformed_input_never_reaches_evaluation(body, monkeypatch):
 def test_evidence_states_match_contract():
     schema = json.loads((engine.ROOT / "docs/contract/pei-1.1.schema.json").read_text())
     assert set(EVIDENCE_STATES) == set(schema["$defs"]["state"]["enum"])
+
+
+def test_non_json_pei_is_invalid_input_not_exception():
+    """parse_request를 통과한 비JSON 값(datetime)도 예외 대신 DecisionResult error로 돌아온다."""
+    body = step("gmail_normal", 0)
+    body["policy_evaluation_input"]["reach"]["x"] = datetime.datetime(2026, 1, 1)
+    result = DecisionService(Settings()).decide_for_enforcement(body)
+    assert result["decision"] is None
+    assert result["error"]["code"] == "INVALID_EVALUATION_INPUT"
+
+
+def test_not_ready_service_still_rejects_invalid_input_as_400():
+    svc = DecisionService(Settings())
+    svc.checks = {**svc.checks, "opa": "UNAVAILABLE"}
+    body = step("gmail_normal", 0)
+    body["request_id"] = None
+    outcome = svc.evaluate(body)
+    assert outcome.status == 400
+    assert outcome.body["error"]["code"] == "INVALID_EVALUATION_INPUT"
+    assert svc.evaluate(step("gmail_normal", 0)).body["error"]["code"] == "DECISION_SERVICE_UNAVAILABLE"
 
 
 @pytest.mark.opa

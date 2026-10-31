@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from enforce import decide_and_enforce
-from ctrlai_enforcement import PDDecisionError, UnsupportedEnforcementDecision   # enforce가 경로를 잡음
+from ctrlai_enforcement import DecisionLinkError, PDDecisionError, UnsupportedEnforcementDecision   # enforce가 경로를 잡음
 from pei_util import load_steps
 from service import DecisionService, Settings
 
@@ -39,6 +39,13 @@ def test_unsupported_raises(decision):
 def test_pd_error_raises():
     with pytest.raises(PDDecisionError):
         decide_and_enforce(FakePD({"decision_id": "d-1", "decision": None, "error": {"code": "X"}}), BODY)
+
+
+@pytest.mark.parametrize("body", [{}, None, {"request_id": "req-1"}, {"request_id": "req-1", "policy_evaluation_input": None}])
+def test_malformed_body_raises_link_error(body):
+    """ID가 없는 본문은 KeyError/TypeError가 아니라 EN 예외로 나간다."""
+    with pytest.raises(DecisionLinkError):
+        decide_and_enforce(FakePD({"decision_id": "d-1", "decision": None, "error": {"code": "X"}}), body)
 
 
 @pytest.mark.opa

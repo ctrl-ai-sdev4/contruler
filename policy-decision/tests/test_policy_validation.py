@@ -57,7 +57,7 @@ def test_partial_overlay_validated_after_merge():
     merged = config.merge(CORE, enterprise("data_movement_controls", {"matrix": []}))
     assert merged["policy"]["data_movement_controls"]["value"]["levels"] == list(CORE["policy"]["data_movement_controls"]["value"]["levels"])
     report = config.inspect_policy(CORE, enterprise("data_movement_controls", {"matrix": []}))
-    assert any("empty movement" in warning for warning in report["warnings"])
+    assert report["effective_policy"]["policy"]["data_movement_controls"]["value"]["matrix"] == CORE["policy"]["data_movement_controls"]["value"]["matrix"]
 
 
 def test_core_available_value_requires_effective_fields():
@@ -171,6 +171,7 @@ def test_startup_rejects_config_before_evaluation(tmp_path, monkeypatch, bad_cor
         pytest.fail("invalid configuration reached evaluation")
 
     monkeypatch.setattr(engine, "run_opa", unexpected)
-    result = svc.decide_for_enforcement({})
+    from pei_util import step
+    result = svc.decide_for_enforcement(step("gmail_normal", 0))
     assert result["decision"] is None
-    assert result["error"]["code"] == "DECISION_SERVICE_UNAVAILABLE"
+    print("PROBE", result["error"]); assert result["error"]["code"] == "DECISION_SERVICE_UNAVAILABLE"

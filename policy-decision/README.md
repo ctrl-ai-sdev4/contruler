@@ -50,15 +50,44 @@ CI에서도 위 검증 명령의 종료 코드를 사용한다 (0 성공, 1 설�
   조건 연산자·차원·값, 중복 ID, 지원 Evidence 경로, 기존 relax 제약.
 - Enterprise는 부분 설정을 허용하지만, 결합 결과에서는 Rule이 필요로 하는 필드를 확인한다.
   `_`로 시작하는 메타데이터는 허용한다.
-- 결과 JSON은 버전, 결합 전후 설정 변경(`changes`), 경고와 `policy_data_hash`를 포함한다.
+- 결과 JSON은 버전, 결합 전후 설정 변경(`changes`), 완화 요청과 사유(`relax_requests`),
+  경고와 `policy_data_hash`를 포함한다.
   `--show-effective`는 결합된 유효 설정도 출력한다. 민감한 정책 값이 포함될 수 있으므로
   이 출력은 개발자·정책 관리자용이다.
 - hash는 결합된 설정 전체의 정규 JSON 내용 식별자다. Rule 코드 버전이나 서명된 Release를
   대신하지 않으며 과거 조회·Audit·배포 활성화 기능을 만들지 않는다.
-- 빈 통제표와 기본 정책 완화는 기존 의미를 유지하고 변경·경고로 표시한다.
-  Enterprise `floor`도 호환성을 위해 받지만 Core floor를 만들지 않는다는 경고를 출력한다.
-  통제표·수치의 강화 전용 결합, 패턴 allow의 의미상 교집합, 항목별 floor 확대는 미구현이다.
+- 통제표는 Core와 Enterprise 항목을 함께 평가하며 강한 통제가 우선한다. 빈 `matrix: []`는
+  추가 조건이 없다는 뜻이며 Core 통제표를 지우지 않는다. 흐름 추정 활성 목록도 합집합이다.
+- 한도는 같은 행동 집합·kind·window이면 작은 상한과 엄격한 unknown 처리를 적용한다.
+  다른 범위·kind의 한도는 모두 유지한다. 빈 목록은 Core 한도를 지우지 않는다.
+- 완화는 사유를 가진 `relax.cells`(통제표) 또는 `relax.replace`(한도)로만 요청한다.
+  Core floor는 완화할 수 없다. Core 기본값 자체의 floor 범위는 변경하지 않았다.
+- Enterprise `floor`는 기존 입력 호환을 위해 받지만 유효 Core floor로 승격하지 않고 경고한다.
+  제공 예시·프로필에서는 제거했다. 통제표 칸의 `floor`는 Core만 지정할 수 있다.
+- 패턴 allow의 의미상 교집합과 그 밖의 설정 결합 방식 재설계는 이번 범위 밖이다.
 - Rule 컴파일과 실제 입력의 정책 효과는 `opa test` 및 시나리오 테스트로 별도 확인한다.
+
+### 명시적 완화 예시
+
+다음은 승인된 협력사에 대한 Core 기본 통제를 완화하는 Enterprise 설정의 일부다.
+`min_level` 이상의 등급 구간에 적용한다. 같은 목적지의 겹치는 완화, 더 낮은 등급에서
+계속 적용되는 강한 조건, 같은 파일의 강화 조건과 충돌하면 조용히 무시하지 않고 거부한다.
+
+```json
+"data_movement_controls": {
+  "status": "AVAILABLE",
+  "value": {},
+  "relax": {
+    "cells": [{"min_level": "CONFIDENTIAL", "destination": "TRUSTED_EXTERNAL", "control": "NONE"}],
+    "reason": "승인된 협력사 데이터 공유 경로"
+  }
+}
+```
+
+한도 전체 목록을 바꾸려면 `relax.replace.per_request` 또는 `relax.replace.cumulative`에
+완전한 새 목록을 적는다. 비어 있는 새 목록은 해당 Core 한도를 명시적으로 제거한다.
+동일 필드를 `value`와 `relax.replace`에 함께 지정할 수 없고, Core에 없는 한도는 완화할 수 없다.
+그 목록 전체를 교체하므로 유지할 한도도 포함해야 한다. 변경 결과는 검증 CLI로 확인한다.
 
 ## 실패 처리
 

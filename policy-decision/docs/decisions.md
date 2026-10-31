@@ -84,6 +84,16 @@
 
 ## Change discipline
 
+2026-10-31 configuration merge follow-up (implemented at user request; not a new team-approved ADR):
+Enterprise example/profile setting floors were removed. Legacy Enterprise floor input remains accepted with
+a preflight warning, but does not become effective Core floor. Movement matrices now add constraints rather
+than replace Core rows; explicit `relax.cells` with a reason can weaken nonfloor thresholds. Core matrix-cell
+floor metadata is supported without assigning new default floors. Same-scope limits choose the smaller bound
+and stricter unknown handling; other scopes/kinds remain independent. Nonfloor limit-list replacement requires
+`relax.replace` with a reason. Unrepresentable/contradictory relaxations fail loading. CLI reports the request
+and reason without Audit storage. Other merge categories, mandatory-setting and Core-only proposals remain
+separate. See module README and `tests/test_control_merge.py` for the supported slice.
+
 1. Never overwrite an old decision silently; mark it `SUPERSEDED` and link the replacement.
 2. Separate **observed PoC behavior** from **target architecture** and **personal recommendation**.
 3. Each accepted decision should link meeting notes, experiment or PR evidence where available.

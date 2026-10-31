@@ -84,6 +84,11 @@ def validate(document: Any, *, role: str) -> None:
             continue
         value = setting["value"]
         path = f"policy.{key}.value"
+        if "relax" in setting and role != "enterprise":
+            _fail(f"policy.{key}.relax", "relax belongs to Enterprise input only")
+        if key == "data_movement_controls" and role == "enterprise":
+            if any("floor" in cell for cell in value.get("matrix", [])):
+                _fail(f"{path}.matrix", "cell floor is Core-only")
         if role != "enterprise" and isinstance(value, dict):
             for field in REQUIRED_VALUES.get(key, ()):
                 if field not in value:
@@ -96,5 +101,5 @@ def validate(document: Any, *, role: str) -> None:
                 seen.add(item["id"])
                 if key == "required_evidence" and item["path"] not in evidence_paths():
                     _fail(f"{path}[{index}].path", "unsupported Evidence path")
-        if key == "limits" and not any(name in value for name in ("per_request", "cumulative")):
+        if key == "limits" and not any(name in value for name in ("per_request", "cumulative")) and not setting.get("relax", {}).get("replace"):
             _fail(path, "per_request or cumulative required; use an empty list for no limits")

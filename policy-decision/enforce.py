@@ -2,7 +2,7 @@
 
 decide_for_enforcement()의 DecisionResult를 원본 Call(request_id·session_id·call_id)과 함께
 EN build_allow_deny_result()에 넣는다. ALLOW는 CONTINUE, DENY는 BLOCK.
-ESCALATE·TRANSFORM(UnsupportedEnforcementDecision), PD 평가 불가(PDDecisionError), ID 불일치
+ESCALATE·TRANSFORM(UnsupportedEnforcementDecision), PD 평가 불가(PDDecisionError), ID 불일치·누락
 (DecisionLinkError)는 EN 예외 그대로 나간다. 예외를 ALLOW/DENY로 바꾸지 않으므로
 호출자는 예외가 나면 Tool을 실행하지 않는다.
 """
@@ -17,13 +17,13 @@ sys.path.append(str(Path(__file__).resolve().parents[1] / "enforcement"))   # �
 
 from ctrlai_enforcement import build_allow_deny_result  # noqa: E402  (EN)
 
-from service import DecisionService  # noqa: E402
+from service import DecisionService, _ids  # noqa: E402
 
 
-def decide_and_enforce(service: DecisionService, body: dict[str, Any]) -> dict[str, Any]:
+def decide_and_enforce(service: DecisionService, body: Any) -> dict[str, Any]:
     """D1 본문 → PD → EN. 반환: {tool_call, decision, directive}."""
     result = service.decide_for_enforcement(body)
-    pei = body["policy_evaluation_input"]
-    original_call = {"request_id": body["request_id"],
-                     "session_id": pei["session_id"], "call_id": pei["call_id"]}
+    # 잘못된 본문도 KeyError가 아니라 EN DecisionLinkError로 나간다 (없는 ID는 None)
+    ids = _ids(body)
+    original_call = {k: ids[k] for k in ("request_id", "session_id", "call_id")}
     return build_allow_deny_result(original_call=original_call, pd_response=result)

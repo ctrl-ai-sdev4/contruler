@@ -3,14 +3,16 @@
 - deny 목록(`deny`, `deny_*`): 항상 합집합
 - 강제 allow 목록: 둘 다 강제면 교집합, 한쪽만 강제면 그쪽
 - id 목록(`[{id, ...}]`, 승인 요구·필수 근거): id 기준 합집합. Core 항목은 `relax.disable`로만 끔 (ADR-058)
+- 통제표: 추가·강화, 완화는 reason을 가진 relax.cells로 명시
+- 한도: 적용 범위가 같으면 작은 값, 다르면 모두 유지. 교체는 relax.replace
+- Enterprise floor는 호환 입력일 뿐, 유효 Core floor로 승격하지 않음
 - Core floor 항목의 나머지 값: Core 유지 (기업이 완화 불가)
 - floor가 아닌 나머지 값: Enterprise 값으로 대체
 
 형식 오류(모르는 설정 키, 모르는 status, Core id 재정의, 잘못된 relax)는 ValueError.
 호출 쪽이 Enterprise 설정 LOAD_FAILED로 처리한다 (ADR-023).
 
-프로토타입 범위: 위 규칙을 키 단위로 적용한다. "더 엄격한 쪽" 비교(한도는 작은 값, 통제표 칸)와
-항목 단위 floor는 설정 구조 설계 v0 §4~7 결정 뒤에 추가한다.
+통제표의 Core 칸 floor를 지원한다. 어떤 기본 칸을 floor로 지정할지는 별도 정책 결정이다.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from .validation import validate
+from . import merge_controls
 
 META_KEYS = ("bundle_version", "enterprise_version")
 STATUSES = ("AVAILABLE", "NOT_CONFIGURED", "LOAD_FAILED")
@@ -109,20 +112,29 @@ def _merge_setting(key: str, core: dict | None, ent: dict | None) -> dict | None
     relax = ent.get("relax")
     core_ids = (key in ("approval_requirements", "required_evidence")
                 and core is not None and core.get("status") == "AVAILABLE")
-    if relax is not None and not (isinstance(relax, dict) and core_ids):
-        raise ValueError(f"{key}: relax는 Core id 목록 설정에서만 씀")
+    if relax is not None and not (isinstance(relax, dict) and
+                                  (core_ids or key in ("data_movement_controls", "limits"))):
+        raise ValueError(f"{key}: unsupported relax")
     if core is None or core.get("status") != "AVAILABLE":
-        return ent
+        if relax is not None:
+            raise ValueError(f"{key}: relax requires AVAILABLE Core setting")
+        return {k: copy.deepcopy(v) for k, v in ent.items() if k != "floor"}
     if ent.get("status") != "AVAILABLE":
         # LOAD_FAILED는 그대로 드러낸다. NOT_CONFIGURED는 Core를 유지한다.
         return ent if ent.get("status") == "LOAD_FAILED" else core
     merged = dict(core)
     merged["source"] = "merged"
     merged["version"] = f'{core.get("version")}+{ent.get("version")}'
-    merged["floor"] = bool(core.get("floor")) or bool(ent.get("floor"))
+    merged["floor"] = bool(core.get("floor"))
     cv, ev = core.get("value"), ent.get("value")
     if core_ids:
+        if core.get("floor") and (relax or {}).get("disable"):
+            raise ValueError(f"{key}: cannot disable Core floor")
         merged["value"] = _merge_id_list(key, cv, ev, relax or {})
+    elif key == "data_movement_controls":
+        merged["value"] = merge_controls.movement(cv, ev, relax or {}, floor=bool(core.get("floor")))
+    elif key == "limits":
+        merged["value"] = merge_controls.limits(cv, ev, relax or {}, floor=bool(core.get("floor")))
     elif isinstance(cv, dict) and isinstance(ev, dict):
         merged["value"] = _merge_value(cv, ev, bool(core.get("floor")))
     elif core.get("floor"):
@@ -176,13 +188,17 @@ def inspect_policy(core: dict[str, Any], enterprise: dict[str, Any] | None) -> d
         if control(before) != control(after):
             changes.append({"path": f"policy.{key}", "before": before, "after": after})
     warnings = []
+    relax_requests = []
     for key, setting in (enterprise or {}).get("policy", {}).items():
         if isinstance(setting, dict) and "floor" in setting:
             warnings.append(f"policy.{key}.floor: Enterprise floor does not establish a Core floor")
+        if isinstance(setting, dict) and setting.get("relax"):
+            relax_requests.append({"path": f"policy.{key}", **copy.deepcopy(setting["relax"])})
     movement = effective["policy"].get("data_movement_controls", {})
     if movement.get("status") == "AVAILABLE" and movement["value"]["matrix"] == []:
         warnings.append("policy.data_movement_controls.value.matrix: empty movement controls")
     return {"valid": True, "bundle_version": effective["policy"]["bundle_version"],
             "enterprise_version": effective["policy"].get("enterprise_version"),
             "policy_data_hash": "sha256:" + hashlib.sha256(encoded).hexdigest(),
-            "changes": changes, "warnings": warnings, "effective_policy": effective}
+            "changes": changes, "relax_requests": relax_requests,
+            "warnings": warnings, "effective_policy": effective}
