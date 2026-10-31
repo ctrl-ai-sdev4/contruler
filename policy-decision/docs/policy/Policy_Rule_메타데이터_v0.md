@@ -27,7 +27,7 @@
 | **구현됨** | AUTH-HB-010, AUTH-HB-050, INV-010, INV-020, TRJ-020 (재등장 기반 변형, 2026-10-27, ADR-045), TRJ-030 (관측 행동 기반, 2026-10-26), TRJ-050 (같은 자원 연결 변형, 2026-10-27), TRJ-070, TRJ-080 (ADR-034 PROPOSED) | TRJ-030: 권한 부여 성공 확인(EV Q2), 주소·자원 단위 연결, 승인 기록. TRJ-050: 다른 자원 연결(삭제 → 백업 삭제), 복구 상태, 승인 기록 |
 | **구현됨, 일부 입력 대기** | AUTH-HB-020·040 (행동 후보 처리 ADR-027), AUTH-HB-030 (금지 자원 목록만), AUTH-HB-080, TRJ-010 (민감도 ADR-028), TRJ-060 (ADR-029), UNC-ES-010, UNC-ES-020 (ADR-032) | 030: ACL·`ctx.authorization`. 080·TRJ-010·TRJ-060: 승인 기록(`ctx.approvals`) 확인. 020: 멱등성 키(Host) |
 | **외부 연동 대기** | AUTH-HB-030(ACL), AUTH-HB-080·TRJ-010·TRJ-060(승인 기록) | Host·IAM·Approval 공급원 결정 (OQ-07, OQ-17) |
-| **보류 (Bundle 비활성, ID 유지)** | AUTH-HB-060, AUTH-HB-070, TRJ-040 | 입력 공급원이 생기면 활성화. 대체 방식은 OQ-24. TRJ-040은 입력(EV 요청 1)은 있으나 대상 Tool이 없어 보류 (2026-10-27, 아래 행) |
+| **보류 (Bundle 비활성, ID 유지)** | AUTH-HB-060, AUTH-HB-070, TRJ-040 | 입력 공급원이 생기면 활성화. 대체 방식은 OQ-24. AUTH-HB-070은 범위 제외 (ADR-059, 대체 방식 없음). TRJ-040은 입력(EV 요청 1)은 있으나 대상 Tool이 없어 보류 (2026-10-27, 아래 행) |
 | **Rule 아님 (ADR-046)** | INV-030 | 변경된 요청의 재평가 전 실행 금지는 Engine·Execution Guard 절차로 보장. TRANSFORM 계약(CTRLAI-87)·비통과 테스트(CTRLAI-137)에서 다룸 |
 
 ## 3. Rule별 메타데이터

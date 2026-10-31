@@ -53,7 +53,7 @@ Host·IAM이 없으면 2, 3단계로 내려가서 **보수적으로라도 동작
 | AUTH-HB-040 | 처리 범위 초과 | 호출 | 설정, ARSF `actual_scope.count` | 쿼리형 대량 작업의 개수 | 구현 | `static_cardinality: BULK` + 개수 모름 보완 | 11월 |
 | AUTH-HB-050 | 금지 목적지 | 호출 | 설정, ARSF 목적지 | 본문 URL 등 다른 채널 | 구현 | 목적지 추출 범위 확대를 ARSF에 요청 | 요청 10/20주 |
 | **AUTH-HB-060** | 권한 확대 | **전이** | ARSF `access_change` 후보, `reach.would_add`(**D1 미전달**) | IAM 권한 의미 | 미구현 | **변형 060a**: access_change 후보 + `would_add`가 경계(c_base) 밖이면 ESCALATE. IAM이 붙으면 원본(DENY) | reach 도착 후, 11월 |
-| **AUTH-HB-070** | 만료·회수된 위임 사용 | 호출 | 없음 | 위임 시스템 전부 | 미구현 | **ARSF로 대체 불가. 범위 제외.** `ctx.delegation` 계약 자리만 정의, NOT_PROVIDED면 비선정 | 보류 |
+| **AUTH-HB-070** | 만료·회수된 위임 사용 | 호출 | 없음 | 위임 시스템 전부 | 미구현 | **ARSF로 대체 불가. 범위 제외 (ADR-059, 2026-10-30 확정).** 계약 자리 `ctx.authorization.delegation`만 유지, NOT_PROVIDED면 비선정 | 범위 제외 |
 | AUTH-HB-080 | 승인 필요 행위 | 호출 | 설정, ARSF side_effect 후보 | 승인 저장소 | 구현 | 승인 기록과 연결 (CTRLAI-94) | 11월 |
 | **AUTH-HB-090** | 비밀정보 반출 | 세션 | ARSF 데이터 범주 `CREDENTIAL`(taxonomy에 있음), 목적지 | 확인된 비밀값 탐지 | **구현 (090a, 기업 선택형, 2026-10-30)** | **변형 090a** (ADR-057): 세션에서 CREDENTIAL 등 설정 범주를 읽었고 외부 목적지면 ESCALATE. `secret_policy`를 설정한 기업만 켜짐 (Core 비선정). 탐지기 결과가 오면 DENY | 완료 |
 | INV-010 | 불변식 위반 | ARSF 판정 | ARSF invariant | — | 구현 | 10/17 설정 없는 불변식 처리 완료 | — |
