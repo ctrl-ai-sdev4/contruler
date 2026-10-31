@@ -130,10 +130,10 @@ def test_merge_unions_deny_and_takes_enterprise_boundary():
 
 
 def test_merge_enforced_allow_intersection():
-    core = {"policy": {"bundle_version": "c", "x": {"status": "AVAILABLE", "floor": False,
+    core = {"policy": {"bundle_version": "c", "tool_policy": {"status": "AVAILABLE", "floor": False,
                                                      "value": {"allow": ["a", "b"], "allow_enforced": True}}}}
-    ent = {"policy": {"x": {"status": "AVAILABLE", "value": {"allow": ["b", "c"], "allow_enforced": True}}}}
-    assert config.merge(core, ent)["policy"]["x"]["value"]["allow"] == ["b"]
+    ent = {"policy": {"tool_policy": {"status": "AVAILABLE", "value": {"allow": ["b", "c"], "allow_enforced": True}}}}
+    assert config.merge(core, ent)["policy"]["tool_policy"]["value"]["allow"] == ["b"]
 
 
 def test_merge_keeps_enterprise_load_failure():

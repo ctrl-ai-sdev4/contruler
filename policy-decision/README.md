@@ -27,6 +27,39 @@ Rule을 구현할 때: Rule 원본 → 메타데이터 → 필드 사전 → 관
 legacy는 식별자·schema_version이 없어 요청을 추적·검증할 수 없으므로 테스트·trace 도구에서만 허용. Rego·Resolver는 D1 형식만 읽음.
 `evaluation_digest`는 그대로 돌려주기만 함. 직렬화 규칙 합의 전까지 검증(`verify_digest`)은 꺼 둠 (`adapter/digest.py`).
 
+D1의 request/evaluation/session/call ID는 공백뿐인 값을 포함해 빈 문자열·null·비문자열을 거부한다.
+Evidence state는 계약의 7개 값만 받으며, integrity는 객체여야 한다. 재시도 캐시 조회 전에도
+같은 입력 검증을 수행한다. PEI의 필드별 value 전체 검증은 아직 범위 밖이다.
+
+## 정책 설정 사전 검증
+
+`adapter/validation.py`와 `data/schema/policy.schema.json`이 Core 원본, Enterprise 부분 설정,
+결합된 유효 설정을 검사한다. `config.merge()`와 서비스 시작에서도 같은 검증을 사용한다.
+실패 시 CLI는 오류 경로를 출력하고, 서비스는 NOT_READY로 요청을 거부한다.
+
+```bash
+python3 -m pip install -r requirements.txt
+python3 tools/validate_policy.py --enterprise data/enterprise.demo-1.json
+python3 tools/validate_policy.py --enterprise data/enterprise.demo-1.json --show-effective
+```
+
+CI에서도 위 검증 명령의 종료 코드를 사용한다 (0 성공, 1 설정·결합 오류, 2 인자·파일 접근 오류).
+저장소 공용 CI 설정은 이 변경에 포함하지 않는다. OPA 바이너리나 Audit 저장소 없이 실행 가능하다.
+
+- 검사: 알려진 설정·하위 키, 타입, enum, 고정 민감도 순서, 음수·잘못된 한도,
+  조건 연산자·차원·값, 중복 ID, 지원 Evidence 경로, 기존 relax 제약.
+- Enterprise는 부분 설정을 허용하지만, 결합 결과에서는 Rule이 필요로 하는 필드를 확인한다.
+  `_`로 시작하는 메타데이터는 허용한다.
+- 결과 JSON은 버전, 결합 전후 설정 변경(`changes`), 경고와 `policy_data_hash`를 포함한다.
+  `--show-effective`는 결합된 유효 설정도 출력한다. 민감한 정책 값이 포함될 수 있으므로
+  이 출력은 개발자·정책 관리자용이다.
+- hash는 결합된 설정 전체의 정규 JSON 내용 식별자다. Rule 코드 버전이나 서명된 Release를
+  대신하지 않으며 과거 조회·Audit·배포 활성화 기능을 만들지 않는다.
+- 빈 통제표와 기본 정책 완화는 기존 의미를 유지하고 변경·경고로 표시한다.
+  Enterprise `floor`도 호환성을 위해 받지만 Core floor를 만들지 않는다는 경고를 출력한다.
+  통제표·수치의 강화 전용 결합, 패턴 allow의 의미상 교집합, 항목별 floor 확대는 미구현이다.
+- Rule 컴파일과 실제 입력의 정책 효과는 `opa test` 및 시나리오 테스트로 별도 확인한다.
+
 ## 실패 처리
 
 | 구분 | 언제 | 결과 |
@@ -68,6 +101,9 @@ python3 tools/capture_arsf.py --arsf ../execution-evaluation --out tests/fixture
 # 시나리오를 호출별로 보기 (이름 또는 .json 경로. --help로 옵션 확인)
 python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise data/enterprise.sample.json --hits
 ```
+
+`capture_arsf.py`, `trace_scenario.py`와 live ARSF 통합 테스트는 `profiler.local_dev.classify_locally()`로
+`LOCAL_DEV` ProfileSet을 명시적으로 만든다. 운영 Static Profile Server 연동 검증은 별도다.
 
 ## 구현 범위
 

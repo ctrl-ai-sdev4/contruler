@@ -29,7 +29,7 @@ from typing import Any
 import engine
 import opa_client
 from adapter import config, digest
-from adapter.pei import SUPPORTED_SCHEMA_VERSIONS
+from adapter.pei import SUPPORTED_SCHEMA_VERSIONS, InvalidEvaluationInput, parse_request
 from audit.history import DecisionHistory
 from resolver import response
 
@@ -139,6 +139,7 @@ class DecisionService:
                   "policy_settings": "OK", "opa": "OK"}
         try:
             self.core = config.load(s.core_path)
+            config.validate(self.core, role="core")
             if not self.core["policy"].get("bundle_version"):
                 raise ValueError("bundle_version 없음")
         except (OSError, ValueError, KeyError, TypeError) as e:
@@ -147,6 +148,7 @@ class DecisionService:
         if s.enterprise_path is not None:
             try:
                 self.enterprise = config.load(s.enterprise_path)
+                config.validate(self.enterprise, role="enterprise")
                 if not isinstance(self.enterprise.get("policy"), dict):
                     raise ValueError("policy 키 없음")
                 checks["enterprise_config"] = "OK"
@@ -214,9 +216,14 @@ class DecisionService:
         if not self._ready(self.checks) or self._policy_path is None:
             return self._error("DECISION_SERVICE_UNAVAILABLE", "Decision Engine 준비 안 됨 (/readyz)", ids)
 
+        # 재시도 캐시도 검증을 우회하지 않는다. 같은 PEI에 잘못된 request_id나
+        # integrity를 붙인 요청에는 이전 정상 Decision을 반환하지 않는다.
+        try:
+            parse_request(body, allow_legacy=False)
+        except InvalidEvaluationInput as e:
+            return self._error(e.code, str(e), ids)
+
         session_id, evaluation_id = ids["session_id"], ids["evaluation_id"]
-        if session_id is None or evaluation_id is None:
-            return self._decide(body, ids)                  # 필수 키 누락: engine이 400으로 거부
         with self._session_lock(session_id):
             # 같은 evaluation_id 재시도 판별용. 요청의 evaluation_digest와 같은 규칙 (adapter/digest.py)
             key, pei_hash = (session_id, evaluation_id), digest.compute(body["policy_evaluation_input"])

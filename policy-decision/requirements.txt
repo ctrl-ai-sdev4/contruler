@@ -1,0 +1,2 @@
+# Policy configuration validation (HTTP server dependencies remain unchanged).
+jsonschema>=4.18,<5

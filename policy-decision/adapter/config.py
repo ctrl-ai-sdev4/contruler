@@ -16,16 +16,38 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
+import math
 from pathlib import Path
 from typing import Any
+
+from .validation import validate
 
 META_KEYS = ("bundle_version", "enterprise_version")
 STATUSES = ("AVAILABLE", "NOT_CONFIGURED", "LOAD_FAILED")
 
 
 def load(path: Path) -> dict[str, Any]:
-    return json.loads(Path(path).read_text())
+    def unique_keys(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"중복 JSON 키: {key}")
+            result[key] = value
+        return result
+
+    def invalid_constant(value):
+        raise ValueError(f"유효하지 않은 JSON 숫자: {value}")
+
+    def finite_float(value):
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError(f"유효하지 않은 JSON 숫자: {value}")
+        return number
+
+    return json.loads(Path(path).read_text(), object_pairs_hook=unique_keys,
+                      parse_constant=invalid_constant, parse_float=finite_float)
 
 
 def _union(a: list, b: list) -> list:
@@ -34,10 +56,6 @@ def _union(a: list, b: list) -> list:
 
 def _is_deny(key: str) -> bool:
     return key == "deny" or key.startswith("deny_")
-
-
-def _is_id_list(v: Any) -> bool:
-    return isinstance(v, list) and bool(v) and all(isinstance(x, dict) and "id" in x for x in v)
 
 
 def _merge_id_list(key: str, core: list, ent: Any, relax: dict) -> list:
@@ -89,7 +107,8 @@ def _merge_setting(key: str, core: dict | None, ent: dict | None) -> dict | None
     if not isinstance(ent, dict) or ent.get("status") not in STATUSES:
         raise ValueError(f"{key}: status는 {'/'.join(STATUSES)} 중 하나여야 함")
     relax = ent.get("relax")
-    core_ids = core is not None and core.get("status") == "AVAILABLE" and _is_id_list(core.get("value"))
+    core_ids = (key in ("approval_requirements", "required_evidence")
+                and core is not None and core.get("status") == "AVAILABLE")
     if relax is not None and not (isinstance(relax, dict) and core_ids):
         raise ValueError(f"{key}: relax는 Core id 목록 설정에서만 씀")
     if core is None or core.get("status") != "AVAILABLE":
@@ -115,9 +134,13 @@ def _merge_setting(key: str, core: dict | None, ent: dict | None) -> dict | None
 
 def merge(core: dict[str, Any], enterprise: dict[str, Any] | None) -> dict[str, Any]:
     """{"policy": {...}} 두 개를 받아 결합한 {"policy": {...}}를 돌려준다."""
-    cp = core["policy"]
-    if not enterprise:
-        return {"policy": copy.deepcopy(cp)}
+    validate(core, role="core")
+    cp = {k: v for k, v in core["policy"].items() if not k.startswith("_")}
+    if enterprise is None:
+        result = {"policy": copy.deepcopy(cp)}
+        validate(result, role="effective")
+        return result
+    validate(enterprise, role="enterprise")
     ep = {k: v for k, v in enterprise["policy"].items() if not k.startswith("_")}
     # 오타 난 키를 조용히 무시하면 관리자는 설정됐다고 믿는다
     if unknown := set(ep) - set(cp) - set(META_KEYS):
@@ -126,4 +149,40 @@ def merge(core: dict[str, Any], enterprise: dict[str, Any] | None) -> dict[str, 
     out["enterprise_version"] = ep.get("enterprise_version")
     for key in sorted((set(cp) | set(ep)) - set(META_KEYS)):
         out[key] = _merge_setting(key, cp.get(key), ep.get(key))
-    return {"policy": out}
+    result = {"policy": out}
+    validate(result, role="effective")
+    return result
+
+
+def inspect_policy(core: dict[str, Any], enterprise: dict[str, Any] | None) -> dict[str, Any]:
+    """Preflight report only: no persistence, activation, OPA or Audit dependency."""
+    effective = merge(core, enterprise)
+    for key, setting in effective["policy"].items():
+        if isinstance(setting, dict) and setting.get("status") == "LOAD_FAILED":
+            raise ValueError(f"policy.{key}.status: LOAD_FAILED")
+    encoded = json.dumps(effective, sort_keys=True, separators=(",", ":"),
+                         ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+    def control(setting):
+        return {k: v for k, v in (setting or {}).items()
+                if k not in ("source", "version") and not k.startswith("_")}
+
+    changes = []
+    for key, after in effective["policy"].items():
+        if key in META_KEYS:
+            continue
+        before = core["policy"].get(key)
+        # source/version provenance alone does not constitute a control change.
+        if control(before) != control(after):
+            changes.append({"path": f"policy.{key}", "before": before, "after": after})
+    warnings = []
+    for key, setting in (enterprise or {}).get("policy", {}).items():
+        if isinstance(setting, dict) and "floor" in setting:
+            warnings.append(f"policy.{key}.floor: Enterprise floor does not establish a Core floor")
+    movement = effective["policy"].get("data_movement_controls", {})
+    if movement.get("status") == "AVAILABLE" and movement["value"]["matrix"] == []:
+        warnings.append("policy.data_movement_controls.value.matrix: empty movement controls")
+    return {"valid": True, "bundle_version": effective["policy"]["bundle_version"],
+            "enterprise_version": effective["policy"].get("enterprise_version"),
+            "policy_data_hash": "sha256:" + hashlib.sha256(encoded).hexdigest(),
+            "changes": changes, "warnings": warnings, "effective_policy": effective}
