@@ -35,25 +35,31 @@ MESSAGE = {"title": "확인이 필요해요", "risks": ["위험"], "unchecked": 
 TRANSFORM = {"operation": "TARGETS_REDUCE", "target": "ids", "max": 100, "current": 150, "instruction": "줄이세요"}
 
 
-def test_escalate_goes_to_escalate_builder():
-    out = decide_and_enforce(FakePD({"decision_id": "d-1", "decision": "ESCALATE", "reason_code": "X",
-                                     "message": MESSAGE}), BODY)
-    assert out == {"tool_call": IDS, "decision": "ESCALATE", "message": MESSAGE}
-    assert "directive" not in out                      # 실행 지시 없음: 사용자 판단 전 실행 안 함
+TRACE = {"decision_id": "d-1", "evaluation_id": "e-1"}
 
 
-def test_transform_goes_to_transform_builder():
-    out = decide_and_enforce(FakePD({"decision_id": "d-1", "decision": "TRANSFORM", "reason_code": "X",
+def test_escalate_goes_to_adapter_builder():
+    out = decide_and_enforce(FakePD({**TRACE, "decision": "ESCALATE", "reason_code": "X", "message": MESSAGE}), BODY)
+    assert out == {"tool_call": IDS, **TRACE, "decision": "ESCALATE",
+                   "directive": "REQUEST_USER_DECISION", "message": MESSAGE}
+
+
+def test_transform_goes_to_adapter_builder():
+    out = decide_and_enforce(FakePD({**TRACE, "decision": "TRANSFORM", "reason_code": "X",
                                      "transform": TRANSFORM}), BODY)
-    assert out == {"tool_call": IDS, "decision": "TRANSFORM", "transform": TRANSFORM}
-    assert "directive" not in out
+    assert out == {"tool_call": IDS, **TRACE, "decision": "TRANSFORM",
+                   "directive": "REQUEST_REVISION", "transform": TRANSFORM}
 
 
-@pytest.mark.parametrize("decision", ["ESCALATE", "TRANSFORM"])
-def test_escalate_transform_without_payload_raise(decision):
-    # message·transform이 없으면 EN이 형식 오류로 거부한다. ALLOW로 바뀌지 않는다
+@pytest.mark.parametrize("decision, extra", [
+    ("ESCALATE", {}),                                    # message 없음
+    ("TRANSFORM", {}),                                   # transform 없음
+    ("ESCALATE", {"message": MESSAGE, "evaluation_id": None}),   # 추적 ID 없음
+])
+def test_escalate_transform_malformed_raise(decision, extra):
+    # EN이 형식 오류로 거부한다. ALLOW로 바뀌지 않는다
     with pytest.raises(DecisionLinkError):
-        decide_and_enforce(FakePD({"decision_id": "d-1", "decision": decision, "reason_code": "X"}), BODY)
+        decide_and_enforce(FakePD({**TRACE, "decision": decision, "reason_code": "X", **extra}), BODY)
 
 
 def test_pd_error_raises():
@@ -113,5 +119,5 @@ def test_real_transform_to_en(tmp_path):
     b["request_id"] = "req-t"
     b["policy_evaluation_input"].update(evaluation_id="eval-t", session_id="s-t", call_id="c-t")
     out = decide_and_enforce(DecisionService(Settings(enterprise_path=ent)), b)
-    assert out["decision"] == "TRANSFORM" and "directive" not in out
+    assert (out["decision"], out["directive"]) == ("TRANSFORM", "REQUEST_REVISION")
     assert (out["transform"]["max"], out["transform"]["current"]) == (100, 150)

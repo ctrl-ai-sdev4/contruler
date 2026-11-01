@@ -264,9 +264,10 @@ class DecisionService:
                 "decision": None, "error": outcome.body["error"]}
 
     def decide_and_enforce(self, body: Any) -> dict[str, Any]:
-        """PD → EN 같은 프로세스 연결 (enforce.py). 반환: Decision별 EN 내부 결과.
+        """PD → EN 같은 프로세스 연결 (enforce.py). 반환: Decision별 EN 결과.
 
-        ALLOW·DENY는 directive, ESCALATE는 message, TRANSFORM은 transform을 담는다.
+        ALLOW·DENY는 directive(CONTINUE·BLOCK), ESCALATE·TRANSFORM은 EN→Adapter 응답
+        (directive REQUEST_USER_DECISION·REQUEST_REVISION과 message·transform)을 담는다.
         PD error·ID 불일치는 EN 예외 그대로 나간다 (호출자는 실행하지 않는다).
         decide_for_enforcement()는 그대로 DecisionResult를 돌려준다. EN은 여기서만 import한다.
         """
