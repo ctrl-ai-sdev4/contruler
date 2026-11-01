@@ -12,6 +12,9 @@
 형식 오류(모르는 설정 키, 모르는 status, Core id 재정의, 잘못된 relax)는 ValueError.
 호출 쪽이 Enterprise 설정 LOAD_FAILED로 처리한다 (ADR-023).
 
+값 단위의 깊은 검사(JSON Schema, adapter/validation.py)는 등록·배포 때 한다: merge(schema=True),
+inspect_policy(), tools/validate_policy.py. PD 실행은 위의 가벼운 검사만 하므로 jsonschema가 필요 없다.
+
 통제표의 Core 칸 floor를 지원한다. 어떤 기본 칸을 floor로 지정할지는 별도 정책 결정이다.
 """
 
@@ -24,7 +27,6 @@ import math
 from pathlib import Path
 from typing import Any
 
-from .validation import validate
 from . import merge_controls
 
 META_KEYS = ("bundle_version", "enterprise_version")
@@ -144,8 +146,17 @@ def _merge_setting(key: str, core: dict | None, ent: dict | None) -> dict | None
     return merged
 
 
-def merge(core: dict[str, Any], enterprise: dict[str, Any] | None) -> dict[str, Any]:
-    """{"policy": {...}} 두 개를 받아 결합한 {"policy": {...}}를 돌려준다."""
+def merge(core: dict[str, Any], enterprise: dict[str, Any] | None, *,
+          schema: bool = False) -> dict[str, Any]:
+    """{"policy": {...}} 두 개를 받아 결합한 {"policy": {...}}를 돌려준다.
+
+    schema=True면 원본과 결과를 JSON Schema로도 검사한다 (등록·배포 시점, jsonschema 필요).
+    """
+    if schema:
+        from .validation import validate
+    else:
+        def validate(document: Any, *, role: str) -> None:
+            pass
     validate(core, role="core")
     cp = {k: v for k, v in core["policy"].items() if not k.startswith("_")}
     if enterprise is None:
@@ -168,7 +179,7 @@ def merge(core: dict[str, Any], enterprise: dict[str, Any] | None) -> dict[str, 
 
 def inspect_policy(core: dict[str, Any], enterprise: dict[str, Any] | None) -> dict[str, Any]:
     """Preflight report only: no persistence, activation, OPA or Audit dependency."""
-    effective = merge(core, enterprise)
+    effective = merge(core, enterprise, schema=True)
     for key, setting in effective["policy"].items():
         if isinstance(setting, dict) and setting.get("status") == "LOAD_FAILED":
             raise ValueError(f"policy.{key}.status: LOAD_FAILED")

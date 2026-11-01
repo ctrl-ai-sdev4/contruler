@@ -1,4 +1,7 @@
-"""Policy preflight rejects data errors before evaluation or startup."""
+"""Policy preflight (등록·배포 시점, merge(schema=True)·validate_policy.py) rejects data errors.
+
+PD 실행은 가벼운 검사만 한다 (adapter/config.py). 실행 시 거부는 test_startup_* 참고.
+"""
 
 import copy
 import json
@@ -44,17 +47,17 @@ BAD_VALUES.append(("limits", {"cumulative": [{"actions": ["READ"], "max_items": 
 @pytest.mark.parametrize("key,value", BAD_VALUES)
 def test_invalid_policy_value_has_path(key, value):
     with pytest.raises(ValueError, match=f"policy.{key}.value"):
-        config.merge(CORE, enterprise(key, value))
+        config.merge(CORE, enterprise(key, value), schema=True)
 
 
 @pytest.mark.parametrize("value", [42, [], {}, {"policy": []}, {"policy": {"typo": {"status": "AVAILABLE", "value": {}}}}])
 def test_invalid_document_shape(value):
     with pytest.raises(ValueError):
-        config.merge(CORE, value)
+        config.merge(CORE, value, schema=True)
 
 
 def test_partial_overlay_validated_after_merge():
-    merged = config.merge(CORE, enterprise("data_movement_controls", {"matrix": []}))
+    merged = config.merge(CORE, enterprise("data_movement_controls", {"matrix": []}), schema=True)
     assert merged["policy"]["data_movement_controls"]["value"]["levels"] == list(CORE["policy"]["data_movement_controls"]["value"]["levels"])
     report = config.inspect_policy(CORE, enterprise("data_movement_controls", {"matrix": []}))
     assert report["effective_policy"]["policy"]["data_movement_controls"]["value"]["matrix"] == CORE["policy"]["data_movement_controls"]["value"]["matrix"]
@@ -64,7 +67,7 @@ def test_core_available_value_requires_effective_fields():
     core = copy.deepcopy(CORE)
     del core["policy"]["data_movement_controls"]["value"]["levels"]
     with pytest.raises(ValueError, match="levels"):
-        config.merge(core, None)
+        config.merge(core, None, schema=True)
 
 
 @pytest.mark.parametrize("key", ["approval_requirements", "required_evidence"])
@@ -72,25 +75,25 @@ def test_duplicate_ids_rejected_even_with_different_conditions(key):
     items = copy.deepcopy(CORE["policy"][key]["value"][:1])
     items.append({**items[0], "floor": True})
     with pytest.raises(ValueError, match="duplicate id"):
-        config.merge(CORE, enterprise(key, items))
+        config.merge(CORE, enterprise(key, items), schema=True)
 
 
 def test_unknown_evidence_path_rejected():
     item = copy.deepcopy(CORE["policy"]["required_evidence"]["value"][0])
     item.update(id="ENT-REQ", path="state.trajectroy")
     with pytest.raises(ValueError, match="unsupported Evidence path"):
-        config.merge(CORE, enterprise("required_evidence", [item]))
+        config.merge(CORE, enterprise("required_evidence", [item]), schema=True)
 
 
 def test_empty_core_id_list_still_uses_id_merge():
     core = copy.deepcopy(CORE)
     core["policy"]["approval_requirements"]["value"] = []
     item = copy.deepcopy(CORE["policy"]["approval_requirements"]["value"][0])
-    assert config.merge(core, enterprise("approval_requirements", [item]))["policy"]["approval_requirements"]["value"] == [item]
+    assert config.merge(core, enterprise("approval_requirements", [item]), schema=True)["policy"]["approval_requirements"]["value"] == [item]
     ent = enterprise("approval_requirements", [item])
     ent["policy"]["approval_requirements"]["relax"] = {"disable": ["unknown"], "reason": "r"}
     with pytest.raises(ValueError):
-        config.merge(core, ent)
+        config.merge(core, ent, schema=True)
 
 
 def test_bundled_configs_remain_valid():
@@ -130,7 +133,7 @@ def test_cli_valid_and_effective_output():
     assert "effective_policy" not in json.loads(result.stdout)
     detailed = cli("--show-effective")
     assert detailed.returncode == 0, detailed.stderr
-    assert json.loads(detailed.stdout)["effective_policy"] == config.merge(CORE, None)
+    assert json.loads(detailed.stdout)["effective_policy"] == config.merge(CORE, None, schema=True)
 
 
 @pytest.mark.parametrize("text,expected", [
@@ -158,9 +161,11 @@ def test_cli_missing_file_exit_code(tmp_path):
 @pytest.mark.parametrize("bad_core", [False, True])
 def test_startup_rejects_config_before_evaluation(tmp_path, monkeypatch, bad_core):
     path = tmp_path / "bad.json"
-    document = copy.deepcopy(CORE) if bad_core else enterprise("tool_policy", {"allow_enforced": "false"})
+    # 실행 시에는 가벼운 검사만 한다 (값 단위 검사는 등록·배포 시점). 그래도 Core 버전 없음과
+    # Enterprise 키 오타는 평가 전에 막는다
+    document = copy.deepcopy(CORE) if bad_core else enterprise("tool_polcy", {"allow_enforced": False})
     if bad_core:
-        document["policy"]["data_movement_controls"]["value"]["levels"] = ["CRITICAL", "PUBLIC"]
+        del document["policy"]["bundle_version"]
     path.write_text(json.dumps(document))
     svc = DecisionService(Settings(**{"core_path" if bad_core else "enterprise_path": path}))
     ready, _ = svc.readiness()
@@ -174,4 +179,4 @@ def test_startup_rejects_config_before_evaluation(tmp_path, monkeypatch, bad_cor
     from pei_util import step
     result = svc.decide_for_enforcement(step("gmail_normal", 0))
     assert result["decision"] is None
-    print("PROBE", result["error"]); assert result["error"]["code"] == "DECISION_SERVICE_UNAVAILABLE"
+    assert result["error"]["code"] == "DECISION_SERVICE_UNAVAILABLE"

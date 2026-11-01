@@ -139,7 +139,6 @@ class DecisionService:
                   "policy_settings": "OK", "opa": "OK"}
         try:
             self.core = config.load(s.core_path)
-            config.validate(self.core, role="core")
             if not self.core["policy"].get("bundle_version"):
                 raise ValueError("bundle_version 없음")
         except (OSError, ValueError, KeyError, TypeError) as e:
@@ -148,7 +147,6 @@ class DecisionService:
         if s.enterprise_path is not None:
             try:
                 self.enterprise = config.load(s.enterprise_path)
-                config.validate(self.enterprise, role="enterprise")
                 if not isinstance(self.enterprise.get("policy"), dict):
                     raise ValueError("policy 키 없음")
                 checks["enterprise_config"] = "OK"
@@ -165,7 +163,7 @@ class DecisionService:
         if checks["core_bundle"] == "OK" and checks["enterprise_config"] != "LOAD_FAILED":
             try:
                 merged = config.merge(self.core, self.enterprise)
-            except ValueError as e:
+            except (ValueError, KeyError, TypeError) as e:     # 값 모양이 틀려 결합 중 깨진 경우 포함
                 log.error("Enterprise 설정 형식 오류: %s", e)
                 self.enterprise, checks["enterprise_config"] = None, "LOAD_FAILED"
         if merged is not None:

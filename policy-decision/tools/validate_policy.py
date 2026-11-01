@@ -13,6 +13,13 @@ sys.path.insert(0, str(ROOT))
 
 from adapter import config  # noqa: E402
 
+try:
+    import jsonschema  # noqa: F401  (adapter/validation.py가 씀)
+except ImportError:
+    print(json.dumps({"valid": False, "error": "jsonschema 필요: pip install -r requirements.txt"},
+                     ensure_ascii=False), file=sys.stderr)
+    raise SystemExit(2)
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)

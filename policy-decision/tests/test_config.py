@@ -56,7 +56,7 @@ def test_t10_no_destination_keys_in_other_settings():
                  id="relax-unknown-id"),
     pytest.param(ent(approval_requirements={"value": [], "relax": {"disable": ["CORE-APR-EXEC"]}}),
                  id="relax-no-reason"),
-    pytest.param(ent(data_movement_controls={"value": {}, "relax": {"cells": []}}), id="relax-on-non-id-list"),
+    pytest.param(ent(destination_policy={"value": {}, "relax": {"disable": []}}), id="relax-on-unsupported-setting"),
     pytest.param(ent(approval_requirements={"value": {"id": "x"}}), id="id-list-not-a-list"),
 ])
 def test_format_errors_raise(e):

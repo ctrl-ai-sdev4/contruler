@@ -34,8 +34,12 @@ Evidence state는 계약의 7개 값만 받으며, integrity는 객체여야 한
 ## 정책 설정 사전 검증
 
 `adapter/validation.py`와 `data/schema/policy.schema.json`이 Core 원본, Enterprise 부분 설정,
-결합된 유효 설정을 검사한다. `config.merge()`와 서비스 시작에서도 같은 검증을 사용한다.
-실패 시 CLI는 오류 경로를 출력하고, 서비스는 NOT_READY로 요청을 거부한다.
+결합된 유효 설정을 검사한다. 이 값 단위 검사는 등록·배포 시점에 한다 (`tools/validate_policy.py`,
+`config.merge(schema=True)`, 나중에 Admin Console 등록). 실패 시 CLI는 오류 경로를 출력한다.
+
+PD 실행(서비스 시작, `engine.decide`)은 `jsonschema` 없이 가벼운 검사만 한다: 모르는 설정 키, 잘못된 status,
+Core id 재정의, 지원하지 않는 relax. 이런 오류는 NOT_READY로 요청을 거부한다.
+값 단위 오타(예: 통제 값 `DENYY`)는 실행 시 잡지 않으므로 설정을 바꾸면 아래 명령으로 먼저 확인한다.
 
 ```bash
 python3 -m pip install -r requirements.txt
