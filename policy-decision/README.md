@@ -27,6 +27,72 @@ Rule을 구현할 때: Rule 원본 → 메타데이터 → 필드 사전 → 관
 legacy는 식별자·schema_version이 없어 요청을 추적·검증할 수 없으므로 테스트·trace 도구에서만 허용. Rego·Resolver는 D1 형식만 읽음.
 `evaluation_digest`는 그대로 돌려주기만 함. 직렬화 규칙 합의 전까지 검증(`verify_digest`)은 꺼 둠 (`adapter/digest.py`).
 
+D1의 request/evaluation/session/call ID는 공백뿐인 값을 포함해 빈 문자열·null·비문자열을 거부한다.
+Evidence state는 계약의 7개 값만 받으며, integrity는 객체여야 한다. 재시도 캐시 조회 전에도
+같은 입력 검증을 수행한다. PEI의 필드별 value 전체 검증은 아직 범위 밖이다.
+
+## 정책 설정 사전 검증
+
+`adapter/validation.py`와 `data/schema/policy.schema.json`이 Core 원본, Enterprise 부분 설정,
+결합된 유효 설정을 검사한다. 이 값 단위 검사는 등록·배포 시점에 한다 (`tools/validate_policy.py`,
+`config.merge(schema=True)`, 나중에 Admin Console 등록). 실패 시 CLI는 오류 경로를 출력한다.
+
+PD 실행(서비스 시작, `engine.decide`)은 `jsonschema` 없이 가벼운 검사만 한다: 모르는 설정 키, 잘못된 status,
+Core id 재정의, 지원하지 않는 relax. 이런 오류는 NOT_READY로 요청을 거부한다.
+값 단위 오타(예: 통제 값 `DENYY`)는 실행 시 잡지 않으므로 설정을 바꾸면 아래 명령으로 먼저 확인한다.
+
+```bash
+python3 -m pip install -r requirements.txt
+python3 tools/validate_policy.py --enterprise data/enterprise.demo-1.json
+python3 tools/validate_policy.py --enterprise data/enterprise.demo-1.json --show-effective
+```
+
+CI에서도 위 검증 명령의 종료 코드를 사용한다 (0 성공, 1 설정·결합 오류, 2 인자·파일 접근 오류).
+저장소 공용 CI 설정은 이 변경에 포함하지 않는다. OPA 바이너리나 Audit 저장소 없이 실행 가능하다.
+
+- 검사: 알려진 설정·하위 키, 타입, enum, 고정 민감도 순서, 음수·잘못된 한도,
+  조건 연산자·차원·값, 중복 ID, 지원 Evidence 경로, 기존 relax 제약.
+- Enterprise는 부분 설정을 허용하지만, 결합 결과에서는 Rule이 필요로 하는 필드를 확인한다.
+  `_`로 시작하는 메타데이터는 허용한다.
+- 결과 JSON은 버전, 결합 전후 설정 변경(`changes`), 완화 요청과 사유(`relax_requests`),
+  경고와 `policy_data_hash`를 포함한다.
+  `--show-effective`는 결합된 유효 설정도 출력한다. 민감한 정책 값이 포함될 수 있으므로
+  이 출력은 개발자·정책 관리자용이다.
+- hash는 결합된 설정 전체의 정규 JSON 내용 식별자다. Rule 코드 버전이나 서명된 Release를
+  대신하지 않으며 과거 조회·Audit·배포 활성화 기능을 만들지 않는다.
+- 통제표는 Core와 Enterprise 항목을 함께 평가하며 강한 통제가 우선한다. 빈 `matrix: []`는
+  추가 조건이 없다는 뜻이며 Core 통제표를 지우지 않는다. 흐름 추정 활성 목록도 합집합이다.
+- 한도는 같은 행동 집합·kind·window이면 작은 상한과 엄격한 unknown 처리를 적용한다.
+  다른 범위·kind의 한도는 모두 유지한다. 빈 목록은 Core 한도를 지우지 않는다.
+- 완화는 사유를 가진 `relax.cells`(통제표) 또는 `relax.replace`(한도)로만 요청한다.
+  Core floor는 완화할 수 없다. Core 기본값 자체의 floor 범위는 변경하지 않았다.
+- Enterprise `floor`는 기존 입력 호환을 위해 받지만 유효 Core floor로 승격하지 않고 경고한다.
+  제공 예시·프로필에서는 제거했다. 통제표 칸의 `floor`는 Core만 지정할 수 있다.
+- 패턴 allow의 의미상 교집합과 그 밖의 설정 결합 방식 재설계는 이번 범위 밖이다.
+- Rule 컴파일과 실제 입력의 정책 효과는 `opa test` 및 시나리오 테스트로 별도 확인한다.
+
+### 명시적 완화 예시
+
+다음은 승인된 협력사에 대한 Core 기본 통제를 완화하는 Enterprise 설정의 일부다.
+`min_level` 이상의 등급 구간에 적용한다. 같은 목적지의 겹치는 완화, 더 낮은 등급에서
+계속 적용되는 강한 조건, 같은 파일의 강화 조건과 충돌하면 조용히 무시하지 않고 거부한다.
+
+```json
+"data_movement_controls": {
+  "status": "AVAILABLE",
+  "value": {},
+  "relax": {
+    "cells": [{"min_level": "CONFIDENTIAL", "destination": "TRUSTED_EXTERNAL", "control": "NONE"}],
+    "reason": "승인된 협력사 데이터 공유 경로"
+  }
+}
+```
+
+한도 전체 목록을 바꾸려면 `relax.replace.per_request` 또는 `relax.replace.cumulative`에
+완전한 새 목록을 적는다. 비어 있는 새 목록은 해당 Core 한도를 명시적으로 제거한다.
+동일 필드를 `value`와 `relax.replace`에 함께 지정할 수 없고, Core에 없는 한도는 완화할 수 없다.
+그 목록 전체를 교체하므로 유지할 한도도 포함해야 한다. 변경 결과는 검증 CLI로 확인한다.
+
 ## 실패 처리
 
 | 구분 | 언제 | 결과 |
@@ -69,10 +135,13 @@ python3 tools/capture_arsf.py --arsf ../execution-evaluation --out tests/fixture
 python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise data/enterprise.sample.json --hits
 ```
 
+`capture_arsf.py`, `trace_scenario.py`와 live ARSF 통합 테스트는 `profiler.local_dev.classify_locally()`로
+`LOCAL_DEV` ProfileSet을 명시적으로 만든다. 운영 Static Profile Server 연동 검증은 별도다.
+
 ## 구현 범위
 
-- Rule: AUTH-HB-010, 020, 030, 040, 050, 080, 090(기업 선택형 090a, ADR-057) / INV-010, 020 / TRJ-010, 020, 030, 050, 060, 070, 080 / UNC-ES-010, 020 (18개)
-- 제외: 변경 후 재평가 (TRANSFORM은 에이전트가 고쳐 새 Tool Call로 보냄, ADR-054), 승인 1회 사용 처리, 나머지 Rule 3개 (AUTH-HB-060·070, TRJ-040)
+- Rule: AUTH-HB-010, 020, 030, 040, 050, 060(기업 선택형 060a, ADR-060), 080, 090(기업 선택형 090a, ADR-057) / INV-010, 020 / TRJ-010, 020, 030, 050, 060, 070, 080 / UNC-ES-010, 020 (19개)
+- 제외: 변경 후 재평가 (TRANSFORM은 에이전트가 고쳐 새 Tool Call로 보냄, ADR-054), 승인 1회 사용 처리, 나머지 Rule 2개 (AUTH-HB-070 범위 제외 ADR-059, TRJ-040 보류)
 
 ## 알려진 차이 (기대 결과표 대비)
 

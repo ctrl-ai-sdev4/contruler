@@ -4,15 +4,15 @@
  "policy": {
   "enterprise_version": "test-standard-0.1.0",
   "tool_policy": {
-   "status": "AVAILABLE", "source": "enterprise", "version": "test-standard-0.1.0", "floor": true,
+   "status": "AVAILABLE", "source": "enterprise", "version": "test-standard-0.1.0",
    "value": {"deny": ["shell_server/*"], "allow": [], "allow_enforced": false}
   },
   "operation_policy": {
-   "status": "AVAILABLE", "source": "enterprise", "version": "test-standard-0.1.0", "floor": true,
+   "status": "AVAILABLE", "source": "enterprise", "version": "test-standard-0.1.0",
    "value": {"rules": [{"tools": ["google_workspace/*"], "deny": ["DELETE"]}]}
   },
   "destination_policy": {
-   "status": "AVAILABLE", "source": "enterprise", "version": "test-standard-0.1.0", "floor": true,
+   "status": "AVAILABLE", "source": "enterprise", "version": "test-standard-0.1.0",
    "value": {
     "org_boundary": {"domains": ["example-corp.test"], "source": "CONFIGURED"},
     "unknown_classification": "EXTERNAL",
@@ -20,7 +20,7 @@
    }
   },
   "limits": {
-   "status": "AVAILABLE", "source": "enterprise", "version": "test-standard-0.1.0", "floor": true,
+   "status": "AVAILABLE", "source": "enterprise", "version": "test-standard-0.1.0",
    "value": {
     "per_request": [
      {"actions": ["*"], "max_targets": 50, "kind": "ADJUSTABLE", "on_unknown_count": "NOT_APPLICABLE"}

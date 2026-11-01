@@ -83,8 +83,10 @@ def decide(body: Any, enterprise: dict[str, Any] | None = None, *,
     """
     ids: dict[str, Any] = {}
     if isinstance(body, dict):
-        ids["request_id"] = body.get("request_id")
-        ids["evaluation_id"] = (body.get("policy_evaluation_input") or {}).get("evaluation_id")
+        pei = body.get("policy_evaluation_input")
+        for key, value in (("request_id", body.get("request_id")),
+                           ("evaluation_id", pei.get("evaluation_id") if isinstance(pei, dict) else None)):
+            ids[key] = value if isinstance(value, str) and value.strip() else None
     try:
         request = parse_request(body, allow_legacy=allow_legacy)
         if verify_digest and request.input_format == "D1":

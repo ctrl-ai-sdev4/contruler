@@ -29,7 +29,7 @@ from typing import Any
 import engine
 import opa_client
 from adapter import config, digest
-from adapter.pei import SUPPORTED_SCHEMA_VERSIONS
+from adapter.pei import SUPPORTED_SCHEMA_VERSIONS, InvalidEvaluationInput, parse_request
 from audit.history import DecisionHistory
 from resolver import response
 
@@ -159,8 +159,14 @@ class DecisionService:
         except opa_client.EvaluationUnavailable as e:
             log.error("OPA 점검 실패: %s", e)
             checks["opa"] = "UNAVAILABLE"
+        merged = None
         if checks["core_bundle"] == "OK" and checks["enterprise_config"] != "LOAD_FAILED":
-            merged = config.merge(self.core, self.enterprise)
+            try:
+                merged = config.merge(self.core, self.enterprise)
+            except (ValueError, KeyError, TypeError) as e:     # 값 모양이 틀려 결합 중 깨진 경우 포함
+                log.error("Enterprise 설정 형식 오류: %s", e)
+                self.enterprise, checks["enterprise_config"] = None, "LOAD_FAILED"
+        if merged is not None:
             p = merged["policy"]
             self.policy_version = response.policy_version(p.get("bundle_version"), p.get("enterprise_version"))
             self._policy_path = opa_client.write_data(merged)
@@ -205,15 +211,24 @@ class DecisionService:
         if extra:
             # ctx 등 판단 문맥은 서버가 만든다. 받은 척하지 않고 거부한다 (계약 3.1, 4절)
             return self._error("INVALID_EVALUATION_INPUT", f"허용되지 않는 최상위 키: {extra}", ids)
+        # 재시도 캐시도 검증을 우회하지 않는다. 같은 PEI에 잘못된 request_id나
+        # integrity를 붙인 요청에는 이전 정상 Decision을 반환하지 않는다.
+        # 준비 상태보다 먼저 본다. 고쳐야 할 요청에 재시도 가능한 503을 주지 않는다.
+        try:
+            parse_request(body, allow_legacy=False)
+            # 같은 evaluation_id 재시도 판별용. 요청의 evaluation_digest와 같은 규칙 (adapter/digest.py)
+            pei_hash = digest.compute(body["policy_evaluation_input"])
+        except InvalidEvaluationInput as e:
+            return self._error(e.code, str(e), ids)
+        except (TypeError, ValueError) as e:
+            # parse_request는 JSON 값인지 보지 않는다. 같은 프로세스 호출은 datetime 등을 넣을 수 있다
+            return self._error("INVALID_EVALUATION_INPUT", f"policy_evaluation_input이 JSON 값이 아님: {e}", ids)
         if not self._ready(self.checks) or self._policy_path is None:
             return self._error("DECISION_SERVICE_UNAVAILABLE", "Decision Engine 준비 안 됨 (/readyz)", ids)
 
         session_id, evaluation_id = ids["session_id"], ids["evaluation_id"]
-        if session_id is None or evaluation_id is None:
-            return self._decide(body, ids)                  # 필수 키 누락: engine이 400으로 거부
         with self._session_lock(session_id):
-            # 같은 evaluation_id 재시도 판별용. 요청의 evaluation_digest와 같은 규칙 (adapter/digest.py)
-            key, pei_hash = (session_id, evaluation_id), digest.compute(body["policy_evaluation_input"])
+            key = (session_id, evaluation_id)
             with self._guard:
                 cached = self._evaluations.get(key)
             if cached is not None:
@@ -247,9 +262,11 @@ class DecisionService:
                 "decision": None, "error": outcome.body["error"]}
 
     def decide_and_enforce(self, body: Any) -> dict[str, Any]:
-        """PD → EN 같은 프로세스 연결 (enforce.py). 반환: {tool_call, decision, directive}.
+        """PD → EN 같은 프로세스 연결 (enforce.py). 반환: Decision별 EN 결과.
 
-        ESCALATE·TRANSFORM·PD error·ID 불일치는 EN 예외 그대로 나간다 (호출자는 실행하지 않는다).
+        ALLOW·DENY는 directive(CONTINUE·BLOCK), ESCALATE·TRANSFORM은 EN→Adapter 응답
+        (directive REQUEST_USER_DECISION·REQUEST_REVISION과 message·transform)을 담는다.
+        PD error·ID 불일치는 EN 예외 그대로 나간다 (호출자는 실행하지 않는다).
         decide_for_enforcement()는 그대로 DecisionResult를 돌려준다. EN은 여기서만 import한다.
         """
         from enforce import decide_and_enforce

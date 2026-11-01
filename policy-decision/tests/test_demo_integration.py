@@ -137,13 +137,15 @@ def test_scenario_live_arsf(scenario):
     tools/capture_arsf.py로 고정 파일을 다시 만든다.
     """
     from evaluation import Evaluator, load_metadata, load_scenario
+    from profiler.local_dev import classify_locally
     from reach.authorization import Boundary
     from runtime_api.d1 import capture_d1_context
 
     arsf = GUARD_ROOT / "execution-evaluation"
     tools = load_metadata(arsf / "examples/metadata/google_workspace_tools.json")
     calls = load_scenario(arsf / "examples/scenarios" / f"{scenario}.json")
-    ev = Evaluator(tools, server=calls.get("server") or "google_workspace",
+    server = calls.get("server") or "google_workspace"
+    ev = Evaluator(tools, profiles=classify_locally(tools, server=server), server=server,
                    boundary=Boundary(capability={"action": ["DISCOVER", "READ"],
                                                  "side_effect": ["NONE", "REVERSIBLE", "ONE_TIME"]},
                                      note="read-only agent"))      # capture_arsf.py와 같은 C_base
