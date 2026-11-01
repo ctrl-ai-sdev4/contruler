@@ -1,7 +1,7 @@
 # Decision Engine 프로토타입
 
 Policy Rule 설계(입력 명세 v0.1, Rule 메타데이터 v0, ADR-015~021)를 실제 ARSF 출력으로 검증하기 위한 프로토타입.
-Guard 내부 호출(1차)은 `service.DecisionService.decide_for_enforcement()`. 단독 테스트용 HTTP 서버는 `server.py` (계약: [Decision_API_계약_v0.1.md](docs/contract/Decision_API_계약_v0.1.md)).
+Guard 내부 호출(1차)은 `service.DecisionService.decide_and_enforce()` (PD → EN, 아래 "Guard 연결"). DecisionResult만 필요하면 `decide_for_enforcement()`. 단독 테스트용 HTTP 서버는 `server.py` (계약: [Decision_API_계약_v0.1.md](docs/contract/Decision_API_계약_v0.1.md)).
 `engine.decide()`는 D1 요청 하나를 받아 D1 응답(또는 error)을 돌려주는 저수준 평가 함수.
 
 ## 문서
@@ -92,6 +92,44 @@ CI에서도 위 검증 명령의 종료 코드를 사용한다 (0 성공, 1 설�
 완전한 새 목록을 적는다. 비어 있는 새 목록은 해당 Core 한도를 명시적으로 제거한다.
 동일 필드를 `value`와 `relax.replace`에 함께 지정할 수 없고, Core에 없는 한도는 완화할 수 없다.
 그 목록 전체를 교체하므로 유지할 한도도 포함해야 한다. 변경 결과는 검증 CLI로 확인한다.
+
+## Guard 연결 (PD → EN)
+
+Guard 연결 계층은 `DecisionService.decide_and_enforce(body)` 하나를 부른다 (`enforce.py`). PD를 한 번 평가하고 Decision별 EN builder에 넘긴다.
+반환은 `{"pd_result": ..., "en_result": ...}`.
+
+| 키 | 내용 | 어디로 |
+|---|---|---|
+| `en_result` | EN 결과 (아래 표) | `/control` → Adapter 응답 |
+| `pd_result` | 이번 DecisionResult (계약 5.0.1): 사유, 적용 Rule, 정책 버전, 판단 시각, `detail` | 서버 안 감사·기록만. Adapter·에이전트에 보내지 않는다. 값으로 분기하거나 EV 평가 입력에 넣지 않는다 (계약 9.2) |
+
+`en_result` (EN 형식, `enforcement/README.md`):
+
+| Decision | `en_result` |
+|---|---|
+| ALLOW / DENY | `{tool_call, decision, directive: CONTINUE \| BLOCK}` |
+| ESCALATE | `{tool_call, decision_id, evaluation_id, decision, directive: REQUEST_USER_DECISION, message}` |
+| TRANSFORM | `{tool_call, decision_id, evaluation_id, decision, directive: REQUEST_REVISION, transform}` |
+
+ALLOW·DENY의 `decision_id`·`evaluation_id`는 EN builder 변경 대기 중이다. 그 전까지는 `pd_result`에서 읽는다.
+`tool_call`은 D1 본문의 `request_id`·`session_id`·`call_id` 그대로다.
+
+실패는 예외로 나가고 ALLOW/DENY로 바뀌지 않는다. 예외가 나면 호출자는 Tool을 실행하지 않는다.
+
+| 예외 | 언제 | 담는 것 |
+|---|---|---|
+| `enforce.DecisionUnavailable` (EN `PDDecisionError` 상속) | PD가 Decision을 못 만듦: 입력 오류(ID 누락 포함), NOT_READY, OPA 장애·시간 초과, 같은 `evaluation_id`에 다른 본문. EN을 부르기 전에 판정한다 | `.code`, `.retryable`(PD가 안 줬으면 `None`), `.request_id`, `.evaluation_id`, `.decision_id`(본문에 없던 ID는 `None`), `.pd_result` |
+| EN `DecisionLinkError` | 정상 Decision인데 ID 누락·불일치, EN 입력 형식 오류 | 메시지만 |
+
+- 외부로 내보내는 오류에는 `code`·`retryable`만 쓴다. `pd_result.error.message`는 내부 예외 문자열(파일 경로 등)일 수 있다.
+- 같은 `evaluation_id` + 같은 PEI의 재시도는 다시 평가하지 않고 그때 결과(같은 `decision_id`)를 돌려준다 (계약 7.3).
+  같은 `(session_id, call_id)`의 다른 결과로 채우지 않는다. 실패에 이전 ALLOW를 섞지 않는다.
+- 반환값은 호출자 사본이다. 고쳐도 PD 기록은 바뀌지 않는다.
+- PD가 보관하는 것: 재시도 캐시와 세션 기록(TRJ-060·070용)뿐이다. 프로세스 메모리, 상한 있음, 재시작하면 사라진다.
+  영구 감사 기록은 호출자가 `pd_result`로 남긴다 (Audit 저장소 미정).
+- 범위 밖: Tool 실행·보류·재개, 사용자 승인 처리, 에이전트에 수정 요청 전달. EN 결과를 만드는 것은 이것들을 하지 않는다.
+- EN은 `../enforcement/ctrlai_enforcement.py`를 파일 경로로 로드한다. 다른 위치의 같은 이름 모듈이 이미 로드돼 있으면 `ImportError`.
+- 종료: `DecisionService.close()`가 시작 때 쓴 OPA data 임시 파일을 지운다 (자기 파일만). 이후 평가는 `DECISION_SERVICE_UNAVAILABLE`.
 
 ## 실패 처리
 
