@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import copy
+import json
 from pathlib import Path
 
 import pytest
 
 from enforce import decide_and_enforce
-from ctrlai_enforcement import DecisionLinkError, PDDecisionError, UnsupportedEnforcementDecision   # enforce가 경로를 잡음
+from ctrlai_enforcement import DecisionLinkError, PDDecisionError   # enforce가 경로를 잡음
 from pei_util import load_steps
 from service import DecisionService, Settings
 
@@ -30,9 +31,28 @@ def test_allow_deny(decision, directive):
     assert out == {"tool_call": IDS, "decision": decision, "directive": directive}
 
 
+MESSAGE = {"title": "확인이 필요해요", "risks": ["위험"], "unchecked": []}
+TRANSFORM = {"operation": "TARGETS_REDUCE", "target": "ids", "max": 100, "current": 150, "instruction": "줄이세요"}
+
+
+def test_escalate_goes_to_escalate_builder():
+    out = decide_and_enforce(FakePD({"decision_id": "d-1", "decision": "ESCALATE", "reason_code": "X",
+                                     "message": MESSAGE}), BODY)
+    assert out == {"tool_call": IDS, "decision": "ESCALATE", "message": MESSAGE}
+    assert "directive" not in out                      # 실행 지시 없음: 사용자 판단 전 실행 안 함
+
+
+def test_transform_goes_to_transform_builder():
+    out = decide_and_enforce(FakePD({"decision_id": "d-1", "decision": "TRANSFORM", "reason_code": "X",
+                                     "transform": TRANSFORM}), BODY)
+    assert out == {"tool_call": IDS, "decision": "TRANSFORM", "transform": TRANSFORM}
+    assert "directive" not in out
+
+
 @pytest.mark.parametrize("decision", ["ESCALATE", "TRANSFORM"])
-def test_unsupported_raises(decision):
-    with pytest.raises(UnsupportedEnforcementDecision):
+def test_escalate_transform_without_payload_raise(decision):
+    # message·transform이 없으면 EN이 형식 오류로 거부한다. ALLOW로 바뀌지 않는다
+    with pytest.raises(DecisionLinkError):
         decide_and_enforce(FakePD({"decision_id": "d-1", "decision": decision, "reason_code": "X"}), BODY)
 
 
@@ -78,3 +98,20 @@ def test_service_method_matches_function():
     out = svc.decide_and_enforce(b)
     assert out == {"tool_call": {"request_id": "req-m-0", "session_id": "m-0", "call_id": "call-0"},
                    "decision": "ALLOW", "directive": "CONTINUE"}
+
+
+@pytest.mark.opa
+def test_real_transform_to_en(tmp_path):
+    """조정 가능 한도 초과(AUTH-HB-040)의 실제 TRANSFORM이 EN 검증을 통과한다."""
+    from pei_util import extra
+    ent = tmp_path / "ent.json"
+    ent.write_text(json.dumps({"policy": {"enterprise_version": "t", "limits": {
+        "status": "AVAILABLE", "source": "enterprise", "version": "t",
+        "value": {"per_request": [{"actions": ["*"], "max_targets": 100, "kind": "ADJUSTABLE",
+                                   "on_unknown_count": "NOT_APPLICABLE"}]}}}}))
+    b = copy.deepcopy(extra("bulk_relabel_150"))
+    b["request_id"] = "req-t"
+    b["policy_evaluation_input"].update(evaluation_id="eval-t", session_id="s-t", call_id="c-t")
+    out = decide_and_enforce(DecisionService(Settings(enterprise_path=ent)), b)
+    assert out["decision"] == "TRANSFORM" and "directive" not in out
+    assert (out["transform"]["max"], out["transform"]["current"]) == (100, 150)

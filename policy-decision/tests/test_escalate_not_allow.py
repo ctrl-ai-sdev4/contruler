@@ -2,7 +2,7 @@
 
   1. Resolver: ESCALATE·INDETERMINATE·TRANSFORM이 하나라도 있는 Rule 결과 조합은 ALLOW가 아니다 (전수)
   2. 재시도: 같은 evaluation_id 재시도는 저장한 ESCALATE를 그대로 돌려준다 (계약 3.2, 7.3)
-  3. PD → EN: 실제 ESCALATE 결과는 EN에서 directive 없이 예외가 된다 (CONTINUE 아님)
+  3. PD → EN: 실제 ESCALATE 결과는 EN ESCALATE 결과가 된다. 실행 지시(directive)가 없다 (CONTINUE 아님)
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ import itertools
 import pytest
 
 from enforce import decide_and_enforce
-from ctrlai_enforcement import UnsupportedEnforcementDecision   # enforce가 경로를 잡음
 from pei_util import load_steps
 from resolver.resolve import resolve
 from service import DecisionService, Settings
@@ -66,5 +65,6 @@ def test_retry_keeps_escalate():
 
 @pytest.mark.opa
 def test_real_escalate_gets_no_directive_from_en():
-    with pytest.raises(UnsupportedEnforcementDecision):
-        decide_and_enforce(DecisionService(Settings()), escalate_body(1))
+    out = decide_and_enforce(DecisionService(Settings()), escalate_body(1))
+    assert out["decision"] == "ESCALATE" and out["message"]["risks"]
+    assert "directive" not in out
