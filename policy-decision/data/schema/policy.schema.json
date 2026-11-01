@@ -1559,6 +1559,9 @@
           "minItems": 1,
           "uniqueItems": true
         },
+        "exempt_when_internal": {
+          "type": "boolean"
+        },
         "scope": {
           "type": "object",
           "properties": {

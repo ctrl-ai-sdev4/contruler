@@ -250,3 +250,63 @@ test_channel_inside_approval_is_covered if {
 test_channel_outside_approval_requires_approval if {
 	eval(chat_exec("spaces/OTHER"), chat_approval).reason_code == "APPROVAL_REQUIRED"
 }
+
+# ADR-061: exempt_when_internal. 목적지가 전부 사내로 확인된 권한 부여(소유자 변경·위임 아님)는 승인 면제
+exempt_policy := {
+	"bundle_version": "test",
+	"approval_requirements": {"status": "AVAILABLE", "value": [{
+		"id": "ACCESS", "exempt_when_internal": true,
+		"side_effect": [{"dimension": "access_change_candidates", "not_only": "NONE"}],
+	}]},
+	"destination_policy": {"status": "AVAILABLE", "value": {
+		"org_boundary": {"domains": ["corp.test"], "source": "CONFIGURED"},
+		"unknown_classification": "EXTERNAL", "deny": [], "allow": [], "allow_enforced": false,
+	}},
+}
+
+share_view(types, domains, egress) := {
+	"side_effect": {"access_change_candidates": f(["GRANT_ACCESS", "NONE"], "ASSERTED")},
+	"observed": {
+		"actual_scope": counted(1),
+		"actual_resource_identity": f([{"value": "r1"}], "OBSERVED"),
+		"actual_action": f([{"category": "SHARE", "types": types}], "OBSERVED"),
+		"destination": f(domains, "OBSERVED"),
+		"actual_egress": egress,
+	},
+	"schema": {"destination_parameter": f(["share_with"], "ASSERTED")},
+}
+
+internal_only := f(["INTERNAL_ONLY"], "OBSERVED")
+
+eval_exempt(v, pol) := r if {
+	r := auth_hb_080.result with input as {"pei": {"tool": tool, "evidence_view": v}, "ctx": {"approvals": not_provided}}
+		with data.policy as pol
+}
+
+test_internal_grant_exempt if {
+	eval_exempt(share_view(["GRANT"], ["corp.test"], internal_only), exempt_policy).reason_code == "NO_APPROVAL_REQUIRED"
+}
+
+test_internal_grant_without_flag_escalates if {
+	pol := object.union(exempt_policy, {"approval_requirements": policy.approval_requirements})
+	eval_exempt(share_view(["GRANT"], ["corp.test"], internal_only), pol).requirement_ids == ["ACCESS"]
+}
+
+test_internal_owner_change_not_exempt if {
+	eval_exempt(share_view(["CHANGE_OWNER"], ["corp.test"], internal_only), exempt_policy).requirement_ids == ["ACCESS"]
+}
+
+test_external_grant_not_exempt if {
+	eval_exempt(share_view(["GRANT"], ["corp.test", "partner.test"], internal_only), exempt_policy).requirement_ids == ["ACCESS"]
+}
+
+# 공개 링크(share_type=anyone): ARSF가 egress를 비워 둠 → 내부뿐 확인 안 됨
+test_internal_grant_with_unconfirmed_egress_not_exempt if {
+	eval_exempt(share_view(["GRANT"], ["corp.test"], f(null, "NO_EVIDENCE")), exempt_policy).requirement_ids == ["ACCESS"]
+}
+
+test_unobserved_action_not_exempt if {
+	v := json.patch(share_view(["GRANT"], ["corp.test"], internal_only),
+		[{"op": "replace", "path": "/observed/actual_action", "value": f(null, "NO_EVIDENCE")}])
+	eval_exempt(v, exempt_policy).requirement_ids == ["ACCESS"]
+}

@@ -411,7 +411,7 @@ DENY 후보는 근거 등급과 관계없이 DENY다 (ADR-054, ADR-015 근거 �
 
 | HTTP | `error.code` | `retryable` | 언제 | 출처 |
 |---:|---|:---:|---|---|
-| 400 | `INVALID_EVALUATION_INPUT` | false | JSON 아님, 허용 밖 최상위 키, 필수 키 없음, `tool`·`evidence_view` 형식 오류, legacy `fields[]` | §13, `adapter/pei.py` |
+| 400 | `INVALID_EVALUATION_INPUT` | false | JSON 아님(`NaN`·`Infinity` 포함), 허용 밖 최상위 키, 필수 키 없음, `tool`·`evidence_view` 형식 오류, legacy `fields[]` | §13, `adapter/pei.py` |
 | 401 | `UNAUTHENTICATED` | false | 토큰 없음·틀림 | **추가** |
 | 409 | `EVALUATION_VERSION_MISMATCH` | false | 지원하지 않는 `schema_version` | §13 |
 | 409 | `EVALUATION_DIGEST_MISMATCH` | false | 같은 `evaluation_id`에 다른 본문 (3.2). digest 자체 검증은 꺼져 있어 이 이유로는 나오지 않음 | §13 |
@@ -491,7 +491,10 @@ D1 응답이 202면 평가가 끝나 DecisionResult가 저장된 것이다 (`dec
 2. `session_id`는 인증된 Adapter 세션과 1:1로 유지하고 세션 중 바꾸지 않는다 (4.3).
 3. 요청 본문에 `ctx`·`context` 등 판단 문맥을 넣지 않는다 (넣으면 400).
 4. Decision Engine 실패(error, timeout, `decision: null`)를 ALLOW로 바꾸지 않는다 (v0.1 §13).
-5. 받은 DecisionResult는 가공하지 않고 EN에 넘긴다. 값으로 분기하지 않는다. EV에는 넘기지 않는다 (팀 합의: Decision은 EN에만).
+5. 받은 DecisionResult는 가공하지 않고 EN에 넘긴다. 값으로 분기하지 않는다. EV 평가 입력(PEI)에 넣지 않는다.
+   **(2026-11-01 제안, 팀 합의 전)** 같은 프로세스 연결 `decide_and_enforce()`는 `{pd_result, en_result}`를 돌려준다 (README "Guard 연결").
+   연결 계층은 `pd_result`를 감사·기록에만 쓴다. Adapter·에이전트에는 `en_result`만 보낸다 (Rule·한도 내용이 통제 대상에게 가지 않게).
+   이전 합의 "Decision은 EN에만": 연결 계층은 `en_result`의 `decision`을 이미 보므로, 새로 나가는 것은 사유·Rule·정책 버전이다.
 6. HTTP D1의 202 응답에는 Decision이 없다. HTTP로 부를 때는 Decision을 기대하거나 다른 경로로 조회하지 않는다 (10.1).
 7. `request_id`는 Adapter 원본 값을 바꾸지 않고 넘긴다. PD는 받은 값을 그대로 돌려주고, EN `link_decision()`이 이 값을 Adapter 원본과 대조한다 (5.5).
 
@@ -500,6 +503,8 @@ D1 응답이 202면 평가가 끝나 DecisionResult가 저장된 것이다 (`dec
 ### 10.1 OPEN-1: D1 응답에 Decision을 담는가
 
 **결정 (2026-10-18 갱신): Guard 내부(EV → PD → EN)는 같은 프로세스 함수 호출로 1차 구현한다.** EV가 PD를 직접 부르지 않고, Guard Orchestrator가 순서대로 호출한다. Orchestrator가 `decide_for_enforcement()`로 DecisionResult를 받아 EN에 넘기며, EV는 Decision을 받지 않는다 (팀 합의 유지). HTTP D1(`server.py`)은 PD 단독 테스트용으로 남기고 접수 확인만 돌려준다. 2차에서 Orchestrator ↔ PD를 HTTP로 확장하면 응답에 Decision을 담을지 그때 다시 정한다 (호출자가 EV가 아니라 Orchestrator이므로 팀 합의와 충돌하지 않음).
+
+2026-11-01 제안 (팀 합의 전): 연결 계층이 감사용으로 DecisionResult를 함께 받는다 (9.2-5). Adapter·에이전트에는 내보내지 않는다.
 
 이전 결정(같은 날): "시퀀스 다이어그램대로 EV가 D1을 직접 호출하고, 응답은 접수 확인만 담는다. EN 전달 방식은 미정." 아래 표는 그 검토 기록이다.
 

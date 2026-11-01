@@ -51,10 +51,12 @@ def test_evidence_states_match_contract():
     assert set(EVIDENCE_STATES) == set(schema["$defs"]["state"]["enum"])
 
 
-def test_non_json_pei_is_invalid_input_not_exception():
-    """parse_request를 통과한 비JSON 값(datetime)도 예외 대신 DecisionResult error로 돌아온다."""
+@pytest.mark.parametrize("value", [datetime.datetime(2026, 1, 1), float("nan"), float("inf"), float("-inf")])
+def test_non_json_pei_is_invalid_input_not_exception(value):
+    """parse_request를 통과한 비JSON 값도 예외 대신 DecisionResult error로 돌아온다.
+    NaN·Infinity는 OPA 비교를 깨서 한도 DENY(예: 개수 NaN)를 ESCALATE로 약하게 만든다."""
     body = step("gmail_normal", 0)
-    body["policy_evaluation_input"]["reach"]["x"] = datetime.datetime(2026, 1, 1)
+    body["policy_evaluation_input"]["reach"]["x"] = value
     result = DecisionService(Settings()).decide_for_enforcement(body)
     assert result["decision"] is None
     assert result["error"]["code"] == "INVALID_EVALUATION_INPUT"

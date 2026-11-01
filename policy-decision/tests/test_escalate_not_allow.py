@@ -65,6 +65,6 @@ def test_retry_keeps_escalate():
 
 @pytest.mark.opa
 def test_real_escalate_asks_user_not_continue():
-    out = decide_and_enforce(DecisionService(Settings()), escalate_body(1))
+    out = decide_and_enforce(DecisionService(Settings()), escalate_body(1))["en_result"]
     assert out["decision"] == "ESCALATE" and out["message"]["risks"]
     assert out["directive"] == "REQUEST_USER_DECISION"

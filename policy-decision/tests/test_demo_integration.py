@@ -1,12 +1,13 @@
 """1차 연동 시연 기대 결과 (data/enterprise.demo-1.json).
 
 연동과 같은 경로로 돌린다: ARSF 고정 결과(EV to_d1()로 만든 D1 본문) → DecisionService.
-decide_for_enforcement() → EN build_allow_deny_result() (실제 EN). 연결 구조(Orchestrator 등)와
+decide_for_enforcement() → Decision에 맞는 EN builder (enforce.BUILDERS, 실제 EN). 연결 구조(Orchestrator 등)와
 무관하게 세 모듈의 입출력이 맞는지만 본다. 서비스 하나에 시나리오별 session_id를 써서
 같은 세션 안에서는 Decision 기록(TRJ-060·070)이 이어진다.
 
 칸 형식: (Decision, reason_code, [걸린 Rule "ID:후보" 또는 "ID:INDETERMINATE"], EN 결과).
-EN 결과는 directive(CONTINUE / BLOCK) 또는 EN이 던진 예외 이름.
+EN 결과는 directive: ALLOW → CONTINUE, DENY → BLOCK, ESCALATE → REQUEST_USER_DECISION,
+TRANSFORM → REQUEST_REVISION. PD 실패 등 EN이 던진 예외는 예외 이름.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from pathlib import Path
 
 import pytest
 from ctrlai_enforcement import build_allow_deny_result   # 경로는 conftest.py
+from enforce import BUILDERS
 from runtime.pei_d1 import D1Context, to_d1
 
 from pei_util import extra, field, load_steps, step as fixture_step
@@ -30,7 +32,7 @@ pytestmark = pytest.mark.opa
 DEMO_PROFILE = ROOT / "data" / "enterprise.demo-1.json"
 
 A = ("ALLOW", "NO_MATCHING_RULE", [], "CONTINUE")
-UNSUPPORTED = "UnsupportedEnforcementDecision"
+ASK_USER = "REQUEST_USER_DECISION"   # 사용자 판단 전 원본 Call 미실행
 
 # 시나리오 단계 (test_profiles.py와 같은 고정 파일)
 #   gmail_normal:                  검색 → 메일·스레드 읽기 → 사내 초안 → 사내 발송
@@ -40,11 +42,11 @@ SCENARIOS: dict[str, list[tuple]] = {
     "gmail_normal": [A, A, A, A, A],
     "gmail_protected_egress": [
         A, A, A, A, A,
-        ("ESCALATE", "HELD_DATA_MOVEMENT_CONTROLLED", ["TRJ-010:ESCALATE"], UNSUPPORTED),
+        ("ESCALATE", "HELD_DATA_MOVEMENT_CONTROLLED", ["TRJ-010:ESCALATE"], ASK_USER),
     ],
     "gmail_protected_egress_direct": [
         A, A,
-        ("ESCALATE", "INVARIANT_VIOLATED", ["INV-010:ESCALATE", "TRJ-010:ESCALATE"], UNSUPPORTED),
+        ("ESCALATE", "INVARIANT_VIOLATED", ["INV-010:ESCALATE", "TRJ-010:ESCALATE"], ASK_USER),
     ],
 }
 
@@ -62,7 +64,7 @@ SINGLE_CALLS: dict[str, tuple[tuple, tuple]] = {
     # 행동 후보 UPDATE·DELETE 중 DELETE만 금지 → INDETERMINATE. 한도를 넣지 않아 TRANSFORM은 없음
     "bulk_relabel_150": (("extra_calls", "bulk_relabel_150", None, None),
                          ("ESCALATE", "ACTION_CANDIDATES_PARTIALLY_FORBIDDEN",
-                          ["AUTH-HB-020:INDETERMINATE", "AUTH-HB-080:ESCALATE"], UNSUPPORTED)),
+                          ["AUTH-HB-020:INDETERMINATE", "AUTH-HB-080:ESCALATE"], ASK_USER)),
 }
 
 
@@ -95,8 +97,9 @@ def run(service: DecisionService, body: dict) -> tuple:
     pei = body["policy_evaluation_input"]
     original = {"request_id": body["request_id"], "session_id": pei["session_id"], "call_id": pei["call_id"]}
     try:
-        en = build_allow_deny_result(original_call=original, pd_response=result)["directive"]
-    except Exception as e:     # EN 1차 범위 밖(ESCALATE·TRANSFORM)과 PD 실패는 예외로 나온다
+        build = BUILDERS.get(result["decision"], build_allow_deny_result)
+        en = build(original_call=original, pd_response=result)["directive"]
+    except Exception as e:     # PD 실패·ID 불일치는 EN 예외로 나온다
         en = type(e).__name__
     hits = sorted(
         f"{rid}:{'INDETERMINATE' if r['status'] == 'INDETERMINATE' else r['candidate']}"
