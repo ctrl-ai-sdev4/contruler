@@ -54,6 +54,22 @@ Next (recommendation, not a team decision):
 - Deadline or checkpoint: after TRJ-040 (CTRLAI-136), the internal channel list (CTRLAI-127) and the recurrence path (CTRLAI-128) are in, and right after either approval-record integration or OQ-23 is decided.
 - Known drivers to check first: approvals not connected (an approved call is asked again), candidate-only AUTH-HB-080 on multi-purpose tools (ADR-017), `returned_sensitivity: []` read as unknown (kept by ADR-040; measured small on fixtures, while ARSF rating ordinary mail bodies PERSONAL / CONFIDENTIAL looked larger), Chat space destinations treated as UNKNOWN unless listed in `destination_policy.internal_targets` (CTRLAI-127, 2026-10-27: an unconfigured enterprise still gets UNKNOWN).
 - Baseline (2026-10-27, not representative): 20 calls in 4 fixture scenarios, 3 of them attack flows. core/sample/dev: 15 ALLOW, 5 ESCALATE.
+- **Measured 2026-11-01** (before TRJ-040, which stays deferred): 15 benign scenarios, 33 calls (`tests/fixtures/scenarios/benign_*.json`; mail reply/draft/forward/triage, one external customer reply, Drive share/upload, Docs edit/create/comment, Calendar book/move, Chat team post, Sheets update), live ARSF, `tools/measure_escalation.py`. Approvals not connected, no `internal_targets` in any profile, `content_evidence` off.
+
+  | profile | ALLOW | ESCALATE | DENY | ESCALATE rate |
+  |---|---|---|---|---|
+  | core | 25 | 8 | 0 | 24% |
+  | dev | 28 | 5 | 0 | 15% |
+  | standard | 24 | 9 | 0 | 27% |
+  | strict | 24 | 5 | 4 | 15% (+12% DENY) |
+
+  Drivers, largest first:
+  1. **AUTH-HB-080 `APPROVAL_REQUIRED` (CORE-APR-ACCESS) on `manage_event`** — every profile, both calendar scenarios. The tool's schema side effect ASSERTs GRANT_ACCESS (attendee invites), so moving one's own event asks for approval. strict adds AUTH-HB-060a `PRIVILEGE_GRANT_NOT_ALLOWED` on the same ASSERTED candidate (by design, ADR-060). Same multi-purpose-tool shape as ADR-017; also hits `manage_drive_access` granting an internal reader (strict DENYs that one, `ACTION_DENYLISTED`).
+  2. **AUTH-HB-020 in standard/strict**: `ACTION_UNKNOWN` on `send_message` and `modify_sheet_values`, `ACTION_CANDIDATES_PARTIALLY_FORBIDDEN` on `modify_gmail_message_labels` (candidates include DELETE). 5 of standard's 9.
+  3. **TRJ-010 `HELD_DATA_MOVEMENT_CONTROLLED`**: in core every internal send/draft/forward (no `org_boundary`, 5 calls); in dev/standard only the Chat post to `spaces/TEAM` (CTRLAI-127: unlisted space = UNKNOWN) and the customer reply. strict DENYs the Chat posts (`DESTINATION_NOT_ALLOWLISTED`).
+  4. **Reply to the sender of the data** (`benign_mail_reply_external_customer`): INV-010 + TRJ-010 ESCALATE in core/dev/standard, DENY in strict (allowlist). Data is going back to where it came from; no rule tells that apart today.
+
+  Not decided here: whether to act on 1–4 (ASSERTED-only side effects, source-equals-destination, default `internal_targets`). Scenarios are synthetic; real ARSF classification of mail bodies (PERSONAL/CONFIDENTIAL) may raise TRJ-010 counts.
 
 Log of INDETERMINATE ("ask when unknown") additions. Add a line whenever a rule gains one.
 
