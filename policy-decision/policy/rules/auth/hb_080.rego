@@ -3,6 +3,7 @@
 # 설정: data.policy.approval_requirements.value  (ADR-017 F1·F2, ADR-018)
 #   [{id, side_effect: [조건...], scope?: {count_greater_than, when_count_unknown: 조건}}]
 #   side_effect 조건은 모두 충족해야 함 (lib/evidence.rego 조건 형식)
+#   exempt_when_internal: true면 목적지가 전부 사내인 호출은 면제 (소유자 변경·위임 제외, ADR-061)
 #   scope가 있으면 대상 수도 충족해야 함:
 #     count(OBSERVED) > count_greater_than, 또는 개수를 모르면 when_count_unknown 조건 목록을 모두 충족
 #     단 이번 호출의 관측 행동(actual_action OBSERVED)이 CREATE뿐이면 개수 모름 경로를 쓰지 않는다 (ADR-018 개정).
@@ -87,19 +88,46 @@ scope_unknown(req) if {
 	not evidence.candidate_known(c)
 }
 
+# 사내 권한 부여 면제 (exempt_when_internal, ADR-061): 이번 호출의 목적지가 전부 INTERNAL로 확인되고
+# (공개 링크 등 내부뿐이 확인 안 되면 UNKNOWN이 섞여 면제 안 됨), 관측 행동이 소유자 변경·위임이 아님.
+# 관측 행동이 없으면 소유자 변경인지 모르므로 면제하지 않는다. 역할(reader/writer)은 ARSF가 관측하지 않는다.
+owner_change_types := {"CHANGE_OWNER", "DELEGATE"}
+
+internal_only_change if {
+	request.observed_action
+	every a in request.actual_action.value {
+		not owner_change(a)
+	}
+	destination.request_classes == {"INTERNAL"}
+}
+
+owner_change(a) if {
+	is_object(a)
+	some t in object.get(a, "types", [])
+	t in owner_change_types
+}
+
+exempt(req) if {
+	req.exempt_when_internal == true
+	internal_only_change
+}
+
 required(req) if {
 	side_effect_met(req)
 	scope_met(req)
+	not exempt(req)
 }
 
 # 해당 여부를 판단할 후보가 없음 (결과가 바뀔 수 있음)
 undetermined(req) if {
 	not required(req)
+	not exempt(req)
 	side_effect_unknown(req)
 }
 
 undetermined(req) if {
 	side_effect_met(req)
+	not exempt(req)
 	scope_unknown(req)
 }
 
