@@ -95,7 +95,7 @@ CI에서도 위 검증 명령의 종료 코드를 사용한다 (0 성공, 1 설�
 
 ## Guard 연결 (PD → EN)
 
-Guard 연결 계층은 `DecisionService.decide_and_enforce(body)` 하나를 부른다 (`enforce.py`). PD를 한 번 평가하고 Decision별 EN builder에 넘긴다.
+Guard 연결 계층은 `DecisionService.decide_and_enforce(body)` 하나를 부른다 (`enforce.py`). PD를 한 번 평가하고 EN 공통 함수 `build_adapter_result()`에 넘긴다. Decision별 처리와 응답 형식은 EN이 정한다.
 반환은 `{"pd_result": ..., "en_result": ...}`.
 
 | 키 | 내용 | 어디로 |
@@ -107,12 +107,13 @@ Guard 연결 계층은 `DecisionService.decide_and_enforce(body)` 하나를 부�
 
 | Decision | `en_result` |
 |---|---|
-| ALLOW / DENY | `{tool_call, decision, directive: CONTINUE \| BLOCK}` |
-| ESCALATE | `{tool_call, decision_id, evaluation_id, decision, directive: REQUEST_USER_DECISION, message}` |
-| TRANSFORM | `{tool_call, decision_id, evaluation_id, decision, directive: REQUEST_REVISION, transform}` |
+| ALLOW / DENY | `{tool_call, decision_id, evaluation_id, decision, directive: CONTINUE \| BLOCK}` |
+| ESCALATE | 위 5필드 (`directive: REQUEST_USER_DECISION`) + `message` |
+| TRANSFORM | 위 5필드 (`directive: REQUEST_REVISION`) + `transform` |
 
-ALLOW·DENY의 `decision_id`·`evaluation_id`는 EN builder 변경 대기 중이다. 그 전까지는 `pd_result`에서 읽는다.
-`tool_call`은 D1 본문의 `request_id`·`session_id`·`call_id` 그대로다.
+`tool_call`은 D1 본문의 `request_id`·`session_id`·`call_id` 그대로다. `decision_id`는 이번 PD 결과,
+`evaluation_id`는 D1 본문 값 그대로다 (PD 결과가 같은 본문에서 나오고 재시도 캐시도 `evaluation_id` 기준).
+EN은 PD 결과의 세 ID가 원본과 다르거나 추적 ID가 없으면 `DecisionLinkError`로 거부한다.
 
 실패는 예외로 나가고 ALLOW/DENY로 바뀌지 않는다. 예외가 나면 호출자는 Tool을 실행하지 않는다.
 

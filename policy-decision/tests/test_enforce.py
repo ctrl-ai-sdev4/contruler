@@ -16,6 +16,7 @@ from service import DecisionService, Settings
 
 BODY = {"request_id": "req-1", "policy_evaluation_input": {"session_id": "s-1", "call_id": "c-1"}}
 IDS = {"request_id": "req-1", "session_id": "s-1", "call_id": "c-1"}
+TRACE = {"decision_id": "d-1", "evaluation_id": "e-1"}
 
 
 class FakePD:
@@ -28,15 +29,13 @@ class FakePD:
 
 @pytest.mark.parametrize("decision, directive", [("ALLOW", "CONTINUE"), ("DENY", "BLOCK")])
 def test_allow_deny(decision, directive):
-    out = decide_and_enforce(FakePD({"decision_id": "d-1", "decision": decision, "reason_code": "X"}), BODY)["en_result"]
-    assert out == {"tool_call": IDS, "decision": decision, "directive": directive}
+    out = decide_and_enforce(FakePD({**TRACE, "decision": decision, "reason_code": "X"}), BODY)["en_result"]
+    assert out == {"tool_call": IDS, **TRACE, "decision": decision, "directive": directive}
 
 
 MESSAGE = {"title": "확인이 필요해요", "risks": ["위험"], "unchecked": []}
 TRANSFORM = {"operation": "TARGETS_REDUCE", "target": "ids", "max": 100, "current": 150, "instruction": "줄이세요"}
 
-
-TRACE = {"decision_id": "d-1", "evaluation_id": "e-1"}
 
 
 def test_escalate_goes_to_adapter_builder():
@@ -143,9 +142,10 @@ def test_service_method_matches_function():
     b = copy.deepcopy(load_steps("gmail_normal")[0])
     b["request_id"] = "req-m-0"
     b["policy_evaluation_input"].update(evaluation_id="eval-m-0", session_id="m-0", call_id="call-0")
-    out = svc.decide_and_enforce(b)["en_result"]
-    assert out == {"tool_call": {"request_id": "req-m-0", "session_id": "m-0", "call_id": "call-0"},
-                   "decision": "ALLOW", "directive": "CONTINUE"}
+    full = svc.decide_and_enforce(b)
+    assert full["en_result"] == {"tool_call": {"request_id": "req-m-0", "session_id": "m-0", "call_id": "call-0"},
+                                 "decision_id": full["pd_result"]["decision_id"], "evaluation_id": "eval-m-0",
+                                 "decision": "ALLOW", "directive": "CONTINUE"}
 
 
 @pytest.mark.opa
@@ -263,3 +263,38 @@ def test_real_missing_request_id_keeps_pd_code():
         decide_and_enforce(svc, b)
     assert (e.value.code, e.value.retryable) == ("INVALID_EVALUATION_INPUT", False)
     assert (e.value.request_id, e.value.evaluation_id) == (None, "eval-req-x")
+
+
+@pytest.mark.opa
+def test_real_four_decisions_keep_trace_ids(tmp_path):
+    """4종 모두 en_result의 decision_id는 이번 PD 결과, evaluation_id는 D1 본문 값 그대로다."""
+    import enforce
+    from pei_util import extra
+    demo = Path(__file__).resolve().parent.parent / "data" / "enterprise.demo-1.json"
+    ent = tmp_path / "ent.json"
+    ent.write_text(json.dumps({"policy": {"enterprise_version": "t", "limits": {
+        "status": "AVAILABLE", "source": "enterprise", "version": "t",
+        "value": {"per_request": [{"actions": ["*"], "max_targets": 100, "kind": "ADJUSTABLE",
+                                   "on_unknown_count": "NOT_APPLICABLE"}]}}}}))
+    cases = [("ALLOW", "CONTINUE", demo, load_steps("gmail_normal")[0]),
+             ("DENY", "BLOCK", demo, extra("label_delete")),
+             ("ESCALATE", "REQUEST_USER_DECISION", None, extra("bulk_relabel_150")),
+             ("TRANSFORM", "REQUEST_REVISION", ent, extra("bulk_relabel_150"))]
+    for decision, directive, enterprise, step in cases:
+        b = copy.deepcopy(step)
+        b["request_id"] = f"req-{decision}"
+        b["policy_evaluation_input"].update(evaluation_id=f"eval-{decision}", session_id=f"s-{decision}", call_id="c-0")
+        out = decide_and_enforce(DecisionService(Settings(enterprise_path=enterprise)), b)
+        en, pd = out["en_result"], out["pd_result"]
+        assert (en["decision"], en["directive"]) == (decision, directive)
+        assert en["tool_call"] == {"request_id": f"req-{decision}", "session_id": f"s-{decision}", "call_id": "c-0"}
+        assert (en["decision_id"], en["evaluation_id"]) == (pd["decision_id"], f"eval-{decision}")
+        payload = {"ESCALATE": "message", "TRANSFORM": "transform"}.get(decision)
+        assert set(en) == {"tool_call", "decision_id", "evaluation_id", "decision", "directive"} | ({payload} - {None})
+        if payload:
+            assert en[payload] == pd[payload]          # 다시 쓰지 않고 그대로
+        # 실제 PD 결과라도 원본 Call과 연결이 어긋나면 EN이 거부한다
+        for field in ("request_id", "session_id", "call_id"):
+            wrong = {**en["tool_call"], field: "other"}
+            with pytest.raises(DecisionLinkError):
+                enforce._en.build_adapter_result(original_call=wrong, pd_response=pd)

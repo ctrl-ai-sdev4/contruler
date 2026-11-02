@@ -1,7 +1,7 @@
 """1차 연동 시연 기대 결과 (data/enterprise.demo-1.json).
 
 연동과 같은 경로로 돌린다: ARSF 고정 결과(EV to_d1()로 만든 D1 본문) → DecisionService.
-decide_for_enforcement() → Decision에 맞는 EN builder (enforce.BUILDERS, 실제 EN). 연결 구조(Orchestrator 등)와
+decide_for_enforcement() → EN 공통 함수 build_adapter_result() (실제 EN). 연결 구조(Orchestrator 등)와
 무관하게 세 모듈의 입출력이 맞는지만 본다. 서비스 하나에 시나리오별 session_id를 써서
 같은 세션 안에서는 Decision 기록(TRJ-060·070)이 이어진다.
 
@@ -17,8 +17,7 @@ import json
 from pathlib import Path
 
 import pytest
-from ctrlai_enforcement import build_allow_deny_result   # 경로는 conftest.py
-from enforce import BUILDERS
+from ctrlai_enforcement import build_adapter_result   # 경로는 conftest.py
 from runtime.pei_d1 import D1Context, to_d1
 
 from pei_util import extra, field, load_steps, step as fixture_step
@@ -97,8 +96,7 @@ def run(service: DecisionService, body: dict) -> tuple:
     pei = body["policy_evaluation_input"]
     original = {"request_id": body["request_id"], "session_id": pei["session_id"], "call_id": pei["call_id"]}
     try:
-        build = BUILDERS.get(result["decision"], build_allow_deny_result)
-        en = build(original_call=original, pd_response=result)["directive"]
+        en = build_adapter_result(original_call=original, pd_response=result)["directive"]
     except Exception as e:     # PD 실패·ID 불일치는 EN 예외로 나온다
         en = type(e).__name__
     hits = sorted(
