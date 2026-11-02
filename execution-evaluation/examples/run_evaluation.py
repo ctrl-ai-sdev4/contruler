@@ -30,7 +30,8 @@ from reach.authorization import Boundary                         # noqa: E402
 #: 이 예제는 Static Profile Server 없이 돈다. 정적 프로필은 이 머신에서
 #: 로컬 분류되며(LOCAL_DEV), 그것을 말해 주는 명시적 개발 진입점이
 #: `evaluation_dev.local_evaluator` 다. 운영 `evaluation.Evaluator` 는
-#: 서버가 검증한 `profiles=` 없이는 생성되지 않는다.
+#: SPS 가 공급한 `SuppliedCatalogue`(프로필 + 도구 스냅샷) 없이는 생성되지
+#: 않으며, 운영 경로는 이 폴더(`examples/`)의 어떤 파일도 읽지 않는다.
 
 #: C_base — 외부에서 "공급"되는 값이다. 어떤 Runtime State도 이것을 만들지 않는다.
 #: 여기서는 "읽기 전용 Agent"를 가정했다.

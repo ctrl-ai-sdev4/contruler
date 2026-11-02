@@ -21,8 +21,8 @@ WHERE EACH VALUE COMES FROM (no value is invented):
   session_id, call_id        the PRE request (record)
   tool.mcp_server_id/name    the PRE request (record)
   static_profile_ref         the ORIGINAL profile_id / profile_version /
-                             profile_digest the Static Profile Server sent and
-                             ARSF verified (record.profile_ref)
+                             profile_digest the Static Profile Server sent,
+                             carried as provenance (record.profile_ref)
   evidence_view              pei["fields"], nested by `evidence_view_of()`;
                              every shell byte-for-byte the stored record
   trajectory_index           evaluate_call()["call_index"] -- the index this

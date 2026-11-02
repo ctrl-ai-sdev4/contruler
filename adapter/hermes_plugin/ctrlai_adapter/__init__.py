@@ -1,4 +1,4 @@
-"""Observe Hermes PRE/POST calls; preserve legacy/G3, policy and PRE-intake development routes."""
+"""Observe Hermes PRE/POST calls; legacy/G3, policy, PRE-intake and guard-control routes."""
 
 from collections import deque
 from dataclasses import dataclass
@@ -582,6 +582,9 @@ def register(ctx) -> None:
     Legacy retains its original callback and per-call G3 behavior.
     pre_intake sends native-MCP PRE requests to the configured ARSF address and
     always blocks: a 202 receipt is not an execution decision (see pre_intake).
+    guard_control sends the same PRE request, then reads the evaluation's final
+    control result and continues only on a verified ALLOW/CONTINUE (see
+    guard_control). The result callback is not part of either mode yet.
     """
     callback = _on_router_block
     try:
@@ -600,6 +603,24 @@ def register(ctx) -> None:
                 router = make_intake_router(
                     url, g3_disabled=_policy_g3_disabled,
                     **({} if timeout is _NOT_PROVIDED else {"timeout": timeout}))
+                if router is not None:
+                    callback = router
+        elif type(mode) is str and mode == "guard_control":
+            # Explicit opt-in: PRE intake + final control read (guard_control.py).
+            # Continues ONLY on a verified ALLOW/CONTINUE; every refused or
+            # missing setting keeps the rejecting callback (never unguarded).
+            url = ctx.get_config("ctrlai_arsf_url", _NOT_PROVIDED)
+            timeout = ctx.get_config("ctrlai_arsf_timeout_seconds", _NOT_PROVIDED)
+            token = ctx.get_config("ctrlai_control_token", _NOT_PROVIDED)
+            deadline = ctx.get_config("ctrlai_control_deadline_seconds", _NOT_PROVIDED)
+            poll = ctx.get_config("ctrlai_control_poll_seconds", _NOT_PROVIDED)
+            if type(url) is str and type(token) is str and _policy_g3_disabled():
+                from .guard_control import make_control_router
+                optional = {name: value for name, value in (
+                    ("timeout", timeout), ("deadline", deadline), ("poll", poll))
+                    if value is not _NOT_PROVIDED}
+                router = make_control_router(url, token, g3_disabled=_policy_g3_disabled,
+                                             **optional)
                 if router is not None:
                     callback = router
     except (Exception, SystemExit):

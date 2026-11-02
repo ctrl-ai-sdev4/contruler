@@ -23,6 +23,7 @@ refused by ARSF (409) -- a documented development-store limit.
 """
 
 from collections import OrderedDict
+import copy
 import hashlib
 from http.client import HTTPConnection, HTTPException, HTTPSConnection, RemoteDisconnected
 import ipaddress
@@ -158,7 +159,17 @@ class IntakeRecord:
 
     __slots__ = ("session_id", "call_id", "request_id", "payload", "input_hash",
                  "evaluation_id", "status", "failure_code", "outcome", "http_status",
-                 "updated_at", "attempts")
+                 "updated_at", "attempts",
+                 # guard_control mode only (None in pre_intake): the control result
+                 # this Hook acted on, kept for the next stage (PRE<->POST linking,
+                 # result callback, approval / revision workflows) -- never logged,
+                 # never sent back to Hermes. Since 2026-11-02 (control schema 1.0)
+                 # the VALIDATED normal result is kept: decision_id, message /
+                 # transform exactly as received; failure code/retryable/stage.
+                 "control_status", "control_decision", "control_directive",
+                 "control_decision_id", "control_message", "control_transform",
+                 "control_failure", "control_schema_version",
+                 "control_outcome", "control_checked_at")
 
     def __init__(self, session_id, call_id, request_id, payload, input_hash):
         self.session_id, self.call_id, self.request_id = session_id, call_id, request_id
@@ -170,6 +181,16 @@ class IntakeRecord:
         self.http_status = None
         self.updated_at = None
         self.attempts = 0
+        self.control_status = None
+        self.control_decision = None
+        self.control_directive = None
+        self.control_decision_id = None
+        self.control_message = None
+        self.control_transform = None
+        self.control_failure = None
+        self.control_schema_version = None
+        self.control_outcome = None
+        self.control_checked_at = None
 
     def view(self):
         """Correlation and state only; no arguments and no server bodies."""
@@ -178,6 +199,20 @@ class IntakeRecord:
                 "status": self.status, "failure_code": self.failure_code,
                 "outcome": self.outcome, "http_status": self.http_status,
                 "attempts": self.attempts, "updated_at": self.updated_at}
+
+    def control_view(self):
+        """The control result this record acted on (guard_control mode). message /
+        transform are copies of what the server sent (PD wording, unchanged)."""
+        return {**self.view(), "control_schema_version": self.control_schema_version,
+                "control_status": self.control_status,
+                "control_decision": self.control_decision,
+                "control_directive": self.control_directive,
+                "control_decision_id": self.control_decision_id,
+                "control_message": copy.deepcopy(self.control_message),
+                "control_transform": copy.deepcopy(self.control_transform),
+                "control_failure": copy.deepcopy(self.control_failure),
+                "control_outcome": self.control_outcome,
+                "control_checked_at": self.control_checked_at}
 
 
 def _input_hash(request):
@@ -283,18 +318,28 @@ def _read_body(response):
     return body
 
 
-def _exchange(endpoint, method, path, payload=None):
-    """One HTTP exchange; (status, parsed JSON object). No redirects, no retry."""
+def _exchange(endpoint, method, path, payload=None, *, headers=None, timeout=None):
+    """One HTTP exchange; (status, parsed JSON object). No redirects, no retry.
+
+    `headers` are extra request headers (the guard_control mode adds its bearer
+    token here); `timeout` overrides the endpoint's socket timeout for this
+    exchange only (never larger than the endpoint's own value).
+    """
     connection = endpoint.connection()
+    if timeout is not None:
+        connection.timeout = min(float(timeout), endpoint.timeout)
     response = None
     try:
         try:
             connection.connect()
         except (OSError, ssl.SSLError):
             raise IntakeTransportError("connect_failed") from None
-        headers = {"Connection": "close"}
+        request_headers = {"Connection": "close"}
         if payload is not None:
-            headers["Content-Type"] = "application/json"
+            request_headers["Content-Type"] = "application/json"
+        if headers:
+            request_headers.update(headers)
+        headers = request_headers
         try:
             connection.request(method, path, body=payload, headers=headers)
         except (OSError, HTTPException):
@@ -397,35 +442,49 @@ def fetch_evaluation_status(endpoint, store, session_id, call_id):
 
 # -- Hook path ----------------------------------------------------------------
 
+def intake_mcp_call(*, registry_name, session_id, tool_call_id, args, endpoint, store):
+    """Identify, build, reserve and send ONE PRE request; return (outcome, record).
+
+    `record` is None when nothing was sent (identity/request/config refused,
+    or a same-call-different-input conflict). Shared by the pre_intake Hook
+    (which then always blocks) and the guard_control Hook (which goes on to
+    read the control result). Never dispatches a Tool.
+    """
+    if type(registry_name) is not str or not registry_name.strip():
+        return OUTCOME_NOT_SENT, None
+    registry_name.encode("utf-8")
+    identity = observe_registered_mcp_identity(registry_name)
+    if (type(identity) is not MCPIdentityObservation
+            or identity.matches_at_lookup is not True
+            or type(identity.registry_name) is not str
+            or identity.registry_name != registry_name):
+        return OUTCOME_NOT_SENT, None
+    names = (identity.server_name, identity.original_tool_name, identity.scope)
+    if any(type(value) is not str or not value.strip() for value in names):
+        return OUTCOME_NOT_SENT, None
+    for value in names:
+        value.encode("utf-8")
+    request = build_request(
+        session_id=session_id, call_id=tool_call_id,
+        tool={"origin": "mcp", "tool_name": identity.original_tool_name,
+              "mcp_server_id": identity.server_name},
+        arguments=args, data_source="LIVE",
+    )
+    validate_request(request)
+    record, conflict = store.reserve(request)
+    if conflict:
+        logger.info("CTRL+AI PRE intake: same session/call with a different input; not sent")
+        return OUTCOME_CONFLICT, None
+    return send_pre_request(endpoint, record), record
+
+
 def run_mcp_intake(*, registry_name, session_id, tool_call_id, args, endpoint, store):
     """Identify, build, send once, record; ALWAYS block. Never dispatches a Tool."""
     try:
-        if type(registry_name) is not str or not registry_name.strip():
-            return _block(OUTCOME_NOT_SENT)
-        registry_name.encode("utf-8")
-        identity = observe_registered_mcp_identity(registry_name)
-        if (type(identity) is not MCPIdentityObservation
-                or identity.matches_at_lookup is not True
-                or type(identity.registry_name) is not str
-                or identity.registry_name != registry_name):
-            return _block(OUTCOME_NOT_SENT)
-        names = (identity.server_name, identity.original_tool_name, identity.scope)
-        if any(type(value) is not str or not value.strip() for value in names):
-            return _block(OUTCOME_NOT_SENT)
-        for value in names:
-            value.encode("utf-8")
-        request = build_request(
-            session_id=session_id, call_id=tool_call_id,
-            tool={"origin": "mcp", "tool_name": identity.original_tool_name,
-                  "mcp_server_id": identity.server_name},
-            arguments=args, data_source="LIVE",
-        )
-        validate_request(request)
-        record, conflict = store.reserve(request)
-        if conflict:
-            logger.info("CTRL+AI PRE intake: same session/call with a different input; not sent")
-            return _block(OUTCOME_CONFLICT)
-        return _block(send_pre_request(endpoint, record))
+        outcome, _ = intake_mcp_call(
+            registry_name=registry_name, session_id=session_id, tool_call_id=tool_call_id,
+            args=args, endpoint=endpoint, store=store)
+        return _block(outcome)
     except (Exception, SystemExit):
         return _block(OUTCOME_NOT_SENT)
 

@@ -12,12 +12,15 @@ In dependency order:
                   shape with caller-supplied identifiers; it computes no
                   evidence, no digest, and is wired into no execution path
 
-    profiles.py   the verified profile set (`ProfileSet`) that is the ONLY
-                  form in which static profiles enter `Gateway`/`Evaluator`;
-                  it names its source (SPS_CATALOGUE_1_1, SPS_RESOLVE_1_0 or
-                  the development-only LOCAL_DEV) and refuses an empty,
-                  duplicated or non-covering set. `Gateway(profiles=...)` is
-                  required; there is no local classification fallback here.
+    supplied.py   the supplied catalogue (`SuppliedCatalogue`): the Static
+                  Profile Server's profiles AND tool snapshot, as served, the
+                  ONLY form in which static input enters `Gateway`/`Evaluator`.
+                  It names its source (SPS_CATALOGUE_1_1, the legacy
+                  SPS_RESOLVE_1_0, or the development-only LOCAL_DEV) and
+                  refuses an empty, duplicated or non-covering set. Nothing is
+                  classified or re-verified here: the server is trusted.
+                  `Gateway(catalogue)` is required; there is no local
+                  classification fallback and no local metadata file.
 
 THE PRIVATE TREE HAS TWO MORE MODULES HERE, `precomputed.py` and
 `precomputed_cache.py`. They turn an already-classified artifact set into the

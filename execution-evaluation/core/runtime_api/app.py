@@ -10,8 +10,17 @@ retryable}} -- with `evaluation_id` only when one exists. `message` never
 carries input values; `error.field`/`error.reason` are safe labels.
 
 A 202 here is a RECEIPT. No `decision`, no `directive`, no permission to
-execute is ever present in a response, and the only statuses this stage can
-truthfully report are RECEIVED (stored) and FAILED (inside an error body).
+execute is ever present in a PRE/status/PEI/D1/result response.
+
+`GET .../{id}/control` (2026-10-30, runtime_api/control.py) is the ONE place a
+control result is served: the Decision for this evaluation's D1 and the
+Enforcement directive, computed once per evaluation after PEI_READY, behind its
+own token (ARSF_CONTROL_AUTH_TOKEN). With no Decision source configured it is
+always FAILED, never an allow; with ARSF_DECISION_SOURCE=pd-inprocess or
+pd-inprocess-enforce the Decision comes from the real Policy Decision service
+in this process. Since 2026-11-02 the body is the versioned envelope
+(control_schema_version "1.0") carrying EN's normal result for all four
+Decisions (runtime_api/control.py).
 """
 
 from __future__ import annotations
@@ -30,6 +39,7 @@ from .engine import EvaluationEngine, ResultRejected, engine_from_environment
 from .store import (EvaluationStore, IdempotencyConflict, StoreFull,
                     UnknownEvaluation)
 from .catalogue_supply import CatalogueSupplier, supplier_from_environment
+from .control import ControlCoordinator, control_from_environment
 from .supply import ProfileSupplier
 from .validation import (MAX_BODY_BYTES, MAX_RESULT_BODY_BYTES, RequestRejected,
                          parse_and_validate, parse_and_validate_result)
@@ -48,6 +58,14 @@ ENV_PEI_TOKEN = "ARSF_PEI_AUTH_TOKEN"
 #: authenticates a configured caller, it does not prove the call ran, and it
 #: is not the operational Adapter/Enforcement auth contract (none exists yet).
 ENV_RESULT_TOKEN = "ARSF_RESULT_AUTH_TOKEN"
+
+#: Trusted internal auth for the CONTROL read (`GET .../{id}/control`): the
+#: Adapter's token. It is a THIRD credential on purpose -- the Adapter needs
+#: neither the PEI (evidence) nor the right to record execution facts, so it
+#: must not hold those tokens; conversely a PEI reader must not read control
+#: results. Required to differ from both. Unset = endpoint DISABLED (503).
+#: Development guard, not the operational Adapter auth contract.
+ENV_CONTROL_TOKEN = "ARSF_CONTROL_AUTH_TOKEN"
 
 #: OpenAPI / Swagger UI. DISABLED by default; enabled only for development or
 #: verification with ARSF_API_DOCS=1 (or create_app(enable_docs=True)). The
@@ -110,12 +128,21 @@ def create_app(store: EvaluationStore | None = None,
                engine: EvaluationEngine | None = None,
                *, pei_auth_token: str | None = None,
                result_auth_token: str | None = None,
+               control: ControlCoordinator | None = None,
+               control_auth_token: str | None = None,
                enable_evaluation: bool = True,
                enable_docs: bool | None = None) -> FastAPI:
     import os
     store = store if store is not None else EvaluationStore()
-    # ARSF_PROFILE_SUPPLY_MODE selects the supplier; unset = the 1.0
-    # ProfileSupplier exactly as before (catalogue_supply.py).
+    # The control coordinator (runtime_api/control.py): Decision source +
+    # the real Enforcement module. ARSF_DECISION_SOURCE selects the source
+    # (unset = unconfigured -> every control read is FAILED
+    # DECISION_SOURCE_UNCONFIGURED, never an allow by default; pd-inprocess =
+    # the real Policy Decision service, runtime_api/pd_inprocess.py).
+    control = control if control is not None else control_from_environment()
+    # ARSF_PROFILE_SUPPLY_MODE selects the supplier; unset = the Catalogue
+    # 1.1 CatalogueSupplier (catalogue_supply.py); resolve-1.0 is explicit
+    # legacy.
     supplier = supplier if supplier is not None else supplier_from_environment()
     engine = engine if engine is not None else engine_from_environment()
     # P1 hands every PROFILE_READY record to P2's engine, unless evaluation is
@@ -131,6 +158,16 @@ def create_app(store: EvaluationStore | None = None,
         raise ValueError(
             f"{ENV_PEI_TOKEN} and {ENV_RESULT_TOKEN} must differ: reading a "
             "PEI must not grant the right to record execution facts")
+    if control_auth_token is None:
+        control_auth_token = (os.environ.get(ENV_CONTROL_TOKEN) or "").strip() or None
+    for other_name, other in ((ENV_PEI_TOKEN, pei_auth_token),
+                              (ENV_RESULT_TOKEN, result_auth_token)):
+        if (control_auth_token is not None and other is not None
+                and hmac.compare_digest(control_auth_token, other)):
+            raise ValueError(
+                f"{ENV_CONTROL_TOKEN} and {other_name} must differ: the control "
+                "reader (Adapter) must hold neither the PEI read token nor the "
+                "result write token")
     if enable_docs is None:
         enable_docs = (os.environ.get(ENV_API_DOCS) or "").strip().lower() in _TRUTHY
     app = FastAPI(title="ARSF Runtime API (development: reception, profile "
@@ -157,6 +194,7 @@ def create_app(store: EvaluationStore | None = None,
     app.state.store = store
     app.state.supplier = supplier
     app.state.engine = engine
+    app.state.control = control
 
     @app.get("/healthz", response_model=None, **docs.HEALTH_DOC)
     def healthz() -> dict:
@@ -175,15 +213,21 @@ def create_app(store: EvaluationStore | None = None,
         # Profile Server does not stop reception (new MCP evaluations are
         # still received -- and then FAIL honestly with
         # PROFILE_SUPPLY_UNCONFIGURED), so it does not flip readiness.
+        # decision_source is a diagnostic in the same way: without a ready
+        # Decision source every control read is FAILED (no tool runs), but
+        # evaluations are still received.
         supply_state = "CONFIGURED" if supplier.configured else "UNCONFIGURED"
+        source_state = control.source_state
         if store.accepting_new():
             return JSONResponse({"status": "READY",
                                  "dependencies": {"evaluation_store": "READY",
-                                                  "profile_supply": supply_state}})
+                                                  "profile_supply": supply_state,
+                                                  "decision_source": source_state}})
         return JSONResponse(
             {"status": "NOT_READY",
              "dependencies": {"evaluation_store": "SATURATED",
-                              "profile_supply": supply_state}},
+                              "profile_supply": supply_state,
+                              "decision_source": source_state}},
             status_code=503)
 
     @app.post(ENDPOINT, status_code=202, response_model=None, **docs.POST_DOC)
@@ -317,6 +361,31 @@ def create_app(store: EvaluationStore | None = None,
         # The body IS the D1 v1.1 request -- {request_id,
         # policy_evaluation_input} -- sendable as is. No status, no decision,
         # no directive is added around it.
+        return JSONResponse(body, headers={"Cache-Control": "no-store"})
+
+    @app.get(ENDPOINT + "/{evaluation_id}/control", response_model=None,
+             **docs.CONTROL_DOC)
+    async def control_read(evaluation_id: str, request: Request) -> JSONResponse:
+        # Auth FIRST, as for /pei: an unauthenticated caller learns nothing.
+        if control_auth_token is None:
+            return _error(503, "CONTROL_ENDPOINT_DISABLED",
+                          "the control endpoint is not enabled; configure an "
+                          "internal auth token to turn it on")
+        if not _bearer_ok(request, control_auth_token):
+            return _error(401, "UNAUTHORIZED",
+                          "a valid bearer token is required for control access")
+        try:
+            # The first read of a PEI_READY evaluation computes the control
+            # result (Decision source + Enforcement) synchronously, once, under
+            # a per-evaluation lock; every later read returns that result.
+            body = await run_in_threadpool(control.read, store, evaluation_id)
+        except UnknownEvaluation:
+            return _error(404, "EVALUATION_NOT_FOUND",
+                          "no evaluation with that id")
+        result = body.get("result") or {}
+        logger.info("control read: evaluation %s (%s%s)", evaluation_id,
+                    body["control_status"],
+                    f", {result['decision']}/{result['directive']}" if result else "")
         return JSONResponse(body, headers={"Cache-Control": "no-store"})
 
     @app.post(ENDPOINT + "/{evaluation_id}/result", response_model=None,

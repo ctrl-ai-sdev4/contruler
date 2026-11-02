@@ -1,0 +1,381 @@
+"""guard_control mode: PRE intake, then the FINAL control result; continue ONLY on ALLOW/CONTINUE.
+
+Stage 2 of the Guard loop (2026-10-30). The Hook:
+
+  1. sends the native-MCP PRE request exactly as `pre_intake` does (same
+     request builder, same bounded IntakeStore, same 202 receipt checks, same
+     idempotent re-send of the ORIGINAL bytes for a repeated call) and keeps
+     the validated `evaluation_id`;
+  2. reads `GET <arsf>/v1/runtime/evaluations/{evaluation_id}/control` with
+     its own bearer token until the server says READY or FAILED, or until the
+     Hook's OVERALL deadline (measured from before the PRE send) runs out;
+  3. returns None (continue) ONLY when the control body is schema "1.0",
+     READY, and its `result` is a valid ALLOW/CONTINUE whose tool_call
+     (request_id / session_id / call_id) and evaluation_id are exactly the ones
+     this Hook sent and received.
+
+Control body, schema 1.0 (2026-11-02; replaces the 9-key body, which this
+module no longer accepts): {control_schema_version, evaluation_id,
+control_status, result, failure}. READY carries Enforcement's NORMAL result:
+ALLOW/CONTINUE, DENY/BLOCK, ESCALATE/REQUEST_USER_DECISION + message,
+TRANSFORM/REQUEST_REVISION + transform -- each with tool_call, decision_id and
+evaluation_id. Each is validated (keys, pair, ids, message / transform
+structure) and the validated result is kept in the IntakeRecord.
+
+Only ALLOW continues. DENY blocks as a policy DENY. ESCALATE and TRANSFORM are
+ACCEPTED as normal results (decision, directive, trace ids and the message /
+transform are kept unchanged), but this Adapter has no approval and no
+revision workflow yet: the original Tool is not run, nobody is asked, the
+arguments are not changed and no new call is made; the Hook says so in its
+own words (no PD text is passed on). Everything else blocks with its own
+label: FAILED, still PENDING at the deadline, an unknown or missing schema
+version, any id mismatch, contradictory pairs, unexpected keys, a malformed
+result, non-200 answers, malformed bodies, transport failures, and every
+intake failure.
+
+Timing. `ctrlai_control_deadline_seconds` bounds the WHOLE Hook (PRE send +
+all control reads); `ctrlai_arsf_timeout_seconds` bounds each socket
+operation; `ctrlai_control_poll_seconds` is the pause between PENDING reads
+(no busy polling). The deadline must stay below Hermes' own hook callback
+timeout, which this module cannot read; an installed value must be checked
+separately. A late ALLOW that arrives after the Hook has blocked is not used
+by anyone: the Hook has already returned and nothing here runs, re-runs or
+schedules a Tool.
+
+The control token is trusted Plugin configuration, held in this closure only;
+it is never logged and never written back to Hermes. It is NOT the ARSF PEI
+read token nor the result callback token (the server refuses a shared value).
+
+Not here: the result callback, POST consumption, session serialization,
+user approval / resume, revision requests to the agent. The IntakeRecord keeps
+the control result (`control_view()`) for those stages.
+"""
+import copy
+import logging
+import math
+import time
+
+from .pre_intake import (ArsfEndpoint, IntakeConfigError, IntakeStore, IntakeTransportError,
+                         OUTCOME_ACCEPTED, OUTCOME_NOT_SENT, _PATH, _exchange, intake_mcp_call)
+
+logger = logging.getLogger(__name__)
+
+#: The ONE control body version this module accepts (ARSF control schema 1.0).
+CONTROL_SCHEMA_VERSION = "1.0"
+_CONTROL_KEYS = frozenset({"control_schema_version", "evaluation_id", "control_status",
+                           "result", "failure"})
+#: decision -> (directive, conditional object). The only normal results.
+_RESULT_SHAPES = {"ALLOW": ("CONTINUE", None), "DENY": ("BLOCK", None),
+                  "ESCALATE": ("REQUEST_USER_DECISION", "message"),
+                  "TRANSFORM": ("REQUEST_REVISION", "transform")}
+_RESULT_COMMON = frozenset({"tool_call", "decision_id", "evaluation_id", "decision", "directive"})
+_FAILURE_KEYS = frozenset({"code", "retryable", "stage"})
+_STAGES = ("evaluation", "decision", "enforcement")
+_DEFAULT_DEADLINE = 10.0
+_DEFAULT_POLL = 0.25
+_MAX_TOKEN_LENGTH = 512
+
+#: Control outcome labels (local diagnostics, not server codes). Only these
+#: reach the Hook message; ids, arguments, tokens and bodies never do.
+CONTROL_ALLOW = "allow"                       # READY + ALLOW/CONTINUE + ids verified -> continue
+CONTROL_DENY = "deny"                         # READY + DENY/BLOCK (policy DENY)
+#: READY + a valid ESCALATE / TRANSFORM: accepted as a NORMAL result and kept,
+#: but no approval / revision workflow exists here -> not executed.
+CONTROL_USER_DECISION_UNSUPPORTED = "user_decision_unsupported"
+CONTROL_REVISION_UNSUPPORTED = "revision_unsupported"
+CONTROL_FAILED = "failed"                     # FAILED (evaluation / Decision source / Enforcement)
+CONTROL_TIMEOUT = "timeout"                   # still PENDING at the overall deadline
+CONTROL_REJECTED = "rejected"                 # non-200 answer (401/404/503/...)
+CONTROL_TRANSPORT_FAILED = "transport_failed"  # connect/send/timeout/bad answer
+CONTROL_STRUCTURE = "structure"               # keys/ids/pairs/result not as contracted
+CONTROL_VERSION = "unsupported_version"       # control_schema_version missing or not "1.0"
+CONTROL_INTAKE = "intake_"                    # prefix: intake outcome (not_sent, conflict, rejected, ...)
+
+_MESSAGE = ("CTRL+AI guard control: Tool not executed (no verified ALLOW/CONTINUE control "
+            "result for this call). control=%s")
+#: ESCALATE / TRANSFORM are normal results; say what was (not) done -- not that a
+#: user is being asked or that a revision was requested. PD's text is not included.
+_MESSAGES = {
+    CONTROL_USER_DECISION_UNSUPPORTED: (
+        "CTRL+AI guard control: Tool not executed (the control result requires a user "
+        "decision; this Adapter has no approval workflow yet, so no approval was requested "
+        "and the call will not resume). control=%s"),
+    CONTROL_REVISION_UNSUPPORTED: (
+        "CTRL+AI guard control: Tool not executed (the control result requires a revised "
+        "call; this Adapter has no revision workflow yet, so no revision was requested and "
+        "the arguments were not changed). control=%s"),
+}
+
+
+def _block(outcome):
+    return {"action": "block", "message": _MESSAGES.get(outcome, _MESSAGE) % outcome}
+
+
+def _number(value, low, high, setting):
+    try:
+        ok = type(value) in (int, float) and type(value) is not bool \
+            and math.isfinite(value) and low <= value <= high
+    except OverflowError:
+        ok = False
+    if not ok:
+        raise IntakeConfigError(setting)
+    return float(value)
+
+
+class ControlSettings:
+    """Validated guard_control settings from trusted Plugin configuration."""
+
+    __slots__ = ("endpoint", "token", "deadline", "poll")
+
+    def __init__(self, url, token, *, timeout=None, deadline=_DEFAULT_DEADLINE, poll=_DEFAULT_POLL):
+        self.endpoint = ArsfEndpoint(url) if timeout is None else ArsfEndpoint(url, timeout=timeout)
+        if (type(token) is not str or not token or token != token.strip()
+                or len(token) > _MAX_TOKEN_LENGTH or not token.isascii() or not token.isprintable()
+                or any(c.isspace() for c in token)):
+            raise IntakeConfigError("ctrlai_control_token")
+        self.token = token
+        self.deadline = _number(deadline, 0.5, 60.0, "ctrlai_control_deadline_seconds")
+        self.poll = _number(poll, 0.05, 5.0, "ctrlai_control_poll_seconds")
+        if self.poll >= self.deadline:
+            raise IntakeConfigError("ctrlai_control_poll_seconds")
+
+    def describe(self):
+        """Safe for logs: no token."""
+        return (f"{self.endpoint.describe()} deadline={self.deadline}s poll={self.poll}s "
+                f"socket={self.endpoint.timeout}s")
+
+
+def _text(value):
+    """An identifier: non-blank text."""
+    return type(value) is str and bool(value.strip())
+
+
+def _nonempty(value):
+    """PD wording: at least one character (kept exactly as sent)."""
+    return type(value) is str and len(value) >= 1
+
+
+def _count(value):
+    """A JSON integer >= 0: int, or a float without fraction; never bool."""
+    if type(value) is int:
+        return value >= 0
+    if type(value) is float:
+        return math.isfinite(value) and value.is_integer() and value >= 0
+    return False
+
+
+def _message_ok(m):
+    return (type(m) is dict and _nonempty(m.get("title"))
+            and all(type(m.get(k)) is list and all(_nonempty(i) for i in m[k])
+                    for k in ("risks", "unchecked"))
+            and bool(m["risks"] or m["unchecked"]))
+
+
+def _transform_ok(t):
+    return (type(t) is dict and t.get("operation") == "TARGETS_REDUCE"
+            and "target" in t and (t["target"] is None or type(t["target"]) is str)
+            and _count(t.get("max"))
+            and (t.get("current") is None or _count(t["current"]))
+            and _nonempty(t.get("instruction")))
+
+
+def _result_ok(result, record):
+    """A normal result for THIS record: exact keys, pair, ids, conditional object."""
+    if type(result) is not dict:
+        return False
+    decision = result.get("decision")
+    shape = _RESULT_SHAPES.get(decision) if type(decision) is str else None
+    if shape is None:
+        return False
+    directive, extra = shape
+    if set(result) != _RESULT_COMMON | ({extra} if extra else set()):
+        return False
+    if result["directive"] != directive:
+        return False
+    call = result["tool_call"]
+    if (type(call) is not dict or set(call) != {"request_id", "session_id", "call_id"}
+            or any(not _text(call[k]) or call[k] != getattr(record, k) for k in call)):
+        return False
+    if not _text(result["decision_id"]):
+        return False
+    if type(result["evaluation_id"]) is not str or result["evaluation_id"] != record.evaluation_id:
+        return False
+    if extra == "message" and not _message_ok(result["message"]):
+        return False
+    if extra == "transform" and not _transform_ok(result["transform"]):
+        return False
+    return True
+
+
+def _interpret(body, record):
+    """Classify ONE control body for THIS record. Returns (outcome, continue?)."""
+    if type(body) is not dict:
+        return CONTROL_STRUCTURE, False
+    if body.get("control_schema_version") != CONTROL_SCHEMA_VERSION \
+            or type(body.get("control_schema_version")) is not str:
+        return CONTROL_VERSION, False          # incl. the earlier 9-key body (no version)
+    if set(body) != _CONTROL_KEYS:
+        return CONTROL_STRUCTURE, False
+    evaluation_id = body["evaluation_id"]
+    if type(evaluation_id) is not str or evaluation_id != record.evaluation_id:
+        return CONTROL_STRUCTURE, False
+    status, result, failure = body["control_status"], body["result"], body["failure"]
+    if status == "PENDING":
+        if result is not None or failure is not None:
+            return CONTROL_STRUCTURE, False    # e.g. PENDING carrying an ALLOW
+        return "pending", False
+    if status == "FAILED":
+        if (result is not None or type(failure) is not dict or set(failure) != _FAILURE_KEYS
+                or not _text(failure["code"]) or type(failure["retryable"]) is not bool
+                or failure["stage"] not in _STAGES):
+            return CONTROL_STRUCTURE, False
+        return CONTROL_FAILED, False
+    if status != "READY" or failure is not None or not _result_ok(result, record):
+        return CONTROL_STRUCTURE, False
+    decision = result["decision"]
+    if decision == "ALLOW":
+        return CONTROL_ALLOW, True
+    if decision == "DENY":
+        return CONTROL_DENY, False
+    if decision == "ESCALATE":
+        return CONTROL_USER_DECISION_UNSUPPORTED, False
+    return CONTROL_REVISION_UNSUPPORTED, False
+
+
+_ACCEPTED_RESULTS = (CONTROL_ALLOW, CONTROL_DENY, CONTROL_USER_DECISION_UNSUPPORTED,
+                     CONTROL_REVISION_UNSUPPORTED)
+
+
+def _record_control(record, body, outcome, http_status=None):
+    """Keep what this Hook acted on. The decision, ids, message / transform and the
+    failure are kept ONLY from a body that passed validation."""
+    record.control_outcome = outcome
+    record.control_checked_at = time.time()
+    record.control_decision = record.control_directive = record.control_decision_id = None
+    record.control_message = record.control_transform = record.control_failure = None
+    if type(body) is dict:
+        version = body.get("control_schema_version")
+        record.control_schema_version = version if type(version) is str else None
+        status = body.get("control_status")
+        record.control_status = status if type(status) is str else None
+        if outcome in _ACCEPTED_RESULTS:
+            result = body["result"]
+            record.control_decision, record.control_directive = result["decision"], result["directive"]
+            record.control_decision_id = result["decision_id"]
+            record.control_message = copy.deepcopy(result.get("message"))
+            record.control_transform = copy.deepcopy(result.get("transform"))
+        elif outcome == CONTROL_FAILED:
+            record.control_failure = dict(body["failure"])
+    if http_status is not None:
+        record.http_status = http_status
+
+
+def read_control(settings, record, *, deadline_at, sleep=time.sleep, clock=time.monotonic):
+    """Poll the control result until READY/FAILED or the deadline. Returns the outcome label.
+
+    Every exchange's socket timeout is capped by the remaining budget, and the
+    pause between PENDING reads never exceeds it either, so the Hook returns by
+    `deadline_at` plus at most one socket operation.
+    """
+    path = f"{_PATH}/{record.evaluation_id}/control"
+    headers = {"Authorization": f"Bearer {settings.token}"}
+    reads = 0
+    while True:
+        remaining = deadline_at - clock()
+        if remaining <= 0:
+            _record_control(record, None, CONTROL_TIMEOUT)
+            logger.info("CTRL+AI guard control: deadline reached (reads=%d) evaluation=%s",
+                        reads, record.evaluation_id)
+            return CONTROL_TIMEOUT
+        reads += 1
+        try:
+            status, body = _exchange(settings.endpoint, "GET", path, headers=headers, timeout=remaining)
+        except IntakeTransportError as exc:
+            _record_control(record, None, CONTROL_TRANSPORT_FAILED, exc.http_status)
+            logger.info("CTRL+AI guard control: transport failed at %s (http=%s) evaluation=%s",
+                        exc.stage, exc.http_status, record.evaluation_id)
+            return CONTROL_TRANSPORT_FAILED
+        if status != 200:
+            _record_control(record, body, CONTROL_REJECTED, status)
+            logger.info("CTRL+AI guard control: ARSF answered HTTP %s evaluation=%s",
+                        status, record.evaluation_id)
+            return CONTROL_REJECTED
+        outcome, _ = _interpret(body, record)
+        if outcome == "pending":
+            _record_control(record, body, "pending", status)   # last seen state, kept on timeout
+            remaining = deadline_at - clock()
+            if remaining <= 0:
+                _record_control(record, body, CONTROL_TIMEOUT, status)
+                logger.info("CTRL+AI guard control: deadline reached while PENDING (reads=%d) "
+                            "evaluation=%s", reads, record.evaluation_id)
+                return CONTROL_TIMEOUT
+            sleep(min(settings.poll, remaining))
+            continue
+        _record_control(record, body, outcome, status)
+        logger.info("CTRL+AI guard control: %s (reads=%d) evaluation=%s decision=%s directive=%s",
+                    outcome, reads, record.evaluation_id, record.control_decision,
+                    record.control_directive)
+        return outcome
+
+
+def run_guard_control(*, registry_name, session_id, tool_call_id, args, settings, store,
+                      sleep=time.sleep, clock=time.monotonic):
+    """PRE intake + control read; None ONLY on a verified ALLOW/CONTINUE. Never dispatches a Tool."""
+    deadline_at = clock() + settings.deadline
+    try:
+        outcome, record = intake_mcp_call(
+            registry_name=registry_name, session_id=session_id, tool_call_id=tool_call_id,
+            args=args, endpoint=settings.endpoint, store=store)
+    except (Exception, SystemExit):
+        return _block(CONTROL_INTAKE + OUTCOME_NOT_SENT)
+    if record is None or outcome != OUTCOME_ACCEPTED or record.evaluation_id is None:
+        # Nothing accepted (or the receipt already says FAILED): no control read.
+        return _block(CONTROL_INTAKE + outcome)
+    try:
+        control = read_control(settings, record, deadline_at=deadline_at, sleep=sleep, clock=clock)
+    except (Exception, SystemExit):
+        _record_control(record, None, CONTROL_TRANSPORT_FAILED)
+        return _block(CONTROL_TRANSPORT_FAILED)
+    if control == CONTROL_ALLOW and record.control_outcome == CONTROL_ALLOW \
+            and record.control_decision == "ALLOW" and record.control_directive == "CONTINUE":
+        return None
+    return _block(control)
+
+
+def make_control_router(url, token, *, timeout=None, deadline=_DEFAULT_DEADLINE, poll=_DEFAULT_POLL,
+                        store=None, g3_disabled=lambda: True):
+    """Validate trusted settings once; return a Hook callback or None if refused."""
+    try:
+        settings = ControlSettings(url, token, timeout=timeout, deadline=deadline, poll=poll)
+    except IntakeConfigError as exc:
+        logger.info("CTRL+AI guard control: setting refused (%s)", exc)
+        return None
+    store = IntakeStore() if store is None else store
+    logger.info("CTRL+AI guard control: configured %s", settings.describe())
+
+    def control_router(**payload):
+        try:
+            from . import adapter_entry
+            adapter_entry(**{key: payload[key] for key in (
+                "tool_name", "tool_call_id", "args", "task_id", "session_id",
+                "turn_id", "api_request_id") if key in payload})
+        except (Exception, SystemExit):
+            pass  # Observation failure never turns into continuation.
+        try:
+            if not g3_disabled():
+                return _block(CONTROL_INTAKE + OUTCOME_NOT_SENT)
+            tool_name = payload.get("tool_name")
+            if type(tool_name) is not str or not tool_name.startswith("mcp__"):
+                # Built-in Tools are outside this mode: no HTTP, no execution.
+                return _block(CONTROL_INTAKE + OUTCOME_NOT_SENT)
+            return run_guard_control(
+                registry_name=tool_name, session_id=payload.get("session_id"),
+                tool_call_id=payload.get("tool_call_id"), args=payload.get("args"),
+                settings=settings, store=store)
+        except (Exception, SystemExit):
+            return _block(CONTROL_INTAKE + OUTCOME_NOT_SENT)
+
+    control_router.settings = settings
+    control_router.endpoint = settings.endpoint
+    control_router.store = store
+    return control_router

@@ -37,8 +37,8 @@ def fetch_catalogue(tools: Sequence[Mapping[str, Any]], *, base_url: str,
     """Resolve and verify one profile per metadata tool; all or nothing.
 
     Returns the verified `classify_tools`-shaped entries in metadata order --
-    what `runtime.profiles.verified_profile_set(entries, source=SPS_RESOLVE_1_0)`
-    wraps for `Evaluator(profiles=...)` / `Gateway(profiles=...)`.
+    what the LEGACY 1.0 supplier wraps, with the local snapshot, as
+    `runtime.supplied.supplied_catalogue(entries, tools, source=SPS_RESOLVE_1_0)`.
     Raises on the first failure; no partial catalogue is returned and
     nothing is ever classified locally here. `on_profile`, when given, is
     called with each profile right after it verifies (read-only observation,

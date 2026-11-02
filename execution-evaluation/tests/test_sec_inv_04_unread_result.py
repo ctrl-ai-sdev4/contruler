@@ -28,6 +28,7 @@ import pytest
 from evaluation import Evaluator, load_metadata
 from invariant import evaluator as inv
 from profiler.classifier import classify_tools
+from profiler.local_dev import local_catalogue
 from profiler.loader import default_config
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,7 +55,7 @@ def classified(tools):
 
 
 def run(tools, classified, execution, result, nxt=SEND_OUT):
-    ev = Evaluator(tools, server=SERVER, classified=copy.deepcopy(classified))
+    ev = Evaluator(local_catalogue(classified, tools, server=SERVER), server=SERVER)
     ev.begin(data_source="SYNTHETIC")
     if execution is not None:
         ev.evaluate_call(*PREV)
@@ -210,7 +211,7 @@ def test_the_joint_de_fixture_matches_what_arsf_produces(tools, classified):
                       "de_joint_q2_sec_inv_04_unread_result.json").read_text("utf-8"))
     assert len(doc["cases"]) >= 7
     for case in doc["cases"]:
-        ev = Evaluator(tools, server=SERVER, classified=copy.deepcopy(classified))
+        ev = Evaluator(local_catalogue(classified, tools, server=SERVER), server=SERVER)
         ev.begin(data_source="SYNTHETIC")
         prev = case["previous_call"]
         if prev is not None:

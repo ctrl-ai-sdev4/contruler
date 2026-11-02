@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient
 from capability_supply import hashing
 from evaluation import Evaluator, load_metadata
 from profiler.classifier import classify_tools
+from profiler.local_dev import local_catalogue
 from profiler.loader import default_config
 from runtime_api import EvaluationEngine, EvaluationStore, ProfileSupplier, create_app
 from runtime_api.validation import MAX_RESULT_BODY_BYTES
@@ -667,8 +668,7 @@ def test_core_gates_the_exclusion_set_on_execution(tools, records):
     result = "Body mentions contract-alpha-0123456789 and message-A-0123456789"
     sizes = {}
     for execution in ("EXECUTED", "NOT_EXECUTED", "EXECUTION_UNKNOWN"):
-        ev = Evaluator(tools, server=SERVER_ID,
-                       classified=copy.deepcopy(classified))
+        ev = Evaluator(local_catalogue(classified, tools, server=SERVER_ID), server=SERVER_ID)
         ev.gateway.content_evidence = True
         ev.begin()
         assert ev.session.state.content_key is not None

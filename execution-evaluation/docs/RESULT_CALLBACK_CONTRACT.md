@@ -127,8 +127,11 @@ Content-Type: application/json
 
 - **생산자 부재**: 실행 후 Hook 기반 callback 구현(Adapter) 또는 집행 지점에서의 관측(Enforcement가
   하위 호출을 직접 감싸는 구조)이 필요하다.
-- **202와 최종 통제 응답**: ARSF PRE는 `202`(접수)만 돌려준다. Adapter는 최종 `200` 통제 결과를
-  기대한다. 누가 Decision/Enforcement 결과를 Hook에 돌려주는지는 미합의.
+- **202와 최종 통제 응답**: ARSF PRE는 `202`(접수)만 돌려준다. (2026-10-30 갱신) 최종 통제 결과는
+  `GET /v1/runtime/evaluations/{evaluation_id}/control`(통제 토큰)이 제공하고, Adapter `guard_control` 모드가
+  이를 읽어 ALLOW/CONTINUE에만 계속한다(`core/README.md` 8.7절). Decision 공급자는 기본 미설정(→ FAILED)이며,
+  `ARSF_DECISION_SOURCE=pd-inprocess`이면 실제 PD 서비스가 Decision을 낸다(2026-10-30, 8.8절). 이 지시는 실행
+  사실이 아니므로 이 문서의 callback은 여전히 필요하다.
 - **근거 수준 필드**: `execution_evidence: "OBSERVED" | "DERIVED" | "UNKNOWN"` 추가 제안
   (팀 E9 보고서 §16과 같은 분리). 현재 ARSF는 받지 않는다.
 - **병렬 tool 호출**: Hermes는 한 턴의 여러 호출을 같은 세션에서 병렬로 실행할 수 있다(팀 E7
