@@ -10,6 +10,7 @@ import logging
 from pathlib import Path
 import socket
 import sys
+import traceback
 import unittest
 from unittest.mock import Mock, patch
 
@@ -41,6 +42,22 @@ def fixture():
 
 def encode(body):
     return json.dumps(body, ensure_ascii=False).encode("utf-8")
+
+
+def en_escalate_result(original):
+    return enforcement.build_escalate_adapter_result(
+        original_call=original,
+        pd_response={
+            **{name: original[name] for name in receiver._IDS},
+            "decision_id": " 결정-" + original["request_id"] + " ",
+            "evaluation_id": " 평가-" + original["call_id"] + " ",
+            "decision": "ESCALATE",
+            "message": {"title": " 확인이 필요해요. ",
+                        "risks": ["두 번째 위험", "첫 번째 위험", "두 번째 위험"],
+                        "unchecked": ["확인하지 못한 항목"],
+                        "extra": {"call": original["call_id"],
+                                  "nested": [None, True, 0, 1.5, " 원문 🙂 "]}},
+        })
 
 
 def exchange(server, raw, *, method="POST", path=receiver.PATH, headers=None):
@@ -147,6 +164,140 @@ class ValidationTests(unittest.TestCase):
             with self.assertRaises(receiver.InvalidRequest) as caught:
                 receiver.validate_request(body)
             self.assertNotIn(secret, str(caught.exception))
+
+
+class ControlResultTests(unittest.TestCase):
+    def setUp(self):
+        self.original = fixture()
+        self.ids = tuple(self.original[name] for name in receiver._IDS)
+
+    def reject(self, result):
+        with self.assertRaises(ValueError) as caught:
+            receiver._validate_control_result(result, self.ids)
+        self.assertEqual("invalid control result", str(caught.exception))
+
+    def test_real_en_escalate_is_valid_without_mutating_original_or_result(self):
+        result = en_escalate_result(self.original)
+        before = copy.deepcopy((self.original, result))
+        self.assertIsNone(receiver._validate_control_result(result, self.ids))
+        self.assertEqual(before, (self.original, result))
+
+    def test_legacy_allow_deny_stay_three_fields(self):
+        for decision in ("ALLOW", "DENY"):
+            result = enforcement.build_allow_deny_result(
+                original_call=self.original,
+                pd_response={"request_id": self.original["request_id"], "decision": decision})
+            self.assertIsNone(receiver._validate_control_result(result, self.ids))
+            self.reject({**result, "decision_id": "dec", "evaluation_id": "eval"})
+
+    def test_missing_top_level_fields_and_mixed_payloads_are_rejected(self):
+        for field in en_escalate_result(self.original):
+            result = en_escalate_result(self.original)
+            del result[field]
+            with self.subTest(missing=field):
+                self.reject(result)
+        for field in ("extra", "transform", "error", "failure", "reason_code", "policy", "detail"):
+            with self.subTest(extra=field):
+                self.reject({**en_escalate_result(self.original), field: None})
+        for value in (None, [], True, "ESCALATE"):
+            self.reject(value)
+
+    def test_call_ids_must_be_exact_and_complete(self):
+        for field in receiver._IDS:
+            for value in ("different", None, True, 1, [], {}, "", " \t", "\ud800"):
+                result = en_escalate_result(self.original)
+                result["tool_call"][field] = value
+                with self.subTest(field=field):
+                    self.reject(result)
+            result = en_escalate_result(self.original)
+            del result["tool_call"][field]
+            self.reject(result)
+        result = en_escalate_result(self.original)
+        result["tool_call"]["extra"] = "unexpected"
+        self.reject(result)
+        for value in (None, [], "call"):
+            self.reject({**en_escalate_result(self.original), "tool_call": value})
+
+    def test_trace_ids_require_nonblank_utf8_strings(self):
+        for field in ("decision_id", "evaluation_id"):
+            for value in (None, True, 1, [], {}, "", " \t\n", "\ud800"):
+                with self.subTest(field=field):
+                    self.reject({**en_escalate_result(self.original), field: value})
+
+    def test_only_the_escalate_decision_directive_pair_is_accepted(self):
+        pairs = [("ESCALATE", value) for value in
+                 ("CONTINUE", "BLOCK", "REQUEST_REVISION", "request_user_decision", "", None, True, [])]
+        pairs += [(decision, "REQUEST_USER_DECISION") for decision in
+                  ("ALLOW", "DENY", "TRANSFORM", "escalate", None, True, [])]
+        pairs += [("ALLOW", "CONTINUE"), ("DENY", "BLOCK")]
+        for index, (decision, directive) in enumerate(pairs):
+            with self.subTest(case=index):
+                self.reject({**en_escalate_result(self.original),
+                             "decision": decision, "directive": directive})
+
+    def test_invalid_message_objects_titles_and_arrays_are_rejected(self):
+        for message in (None, True, "message", [], 1):
+            self.reject({**en_escalate_result(self.original), "message": message})
+        for field in ("title", "risks", "unchecked"):
+            result = en_escalate_result(self.original)
+            del result["message"][field]
+            self.reject(result)
+            values = ((None, True, 1, [], {}, "") if field == "title" else
+                      (None, True, 1, "text", {}, ("text",), [""], [None], [True], [1], [[]], [{}]))
+            for value in values:
+                result = en_escalate_result(self.original)
+                result["message"][field] = value
+                with self.subTest(field=field):
+                    self.reject(result)
+        result = en_escalate_result(self.original)
+        result["message"].update(risks=[], unchecked=[])
+        self.reject(result)
+
+    def test_empty_single_array_and_whitespace_message_text_are_preserved(self):
+        for field in ("risks", "unchecked"):
+            result = en_escalate_result(self.original)
+            result["message"].update(title=" \t", risks=[" "], unchecked=["\n"])
+            result["message"][field] = []
+            before = copy.deepcopy(result)
+            self.assertIsNone(receiver._validate_control_result(result, self.ids))
+            self.assertEqual(before, result)
+
+    def test_nested_nonjson_nonfinite_and_invalid_unicode_are_rejected(self):
+        cycle = {}
+        cycle["self"] = cycle
+        values = (cycle, ("tuple",), {"set"}, b"bytes", object(), {1: "nonstring key"},
+                  {"\ud800": "invalid key"}, {"nested": ["\ud800"]},
+                  {"nested": [float("nan")]}, {"nested": [float("inf")]},
+                  {"nested": [float("-inf")]})
+        for index, value in enumerate(values):
+            result = en_escalate_result(self.original)
+            result["message"]["extra"] = value
+            with self.subTest(case=index):
+                self.reject(result)
+        for field in ("title", "risks", "unchecked"):
+            result = en_escalate_result(self.original)
+            result["message"][field] = "\ud800" if field == "title" else ["\ud800"]
+            self.reject(result)
+
+    def test_escalate_limit_counts_complete_utf8_response_bytes(self):
+        result = en_escalate_result(self.original)
+        result["message"]["extra"] = ""
+        remaining = 16 * 1024 - len(encode(result))
+        result["message"]["extra"] = "가" * (remaining // 3) + "x" * (remaining % 3)
+        self.assertEqual(16 * 1024, len(encode(result)))
+        self.assertIsNone(receiver._validate_control_result(result, self.ids))
+        result["message"]["extra"] += "x"
+        self.assertEqual(16 * 1024 + 1, len(encode(result)))
+        self.reject(result)
+
+    def test_validation_errors_do_not_expose_sensitive_message(self):
+        result = en_escalate_result(self.original)
+        secret = "SYNTHETIC_CONTROL_MESSAGE_MUST_NOT_ESCAPE"
+        result["message"].update(title=secret, extra={"private": secret, "bad": "\ud800"})
+        with self.assertRaises(ValueError) as caught:
+            receiver._validate_control_result(result, self.ids)
+        self.assertNotIn(secret, str(caught.exception))
+        self.assertNotIn(secret, "".join(traceback.format_exception(caught.exception)))
 
 
 class HTTPTests(unittest.TestCase):
@@ -278,6 +429,92 @@ class EnforcementHTTPTests(unittest.TestCase):
                     actual_en.assert_called_once_with(original_call=before, pd_response=pd_response)
                 self.assertEqual(before, body)
                 self.assertEqual(0, server.error_count)
+
+    def test_real_en_escalate_returns_http_200_json_with_verbatim_payload(self):
+        body = fixture()
+        for name in receiver._IDS:
+            body[name] = " " + body[name] + " 호출 "
+        before = copy.deepcopy(body)
+        produced = []
+
+        def processor(original):
+            result = en_escalate_result(original)
+            produced.append((result, copy.deepcopy(result)))
+            return result
+
+        with receiver.running_receiver(processor=processor) as server:
+            connection = HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+            try:
+                connection.request("POST", receiver.PATH, body=encode(body),
+                                   headers={"Content-Type": "application/json"})
+                response = connection.getresponse()
+                try:
+                    self.assertEqual(200, response.status)
+                    self.assertEqual("application/json", response.headers.get_content_type())
+                    self.assertEqual("utf-8", response.headers.get_content_charset())
+                    raw = response.read()
+                    self.assertEqual(len(raw), int(response.getheader("Content-Length")))
+                    result = json.loads(raw)
+                finally:
+                    response.close()
+            finally:
+                connection.close()
+            self.assertEqual((1, tuple(body[name] for name in receiver._IDS)), server.receipt_snapshot())
+        self.assertEqual(en_escalate_result(before), result)
+        self.assertEqual(produced[0][1], result)
+        self.assertEqual(produced[0][1], produced[0][0])
+        self.assertEqual(before, body)
+        self.assertEqual(0, server.error_count)
+
+    def test_invalid_escalate_processor_results_close_without_reply_or_output(self):
+        changes = (
+            lambda result: {**result, "directive": "CONTINUE"},
+            lambda result: {**result, "tool_call": {**result["tool_call"], "call_id": "other"}},
+            lambda result: {key: value for key, value in result.items() if key != "decision_id"},
+            lambda result: {**result, "evaluation_id": " "},
+            lambda result: {**result, "transform": None},
+            lambda result: {**result, "message": {**result["message"], "risks": [], "unchecked": []}},
+            lambda result: {**result, "message": {**result["message"], "extra": {"bad": ("tuple",)}}},
+            lambda result: {**result, "message": {**result["message"], "extra": {"bad": "\ud800"}}},
+            lambda result: {**result, "message": {**result["message"], "extra": {"bad": float("nan")}}},
+            lambda result: {**result, "message": {**result["message"], "extra": "가" * (16 * 1024)}},
+        )
+        for index, change in enumerate(changes):
+            with self.subTest(case=index):
+                self.assert_no_control_reply(lambda original: change(en_escalate_result(original)), fixture())
+
+    def test_consecutive_escalate_error_and_legacy_results_do_not_mix(self):
+        decisions = iter(("ESCALATE", "ALLOW", "ERROR", "DENY", "ESCALATE"))
+
+        def processor(original):
+            decision = next(decisions)
+            if decision == "ERROR":
+                raise RuntimeError("SYNTHETIC_PROCESSOR_ERROR")
+            if decision == "ESCALATE":
+                return en_escalate_result(original)
+            return enforcement.build_allow_deny_result(
+                original_call=original,
+                pd_response={"request_id": original["request_id"], "decision": decision})
+
+        with receiver.running_receiver(processor=processor) as server:
+            for index, decision in enumerate(("ESCALATE", "ALLOW", "ERROR", "DENY", "ESCALATE")):
+                body = fixture()
+                for name in receiver._IDS:
+                    body[name] += str(index)
+                if decision == "ERROR":
+                    with self.assertRaises(RemoteDisconnected):
+                        exchange(server, encode(body))
+                else:
+                    status, raw = exchange(server, encode(body))
+                    result = json.loads(raw)
+                    self.assertEqual(200, status)
+                    self.assertEqual(decision, result["decision"])
+                    self.assertEqual({name: body[name] for name in receiver._IDS}, result["tool_call"])
+                    if decision == "ESCALATE":
+                        self.assertEqual(en_escalate_result(body), result)
+                self.assertEqual((index + 1, tuple(body[name] for name in receiver._IDS)),
+                                 server.receipt_snapshot())
+        self.assertEqual(0, server.error_count)
 
     def test_consecutive_calls_keep_separate_ids_and_decisions(self):
         decisions = iter(("ALLOW", "DENY"))

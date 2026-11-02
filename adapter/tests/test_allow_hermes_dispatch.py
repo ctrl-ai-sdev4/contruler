@@ -15,6 +15,7 @@ the original no-network guard. A failure veto is not a policy DENY Decision.
 """
 
 from contextlib import ExitStack
+import contextvars
 from copy import deepcopy
 import importlib
 import importlib.abc
@@ -56,6 +57,7 @@ GMAIL_TOOL = 'mcp__ctrlai_gmail__list_gmail_labels'
 # functions or copied implementations. No Hermes directory is added to sys.path.
 HERMES_MODULES = (
     'hermes_constants', 'registration_lifecycle', 'toolsets', 'model_tools',
+    'tools.approval_context', 'tools.approval_human_wait', 'agent.deadline',
     'tools.registry', 'tools.arg_coercion', 'tools.schema_sanitizer',
     'hermes_cli.middleware', 'hermes_cli.lifecycle', 'hermes_cli.plugins',
     'hermes_cli.plugins_manifest', 'hermes_cli.plugins_discovery',
@@ -207,10 +209,12 @@ def prepare_sources(stack, *, receiver_port=None):
 
     modules = {
         'tools': stub('tools', package=True),
+        'agent': stub('agent', package=True),
+        'agent.i18n': stub('agent.i18n', t=lambda key, **kwargs: key),
         'hermes_cli': stub('hermes_cli', package=True),
         'hermes_cli.config': stub('hermes_cli.config', load_config_readonly=memory_config,
                                  cfg_get=lambda *a, **k: forbidden('config lookup')),
-        'utils': stub('utils', env_var_enabled=lambda *a, **k: False,
+        'utils': stub('utils', env_var_enabled=lambda *a, **k: False, is_truthy_value=bool,
                       fast_safe_load=lambda *a, **k: forbidden('YAML read'),
                       file_signature=lambda *a, **k: forbidden('file signature')),
         'hermes_yaml': stub('hermes_yaml', safe_load=lambda *a, **k: forbidden('YAML read')),
@@ -227,9 +231,6 @@ def prepare_sources(stack, *, receiver_port=None):
                                               parse_connector_name=lambda name: None),
         'tools.file_tools_read_tracking': stub('tools.file_tools_read_tracking',
                                              notify_other_tool_call=lambda *a, **k: None),
-        'tools.approval_context': stub('tools.approval_context',
-                                      set_current_observability_context=lambda **k: None,
-                                      reset_current_observability_context=lambda token: None),
         'acp_adapter': stub('acp_adapter', package=True),
         'acp_adapter.edit_approval': stub('acp_adapter.edit_approval',
                                         maybe_require_edit_approval=lambda *a, **k: None),
@@ -287,6 +288,12 @@ class AllowHermesDispatchTests(unittest.TestCase):
         self.decision = 'ALLOW'
         self.phase = 'idle'
         self.callback_result = 'not called'
+        self.approval_context = importlib.import_module('tools.approval_context')
+        self.human_wait = importlib.import_module('tools.approval_human_wait')
+        token = self.approval_context.set_current_session_key('host_approval_session')
+        self.addCleanup(self.approval_context.reset_current_session_key, token)
+        self.enterContext(patch.object(self.approval_context, '_get_approval_timeout', return_value=300))
+        self.enterContext(patch.dict(self.human_wait._human_wait_states, {}, clear=True))
         self.manager._hooks.clear()
         while self.adapter.take_post_tool_observation() is not None:
             pass
@@ -336,6 +343,12 @@ class AllowHermesDispatchTests(unittest.TestCase):
             response = {'tool_call': {key: request[key] for key in ids},
                         'decision': self.decision,
                         'directive': 'CONTINUE' if self.decision == 'ALLOW' else 'BLOCK'}
+            if self.decision == 'ESCALATE':
+                response.update(
+                    directive='REQUEST_USER_DECISION', decision_id='synthetic_decision',
+                    evaluation_id='synthetic_evaluation',
+                    message={'title': '합성 판단 요청', 'risks': ['risk', 'risk'],
+                             'unchecked': [], 'extra': {'preserved': True}})
             result = transport._parse_policy_response(
                 json.dumps(response).encode('utf-8'),
                 expected_ids=tuple(request[key] for key in ids))
@@ -570,6 +583,251 @@ class AllowHermesDispatchTests(unittest.TestCase):
         self.assert_deny_not_executed(self.invoke())
         self.assertEqual({'origin': 'built_in', 'tool_name': 'terminal'},
                          self.sender.call_args.args[0]['tool'])
+
+    def test_escalate_blocks_without_live_cli_activation(self):
+        self.prepare_deny()
+        self.decision = 'ESCALATE'
+        with patch.object(self.model_tools, '_execute_tool',
+                          side_effect=lambda *a, **k: forbidden('ESCALATE entered execution')) as execution:
+            result = self.invoke_dispatch()
+        execution.assert_not_called()
+        self.assert_blocked_not_executed(
+            result, tool_name='terminal',
+            events=['callback_enter', 'guard_reply', 'callback_exit'])
+        self.assertEqual(self.allow._BLOCK_MESSAGE, self.callback_result['message'])
+        self.assertEqual(1, len(self.policy_results))
+        self.assertEqual('ESCALATE', self.policy_results[0]['decision'])
+        self.assertEqual('REQUEST_USER_DECISION', self.policy_results[0]['directive'])
+        self.assertEqual({'request_id': self.sender.call_args.args[0]['request_id'],
+                          'session_id': 'synthetic_session', 'call_id': 'synthetic_call'},
+                         self.policy_results[0]['tool_call'])
+
+    def test_escalate_synthetic_once_blocks_before_tool_execution(self):
+        self.prepare_deny()
+        self.decision = 'ESCALATE'
+        original_poc = self.allow._terminal_escalate_poc
+        input_calls = []
+
+        def input_callback(command, description, *, allow_session, allow_permanent):
+            input_calls.append({
+                'command': command, 'description': description,
+                'allow_session': allow_session, 'allow_permanent': allow_permanent,
+                'phase': self.phase, 'handler_calls': list(self.handler_calls),
+                'dispatch_count': self.dispatch.call_count,
+            })
+            self.events.append('synthetic_input')
+            return 'once'
+
+        # Test-only injection: the real router never supplies input_callback.
+        with patch.object(self.allow, '_terminal_escalate_poc',
+                          side_effect=lambda result, ids: original_poc(
+                              result, ids, input_callback=input_callback)), \
+                patch.object(self.model_tools, '_execute_tool',
+                             side_effect=lambda *a, **k: forbidden('once entered execution')) as execution:
+            result = self.invoke_dispatch()
+        # Validate outside the product's callback exception handler, so an
+        # assertion failure cannot be swallowed as a blocked input error.
+        self.assertEqual(1, len(input_calls))
+        received = input_calls[0]
+        self.assertEqual('callback', received['phase'])
+        self.assertEqual([], received['handler_calls'])
+        self.assertEqual(0, received['dispatch_count'])
+        self.assertIs(False, received['allow_session'])
+        self.assertIs(False, received['allow_permanent'])
+        self.assertIn('NOT run', received['command'])
+        self.assertEqual(self.allow._INPUT_POC_NOTICE, received['command'])
+        self.assertEqual(self.policy_results[0]['message'],
+                         json.loads(received['description'].split('\n\n', 1)[1]))
+        execution.assert_not_called()
+        self.assert_blocked_not_executed(
+            result, tool_name='terminal',
+            events=['callback_enter', 'guard_reply', 'synthetic_input', 'callback_exit'])
+        self.assertEqual(self.allow._BLOCK_MESSAGE, self.callback_result['message'])
+        self.assertEqual('synthetic_decision', self.policy_results[0]['decision_id'])
+        self.assertEqual('synthetic_evaluation', self.policy_results[0]['evaluation_id'])
+
+    def test_mcp_escalate_does_not_enter_terminal_input_bridge(self):
+        self.prepare_deny()
+        self.decision = 'ESCALATE'
+        lookup, handler_calls = self.prepare_mcp()
+        with patch.object(self.allow, '_terminal_escalate_poc') as poc:
+            result = self.invoke_dispatch(GMAIL_TOOL, {})
+        poc.assert_not_called()
+        lookup.assert_called_once_with(GMAIL_TOOL)
+        self.assert_blocked_not_executed(
+            result, tool_name=GMAIL_TOOL,
+            events=['callback_enter', 'guard_reply', 'callback_exit'])
+        self.assertEqual(self.allow._BLOCK_MESSAGE, self.callback_result['message'])
+        self.assertEqual([], handler_calls)
+
+    def test_escalate_acquires_current_thread_classic_callback_and_still_blocks(self):
+        self.prepare_deny()
+        self.decision = 'ESCALATE'
+        input_calls = []
+
+        class CLIModalMixin:
+            def _approval_callback(owner, command, description, *, allow_session=True,
+                                   allow_permanent=True, smart_denied=False):
+                input_calls.append((command, description, allow_session, allow_permanent,
+                                    self.phase, list(self.handler_calls), self.dispatch.call_count))
+                self.events.append('cli_input')
+                return 'once'
+
+        class HermesCLI(CLIModalMixin):
+            pass
+
+        class Application:
+            pass
+
+        # The real PRE dispatcher/resolver run with memory config timeout=0.
+        # CLI/UI shapes and thread-local getter are synthetic; no CLI imports.
+        app = Application()
+        app.is_running = True
+        app.loop = SimpleNamespace(is_running=lambda: True)
+        owner = HermesCLI()
+        owner._app = app
+        callback_tls = threading.local()
+        callback_tls.approval = owner._approval_callback
+        getter = Mock(side_effect=lambda: getattr(callback_tls, 'approval', None))
+        gate = Mock(side_effect=lambda *a, **k: forbidden('default approval gate'))
+        cache = Mock(side_effect=lambda *a, **k: forbidden('approval cache'))
+        context = sys.modules['tools.approval_context']
+        with patch.dict(sys.modules, {
+            'cli': stub('cli', HermesCLI=HermesCLI),
+            'hermes_cli.cli_modal_mixin': stub('hermes_cli.cli_modal_mixin', CLIModalMixin=CLIModalMixin),
+            'prompt_toolkit.application.application': stub(
+                'prompt_toolkit.application.application', Application=Application),
+            'tools.terminal_tool': stub('tools.terminal_tool', _get_approval_callback=getter),
+            'tools.approval': stub('tools.approval', request_tool_approval=gate, is_approved=cache),
+        }), patch.object(context, '_is_interactive_cli', return_value=True, create=True), \
+                patch.object(context, '_no_user_can_answer', return_value=False, create=True), \
+                patch.object(self.model_tools, '_execute_tool',
+                             side_effect=lambda *a, **k: forbidden('CLI input entered execution')) as execution:
+            result = self.invoke_dispatch()
+        getter.assert_called_once_with()
+        self.assertEqual(1, len(input_calls))
+        command, description, session, permanent, phase, handlers, dispatch_count = input_calls[0]
+        self.assertEqual(self.allow._INPUT_POC_NOTICE, command)
+        self.assertIn('NOT run', command)
+        self.assertLessEqual(len(command), 70)
+        self.assertIs(session, False)
+        self.assertIs(permanent, False)
+        self.assertEqual(self.policy_results[0]['message'], json.loads(description.split('\n\n', 1)[1]))
+        self.assertEqual('callback', phase)
+        self.assertEqual([], handlers)
+        self.assertEqual(0, dispatch_count)
+        execution.assert_not_called()
+        gate.assert_not_called()
+        cache.assert_not_called()
+        self.assert_blocked_not_executed(
+            result, tool_name='terminal',
+            events=['callback_enter', 'guard_reply', 'cli_input', 'callback_exit'])
+        self.assertEqual(self.allow._BLOCK_MESSAGE, self.callback_result['message'])
+
+    def test_escalate_real_host_wait_uses_approval_key_and_closes_after_once(self):
+        self.prepare_deny()
+        self.decision = 'ESCALATE'
+        clock = SimpleNamespace(now=100.0)
+        recorded = []
+        original_poc = self.allow._terminal_escalate_poc
+        host_key = self.approval_context.get_current_session_key()
+
+        def callback(*args, **kwargs):
+            clock.now += 5
+            recorded.append((self.human_wait.human_wait_seconds(),
+                             self.human_wait.human_wait_seconds('synthetic_session'),
+                             list(self.handler_calls), self.dispatch.call_count))
+            return 'once'
+
+        with patch.object(self.human_wait, 'time', SimpleNamespace(monotonic=lambda: clock.now)), \
+                patch.object(self.allow, '_terminal_escalate_poc', side_effect=lambda result, ids:
+                             original_poc(result, ids, input_callback=callback)):
+            result = self.invoke_dispatch()
+            completed = self.human_wait.human_wait_seconds()
+        self.assertEqual('host_approval_session', host_key)
+        self.assertEqual([(5.0, 0.0, [], 0)], recorded)
+        self.assertEqual(5.0, completed)
+        self.assertEqual(0, self.human_wait._human_wait_states[host_key].pending)
+        self.assertIsNone(self.human_wait._human_wait_states[host_key].window_started)
+        self.assert_blocked_not_executed(
+            result, tool_name='terminal', events=['callback_enter', 'guard_reply', 'callback_exit'])
+
+    def test_real_host_wait_isolates_sessions_and_coalesces_overlapping_contexts(self):
+        clock = SimpleNamespace(now=0.0)
+        contexts = [contextvars.copy_context() for _ in range(3)]
+        for context, key in zip(contexts, ('approval_A', 'approval_A', 'approval_B')):
+            context.run(self.approval_context.set_current_session_key, key)
+        with patch.object(self.human_wait, 'time', SimpleNamespace(monotonic=lambda: clock.now)):
+            first, second, other = [self.human_wait.human_wait_window() for _ in range(3)]
+            with ExitStack() as windows:
+                contexts[0].run(first.__enter__)
+                windows.callback(contexts[0].run, first.__exit__, None, None, None)
+                clock.now = 2
+                contexts[1].run(second.__enter__)
+                windows.callback(contexts[1].run, second.__exit__, None, None, None)
+                clock.now = 3
+                contexts[2].run(other.__enter__)
+                windows.callback(contexts[2].run, other.__exit__, None, None, None)
+                clock.now = 7
+                active_a = self.human_wait.human_wait_seconds('approval_A')
+                active_b = self.human_wait.human_wait_seconds('approval_B')
+            closed_a = self.human_wait.human_wait_seconds('approval_A')
+            closed_b = self.human_wait.human_wait_seconds('approval_B')
+        self.assertEqual((7.0, 4.0), (active_a, active_b))
+        self.assertEqual((7.0, 4.0), (closed_a, closed_b))
+        self.assertEqual(0.0, self.human_wait.human_wait_seconds())
+        self.assertEqual([0, 0], [self.human_wait._human_wait_states[k].pending
+                                  for k in ('approval_A', 'approval_B')])
+
+    def test_real_host_wait_ceiling_and_callback_exception_cleanup(self):
+        clock = SimpleNamespace(now=0.0)
+        request = {'request_id': 'request_wait', 'session_id': 'ctrlai_session', 'call_id': 'call_wait'}
+        response = {'tool_call': dict(request), 'decision_id': 'decision_wait',
+                    'evaluation_id': 'evaluation_wait', 'decision': 'ESCALATE',
+                    'directive': 'REQUEST_USER_DECISION',
+                    'message': {'title': 'wait', 'risks': ['risk'], 'unchecked': []}}
+        recorded = []
+
+        def callback(*args, **kwargs):
+            clock.now = 1000
+            recorded.append(self.human_wait.human_wait_seconds())
+            raise RuntimeError('SYNTHETIC_PRIVATE_PD_TEXT')
+
+        with patch.object(self.approval_context, '_get_approval_timeout', return_value=10), \
+                patch.object(self.human_wait, 'time', SimpleNamespace(monotonic=lambda: clock.now)):
+            ceiling = self.human_wait.human_wait_ceiling()
+            result = self.allow._terminal_escalate_poc(
+                response, tuple(request[k] for k in ('request_id', 'session_id', 'call_id')),
+                input_callback=callback)
+            closed = self.human_wait.human_wait_seconds()
+        self.assertEqual(70.0, ceiling)  # Host timeout + Host margin, no Adapter limit
+        self.assertEqual([ceiling], recorded)
+        self.assertEqual(ceiling, closed)
+        self.assertEqual(0, self.human_wait._human_wait_states['host_approval_session'].pending)
+        self.assertEqual({'action': 'block', 'message': self.allow._BLOCK_MESSAGE}, result)
+        self.dispatch.assert_not_called()
+        self.assertEqual([], self.handler_calls)
+
+    def test_real_host_wait_cleanup_failure_blocks_without_claiming_ledger_repair(self):
+        request = {'request_id': 'request_wait', 'session_id': 'ctrlai_session', 'call_id': 'call_wait'}
+        response = {'tool_call': dict(request), 'decision_id': 'decision_wait',
+                    'evaluation_id': 'evaluation_wait', 'decision': 'ESCALATE',
+                    'directive': 'REQUEST_USER_DECISION',
+                    'message': {'title': 'wait', 'risks': ['risk'], 'unchecked': []}}
+        callback = Mock(return_value='once')
+        with patch.object(self.human_wait, 'human_wait_ceiling',
+                          side_effect=RuntimeError('SYNTHETIC_PRIVATE_PD_TEXT')):
+            result = self.allow._terminal_escalate_poc(
+                response, tuple(request[k] for k in ('request_id', 'session_id', 'call_id')),
+                input_callback=callback)
+        callback.assert_called_once()
+        self.assertEqual({'action': 'block', 'message': self.allow._BLOCK_MESSAGE}, result)
+        # Host computes its ceiling before decrementing pending. A broken
+        # cleanup API can leave a ledger entry; Adapter must not repair Host
+        # internals or claim success. setUp's memory-only ledger patch isolates it.
+        self.assertEqual(1, self.human_wait._human_wait_states['host_approval_session'].pending)
+        self.dispatch.assert_not_called()
+        self.assertEqual([], self.handler_calls)
 
     def test_gmail_deny_blocks_before_real_registry_dispatch(self):
         self.prepare_deny()

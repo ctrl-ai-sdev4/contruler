@@ -1,13 +1,15 @@
 """Synthetic Hook inputs and fake senders only; no Hermes, sockets or Tools."""
 
 import builtins
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import copy
 import importlib
+import io
 import json
 import os
 from pathlib import Path
 import sys
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -32,9 +34,77 @@ def normal_result(request, **kwargs):
             "decision": "ALLOW", "directive": "CONTINUE"}
 
 
+def escalate_result(request):
+    return {"tool_call": {key: request[key] for key in allow._IDS},
+            "decision_id": " decision_fixture ", "evaluation_id": " evaluation_fixture ",
+            "decision": "ESCALATE", "directive": "REQUEST_USER_DECISION",
+            "message": {"title": " 판단 요청 ", "risks": ["risk", "risk", "  "],
+                        "unchecked": ["확인 전 😀"],
+                        "extra": {"nested": [None, True, {"순서": "유지\n\t"}]}}}
+
+
+def classic_cli_fixture():
+    """Memory-only Host shapes; never import/instantiate a real CLI or UI."""
+    state = SimpleNamespace(calls=[], choice="once", error=None)
+
+    class CLIModalMixin:
+        def _approval_callback(self, command, description, *, allow_session=True,
+                               allow_permanent=True, smart_denied=False):
+            state.calls.append((command, description, allow_session, allow_permanent))
+            if state.error is not None:
+                raise state.error
+            return state.choice
+
+    class HermesCLI(CLIModalMixin):
+        pass
+
+    class Application:
+        pass
+
+    state.app = Application()
+    state.app.is_running = True
+    state.app.loop = SimpleNamespace(is_running=lambda: True)
+    state.owner = HermesCLI()
+    state.owner._app = state.app
+    state.resolver = Mock(return_value=0.0)
+    state.getter = Mock(return_value=state.owner._approval_callback)
+    state.interactive = Mock(return_value=True)
+    state.no_human = Mock(return_value=False)
+    state.gate = Mock(side_effect=AssertionError("approval gate forbidden"))
+    state.cache = Mock(side_effect=AssertionError("approval cache forbidden"))
+    state.modules = {}
+    for name, attrs in (
+        ("hermes_cli.plugins", {"_resolve_hook_callback_timeout": state.resolver}),
+        ("tools.approval_context", {"_is_interactive_cli": state.interactive,
+                                    "_no_user_can_answer": state.no_human}),
+        ("tools.terminal_tool", {"_get_approval_callback": state.getter}),
+        ("cli", {"HermesCLI": HermesCLI}),
+        ("hermes_cli.cli_modal_mixin", {"CLIModalMixin": CLIModalMixin}),
+        ("prompt_toolkit.application.application", {"Application": Application}),
+        ("tools.approval", {"request_tool_approval": state.gate, "is_approved": state.cache}),
+    ):
+        module = ModuleType(name)
+        vars(module).update(attrs)
+        state.modules[name] = module
+    return state
+
+
 class AllowHookTests(unittest.TestCase):
     def setUp(self):
         self.direct_tool = Mock(side_effect=AssertionError("Tool execution forbidden"))
+        self.wait = SimpleNamespace(active=False, events=[])
+
+        @contextmanager
+        def wait_window():
+            self.wait.events.append(("enter", self.wait.active))
+            self.wait.active = True
+            try:
+                yield
+            finally:
+                self.wait.active = False
+                self.wait.events.append(("exit", self.wait.active))
+
+        self.wait_factory = Mock(side_effect=wait_window)
         patches = [
             patch.dict(os.environ, {}, clear=True),
             patch("socket.socket", side_effect=AssertionError("network forbidden")),
@@ -44,6 +114,7 @@ class AllowHookTests(unittest.TestCase):
                 "tools.registry": SimpleNamespace(registry=SimpleNamespace(dispatch=self.direct_tool)),
                 "tools.terminal_tool": SimpleNamespace(_handle_terminal=self.direct_tool,
                                                        terminal_tool=self.direct_tool),
+                "tools.approval_human_wait": SimpleNamespace(human_wait_window=self.wait_factory),
             }),
             patch.object(allow, "observe_loaded_terminal_identity", return_value=
                          identity.TerminalIdentityObservation(True, "matched_at_lookup")),
@@ -232,19 +303,28 @@ class AllowHookTests(unittest.TestCase):
                     raise error
                 return original_import(name, *args, **kwargs)
             with patch("builtins.__import__", side_effect=fail_import):
-                self.assert_block(self.call())
+                result = self.call()
+                self.assertEqual({"action": "block",
+                                  "message": "CTRL+AI policy check did not permit continuation."}, result)
+                self.assertTrue(result["message"])
         self.observer.assert_not_called()
         self.sender.assert_not_called()
 
     def test_observation_errors_return_static_block_without_send(self):
         for error in (RuntimeError("SYNTHETIC_PRIVATE_VALUE"), SystemExit("SYNTHETIC_PRIVATE_VALUE")):
             self.observer.side_effect = error
-            self.assert_block(self.call())
+            result = self.call()
+            self.assertEqual({"action": "block",
+                              "message": "CTRL+AI policy check did not permit continuation."}, result)
+            self.assertTrue(result["message"])
         self.sender.assert_not_called()
 
     def test_helper_call_errors_return_static_block(self):
         with patch.object(allow, "run_terminal_allow", side_effect=RuntimeError("SYNTHETIC_PRIVATE_VALUE")):
-            self.assert_block(self.call())
+            result = self.call()
+            self.assertEqual({"action": "block",
+                              "message": "CTRL+AI policy check did not permit continuation."}, result)
+            self.assertTrue(result["message"])
         self.observer.assert_called_once()
         self.sender.assert_not_called()
 
@@ -286,6 +366,402 @@ class AllowHookTests(unittest.TestCase):
                 self.sender.side_effect = parsed_sender
                 self.assert_block(self.call())
                 self.assertEqual(1, self.sender.call_count)
+
+    def test_escalate_is_distinct_from_deny_and_failure_but_never_allows(self):
+        self.sender.side_effect = lambda request, **kw: escalate_result(request)
+        with patch.object(allow, "_terminal_escalate_poc", wraps=allow._terminal_escalate_poc) as poc:
+            self.assert_block(self.call())
+        poc.assert_called_once()
+        self.assertEqual("ESCALATE", poc.call_args.args[0]["decision"])
+        self.assertEqual(1, self.sender.call_count)
+
+    def test_real_parser_escalate_reaches_poc_without_input_activation(self):
+        results = []
+
+        def sender(request, **kwargs):
+            result = transport._parse_policy_response(
+                json.dumps(escalate_result(request), ensure_ascii=False).encode("utf-8"),
+                expected_ids=tuple(request[key] for key in allow._IDS))
+            results.append(copy.deepcopy(result))
+            return result
+
+        self.sender.side_effect = sender
+        with patch.object(allow, "_terminal_escalate_poc", wraps=allow._terminal_escalate_poc) as poc:
+            self.assert_block(self.call())
+        request = self.sender.call_args.args[0]
+        poc.assert_called_once_with(results[0], tuple(request[key] for key in allow._IDS))
+        self.assertEqual(escalate_result(request), results[0])
+
+    def test_escalate_requires_zero_timeout_before_current_thread_callback_lookup(self):
+        for timeout in (30, -1, None, False, float("nan"), 0):
+            with self.subTest(timeout=timeout):
+                cli = classic_cli_fixture()
+                cli.resolver.return_value = timeout
+                with patch.dict(sys.modules, cli.modules), \
+                        patch("builtins.input", side_effect=AssertionError("stdin forbidden")):
+                    self.sender.side_effect = lambda request, **kw: escalate_result(request)
+                    self.assert_block(self.call())
+                cli.resolver.assert_called_once_with()
+                if type(timeout) is int and timeout == 0:
+                    cli.getter.assert_called_once_with()
+                    self.assertEqual(1, len(cli.calls))
+                else:
+                    cli.getter.assert_not_called()
+                    self.assertEqual([], cli.calls)
+                cli.gate.assert_not_called()
+                cli.cache.assert_not_called()
+
+    def test_invalid_escalate_never_enters_cli_acquisition(self):
+        for variant in (*allow._IDS, "message", "directive", "decision_id"):
+            with self.subTest(variant=variant):
+                def sender(request, **kwargs):
+                    result = escalate_result(request)
+                    if variant in allow._IDS:
+                        result["tool_call"][variant] = "other"
+                    elif variant == "message":
+                        result["message"]["risks"] = [""]
+                    elif variant == "directive":
+                        result["directive"] = "CONTINUE"
+                    else:
+                        result["decision_id"] = " "
+                    return result
+
+                self.sender.side_effect = sender
+                with patch.object(allow, "_current_classic_cli_callback") as acquire:
+                    self.assert_block(self.call())
+                acquire.assert_not_called()
+        self.wait_factory.assert_not_called()
+
+    def test_wait_window_excludes_send_validation_lookup_and_serialization(self):
+        original_parser = allow._parse_policy_response
+        original_dumps = json.dumps
+
+        def sender(request, **kwargs):
+            self.wait.events.append(("send", self.wait.active))
+            return escalate_result(request)
+
+        def parser(*args, **kwargs):
+            self.wait.events.append(("validate", self.wait.active))
+            return original_parser(*args, **kwargs)
+
+        def dumps(*args, **kwargs):
+            self.wait.events.append(("serialize", self.wait.active))
+            return original_dumps(*args, **kwargs)
+
+        def callback(*args, **kwargs):
+            self.wait.events.append(("callback", self.wait.active))
+            return "once"
+
+        def acquire():
+            self.wait.events.append(("lookup", self.wait.active))
+            return callback
+
+        self.sender.side_effect = sender
+        with patch.object(allow, "_parse_policy_response", side_effect=parser), \
+                patch.object(allow, "_current_classic_cli_callback", side_effect=acquire), \
+                patch.object(json, "dumps", side_effect=dumps):
+            self.assert_block(self.call())
+        self.wait_factory.assert_called_once_with()  # Host context, no CTRL+AI key
+        self.assertEqual([("enter", False), ("callback", True), ("exit", False)],
+                         self.wait.events[-3:])
+        for name in ("send", "validate", "lookup", "serialize"):
+            self.assertIn((name, False), self.wait.events)
+            self.assertNotIn((name, True), self.wait.events)
+        self.assertFalse(self.wait.active)
+
+    def test_wait_window_closes_for_input_results_and_exceptions(self):
+        request = {key: key + "_fixture" for key in allow._IDS}
+        outcomes = ("once", "deny", "timeout", "cancelled", "session", "always", None,
+                    RuntimeError("SYNTHETIC_PRIVATE_PD_TEXT"), SystemExit(), KeyboardInterrupt())
+        for outcome in outcomes:
+            with self.subTest(outcome=type(outcome).__name__):
+                self.wait.events.clear()
+
+                def callback(*args, **kwargs):
+                    self.wait.events.append(("callback", self.wait.active))
+                    if isinstance(outcome, BaseException):
+                        raise outcome
+                    return outcome
+
+                self.assert_block(allow._terminal_escalate_poc(
+                    escalate_result(request), tuple(request[key] for key in allow._IDS),
+                    input_callback=callback))
+                self.assertEqual([("enter", False), ("callback", True), ("exit", False)],
+                                 self.wait.events)
+                self.assertFalse(self.wait.active)
+
+    def test_wait_api_missing_or_initialization_and_cleanup_errors_block(self):
+        request = {key: key + "_fixture" for key in allow._IDS}
+        for failure in ("module", "function", "factory", "enter", "exit"):
+            with self.subTest(failure=failure):
+                callback = Mock(return_value="once")
+                manager = Mock()
+                manager.__enter__ = Mock()
+                manager.__exit__ = Mock(return_value=False)
+                factory = Mock(return_value=manager)
+                module = SimpleNamespace(human_wait_window=factory)
+                error = RuntimeError("SYNTHETIC_PRIVATE_PD_TEXT")
+                if failure == "module":
+                    module = None
+                elif failure == "function":
+                    module = SimpleNamespace()
+                elif failure == "factory":
+                    factory.side_effect = error
+                elif failure == "enter":
+                    manager.__enter__.side_effect = error
+                else:
+                    manager.__exit__.side_effect = error
+                with patch.dict(sys.modules, {"tools.approval_human_wait": module}), self.assertNoLogs():
+                    self.assert_block(allow._terminal_escalate_poc(
+                        escalate_result(request), tuple(request[key] for key in allow._IDS),
+                        input_callback=callback))
+                self.assertEqual(1 if failure == "exit" else 0, callback.call_count)
+                if failure == "exit":
+                    manager.__exit__.assert_called_once()
+
+    def test_cli_callback_absence_and_api_errors_block_without_disclosure(self):
+        for variant in ("none", "missing_getter", "getter_error", "resolver_error", "missing_module"):
+            with self.subTest(variant=variant):
+                cli = classic_cli_fixture()
+                if variant == "none":
+                    cli.getter.return_value = None
+                elif variant == "missing_getter":
+                    del cli.modules["tools.terminal_tool"]._get_approval_callback
+                elif variant == "getter_error":
+                    cli.getter.side_effect = RuntimeError("SYNTHETIC_PRIVATE_PD_TEXT")
+                elif variant == "resolver_error":
+                    cli.resolver.side_effect = RuntimeError("SYNTHETIC_PRIVATE_PD_TEXT")
+                else:
+                    cli.modules["cli"] = None
+                self.sender.side_effect = lambda request, **kw: escalate_result(request)
+                stdout, stderr = io.StringIO(), io.StringIO()
+                # The existing adapter_entry emits one metadata-only INFO.
+                # Capture it while rejecting any additional/error disclosure.
+                with patch.dict(sys.modules, cli.modules), self.assertLogs(level="INFO") as logs, \
+                        redirect_stdout(stdout), redirect_stderr(stderr):
+                    self.assert_block(self.call())
+                self.assertEqual([], cli.calls)
+                self.assertEqual(1, len(logs.records))
+                self.assertEqual("INFO", logs.records[0].levelname)
+                self.assertNotIn("SYNTHETIC_PRIVATE_PD_TEXT", "\n".join(logs.output))
+                self.assertNotIn("판단 요청", "\n".join(logs.output))
+                self.assertEqual("", stdout.getvalue() + stderr.getvalue())
+
+    def test_noninteractive_and_unattended_contexts_do_not_lookup_callback(self):
+        for interactive, no_human in ((False, False), (True, True), (None, False), (True, None)):
+            cli = classic_cli_fixture()
+            cli.interactive.return_value = interactive
+            cli.no_human.return_value = no_human
+            self.sender.side_effect = lambda request, **kw: escalate_result(request)
+            with patch.dict(sys.modules, cli.modules):
+                self.assert_block(self.call())
+            cli.getter.assert_not_called()
+            self.assertEqual([], cli.calls)
+
+    def test_unsupported_callback_owner_method_and_ui_are_rejected(self):
+        for variant in ("plain", "foreign_owner", "overridden", "no_app", "foreign_app",
+                        "stopped_app", "no_loop", "stopped_loop", "ui_thread"):
+            with self.subTest(variant=variant):
+                cli = classic_cli_fixture()
+                if variant == "plain":
+                    cli.getter.return_value = lambda *a, **k: None
+                elif variant == "foreign_owner":
+                    cli.modules["cli"].HermesCLI = type("OtherCLI", (), {})
+                elif variant == "overridden":
+                    cli.modules["cli"].HermesCLI._approval_callback = lambda *a, **k: None
+                    cli.getter.return_value = cli.owner._approval_callback
+                elif variant == "no_app":
+                    cli.owner._app = None
+                elif variant == "foreign_app":
+                    cli.owner._app = SimpleNamespace(is_running=True, loop=cli.app.loop)
+                elif variant == "stopped_app":
+                    cli.app.is_running = False
+                elif variant == "no_loop":
+                    cli.app.loop = None
+                elif variant == "stopped_loop":
+                    cli.app.loop.is_running = lambda: False
+                self.sender.side_effect = lambda request, **kw: escalate_result(request)
+                with patch.dict(sys.modules, cli.modules), patch(
+                        "asyncio.get_running_loop", side_effect=None if variant == "ui_thread"
+                        else RuntimeError("no loop"), return_value=cli.app.loop):
+                    self.assert_block(self.call())
+                self.assertEqual([], cli.calls)
+
+    def test_acquired_cli_callback_all_results_block_and_preserve_full_message(self):
+        for choice in ("once", "deny", "timeout", "cancelled", "session", "always", None, True, {}):
+            with self.subTest(choice=choice):
+                cli = classic_cli_fixture()
+                cli.choice = choice
+                results = []
+
+                def sender(request, **kwargs):
+                    result = escalate_result(request)
+                    results.append(copy.deepcopy(result))
+                    return result
+
+                self.sender.side_effect = sender
+                inputs = fixture()
+                before = copy.deepcopy(inputs)
+                with patch.dict(sys.modules, cli.modules), \
+                        patch("builtins.input", side_effect=AssertionError("stdin forbidden")):
+                    self.assert_block(adapter._on_allow_pre_tool_call(port=12345, **inputs))
+                cli.getter.assert_called_once_with()
+                self.assertEqual(1, len(cli.calls))
+                command, description, session, permanent = cli.calls[0]
+                self.assertIs(session, False)
+                self.assertIs(permanent, False)
+                self.assertEqual(allow._INPUT_POC_NOTICE, command)
+                self.assertIn("NOT run", command)
+                self.assertLessEqual(len(command), 70)  # no extra Host 'view' choice
+                self.assertEqual(results[0]["message"], json.loads(description.split("\n\n", 1)[1]))
+                self.assertEqual(before, inputs)
+                cli.gate.assert_not_called()
+                cli.cache.assert_not_called()
+
+    def test_acquired_cli_callback_errors_are_silent_and_block(self):
+        for error in (RuntimeError("SYNTHETIC_PRIVATE_PD_TEXT"),
+                      SystemExit("SYNTHETIC_PRIVATE_PD_TEXT"), KeyboardInterrupt()):
+            cli = classic_cli_fixture()
+            cli.error = error
+            self.sender.side_effect = lambda request, **kw: escalate_result(request)
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with patch.dict(sys.modules, cli.modules), self.assertLogs(level="INFO") as logs, \
+                    redirect_stdout(stdout), redirect_stderr(stderr):
+                self.assert_block(self.call())
+            self.assertEqual(1, len(cli.calls))
+            self.assertEqual(1, len(logs.records))
+            self.assertEqual("INFO", logs.records[0].levelname)
+            self.assertNotIn("SYNTHETIC_PRIVATE_PD_TEXT", "\n".join(logs.output))
+            self.assertNotIn("판단 요청", "\n".join(logs.output))
+            self.assertEqual("", stdout.getvalue() + stderr.getvalue())
+
+    def test_escalate_rechecks_every_id_before_synthetic_input(self):
+        request = {"request_id": "request_fixture", "session_id": "session_fixture",
+                   "call_id": "call_fixture"}
+        for key in allow._IDS:
+            for value in ("different", "", None, 1):
+                with self.subTest(key=key, value=value):
+                    result = escalate_result(request)
+                    result["tool_call"][key] = value
+                    callback = Mock()
+                    self.assert_block(allow._terminal_escalate_poc(
+                        result, tuple(request[key] for key in allow._IDS), input_callback=callback))
+                    callback.assert_not_called()
+
+    def test_escalate_rechecks_ids_captured_before_sender_mutates_request(self):
+        def sender(request, **kwargs):
+            request["call_id"] = "changed_fixture"
+            return escalate_result(request)
+
+        self.sender.side_effect = sender
+        self.assert_block(self.call())
+
+    def test_invalid_escalate_payload_never_calls_synthetic_input(self):
+        request = {key: key + "_fixture" for key in allow._IDS}
+        good = escalate_result(request)
+        bad = []
+        for field in ("decision_id", "evaluation_id", "message"):
+            candidate = copy.deepcopy(good)
+            del candidate[field]
+            bad.append(candidate)
+        for field in ("decision_id", "evaluation_id"):
+            for value in (None, 1, "", " ", "\ud800"):
+                bad.append({**good, field: value})
+        for message in (None, [], {}, {"title": "", "risks": ["r"], "unchecked": []},
+                        {"title": "t", "risks": [], "unchecked": []},
+                        {"title": "t", "risks": "r", "unchecked": []},
+                        {"title": "t", "risks": [""], "unchecked": []},
+                        {"title": "t", "risks": [1], "unchecked": []},
+                        {"title": "t", "risks": ["r"], "unchecked": None},
+                        {"title": "t", "risks": ["r"], "unchecked": [], "extra": (1,)},
+                        {"title": "t", "risks": ["r"], "unchecked": [], "extra": {1: "v"}},
+                        {"title": "t", "risks": ["r"], "unchecked": [], "extra": float("nan")},
+                        {"title": "t", "risks": ["r"], "unchecked": [], "\ud800": "v"}):
+            bad.append({**good, "message": message})
+        cyclic = copy.deepcopy(good)
+        cyclic["message"]["extra"] = cyclic
+        bad.extend((cyclic, {**good, "directive": "CONTINUE"},
+                    {**good, "directive": "BLOCK"}, {**good, "decision": "ALLOW"},
+                    {**good, "decision": "DENY"}, {**good, "transform": {}},
+                    {**good, "tool_call": {**good["tool_call"], "extra": "x"}},
+                    {**good, "message": {**good["message"], "extra": "x" * 17000}}))
+        for index, candidate in enumerate(bad):
+            with self.subTest(index=index):
+                callback = Mock()
+                self.assert_block(allow._terminal_escalate_poc(
+                    candidate, tuple(request[key] for key in allow._IDS), input_callback=callback))
+                callback.assert_not_called()
+
+    def test_synthetic_once_deny_timeout_cancelled_and_unknown_all_block(self):
+        request = {key: key + "_fixture" for key in allow._IDS}
+        for choice in ("once", "deny", "timeout", "cancelled", "session", "always", None, True, {}):
+            with self.subTest(choice=choice):
+                callback = Mock(return_value=choice)
+                result = allow._terminal_escalate_poc(
+                    escalate_result(request), tuple(request[key] for key in allow._IDS),
+                    input_callback=callback)
+                self.assert_block(result)
+                command, description = callback.call_args.args
+                callback.assert_called_once_with(command, description,
+                                                 allow_session=False, allow_permanent=False)
+                self.assertEqual(allow._INPUT_POC_NOTICE, command)
+                self.assertTrue(description.startswith(command + "\n\n"))
+                self.assertIn("NOT run", command)
+                for identifier in request.values():
+                    self.assertNotIn(identifier, command)
+                    self.assertNotIn(identifier, description)
+                self.assertNotIn("pwd", command)
+
+    def test_synthetic_input_preserves_message_extras_and_original_objects(self):
+        request = {key: key + "_fixture" for key in allow._IDS}
+        result = escalate_result(request)
+        result["message"]["title"] = " \t"
+        before = copy.deepcopy((request, result))
+        callback = Mock(return_value="once")
+        with patch("builtins.input", side_effect=AssertionError("stdin forbidden")):
+            self.assertEqual(allow._BLOCK_MESSAGE, allow._terminal_escalate_poc(
+                result, tuple(request[key] for key in allow._IDS), input_callback=callback)["message"])
+        displayed = json.loads(callback.call_args.args[1].split("\n\n", 1)[1])
+        self.assertEqual(before[1]["message"], displayed)
+        self.assertEqual(["risk", "risk", "  "], displayed["risks"])
+        self.assertEqual(before, (request, result))
+
+    def test_synthetic_callback_exceptions_are_silent_and_always_block(self):
+        request = {key: key + "_fixture" for key in allow._IDS}
+        result = escalate_result(request)
+        result["message"]["title"] = "SYNTHETIC_PRIVATE_PD_TEXT"
+        for error in (RuntimeError("SYNTHETIC_PRIVATE_PD_TEXT"),
+                      SystemExit("SYNTHETIC_PRIVATE_PD_TEXT"), KeyboardInterrupt()):
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with self.subTest(error=type(error).__name__), self.assertNoLogs(), \
+                    redirect_stdout(stdout), redirect_stderr(stderr):
+                block = allow._terminal_escalate_poc(
+                    result, tuple(request[key] for key in allow._IDS),
+                    input_callback=Mock(side_effect=error))
+            self.assert_block(block)
+            self.assertNotIn("SYNTHETIC_PRIVATE_PD_TEXT", str(block))
+            self.assertEqual("", stdout.getvalue() + stderr.getvalue())
+
+    def test_allow_deny_and_transport_errors_do_not_enter_escalate_poc(self):
+        with patch.object(allow, "_terminal_escalate_poc") as poc, \
+                patch.object(allow, "_current_classic_cli_callback") as acquire:
+            self.assertIsNone(self.call())
+            self.sender.side_effect = lambda request, **kw: {
+                **normal_result(request), "decision": "DENY", "directive": "BLOCK"}
+            self.assert_block(self.call())
+            self.sender.side_effect = transport.PolicyResponseError("response_timeout")
+            self.assert_block(self.call())
+        poc.assert_not_called()
+        acquire.assert_not_called()
+        self.wait_factory.assert_not_called()
+
+    def test_previous_allow_cannot_authorize_following_escalate(self):
+        self.assertIsNone(self.call(tool_call_id="first_call"))
+        self.sender.side_effect = lambda request, **kw: escalate_result(request)
+        self.assert_block(self.call(tool_call_id="second_call"))
+        first, second = [item.args[0] for item in self.sender.call_args_list]
+        self.assertNotEqual(first["request_id"], second["request_id"])
+        self.assertEqual(("first_call", "second_call"), (first["call_id"], second["call_id"]))
 
 
 if __name__ == "__main__":

@@ -54,10 +54,29 @@ def normal_result(request, decision="ALLOW"):
             "directive": "CONTINUE" if decision == "ALLOW" else "BLOCK"}
 
 
+def escalate_result(request):
+    return {"tool_call": {name: request[name] for name in IDS},
+            "decision_id": " 결정_fixture ", "evaluation_id": " 평가_fixture ",
+            "decision": "ESCALATE", "directive": "REQUEST_USER_DECISION",
+            "message": {"title": " 확인이 필요해요. ",
+                        "risks": ["두 번째 위험", "첫 번째 위험", "두 번째 위험"],
+                        "unchecked": ["확인하지 못한 항목", "다른 항목"],
+                        "extra": {"ordered": [2, 1], "text": " 원문 🙂 "}}}
+
+
 def en_processor(original):
     return enforcement.build_allow_deny_result(
         original_call=original,
         pd_response={"request_id": original["request_id"], "decision": "ALLOW"})
+
+
+def en_escalate_processor(original, *, message=None):
+    expected = escalate_result(original)
+    pd = {**expected["tool_call"], **{name: expected[name] for name in
+          ("decision_id", "evaluation_id", "decision", "message")}}
+    if message is not None:
+        pd["message"] = message
+    return enforcement.build_escalate_adapter_result(original_call=original, pd_response=pd)
 
 
 def wire_reply(handler, raw, *, status=200, length="auto", content_type="application/json",
@@ -90,6 +109,210 @@ class ParserTests(unittest.TestCase):
         for decision in ("ALLOW", "DENY"):
             result = normal_result(self.request, decision)
             self.assertEqual(result, self.parse(result))
+
+    def test_escalate_preserves_exact_six_fields_message_order_and_extras(self):
+        result = escalate_result(self.request)
+        before = copy.deepcopy(result)
+        self.assertEqual({"tool_call", "decision_id", "evaluation_id", "decision",
+                          "directive", "message"}, set(result))
+        # Exercise both literal UTF-8 and JSON-escaped Unicode on the wire.
+        for raw in (encode(result), json.dumps(result, ensure_ascii=False).encode("utf-8")):
+            parsed = transport._parse_policy_response(raw, expected_ids=self.ids)
+            self.assertEqual(before, parsed)
+            self.assertEqual("ESCALATE", parsed["decision"])
+            self.assertEqual("REQUEST_USER_DECISION", parsed["directive"])
+        self.assertEqual(before, result)
+
+    def test_real_en_escalate_result_is_accepted(self):
+        expected = escalate_result(self.request)
+        pd = {**expected["tool_call"], **{name: expected[name] for name in
+              ("decision_id", "evaluation_id", "decision", "message")}}
+        produced = enforcement.build_escalate_adapter_result(
+            original_call=self.request, pd_response=pd)
+        self.assertEqual(expected, self.parse(produced))
+
+    def test_escalate_wrong_pairs_and_decision_types_are_rejected(self):
+        pairs = [("ESCALATE", value) for value in
+                 ("CONTINUE", "BLOCK", "REQUEST_REVISION", "request_user_decision", "", None, True, [])]
+        pairs += [(decision, "REQUEST_USER_DECISION") for decision in
+                  ("ALLOW", "DENY", "TRANSFORM", "escalate", None, True, [])]
+        pairs += [("ALLOW", "CONTINUE"), ("DENY", "BLOCK")]
+        for index, (decision, directive) in enumerate(pairs):
+            result = {**escalate_result(self.request), "decision": decision, "directive": directive}
+            with self.subTest(case=index), self.assertRaises(transport.PolicyResponseError) as caught:
+                self.parse(result)
+            self.assertEqual("response_structure", caught.exception.stage)
+
+    def test_escalate_each_call_id_mismatch_is_rejected(self):
+        for name in IDS:
+            result = escalate_result(self.request)
+            result["tool_call"][name] += "different"
+            with self.subTest(field=name), self.assertRaises(transport.PolicyResponseError) as caught:
+                self.parse(result)
+            self.assertEqual("id_mismatch", caught.exception.stage)
+            self.assertEqual(name, caught.exception.field)
+            self.assertTrue(caught.exception.processing_unknown)
+
+    def test_escalate_missing_fields_and_invalid_call_ids_are_rejected(self):
+        for field in escalate_result(self.request):
+            result = escalate_result(self.request)
+            del result[field]
+            with self.subTest(missing=field), self.assertRaises(transport.PolicyResponseError):
+                self.parse(result)
+        for field in IDS:
+            for value in (None, True, 1, [], {}, "", " \t", "\ud800"):
+                result = escalate_result(self.request)
+                result["tool_call"][field] = value
+                with self.subTest(field=field), self.assertRaises(transport.PolicyResponseError):
+                    self.parse(result)
+            result = escalate_result(self.request)
+            del result["tool_call"][field]
+            with self.subTest(missing_id=field), self.assertRaises(transport.PolicyResponseError):
+                self.parse(result)
+
+    def test_escalate_invalid_trace_ids_are_rejected(self):
+        for field in ("decision_id", "evaluation_id"):
+            for value in (None, True, 1, [], {}, "", " \t\n", "\ud800"):
+                result = {**escalate_result(self.request), field: value}
+                with self.subTest(field=field), self.assertRaises(transport.PolicyResponseError):
+                    self.parse(result)
+
+    def test_escalate_invalid_message_objects_and_titles_are_rejected(self):
+        for message in (None, True, "text", [], 1):
+            result = {**escalate_result(self.request), "message": message}
+            with self.assertRaises(transport.PolicyResponseError):
+                self.parse(result)
+        result = escalate_result(self.request)
+        del result["message"]["title"]
+        with self.assertRaises(transport.PolicyResponseError):
+            self.parse(result)
+        for title in (None, True, 1, [], {}, ""):
+            result = escalate_result(self.request)
+            result["message"]["title"] = title
+            with self.assertRaises(transport.PolicyResponseError):
+                self.parse(result)
+
+    def test_escalate_invalid_message_arrays_and_items_are_rejected(self):
+        for field in ("risks", "unchecked"):
+            result = escalate_result(self.request)
+            del result["message"][field]
+            with self.subTest(missing=field), self.assertRaises(transport.PolicyResponseError):
+                self.parse(result)
+            for value in (None, True, 1, "text", {}, [""], [None], [True], [1], [[]], [{}]):
+                result = escalate_result(self.request)
+                result["message"][field] = value
+                with self.subTest(field=field), self.assertRaises(transport.PolicyResponseError):
+                    self.parse(result)
+        result = escalate_result(self.request)
+        result["message"].update(risks=[], unchecked=[])
+        with self.assertRaises(transport.PolicyResponseError):
+            self.parse(result)
+
+    def test_escalate_one_empty_array_and_whitespace_text_are_preserved(self):
+        for empty_field in ("risks", "unchecked"):
+            result = escalate_result(self.request)
+            result["message"] = {"title": " \t", "risks": [" "], "unchecked": ["\n"]}
+            result["message"][empty_field] = []
+            self.assertEqual(result, self.parse(result))
+
+    def test_escalate_extra_top_level_and_mixed_payloads_are_rejected(self):
+        for field in ("extra", "transform", "failure", "error", "reason_code", "policy", "detail"):
+            result = {**escalate_result(self.request), field: None}
+            with self.subTest(field=field), self.assertRaises(transport.PolicyResponseError):
+                self.parse(result)
+        result = escalate_result(self.request)
+        result["tool_call"]["extra"] = None
+        with self.assertRaises(transport.PolicyResponseError):
+            self.parse(result)
+        for decision in ("ALLOW", "DENY"):
+            result = {**normal_result(self.request, decision),
+                      "decision_id": "dec", "evaluation_id": "eval"}
+            with self.subTest(decision=decision), self.assertRaises(transport.PolicyResponseError):
+                self.parse(result)
+
+    def test_escalate_json_integrity_and_size_limits_are_enforced(self):
+        valid = encode(escalate_result(self.request))
+        cases = [b"\xff", valid + b" trailing",
+                 valid.replace(b'"message": {', b'"message": {"title":"duplicate",'),
+                 valid.replace(b'"extra": {', b'"extra": {"text":"duplicate",')]
+        cases.extend(valid.replace(b'"ordered": [2, 1]', b'"ordered": [' + number + b']')
+                     for number in (b"NaN", b"Infinity", b"-Infinity", b"1e999"))
+        oversized = escalate_result(self.request)
+        oversized["message"]["extra"] = "x" * transport._MAX_RESPONSE_BYTES
+        cases.append(encode(oversized))
+        for index, raw in enumerate(cases):
+            with self.subTest(case=index), self.assertRaises(transport.PolicyResponseError):
+                transport._parse_policy_response(raw, expected_ids=self.ids)
+
+    def test_escalate_escaped_invalid_unicode_in_message_is_rejected(self):
+        for field in ("title", "risks", "unchecked", "extra"):
+            result = escalate_result(self.request)
+            value = "\ud800"
+            if field in ("risks", "unchecked"):
+                value = [value]
+            elif field == "extra":
+                value = {"nested": [value]}
+            result["message"][field] = value
+            with self.subTest(field=field), self.assertRaises(transport.PolicyResponseError):
+                self.parse(result)
+        result = escalate_result(self.request)
+        result["message"]["\ud800"] = "extra key"
+        with self.assertRaises(transport.PolicyResponseError):
+            self.parse(result)
+
+    def test_escalate_sensitive_message_is_not_logged_or_exposed_on_failure(self):
+        secret = "SYNTHETIC_MESSAGE_MUST_NOT_ESCAPE"
+        output, logs = io.StringIO(), io.StringIO()
+        handler = logging.StreamHandler(logs)
+        logging.getLogger().addHandler(handler)
+        try:
+            for bad_message in (False, True):
+                result = escalate_result(self.request)
+                result["message"].update(title=secret, risks=[secret], extra={"private": secret})
+                if bad_message:
+                    result["message"]["unchecked"] = [""]
+                else:
+                    result["directive"] = "CONTINUE"
+                with redirect_stdout(output), redirect_stderr(output):
+                    with self.assertRaises(transport.PolicyResponseError) as caught:
+                        self.parse(result)
+                error = caught.exception
+                self.assertEqual("response_structure", error.stage)
+                self.assertNotIn(secret, str(error))
+                self.assertNotIn(secret, "".join(traceback.format_exception(error)))
+            self.assertEqual("", output.getvalue())
+            self.assertEqual("", logs.getvalue())
+        finally:
+            logging.getLogger().removeHandler(handler)
+
+    def test_parsed_escalate_is_still_blocked_by_terminal_and_mcp_hooks(self):
+        # Real helpers and parser, synthetic identities only; no Hermes or I/O.
+        allow = importlib.import_module("ctrlai_adapter.allow_hook")
+        parsed = []
+
+        def sender(request, **kwargs):
+            result = transport._parse_policy_response(
+                encode(escalate_result(request)), expected_ids=tuple(request[name] for name in IDS))
+            parsed.append(result)
+            return result
+
+        with patch.object(allow, "send_policy_request", side_effect=sender) as send, \
+             patch.object(allow, "observe_loaded_terminal_identity", return_value=
+                          allow.TerminalIdentityObservation(True, "synthetic")), \
+             patch.object(allow, "observe_registered_mcp_identity", return_value=
+                          allow.MCPIdentityObservation(True, "synthetic", "mcp_fixture",
+                                                       "fixture_server", "fixture_tool", "fixture_scope")), \
+             patch.object(socket, "socket", side_effect=AssertionError("network forbidden")), \
+             patch.object(subprocess, "Popen", side_effect=AssertionError("process forbidden")):
+            common = {"session_id": self.request["session_id"],
+                      "tool_call_id": self.request["call_id"], "port": 12345}
+            terminal = allow.run_terminal_allow(tool_name="terminal", args={"command": "pwd"}, **common)
+            mcp = allow.run_mcp_allow(registry_name="mcp_fixture", args={}, **common)
+        self.assertEqual(2, send.call_count)
+        self.assertEqual(["ESCALATE", "ESCALATE"], [result["decision"] for result in parsed])
+        for result in (terminal, mcp):
+            self.assertEqual({"action": "block",
+                              "message": "CONTRULER policy check did not permit continuation."}, result)
 
     def test_each_id_mismatch_is_rejected(self):
         for name in IDS:
@@ -240,6 +463,131 @@ class HTTPTests(unittest.TestCase):
                 self.assertEqual(produced[0], result)
                 self.assertEqual(normal_result(request, decision), result)
                 self.assertEqual(before, request)
+
+    def test_injected_en_escalate_wire_response_is_preserved(self):
+        # Inject at the wire seam, bypassing Receiver control-result validation.
+        # Normal processor-path integration is tested separately below.
+        produced = []
+
+        def injected(handler, status, body):
+            expected = escalate_result(body["tool_call"])
+            pd = {**expected["tool_call"], **{name: expected[name] for name in
+                  ("decision_id", "evaluation_id", "decision", "message")}}
+            result = enforcement.build_escalate_adapter_result(
+                original_call=body["tool_call"], pd_response=pd)
+            produced.append(result)
+            REPLY(handler, status, result)
+
+        request = make_request()
+        before = copy.deepcopy(request)
+        with self.server(injected) as server:
+            result = transport.send_policy_request(request, port=server.server_port)
+            self.assertEqual((1, tuple(request[name] for name in IDS)), server.receipt_snapshot())
+        self.assertEqual([escalate_result(before)], produced)
+        self.assertEqual(produced[0], result)
+        self.assertEqual(before, request)
+
+    def test_escalate_wire_status_content_type_and_id_checks_are_preserved(self):
+        cases = [(202, "application/json", None, "http_rejected"),
+                 (200, "text/plain", None, "response_structure")]
+        cases += [(200, "application/json", name, "id_mismatch") for name in IDS]
+        for status, content_type, mismatch, stage in cases:
+            def injected(handler, _status, body):
+                result = escalate_result(body["tool_call"])
+                if mismatch is not None:
+                    result["tool_call"][mismatch] += "different"
+                wire_reply(handler, encode(result), status=status, content_type=content_type)
+
+            with self.subTest(status=status, field=mismatch), self.server(injected) as server:
+                error = self.failure(stage, make_request(), server)
+                if mismatch is not None:
+                    self.assertEqual(mismatch, error.field)
+
+    def test_real_en_escalate_passes_receiver_validation_and_adapter_over_http(self):
+        produced = []
+
+        def processor(original):
+            result = en_escalate_processor(original)
+            produced.append((result, copy.deepcopy(result)))
+            return result
+
+        # No reply injection or validation replacement: exercise the actual
+        # Receiver processor -> validation -> HTTP response -> Adapter parser.
+        request = make_request()
+        before = copy.deepcopy(request)
+        with receiver.running_receiver(processor=processor) as server:
+            result = transport.send_policy_request(request, port=server.server_port)
+            self.assertEqual((1, tuple(request[name] for name in IDS)), server.receipt_snapshot())
+        self.assertEqual(escalate_result(before), result)
+        self.assertEqual(produced[0][1], result)
+        self.assertEqual(produced[0][1], produced[0][0])
+        self.assertEqual(before, request)
+        self.assertEqual(0, server.error_count)
+
+    def test_real_receiver_rejects_invalid_escalate_before_http_success(self):
+        changes = [lambda result, name=name:
+                   {**result, "tool_call": {**result["tool_call"], name: "other"}} for name in IDS]
+        changes += [
+            lambda result: {**result, "directive": "CONTINUE"},
+            lambda result: {key: value for key, value in result.items() if key != "evaluation_id"},
+            lambda result: {**result, "decision_id": True},
+            lambda result: {**result, "message": {"title": "text", "risks": [], "unchecked": []}},
+            lambda result: {**result, "transform": {}},
+            lambda result: {**result, "message": {**result["message"], "extra": {"bad": ("tuple",)}}},
+        ]
+        for index, change in enumerate(changes):
+            with self.subTest(case=index):
+                with receiver.running_receiver(processor=lambda original:
+                                               change(en_escalate_processor(original))) as server:
+                    self.failure("response_lost", make_request(), server)
+                self.assertEqual(0, server.error_count)
+
+    def test_real_escalate_http_limit_matches_adapter_utf8_byte_limit(self):
+        # Pin the current development wire limit, independently of either
+        # module's constant, including the complete envelope and UTF-8 bytes.
+        oversized = False
+        produced = []
+
+        def processor(original):
+            expected = escalate_result(original)
+            expected["message"]["extra"] = ""
+            remaining = 16 * 1024 - len(json.dumps(expected, ensure_ascii=False).encode("utf-8"))
+            expected["message"]["extra"] = "가" * (remaining // 3) + "x" * (remaining % 3)
+            if oversized:
+                expected["message"]["extra"] += "x"
+            result = en_escalate_processor(original, message=expected["message"])
+            produced.append(copy.deepcopy(result))
+            return result
+
+        with receiver.running_receiver(processor=processor) as server:
+            request = make_request(call="boundary_call")
+            result = transport.send_policy_request(request, port=server.server_port)
+            self.assertEqual("ESCALATE", result["decision"])
+            self.assertEqual(produced[0], result)
+            oversized = True
+            self.failure("response_lost", make_request(call="oversized_call"), server)
+        self.assertEqual([16 * 1024, 16 * 1024 + 1],
+                         [len(json.dumps(item, ensure_ascii=False).encode("utf-8")) for item in produced])
+        self.assertEqual(0, server.error_count)
+
+    def test_real_escalate_consecutive_calls_keep_payloads_and_ids_separate(self):
+        def processor(original):
+            expected = escalate_result(original)
+            expected["message"]["extra"] = {name: original[name] for name in IDS}
+            return en_escalate_processor(original, message=expected["message"])
+
+        results = []
+        with receiver.running_receiver(processor=processor) as server:
+            for index in range(3):
+                request = make_request(call="call_" + str(index), session="session_" + str(index))
+                result = transport.send_policy_request(request, port=server.server_port)
+                self.assertEqual(processor(request), result)
+                self.assertEqual({name: request[name] for name in IDS}, result["tool_call"])
+                self.assertEqual(result["tool_call"], result["message"]["extra"])
+                results.append(result)
+            self.assertEqual(3, server.receipt_snapshot()[0])
+        self.assertEqual(3, len({result["tool_call"]["request_id"] for result in results}))
+        self.assertEqual(0, server.error_count)
 
     def test_other_call_result_is_not_reused(self):
         with self.server() as server:

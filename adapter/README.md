@@ -1,10 +1,12 @@
-# CTRL+AI Hermes Agent Adapter
+# CONTRULER Hermes Agent Adapter
 
-CTRL+AI의 Adapter는 Agent의 Tool 실행 요청·결과를 관측하고 Guard의 평가·통제 결과를 Agent 실행 경로에 연결하는 역할을 담당합니다. 현재 구현은 Hermes Agent의 **사용자 Plugin**(원본 소스를 수정하지 않고 기능을 확장하는 모듈)이며, 실행 전 `pre_tool_call`과 결과 관측용 `post_tool_call` **Hook**(특정 실행 시점에 함수를 연결하는 인터페이스)을 등록합니다. 개발용 policy 경로의 ALLOW/DENY 통제는 구현됐지만 정규 Guard 최종 통제 API 연결은 미완료입니다.
+CONTRULER의 Adapter는 Agent의 Tool 실행 요청·결과를 관측하고 정책 평가·통제 결과를 Agent 실행 경로에 연결하는 역할을 담당합니다. 현재 구현은 Hermes Agent의 **사용자 Plugin**(원본 소스를 수정하지 않고 기능을 확장하는 모듈)이며, 실행 전 `pre_tool_call`과 결과 관측용 `post_tool_call` **Hook**(특정 실행 시점에 함수를 연결하는 인터페이스)을 등록합니다. 개발용 policy 경로의 ALLOW/DENY 통제와 terminal/pwd ESCALATE의 classic CLI 입력 PoC는 구현됐지만 정규 정책 평가 서비스의 최종 통제 API 연결은 미완료입니다.
 
-이 문서는 현재 구현된 CTRL+AI Hermes Agent Adapter의 설치·실행·검증 방법을 안내합니다. 아래 명령은 소스 및 Hermes 동봉 문서에 근거한 사용 절차이며, 이 문서 작성 중 설치·CLI·Tool 검증을 새로 실행하지 않았습니다.
+이 문서는 현재 구현된 CONTRULER Hermes Agent Adapter의 설치·실행·검증 방법을 안내합니다. 아래 명령은 소스 및 Hermes 동봉 문서에 근거한 사용 절차입니다. 이번 설명·명칭 정리에서는 설치·실제 CLI·Tool 검증을 새로 실행하지 않습니다.
 
-**현행화 기준:** 2026-10-29, `integration/adapter-handoff`의 `357d0e071fa413e23166934ca8cd7c365202ed48`. 이전 기준 `7bdb6b77c57c81917b6e2e90e00c27c73128deff`의 CTRLAI-51/52/56·Hermes 시험 소스 경로 설명을 보존하고, 최신 main 병합 `b34c4af4f19f64d63040af76ed3b1c65496d83cd`의 pre_intake와 추가 공존 테스트를 반영합니다. 이 문서 갱신에서는 파일·소스의 정적 검토만 수행했으며 테스트·서버를 실행하지 않았습니다. 아래 통과 수치는 제공된 실행 기록입니다.
+**CTRLAI-47 현행화:** 2026-11-03, `feat/escalate` working tree의 ESCALATE 응답 계약과 classic CLI 입력 PoC를 아래 policy 소절에 반영합니다. 뒤의 2026-10-29 파일 수·테스트 정의 수·실행 기록은 당시 기준의 이력으로 보존하며 CTRLAI-47의 현재 결과와 구분합니다.
+
+**기존 현행화 기준(2026-10-29 이력):** `integration/adapter-handoff`의 `357d0e071fa413e23166934ca8cd7c365202ed48`. 이전 기준 `7bdb6b77c57c81917b6e2e90e00c27c73128deff`의 CTRLAI-51/52/56·Hermes 시험 소스 경로 설명을 보존하고, 당시 최신 main 병합 `b34c4af4f19f64d63040af76ed3b1c65496d83cd`의 pre_intake와 추가 공존 테스트를 반영한 기록입니다. 당시 문서 갱신에서는 파일·소스의 정적 검토만 수행했으며 테스트·서버를 실행하지 않았습니다. 아래 과거 통과 수치는 제공된 실행 기록입니다.
 
 ## 목차
 
@@ -64,7 +66,7 @@ Hermes POST 이벤트 (실행 결과 또는 차단 결과 등)
 | --- | --- | --- |
 | legacy 기본 관측 | `ctrlai_execution_mode` 생략 또는 정확히 `legacy`, G3 비활성화 | 모든 전달 호출 관측 후 `None`. Guard Decision을 요구하지 않음 |
 | legacy의 G3 시험 분기 | legacy에서 `CTRLAI_ADAPTER_G3_TEST_ENABLED=1` | Identity가 일치하는 정확한 `terminal/pwd`만 전송. 일치하는 Mock ACK 뒤 `None`; 대상 terminal의 설정·Identity·인자·전송·ACK 실패는 block. 다른 Tool은 기본 관측 유지 |
-| policy 개발 경로 | 정확히 `policy`, `ctrlai_guard_port`가 bool이 아닌 정수 1..65535, G3 비활성화 | 정확한 `terminal/pwd` 및 Identity가 확인된 native MCP. 최종 ALLOW/CONTINUE일 때만 `None`; DENY·오류·미지원 Tool은 block |
+| policy 개발 경로 | 정확히 `policy`, `ctrlai_guard_port`가 bool이 아닌 정수 1..65535, G3 비활성화 | 정확한 `terminal/pwd` 및 Identity가 확인된 native MCP. ALLOW/CONTINUE만 `None`; 나머지는 block. terminal/pwd ESCALATE는 아래 classic CLI 입력 PoC 경유 |
 | pre_intake 개발 경로 | 정확히 `pre_intake`, 유효한 ARSF URL·Timeout, G3 비활성화 | native MCP의 PRE 접수 요청·202 검증·접수 기록. 성공·실패 모두 block이며 내장 Tool은 전송하지 않음 |
 | 잘못된 모드·설정 | 미지원 모드, NULL·잘못된 타입·포트, 설정 조회 예외 등 | `_on_router_block()` 등록. 관측을 시도하고 정적 block 반환 |
 
@@ -94,10 +96,38 @@ MCP는 `hermes_registry.py::observe_registered_mcp_identity()`가 이미 로딩�
 | --- | --- |
 | `tool_call`의 `request_id/session_id/call_id` 일치 + `ALLOW/CONTINUE` | `allow_hook.py`가 다시 검사한 뒤 `None` 반환, Hermes 후속 경로 계속 |
 | 같은 ID의 `DENY/BLOCK` | 정적 `{"action":"block", ...}` 반환 |
+| 같은 ID의 정상 `ESCALATE/REQUEST_USER_DECISION` | terminal/pwd는 지원 조건을 확인한 뒤 classic CLI 입력 요청. `once`·`deny` 등 모든 결과에서 block. native MCP는 입력 요청 없이 block |
 | HTTP 202 ACK, HTTP 200 Mock ACK, 미지원 Decision, 잘못된 JSON·구조·ID | 정상 통제 결과로 수용하지 않고 block |
 | 연결 거부·Timeout·응답 유실·기타 처리 오류 | 정상 Decision을 만들지 않고 block |
 
-정상 결과의 최상위 키는 정확히 `tool_call`, `decision`, `directive`입니다. HTTP 200만으로 허용하지 않으며, EV의 202 접수 응답도 실행 허가가 아닙니다. Transport 기본 2초는 소켓 비활동 Timeout이고 전체 deadline이 아닙니다. 응답 상한은 16 KiB이며 재시도·redirect·proxy·G3 fallback은 없습니다. 이는 현재 개발용 구현 규칙이며 정규 외부 API 계약이 아닙니다. Adapter는 Handler를 직접 실행하지 않고 Hermes에 계속/차단을 반환합니다. 해당 callback에서의 실패 차단이 Hermes 기반시설 전체 또는 모든 Tool 경로의 보호를 보장하는 것은 아닙니다.
+**기존 ALLOW/DENY 계약:** 최상위 키는 정확히 `tool_call`, `decision`, `directive`의 3개입니다. `ALLOW/CONTINUE`와 `DENY/BLOCK`만 수용하며, 신규 5필드 형식으로 전환하지 않았습니다.
+
+**ESCALATE 개발용 계약:** 최상위 키는 정확히 다음 6개이며, Decision/Directive 조합은 `ESCALATE/REQUEST_USER_DECISION`만 수용합니다. 누락·추가 최상위 필드와 다른 Decision의 혼합 payload는 거부합니다.
+
+| 필드 | `policy_transport.py`의 검증 조건 |
+| --- | --- |
+| `tool_call` | 정확히 `request_id`, `session_id`, `call_id` 세 키. 각 값은 비공백·UTF-8 인코딩 가능한 문자열이며 전송한 요청의 세 ID와 정확히 일치 |
+| `decision_id` | 정확한 문자열 타입, 빈 문자열·공백만 있는 값 거부, UTF-8 인코딩 가능 |
+| `evaluation_id` | `decision_id`와 같은 문자열 검증. 요청에 독립적인 평가 ID가 없으므로 원본 평가와의 동일성 검증은 아님 |
+| `decision` | 정확히 `ESCALATE` |
+| `directive` | 정확히 `REQUEST_USER_DECISION` |
+| `message` | 객체이며 아래 `title`, `risks`, `unchecked` 조건 충족 |
+
+`message.title`은 길이 1 이상의 문자열입니다. `risks`와 `unchecked`는 각각 길이 1 이상 문자열들의 배열이며, 한쪽 빈 배열은 허용하지만 둘 다 비어 있으면 거부합니다. message 문자열의 공백만 있는 값은 길이 0과 다르게 취급합니다. message 내부 추가 필드·중첩 값과 배열 순서·중복·공백·Unicode는 보존하며 PD 문구를 재작성하거나 요약하지 않습니다. 전체 JSON의 중복 키·비표준 숫자·비유한 숫자와 message의 잘못된 UTF-8 문자열·키를 거부합니다. ID를 trim·normalize·생성·대체하지 않습니다.
+
+HTTP 200만으로 허용하지 않으며, EV의 202 접수 응답도 실행 허가가 아닙니다. Content-Type과 UTF-8 JSON을 검증합니다. Transport 기본 2초는 소켓 비활동 Timeout이고 전체 deadline이 아닙니다. 응답 상한은 전체 전송 본문 기준 16 KiB이며 재시도·redirect·proxy·G3 fallback은 없습니다. 이는 현재 개발용 구현 규칙이며 정규 외부 API 계약이 아닙니다. Adapter는 Handler를 직접 실행하지 않고 Hermes에 계속/차단을 반환합니다. 해당 callback에서의 실패 차단이 Hermes 기반시설 전체 또는 모든 Tool 경로의 보호를 보장하는 것은 아닙니다.
+
+#### CTRLAI-47 classic CLI 입력 PoC와 CTRLAI-48 경계
+
+현재 입력 요청은 policy 모드의 정확한 내장 `terminal({"command":"pwd"})` 경로에만 연결됩니다. 6필드 계약과 원본 세 ID를 재검증한 뒤 Hermes v0.22.2의 현재 스레드에 등록된 내부 classic CLI callback을 확인합니다. 기존 `plugins.hook_callback_timeout`의 유효값이 숫자 `0`이어야 하며, callback의 소유 객체·실행 중인 UI와 이벤트 루프·대화형 환경 조건도 확인합니다. `0`은 입력 대기 시간이 0초라는 뜻이 아니라 별도 PRE worker timeout 경로를 비활성화한다는 뜻입니다. Adapter가 이 설정을 자동 변경하지 않습니다. 내부 API 의존이며 다른 Hermes 버전의 호환성을 보장하지 않습니다.
+
+callback의 command에는 `CONTRULER input test: Tool will NOT run (even after once).`라는 고정 PoC 안내만 넣고, description에는 같은 안내와 원본 message 전체의 JSON 문자열을 전달합니다. `allow_session=False`, `allow_permanent=False`로 `once/deny` 입력을 요청합니다. `action="approve"`, `request_tool_approval()` 및 기본 승인 캐시는 사용하지 않으며 별도 stdin fallback도 없습니다. CLI callback 구간은 Host의 `human_wait_window()`로 집계하며 Host approval session key·중복 대기·상한 규칙을 사용합니다.
+
+CTRLAI-47 PoC에서는 `once`, `deny`, timeout, 취소, 알 수 없는 반환값, callback·대기 집계 오류, UI 부재·지원 조건 불일치 모두 최종 block입니다. 판단 입력 전에는 Handler로 진행하지 않으며, `Allow once`를 실행 허가로 저장하거나 재사용하지 않습니다. `block`은 현재 dispatch 종료이고 재개 가능한 원본 Call 저장·continuation은 없습니다. 판단 결과와 원본 Call 연결 및 승인 후 실행 재개·거절 처리는 **CTRLAI-48 후속 범위**입니다.
+
+명칭 정리 전의 실제 classic CLI 시험에서는 Deny와 Allow once 화면·선택 표시를 사용자가 확인했습니다. 읽기 전용 DB 조사에서 각 시험의 정확한 terminal/pwd 호출 1회와 동일 Call ID의 고정 정책 차단 결과 1개를 확인했습니다. 이는 실제 Handler 미진입의 독립 관측이나 전체 Hermes Tool 경로 검증은 아닙니다. callback에 전체 message를 전달하는 것과 CLI 패널에 전부 표시되는 것, 사용자가 전부 열람한 것은 다릅니다. 화면 높이에 따른 description 생략 가능성이 남아 있으므로 이 입력을 실제 Tool 실행 승인으로 사용하지 않습니다.
+
+재현용 [dev_escalate_guard.py](tests/dev_escalate_guard.py)는 기존 EN builder와 개발용 Receiver로 정확한 terminal/pwd에 합성 ESCALATE를 반환합니다. 실제 EV/PD 평가가 아니며, 정규 EV/PD 기반 E2E 연결 완료를 뜻하지 않습니다. native MCP의 ESCALATE 입력 연동도 이 PoC 범위에 포함하지 않습니다.
 
 ### pre_intake PRE 접수와 차단
 
@@ -198,7 +228,7 @@ guard_api/
 | `hermes_plugin/ctrlai_adapter/mock_transport.py` | 실행 코드: loopback HTTP 전송·ACK와 세 ID 검증. 운영 Decision 파서 아님 |
 | `hermes_plugin/ctrlai_adapter/policy_transport.py` | 실행 코드: 개발용 HTTP 200 통제 결과 및 세 ID 검증 |
 | `hermes_plugin/ctrlai_adapter/pre_intake.py` | 실행 코드: native MCP PRE 접수·202 검증·router별 기록·명시적 상태 조회. 항상 차단 지시 반환 |
-| `hermes_plugin/ctrlai_adapter/allow_hook.py` | 실행 코드: terminal/pwd·native MCP의 ALLOW 계속 및 DENY/오류 차단 |
+| `hermes_plugin/ctrlai_adapter/allow_hook.py` | 실행 코드: terminal/pwd·native MCP의 ALLOW 계속 및 DENY/오류 차단, terminal/pwd ESCALATE의 classic CLI 입력 후 block |
 | `hermes_plugin/ctrlai_adapter/terminal_identity.py` | 실행 코드: 주입된 등록 정보와 기준 Handler의 객체 동일성 관측 |
 | `hermes_plugin/ctrlai_adapter/hermes_registry.py` | 실행 코드: 이미 로딩된 Hermes 내부 Registry의 terminal·native MCP Identity 조회 |
 | `hermes_plugin/ctrlai_adapter/g3_trial.py` | 실행 코드: 기본 비활성화된 terminal/pwd 시험 연결 |
@@ -493,7 +523,7 @@ Gmail 검증에는 별도 MCP 서버 실행 환경, Hermes MCP 연결 설정, Go
 
 ### 테스트 실행 방법
 
-다음은 저장소 루트에서 사용하는 명령입니다. **이번 README 갱신에서는 실행하지 않았습니다.** Dispatch 시험은 매번 별도의 격리된 표준 라이브러리 Python 프로세스에서 실행해야 합니다. `-I -S -B`를 유지하며 다른 suite에 import해 함께 실행하지 마세요. 테스트의 audit hook은 프로세스에서 제거할 수 없습니다.
+다음은 저장소 루트에서 사용하는 명령입니다. **기존 2026-10-29 문서 현행화에서는 실행하지 않았습니다.** Dispatch 시험은 매번 별도의 격리된 표준 라이브러리 Python 프로세스에서 실행해야 합니다. `-I -S -B`를 유지하며 다른 suite에 import해 함께 실행하지 마세요. 테스트의 audit hook은 프로세스에서 제거할 수 없습니다.
 
 ```bash
 # 비HTTP: 정상 ALLOW, terminal/MCP DENY, 연결 거부, Timeout, MCP 잘못된 JSON
@@ -519,6 +549,18 @@ python3 -I -S -B adapter/tests/test_pre_intake_handoff.py -v
 ```
 
 4개 테스트는 실제 router·요청 생성·접수 검증·POST callback·FIFO·UNKNOWN 평가 코드를 사용하되 MCP Identity와 HTTP 202 전송 응답은 대역입니다. 합성 blocked/plugin_block POST를 직접 전달하며 실제 Hermes의 자동 POST 발생을 증명하지 않습니다. 설정/G3 거부 시 등록 유지와 POST unload·늦은 POST 거부도 확인하지만 PRE IntakeStore 정리 보장은 시험하지 않습니다. 실제 HTTP framing·TLS·ARSF 종단 간 연결은 이 시험 범위가 아닙니다.
+
+### CTRLAI-47 설명·명칭 정리 재검증 (2026-11-03)
+
+아래는 이번 working tree에서 실제 재실행한 최종 결과입니다. 과거 실행 기록과 합산하지 않습니다. HTTP는 테스트 내부의 일시적인 `127.0.0.1` 수신부만 사용했으며, 별도 개발용 응답 서버·실제 Hermes CLI·모델 API·Tool·MCP는 실행하지 않았습니다.
+
+| 명령 | 최종 결과 |
+| --- | --- |
+| `python3 -B adapter/tests/test_allow_hook.py -v` | 40 PASS |
+| `python3 -I -S -B adapter/tests/test_allow_hermes_dispatch.py AllowHermesDispatchTests -v` | 14 PASS |
+| `python3 -B adapter/tests/test_policy_transport.py -v` | 46 PASS |
+
+세 명령의 최종 결과는 FAIL·ERROR·SKIP 모두 0입니다. 이는 설명·명칭 정리의 회귀 검증이며, 새 명칭으로 실제 CLI 화면을 재검증한 결과는 아닙니다.
 
 ### Hermes 시험 소스 경로
 
@@ -561,7 +603,7 @@ python3 -B -m unittest discover -s adapter/tests -p 'test_policy_router.py' -v
 
 현재 파일 수·메서드 정의 수는 2절의 정적 집계입니다. 위 개별·반복 실행 기록만을 합산해 전체 회귀 수로 계산하지 않으며 다른 PC의 E2E 검증 결과도 아닙니다.
 
-최신 main 병합 후에는 사용자가 일반 WSL에서 아래 두 구간을 각각 실행했다고 제공했습니다. **실행 기준은 `b34c4af4f19f64d63040af76ed3b1c65496d83cd`이며, 신규 테스트 파일 Commit 전의 실행입니다. 현재 기준 HEAD `357d0e071fa413e23166934ca8cd7c365202ed48`에서는 재실행하지 않았습니다.** 이 문서 작업에서도 테스트를 실행하거나 로그를 새로 수집하지 않았습니다.
+당시 최신 main 병합 후에는 사용자가 일반 WSL에서 아래 두 구간을 각각 실행했다고 제공했습니다. **실행 기준은 `b34c4af4f19f64d63040af76ed3b1c65496d83cd`이며, 신규 테스트 파일 Commit 전의 실행입니다. 당시 기준 HEAD `357d0e071fa413e23166934ca8cd7c365202ed48`에서는 재실행하지 않았습니다.** 당시 문서 작업에서도 테스트를 실행하거나 로그를 새로 수집하지 않았습니다.
 
 | 병합 후 구간 | PASS | 의도된 SKIP | FAIL | ERROR |
 | --- | ---: | ---: | ---: | ---: |
@@ -588,6 +630,8 @@ python3 -B -m unittest discover -s adapter/tests -p 'test_policy_router.py' -v
 
 | 항목 | 현재 상태·후속 담당자가 연결할 영역 |
 | --- | --- |
+| CTRLAI-47 | 개발용 policy의 terminal/pwd 범위에서 ESCALATE 검증·classic CLI 입력 요청·모든 입력 후 block 확인. 전체 Tool 보호나 정규 EV/PD E2E 완료를 뜻하지 않음 |
+| CTRLAI-48 | 판단 결과와 올바른 원본 Call 연결, 승인 후 실행 재개·거절 처리 미구현 |
 | CTRLAI-51/52 | 정의된 최소 범위의 POST 관측·보관·보호·로컬 불확실성 평가 구현 및 통합. Adapter 전체 완료를 뜻하지 않음 |
 | CTRLAI-56 | Guard Failure 5종의 시험 코드 통합. 실패 차단과 실제 POST 관측 검증을 보존 |
 | pre_intake | 최신 main의 개발용 PRE 접수·202 검증·접수 기록·명시적 상태 조회를 병합. Mock 공존 4 PASS는 실제 서비스·Hermes 자동 POST 검증이 아님 |

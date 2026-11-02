@@ -8,6 +8,8 @@ Without a processor, ACKs retain the existing Mock contract for compatibility.
 There are no Adapter/Core imports, persistent payloads or import-time sockets.
 Processor errors close the connection without a response: no final Failure
 schema or HTTP error status mapping is defined by this test seam.
+ESCALATE responses use the current Adapter's 16 KiB wire budget as a local
+development compatibility limit, not an operating API or message-size policy.
 
 Run explicitly: python -B guard_api/receiver.py
 The printed loopback port is allocated by the OS. Ctrl-C stops the receiver.
@@ -24,6 +26,7 @@ import threading
 PATH = "/v1/runtime/evaluations"
 _IDS = ("request_id", "session_id", "call_id")
 _MAX_BODY_BYTES = 64 * 1024  # Development safety limits, not production policy.
+_MAX_ESCALATE_RESPONSE_BYTES = 16 * 1024  # Match the current development Adapter.
 _SOCKET_TIMEOUT = 2.0
 
 
@@ -131,19 +134,57 @@ def decode_request(raw):
         raise InvalidRequest() from None
 
 
+def _validate_escalate_payload(result):
+    """Validate without rewriting; trace IDs do not prove evaluation identity."""
+    try:
+        for field in ("decision_id", "evaluation_id"):
+            _identifier(result[field])
+        message = result["message"]
+        if type(message) is not dict:
+            raise ValueError
+        title = message.get("title")
+        if type(title) is not str or len(title) < 1:
+            raise ValueError
+        for field in ("risks", "unchecked"):
+            items = message.get(field)
+            if (type(items) is not list
+                    or any(type(item) is not str or len(item) < 1 for item in items)):
+                raise ValueError
+        if not message["risks"] and not message["unchecked"]:
+            raise ValueError
+        # Reuse strict native JSON-value checks: dumps alone would coerce tuple
+        # values and non-string keys. Include nested extras, cycles and UTF-8.
+        _json_value(result, set())
+        # Use exactly _reply's encoding so the complete response, not just the
+        # message or character count, fits the existing Adapter wire limit.
+        raw = json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        if len(raw) > _MAX_ESCALATE_RESPONSE_BYTES:
+            raise ValueError
+    except (ValueError, TypeError, RecursionError):
+        raise ValueError("invalid control result") from None
+
+
 def _validate_control_result(result, ids):
-    """Accept only the provisional EN normal result for this validated request."""
-    if type(result) is not dict or set(result) != {"tool_call", "decision", "directive"}:
+    """Accept legacy three-field ALLOW/DENY or provisional six-field ESCALATE."""
+    if (type(result) is not dict
+            or type(result.get("decision")) is not str
+            or type(result.get("directive")) is not str):
+        raise ValueError("invalid control result")
+    pair = (result["decision"], result["directive"])
+    fields = {"tool_call", "decision", "directive"}
+    if pair == ("ESCALATE", "REQUEST_USER_DECISION"):
+        fields.update(("decision_id", "evaluation_id", "message"))
+    elif pair not in (("ALLOW", "CONTINUE"), ("DENY", "BLOCK")):
+        raise ValueError("invalid control result")
+    if set(result) != fields:
         raise ValueError("invalid control result")
     call = result["tool_call"]
     if (type(call) is not dict or set(call) != set(_IDS)
             or any(type(call[name]) is not str or call[name] != expected
                    for name, expected in zip(_IDS, ids))):
         raise ValueError("invalid control result")
-    if (type(result["decision"]) is not str or type(result["directive"]) is not str
-            or (result["decision"], result["directive"]) not in
-            (("ALLOW", "CONTINUE"), ("DENY", "BLOCK"))):
-        raise ValueError("invalid control result")
+    if pair == ("ESCALATE", "REQUEST_USER_DECISION"):
+        _validate_escalate_payload(result)
 
 
 class _Handler(BaseHTTPRequestHandler):
