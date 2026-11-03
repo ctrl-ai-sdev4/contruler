@@ -64,8 +64,8 @@ def main() -> None:
         scenario = load_scenario(path)
         server = scenario.get("server")
         # 시나리오에 "content_evidence": true면 ARSF 내용 재등장(recurrences)을 켠다 (EV 요청 5, 기본 꺼짐)
-        ev = Evaluator(tools, server=server or "google_workspace",
-                       profiles=classify_locally(tools, server=server or "google_workspace"),
+        ev = Evaluator(classify_locally(tools, server=server or "google_workspace"),
+                       server=server or "google_workspace",
                        boundary=Boundary(capability=C_BASE, note="read-only agent"),
                        content_evidence=bool(scenario.get("content_evidence")))
         ev.begin(data_source=scenario.get("data_source", "SYNTHETIC"))
@@ -90,8 +90,8 @@ def main() -> None:
             if repeat:   # ID 목록을 지정한 길이로 늘림 (대량 호출 합성)
                 key = next(k for k, v in arguments.items() if isinstance(v, list) and k.endswith("_ids"))
                 arguments[key] = [f"m-{i:03d}" for i in range(repeat)]
-            ev = Evaluator(tools, server=server,
-                           profiles=classify_locally(tools, server=server),
+            ev = Evaluator(classify_locally(tools, server=server),
+                           server=server,
                            boundary=Boundary(capability=C_BASE, note="read-only agent"))
             ev.begin(data_source="SYNTHETIC")
             evaluation = ev.evaluate_call(call["tool"], arguments, server=server)
@@ -106,8 +106,8 @@ def main() -> None:
         cases = {}
         for case in joint["cases"]:
             name = case["case"]
-            ev = Evaluator(tools, server=server,
-                           profiles=classify_locally(tools, server=server),
+            ev = Evaluator(classify_locally(tools, server=server),
+                           server=server,
                            boundary=Boundary(capability=C_BASE, note="read-only agent"))
             ev.begin(data_source="SYNTHETIC")
             steps = []

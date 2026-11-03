@@ -35,7 +35,7 @@ def scenario_bodies(arsf: Path, path: Path) -> list[dict]:
     scenario = load_scenario(path)
     server = scenario.get("server") or "google_workspace"
     tools = load_metadata(arsf / "examples/metadata/google_workspace_tools.json")
-    ev = Evaluator(tools, profiles=classify_locally(tools, server=server), server=server,
+    ev = Evaluator(classify_locally(tools, server=server), server=server,
                    boundary=Boundary(capability=C_BASE, note="read-only agent"),
                    content_evidence=bool(scenario.get("content_evidence")))
     ev.begin(data_source=scenario.get("data_source", "SYNTHETIC"))

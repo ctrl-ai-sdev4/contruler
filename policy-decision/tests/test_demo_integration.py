@@ -161,7 +161,7 @@ def test_scenario_live_arsf(scenario):
     own = ROOT / "tests/fixtures/scenarios" / f"{scenario}.json"     # ARSF 예제에 없는 시나리오는 여기
     calls = load_scenario(own if own.is_file() else arsf / "examples/scenarios" / f"{scenario}.json")
     server = calls.get("server") or "google_workspace"
-    ev = Evaluator(tools, profiles=classify_locally(tools, server=server), server=server,
+    ev = Evaluator(classify_locally(tools, server=server), server=server,
                    boundary=Boundary(capability={"action": ["DISCOVER", "READ"],
                                                  "side_effect": ["NONE", "REVERSIBLE", "ONE_TIME"]},
                                      note="read-only agent"),      # capture_arsf.py와 같은 C_base
