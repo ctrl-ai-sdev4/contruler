@@ -1,10 +1,10 @@
-"""Opt-in policy bridges; terminal/pwd ESCALATE uses a classic CLI input PoC.
+"""Opt-in terminal/read_file policy bridges with bounded ESCALATE continuation.
 
 MCP original-name/server mapping is a development candidate, not a final API.
 A trusted caller explicitly binds a receiver port; no G3 settings are reused.
 The Hermes v0.22.2 classic CLI Deny and Allow once input paths were exercised;
-both produced policy-blocked Tool results. Every input outcome still blocks.
-Resumption after Allow once belongs to CTRLAI-48, not this input PoC. Native
+both produced policy-blocked Tool results in CTRLAI-47. CTRLAI-48 can continue
+only with a current execution frame and registered builtin wrapper. Native
 MCP retains its ALLOW/DENY path without a CLI ESCALATE input bridge.
 LIVE describes the intended Hook boundary, not authenticated provenance.
 Lookup identity and request snapshots do not pin final arguments or handlers.
@@ -16,26 +16,21 @@ import sys
 from types import MethodType, ModuleType
 
 from .hermes_registry import (
-    MCPIdentityObservation, observe_loaded_terminal_identity, observe_registered_mcp_identity,
+    BUILTIN_SPECS, BuiltinIdentityObservation, MCPIdentityObservation,
+    observe_loaded_builtin_identity, observe_loaded_terminal_identity, observe_registered_mcp_identity,
 )
 from .policy_transport import _parse_policy_response, send_policy_request
-from .request import _json_value, build_request
+from .request import _json_value, build_request, serialize_request
 from .terminal_identity import TerminalIdentityObservation
 
 
 _IDS = ("request_id", "session_id", "call_id")
 _BLOCK_MESSAGE = "CONTRULER policy check did not permit continuation."
-_INPUT_POC_NOTICE = "CONTRULER input test: Tool will NOT run (even after once)."
+_INPUT_POC_NOTICE = "CONTRULER: Allow once may run this Tool after validation."
 
 
 def _block():
     return {"action": "block", "message": _BLOCK_MESSAGE}
-
-
-def _is_pwd(args):
-    return (type(args) is dict and len(args) == 1
-            and all(type(key) is str for key in args)
-            and type(args.get("command")) is str and args["command"] == "pwd")
 
 
 def _current_classic_cli_callback():
@@ -84,13 +79,14 @@ def _current_classic_cli_callback():
         return None
 
 
-def _terminal_escalate_poc(result, expected_ids, *, input_callback=None):
-    """Validate before CLI lookup; input never authorizes Tool execution.
+def _terminal_escalate_poc(result, expected_ids, *, input_callback=None,
+                           resume=None, execution_ids=None, arguments=None, tool_name="terminal"):
+    """Validate before CLI lookup; once continues only through the wrapper.
 
     input_callback retains the synthetic test seam. Normal Hook calls obtain
     only the current thread's existing classic CLI callback after validation.
     Full description delivery is not proof of full display or human reading.
-    No approval gate, cache, setting write or continuation is connected here.
+    No approval cache or setting write; no frame means every outcome blocks.
     """
     try:
         # Recheck the boundary even with a substituted sender. Reject native
@@ -105,59 +101,108 @@ def _terminal_escalate_poc(result, expected_ids, *, input_callback=None):
     except (Exception, SystemExit):
         return _block()
 
+    call = None
+    if resume is not None:
+        try:
+            call = resume.prepare(ids=execution_ids, tool_name=tool_name, arguments=arguments)
+            if call is None:
+                return _block()
+        except (Exception, SystemExit, KeyboardInterrupt):
+            return _block()
     if input_callback is None:
         input_callback = _current_classic_cli_callback()
     if input_callback is not None:
         try:
-            # Only a static notice enters command: no Tool arguments or IDs.
+            # Keep command static. Present the evaluated target separately
+            # from the untouched PD message; full CLI display is unverified.
             # JSON presentation retains every message field/value, including
             # nested extras, whitespace, order and duplicates in arrays. It is
             # not a claim that the real CLI can display this entire string.
-            description = _INPUT_POC_NOTICE + "\n\n" + json.dumps(
+            target = json.dumps({"tool_name": tool_name, "arguments": arguments},
+                                ensure_ascii=False, allow_nan=False, indent=2)
+            description = _INPUT_POC_NOTICE + "\nTool request:\n" + target + "\n\n" + json.dumps(
                 snapshot["message"], ensure_ascii=False, allow_nan=False, indent=2)
             from tools.approval_human_wait import human_wait_window
             # Use the Host's current approval session key, never CONTRULER IDs.
             # Match its prompt boundary: includes the callback's approval-lock
             # wait; overlapping windows and the ceiling remain Host-owned.
             with human_wait_window():
-                input_callback(_INPUT_POC_NOTICE, description,
-                               allow_session=False, allow_permanent=False)
+                choice = input_callback(_INPUT_POC_NOTICE, description,
+                                        allow_session=False, allow_permanent=False)
+            if (type(choice) is str and choice == "once" and call is not None
+                    and resume.approve(call)):
+                return None
         except (Exception, SystemExit, KeyboardInterrupt):
             # Never expose callback errors, which may contain PD text or IDs.
             pass
-    # No input result (including once) is an execution authorization. No
-    # response is stored or associated with a resumable Call in this PoC.
-    # Preserve the existing Hook wire result; ESCALATE is distinguished by
-    # this validated branch, not a new Failure/Decision payload or log entry.
+    # Every other outcome fails closed; Host still owns dispatch and POST.
     return _block()
 
 
-def run_terminal_allow(*, tool_name, session_id, tool_call_id, args, port):
-    """Return None only for a matching ALLOW/CONTINUE; otherwise a static veto.
+def run_terminal_allow(*, tool_name, session_id, tool_call_id, args, port,
+                       resume=None, task_id=None, turn_id=None, api_request_id=None):
+    """Preserve the terminal helper; route validated JSON objects, not pwd only."""
+    if type(tool_name) is not str or tool_name != "terminal":
+        return _block()
+    return _run_builtin_allow(
+        tool_name=tool_name, session_id=session_id, tool_call_id=tool_call_id, args=args, port=port,
+        resume=resume, task_id=task_id, turn_id=turn_id, api_request_id=api_request_id,
+        observe_identity=observe_loaded_terminal_identity, observation_type=TerminalIdentityObservation)
+
+
+def run_builtin_allow(*, tool_name, session_id, tool_call_id, args, port,
+                      resume=None, task_id=None, turn_id=None, api_request_id=None):
+    """Bounded builtin routing; names alone never establish Handler identity."""
+    if type(tool_name) is not str or tool_name not in BUILTIN_SPECS:
+        return _block()
+    if tool_name == "terminal":
+        return run_terminal_allow(
+            tool_name=tool_name, session_id=session_id, tool_call_id=tool_call_id, args=args, port=port,
+            resume=resume, task_id=task_id, turn_id=turn_id, api_request_id=api_request_id)
+    return _run_builtin_allow(
+        tool_name=tool_name, session_id=session_id, tool_call_id=tool_call_id, args=args, port=port,
+        resume=resume, task_id=task_id, turn_id=turn_id, api_request_id=api_request_id,
+        observe_identity=lambda: observe_loaded_builtin_identity(tool_name),
+        observation_type=BuiltinIdentityObservation)
+
+
+def _run_builtin_allow(*, tool_name, session_id, tool_call_id, args, port, resume,
+                       task_id, turn_id, api_request_id, observe_identity, observation_type):
+    """Continue matching ALLOW or call-local wrapped ESCALATE once only.
 
     The port is trusted caller configuration, never inferred from Tool input or
     environment. Send once; no retry, Mock fallback or direct Tool dispatch.
     """
     try:
-        if (type(tool_name) is not str or tool_name != "terminal" or not _is_pwd(args)
-                or type(port) is not int or not 1 <= port <= 65535):
-            return _block()
-        identity = observe_loaded_terminal_identity()
-        if (type(identity) is not TerminalIdentityObservation
-                or identity.matches_at_lookup is not True):
+        if type(port) is not int or not 1 <= port <= 65535:
             return _block()
         request = build_request(
             session_id=session_id, call_id=tool_call_id,
             tool={"origin": "built_in", "tool_name": tool_name},
             arguments=args, data_source="LIVE",
         )
-        if not _is_pwd(request["arguments"]):
+        encoded = serialize_request(request)
+        identity = observe_identity()
+        if type(identity) is not observation_type or identity.matches_at_lookup is not True:
+            return _block()
+        if (observation_type is BuiltinIdentityObservation
+                and (identity.tool_name != tool_name or identity.toolset != BUILTIN_SPECS[tool_name][0]
+                     or type(identity.scope) is not str or not identity.scope.strip())):
+            return _block()
+        if serialize_request({**request, "arguments": args}) != encoded:
             return _block()
         expected_ids = tuple(request[name] for name in _IDS)
+        approved_arguments = json.loads(encoded)["arguments"]
         result = send_policy_request(request, host="127.0.0.1", port=port)
         if (type(result) is dict and type(result.get("decision")) is str
                 and result["decision"] == "ESCALATE"):
-            return _terminal_escalate_poc(result, expected_ids)
+            if resume is None:
+                return _terminal_escalate_poc(result, expected_ids, tool_name=tool_name,
+                                             arguments=approved_arguments)
+            return _terminal_escalate_poc(
+                result, expected_ids, resume=resume,
+                execution_ids=(task_id, session_id, tool_call_id, turn_id, api_request_id),
+                arguments=approved_arguments, tool_name=tool_name)
         # Keep the execution boundary explicit even if the sender is replaced.
         # Capture IDs before the sender can mutate its request argument.
         if (type(result) is not dict

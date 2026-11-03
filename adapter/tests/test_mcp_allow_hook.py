@@ -114,7 +114,7 @@ class MCPAllowHookTests(unittest.TestCase):
     def test_non_mcp_builtin_cannot_fall_back_to_allow(self):
         self.lookup.return_value = allow.MCPIdentityObservation(False, "server_mapping_missing")
         self.assert_block(self.invoke(tool_name="read_file"))
-        self.lookup.assert_called_once_with("read_file")
+        self.lookup.assert_not_called()  # Supported builtin never falls through to native MCP.
         self.terminal.assert_not_called()
         self.sender.assert_not_called()
 
@@ -222,6 +222,18 @@ class MCPAllowHookTests(unittest.TestCase):
         self.assert_block(self.invoke())
         self.lookup.assert_not_called()
         self.sender.assert_not_called()
+
+    def test_native_mcp_escalate_is_explicitly_unsupported_without_callback(self):
+        def escalate(request, **kwargs):
+            return {'tool_call': {key: request[key] for key in allow._IDS},
+                    'decision': 'ESCALATE', 'directive': 'REQUEST_USER_DECISION',
+                    'decision_id': 'd', 'evaluation_id': 'e',
+                    'message': {'title': 'Decide', 'risks': ['synthetic'], 'unchecked': []}}
+        self.sender.side_effect=escalate
+        with patch.object(allow,'_current_classic_cli_callback') as callback:
+            self.assert_block(self.invoke())
+        callback.assert_not_called()
+        self.sender.assert_called_once()
 
 
 if __name__ == "__main__":

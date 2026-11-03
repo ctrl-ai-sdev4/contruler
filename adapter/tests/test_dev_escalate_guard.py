@@ -84,30 +84,37 @@ class ProcessorTests(SafeTests):
         runpy.run_path(str(Path(dev.__file__)), run_name="dev_guard_import_only")
 
     def test_real_en_builder_and_parser_preserve_six_fields_and_ids(self):
-        for source in ("SYNTHETIC", "LIVE"):
-            original = fixture(source=source)
-            before = copy.deepcopy(original)
-            with patch.object(dev.enforcement, "build_escalate_adapter_result",
-                              wraps=dev.enforcement.build_escalate_adapter_result) as builder:
-                result = dev.process_request(original)
-            builder.assert_called_once()
-            self.assertEqual(before, original)
-            self.assertEqual({"tool_call", "decision_id", "evaluation_id", "decision", "directive", "message"},
-                             set(result))
-            self.assertEqual({key: original[key] for key in IDS}, result["tool_call"])
-            self.assertEqual(("ESCALATE", "REQUEST_USER_DECISION"),
-                             (result["decision"], result["directive"]))
-            pd = builder.call_args.kwargs["pd_response"]
-            self.assertEqual(original, builder.call_args.kwargs["original_call"])
-            self.assertEqual(result["message"], pd["message"])
-            self.assertIs(True, result["message"]["synthetic"])
-            self.assertIn("합성", result["message"]["title"])
-            for field in ("decision_id", "evaluation_id"):
-                self.assertTrue(result[field].strip())
-                result[field].encode("utf-8")
-            raw = json.dumps(result, ensure_ascii=False).encode("utf-8")
-            self.assertEqual(result, transport._parse_policy_response(
-                raw, expected_ids=tuple(original[key] for key in IDS)))
+        for name, arguments in dev.ALLOWED_REQUESTS:
+            for source in ("SYNTHETIC", "LIVE"):
+                with self.subTest(tool=name, arguments=arguments, source=source):
+                    self.assert_contract(name, arguments, source)
+
+    def assert_contract(self, name, arguments, source):
+        original = fixture(source=source)
+        original["tool"] = {"origin": "built_in", "tool_name": name}
+        original["arguments"] = copy.deepcopy(arguments)
+        before = copy.deepcopy(original)
+        with patch.object(dev.enforcement, "build_escalate_adapter_result",
+                          wraps=dev.enforcement.build_escalate_adapter_result) as builder:
+            result = dev.process_request(original)
+        builder.assert_called_once()
+        self.assertEqual(before, original)
+        self.assertEqual({"tool_call", "decision_id", "evaluation_id", "decision", "directive", "message"},
+                         set(result))
+        self.assertEqual({key: original[key] for key in IDS}, result["tool_call"])
+        self.assertEqual(("ESCALATE", "REQUEST_USER_DECISION"),
+                         (result["decision"], result["directive"]))
+        pd = builder.call_args.kwargs["pd_response"]
+        self.assertEqual(original, builder.call_args.kwargs["original_call"])
+        self.assertEqual(result["message"], pd["message"])
+        self.assertIs(True, result["message"]["synthetic"])
+        self.assertIn("합성", result["message"]["title"])
+        for field in ("decision_id", "evaluation_id"):
+            self.assertTrue(result[field].strip())
+            result[field].encode("utf-8")
+        raw = json.dumps(result, ensure_ascii=False).encode("utf-8")
+        self.assertEqual(result, transport._parse_policy_response(
+            raw, expected_ids=tuple(original[key] for key in IDS)))
 
     def test_each_request_has_fresh_development_trace_ids(self):
         first = dev.process_request(fixture(call="first"))
@@ -115,13 +122,23 @@ class ProcessorTests(SafeTests):
         for field in ("decision_id", "evaluation_id"):
             self.assertNotEqual(first[field], second[field])
 
-    def test_only_exact_built_in_terminal_pwd_reaches_en(self):
+    def test_only_exact_allowlisted_builtin_requests_reach_en(self):
         variants = [({"origin": "built_in", "tool_name": "other_fixture"}, {"command": "pwd"}),
                     ({"origin": "mcp", "tool_name": "terminal", "mcp_server_id": "fixture_server"},
                      {"command": "pwd"})]
         variants += [({"origin": "built_in", "tool_name": "terminal"}, args)
                      for args in ({}, {"command": "pwd "}, {"command": "pwd\n"},
-                                  {"command": "synthetic_other"}, {"command": "pwd", "extra": True})]
+                                  {"command": "synthetic_other"}, {"command": "pwd", "extra": True},
+                                  {"command": dev.TERMINAL_SMOKE_COMMAND + "; pwd"},
+                                  {"command": dev.TERMINAL_SMOKE_COMMAND, "timeout": 1})]
+        variants += [({"origin": "built_in", "tool_name": "read_file"}, args)
+                     for args in ({}, {"path": "/synthetic/other.txt"},
+                                  {"path": "adapter/tests/fixtures/ctrlai48_read_file.txt"},
+                                  {"path": str(dev.READ_FILE_SMOKE_PATH), "offset": 1},
+                                  {"path": str(dev.READ_FILE_SMOKE_PATH), "limit": 2},
+                                  {"path": str(dev.READ_FILE_SMOKE_PATH) + "/../other.txt"})]
+        variants += [({"origin": "mcp", "tool_name": "read_file", "mcp_server_id": "fixture"},
+                      {"path": str(dev.READ_FILE_SMOKE_PATH)})]
         for tool, args in variants:
             original = fixture()
             original.update(tool=tool, arguments=args)
@@ -131,6 +148,18 @@ class ProcessorTests(SafeTests):
                     dev.process_request(original)
             builder.assert_not_called()
             self.assertEqual(before, original)
+
+    def test_allowlist_has_only_three_explicit_requests_and_non_sensitive_asset(self):
+        self.assertEqual((
+            ("terminal", {"command": "pwd"}),
+            ("terminal", {"command": "printf 'CONTRULER_CTRLAI48_TERMINAL_OK\\n'"}),
+            ("read_file", {"path": str(dev.ROOT / "adapter/tests/fixtures/ctrlai48_read_file.txt")}),
+        ), dev.ALLOWED_REQUESTS)
+        self.assertFalse(dev.READ_FILE_SMOKE_PATH.is_symlink())
+        self.assertEqual(
+            "CONTRULER_CTRLAI48_READ_FILE_OK\n"
+            "Synthetic, non-sensitive content for the CONTRULER ESCALATE CLI smoke test.\n",
+            dev.READ_FILE_SMOKE_PATH.read_text(encoding="utf-8"))
 
     def test_malformed_requests_fail_before_en(self):
         for field, value in (("request_id", None), ("session_id", ""), ("call_id", 1),

@@ -228,14 +228,33 @@ class AllowHookTests(unittest.TestCase):
             self.assert_block(self.call())
         self.sender.assert_not_called()
 
-    def test_scope_is_exact_terminal_pwd_only(self):
+    def test_unsupported_names_and_non_object_arguments_block_before_send(self):
         for overrides in ({"tool_name": "mcp__server__terminal"}, {"tool_name": " terminal "},
-                          {"tool_name": "read_file"}, {"args": {"command": "pwd "}},
-                          {"args": {"command": "pwd", "workdir": "/synthetic"}}, {"args": []}):
+                          {"tool_name": "write_file"}, {"args": []}):
             with self.subTest(overrides=overrides):
                 self.assert_block(self.call(**overrides))
         self.identity.assert_not_called()
         self.sender.assert_not_called()
+
+    def test_terminal_json_arguments_reach_policy_without_pwd_gate(self):
+        for args in ({"command": "pwd "}, {"command": "different", "workdir": "/synthetic"},
+                     {"command": "data only", "extra": {"items": [1, True, None, "한글"]}}, {}):
+            with self.subTest(args=args):
+                self.assertIsNone(self.call(args=args))
+                request = self.sender.call_args.args[0]
+                self.assertEqual(args, request["arguments"])
+                self.assertIsNot(args, request["arguments"])
+
+    def test_nested_argument_type_mutation_during_identity_lookup_blocks_before_send(self):
+        for replacement in (True, 1.0, 2):
+            with self.subTest(replacement=replacement):
+                arguments={"command": "synthetic", "payload": {"items": [1]}}
+                def mutate():
+                    arguments["payload"]["items"][0]=replacement
+                    return identity.TerminalIdentityObservation(True, "matched_at_lookup")
+                self.identity.side_effect=mutate
+                self.assert_block(self.call(args=arguments))
+                self.sender.assert_not_called()
 
     def test_invalid_source_ids_block_before_send(self):
         for key in ("session_id", "tool_call_id"):
@@ -389,7 +408,8 @@ class AllowHookTests(unittest.TestCase):
         with patch.object(allow, "_terminal_escalate_poc", wraps=allow._terminal_escalate_poc) as poc:
             self.assert_block(self.call())
         request = self.sender.call_args.args[0]
-        poc.assert_called_once_with(results[0], tuple(request[key] for key in allow._IDS))
+        poc.assert_called_once_with(results[0], tuple(request[key] for key in allow._IDS),
+                                    tool_name="terminal", arguments={"command": "pwd"})
         self.assertEqual(escalate_result(request), results[0])
 
     def test_escalate_requires_zero_timeout_before_current_thread_callback_lookup(self):
@@ -611,7 +631,7 @@ class AllowHookTests(unittest.TestCase):
                 self.assertIs(session, False)
                 self.assertIs(permanent, False)
                 self.assertEqual(allow._INPUT_POC_NOTICE, command)
-                self.assertIn("NOT run", command)
+                self.assertIn("may run this Tool", command)
                 self.assertLessEqual(len(command), 70)  # no extra Host 'view' choice
                 self.assertEqual(results[0]["message"], json.loads(description.split("\n\n", 1)[1]))
                 self.assertEqual(before, inputs)
@@ -705,8 +725,8 @@ class AllowHookTests(unittest.TestCase):
                 callback.assert_called_once_with(command, description,
                                                  allow_session=False, allow_permanent=False)
                 self.assertEqual(allow._INPUT_POC_NOTICE, command)
-                self.assertTrue(description.startswith(command + "\n\n"))
-                self.assertIn("NOT run", command)
+                self.assertTrue(description.startswith(command + "\nTool request:\n"))
+                self.assertIn("may run this Tool", command)
                 for identifier in request.values():
                     self.assertNotIn(identifier, command)
                     self.assertNotIn(identifier, description)

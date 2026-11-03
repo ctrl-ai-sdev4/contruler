@@ -1,7 +1,8 @@
 """Local synthetic EN -> HTTP -> Adapter tests; no PD/OPA/EV or Hermes execution."""
 
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from contextlib import ExitStack, contextmanager, redirect_stderr, redirect_stdout
 import copy
+from email.message import Message
 from http.client import HTTPConnection, RemoteDisconnected
 import importlib
 import importlib.util
@@ -16,7 +17,8 @@ import sys
 import threading
 import traceback
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -95,6 +97,197 @@ def wire_reply(handler, raw, *, status=200, length="auto", content_type="applica
         handler.wfile.flush()
     except OSError:
         pass
+
+
+class PDEnReceiverContractTests(unittest.TestCase):
+    """Actual PD service/resolver -> EN -> Receiver Handler -> Adapter parser.
+
+    OPA outputs/startup are mocked; no processes, sockets, servers or policy
+    data files are created. D1 is an existing synthetic evidence fixture with
+    matching IDs/tool. This explicit test bridge is NOT M-0.3 -> EV conversion,
+    and does not evaluate the command/path arguments or prove regular E2E.
+    """
+
+    def setUp(self):
+        stack = self.enterContext(ExitStack())
+        self.socket = stack.enter_context(patch.object(socket, "socket",
+            side_effect=AssertionError("network forbidden")))
+        self.process = stack.enter_context(patch.object(subprocess, "Popen",
+            side_effect=AssertionError("process forbidden")))
+        stack.enter_context(patch.dict(sys.modules))
+        for name in tuple(sys.modules):
+            if name.split(".")[0] in {"adapter", "audit", "resolver", "service", "engine", "enforce", "opa_client"}:
+                sys.modules.pop(name, None)
+        pd_root = ROOT / "policy-decision"
+        stack.enter_context(patch.object(sys, "path", [str(pd_root), *sys.path]))
+        self.opa = importlib.import_module("opa_client")
+        stack.enter_context(patch.object(self.opa, "version", return_value="synthetic OPA version"))
+        stack.enter_context(patch.object(self.opa, "selection_errors", return_value=[]))
+        self.write_data = stack.enter_context(patch.object(
+            self.opa, "write_data", return_value=Path("/synthetic/no-policy-file-created")))
+        self.engine = importlib.import_module("engine")
+        self.backend = stack.enter_context(patch.object(self.engine, "run_opa"))
+        self.service_module = importlib.import_module("service")
+        self.pd_en = importlib.import_module("enforce")
+        self.service = self.service_module.DecisionService(self.service_module.Settings())
+        fixture_path = pd_root / "tests/fixtures/arsf/gmail_normal.json"
+        self.d1_fixture = json.loads(fixture_path.read_text())["steps"][0]
+        self.decisions = []
+
+    def tearDown(self):
+        self.socket.assert_not_called()
+        self.process.assert_not_called()
+
+    def request(self, tool_name):
+        arguments = ({"command": "synthetic command data", "workdir": "/synthetic"}
+                     if tool_name == "terminal" else {"path": "/synthetic/input.txt", "offset": 2})
+        return requests.build_request(session_id="contract-session", call_id="contract-call",
+            tool={"origin": "built_in", "tool_name": tool_name}, arguments=arguments,
+            data_source="SYNTHETIC")
+
+    def d1(self, original):
+        body = copy.deepcopy(self.d1_fixture)
+        body["request_id"] = original["request_id"]
+        body["policy_evaluation_input"].update(
+            evaluation_id="contract-evaluation-" + original["request_id"],
+            session_id=original["session_id"], call_id=original["call_id"],
+            tool=copy.deepcopy(original["tool"]))
+        return body
+
+    def select(self, decision):
+        rule = "AUTH-HB-020"
+        result = {"rule_id": rule, "status": "NOT_MATCH" if decision == "ALLOW" else "MATCH",
+                  "candidate": None if decision == "ALLOW" else decision,
+                  "reason_code": "APPROVAL_REQUIRED" if decision == "ESCALATE" else "SYNTHETIC_RULE_RESULT"}
+        self.backend.side_effect = None
+        self.backend.return_value = {"selection": {"selected": [rule], "errors": []},
+            "results": {rule: result}, "families": {rule: "AUTH"}, "bundle_version": "core-0.1.0"}
+
+    def processor(self, original):
+        # Deliberate test-only D1 injection: no production conversion exists here.
+        out = self.pd_en.decide_and_enforce(self.service, self.d1(original))
+        self.decisions.append(out)
+        return out["en_result"]
+
+    def receive(self, original, processor):
+        # Execute real do_POST/_reply against byte streams, without HTTPServer.
+        raw = requests.serialize_request(original)
+        handler = object.__new__(receiver._Handler)
+        handler.command = "POST"
+        handler.path = receiver.PATH
+        handler.headers = Message()
+        handler.headers["Content-Type"] = "application/json"
+        handler.headers["Content-Length"] = str(len(raw))
+        handler.rfile, handler.wfile = io.BytesIO(raw), io.BytesIO()
+        handler.server = SimpleNamespace(processor=processor, record_receipt=Mock())
+        handler.send_response = Mock()
+        response_headers = Message()
+        handler.send_header = lambda name, value: response_headers.__setitem__(name, value)
+        handler.end_headers = Mock()
+        receiver._Handler.do_POST(handler)
+        handler.server.record_receipt.assert_called_once_with(tuple(original[key] for key in IDS))
+        return handler, response_headers
+
+    def parse_reply(self, original, handler, headers):
+        handler.send_response.assert_called_once_with(200)
+        body = handler.wfile.getvalue()
+        response = SimpleNamespace(status=200, headers=headers, read=io.BytesIO(body).read)
+        return transport._read_response(response, tuple(original[key] for key in IDS))
+
+    def test_terminal_and_read_file_each_decision_uses_existing_wire_contract(self):
+        for tool_name in ("terminal", "read_file"):
+            for decision in ("ALLOW", "DENY", "ESCALATE"):
+                with self.subTest(tool=tool_name, decision=decision):
+                    self.select(decision)
+                    self.backend.reset_mock()
+                    original = self.request(tool_name)
+                    handler, headers = self.receive(original, self.processor)
+                    actual = self.parse_reply(original, handler, headers)
+                    pd_result = self.decisions[-1]["pd_result"]
+                    pd_fields = {"request_id", "session_id", "call_id", "evaluation_id",
+                        "decision_id", "evaluation_digest", "decision", "reason_code", "reason",
+                        "policy_version", "matched_rule_ids", "policy", "decided_at", "detail"}
+                    self.assertEqual(pd_fields | ({"message"} if decision == "ESCALATE" else set()),
+                                     set(pd_result))
+                    self.assertEqual(decision, pd_result["decision"])
+                    self.assertEqual(decision, actual["decision"])
+                    self.assertEqual({key: original[key] for key in IDS}, actual["tool_call"])
+                    fields = {"tool_call", "decision", "directive"}
+                    if decision == "ESCALATE":
+                        fields.update(("decision_id", "evaluation_id", "message"))
+                        self.assertEqual(pd_result["message"], actual["message"])
+                        self.assertEqual(pd_result["decision_id"], actual["decision_id"])
+                    self.assertEqual(fields, set(actual))
+                    self.assertEqual({"ALLOW": "CONTINUE", "DENY": "BLOCK",
+                                      "ESCALATE": "REQUEST_USER_DECISION"}[decision], actual["directive"])
+                    self.assertNotIn("pd_result", actual)
+                    self.assertNotIn("detail", actual)
+                    self.backend.assert_called_once()
+
+    def test_new_common_builder_five_field_allow_deny_are_rejected_by_both_consumers(self):
+        for decision in ("ALLOW", "DENY"):
+            with self.subTest(decision=decision):
+                self.select(decision)
+                original = self.request("terminal")
+                out = self.pd_en.decide_and_enforce(self.service, self.d1(original))
+                produced = enforcement.build_adapter_result(original_call=original, pd_response=out["pd_result"])
+                self.assertEqual({"tool_call", "decision_id", "evaluation_id", "decision", "directive"}, set(produced))
+                with self.assertRaises(ValueError):
+                    receiver._validate_control_result(produced, tuple(original[key] for key in IDS))
+                with self.assertRaises(transport.PolicyResponseError) as caught:
+                    transport._parse_policy_response(encode(produced), expected_ids=tuple(original[key] for key in IDS))
+                self.assertEqual("response_structure", caught.exception.stage)
+                handler, _ = self.receive(original, lambda request: produced)
+                handler.send_response.assert_not_called()
+                self.assertTrue(handler.close_connection)
+                self.assertEqual(b"", handler.wfile.getvalue())
+
+    def test_pd_backend_failure_remains_no_decision_and_receiver_emits_no_deny(self):
+        self.backend.side_effect = self.opa.EvaluationUnavailable("DECISION_TIMEOUT", "synthetic failure")
+        original = self.request("read_file")
+        pd_result = self.service.decide_for_enforcement(self.d1(original))
+        self.assertEqual({"request_id", "session_id", "call_id", "evaluation_id", "decision_id",
+                          "evaluation_digest", "decision", "error"}, set(pd_result))
+        self.assertIsNone(pd_result["decision"])
+        self.assertEqual("DECISION_TIMEOUT", pd_result["error"]["code"])
+        with self.assertRaises(self.pd_en.DecisionUnavailable) as caught:
+            self.pd_en.decide_and_enforce(self.service, self.d1(original))
+        self.assertIsInstance(caught.exception, self.pd_en.PDDecisionError)
+        self.assertEqual("DECISION_TIMEOUT", caught.exception.code)
+        handler, _ = self.receive(original, self.processor)
+        handler.send_response.assert_not_called()
+        self.assertTrue(handler.close_connection)
+        self.assertEqual(b"", handler.wfile.getvalue())
+        self.assertEqual([], self.decisions)
+
+    def test_adapter_request_is_not_d1_and_default_receiver_ack_is_not_decision(self):
+        original = self.request("terminal")
+        result = self.service.decide_for_enforcement(original)
+        self.assertIsNone(result["decision"])
+        self.assertEqual("INVALID_EVALUATION_INPUT", result["error"]["code"])
+        self.backend.assert_not_called()
+        handler, headers = self.receive(original, None)
+        self.assertTrue(json.loads(handler.wfile.getvalue())["mock_received"])
+        with self.assertRaises(transport.PolicyResponseError) as caught:
+            self.parse_reply(original, handler, headers)
+        self.assertEqual("response_structure", caught.exception.stage)
+
+    def test_pd_http_layer_payload_is_acceptance_only_not_adapter_control(self):
+        self.select("ALLOW")
+        original = self.request("read_file")
+        outcome = self.service.evaluate(self.d1(original))
+        self.assertEqual(202, outcome.status)
+        self.assertEqual({"request_id", "evaluation_id", "session_id", "call_id", "status"}, set(outcome.body))
+        self.assertEqual("ACCEPTED", outcome.body["status"])
+        self.assertNotIn("decision", outcome.body)
+        self.assertEqual("ALLOW", outcome.result["decision"])
+        headers = Message()
+        headers["Content-Type"] = "application/json"
+        response = SimpleNamespace(status=outcome.status, headers=headers,
+                                   read=io.BytesIO(encode(outcome.body)).read)
+        with self.assertRaises(transport.PolicyResponseError) as caught:
+            transport._read_response(response, tuple(original[key] for key in IDS))
+        self.assertEqual("http_rejected", caught.exception.stage)
 
 
 class ParserTests(unittest.TestCase):

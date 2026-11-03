@@ -3,8 +3,11 @@
 Run from the repository root:
     python3 -B adapter/tests/dev_escalate_guard.py
 
-Only exact built-in terminal/{"command": "pwd"} requests are supported. LIVE
-is accepted as existing request syntax, not authenticated Hermes provenance.
+Only the three exact built-in requests in ALLOWED_REQUESTS are supported:
+terminal/pwd, terminal/printf of a fixed marker, and read_file of the bundled
+non-sensitive text fixture. No optional arguments, path normalization or
+command rewriting is performed. LIVE is accepted as existing request syntax,
+not authenticated Hermes provenance.
 Other requests fail through the Receiver's existing connection-close path;
 there is no ALLOW, invented DENY, retry or alternate Failure contract.
 The normal Receiver owns request/result validation and the wire-size limit.
@@ -24,11 +27,20 @@ from enforcement import ctrlai_enforcement as enforcement
 from guard_api import receiver
 
 
+TERMINAL_SMOKE_COMMAND = "printf 'CONTRULER_CTRLAI48_TERMINAL_OK\\n'"
+READ_FILE_SMOKE_PATH = ROOT / "adapter/tests/fixtures/ctrlai48_read_file.txt"
+ALLOWED_REQUESTS = (
+    ("terminal", {"command": "pwd"}),
+    ("terminal", {"command": TERMINAL_SMOKE_COMMAND}),
+    ("read_file", {"path": str(READ_FILE_SMOKE_PATH)}),
+)
+
+
 def process_request(original):
     """Create a synthetic PD fixture and use the real EN external builder."""
     receiver.validate_request(original)
-    if (original["tool"] != {"origin": "built_in", "tool_name": "terminal"}
-            or original["arguments"] != {"command": "pwd"}):
+    if not any(original["tool"] == {"origin": "built_in", "tool_name": name}
+               and original["arguments"] == arguments for name, arguments in ALLOWED_REQUESTS):
         raise ValueError("unsupported ESCALATE development request")
     pd_response = {
         **{key: original[key] for key in ("request_id", "session_id", "call_id")},
