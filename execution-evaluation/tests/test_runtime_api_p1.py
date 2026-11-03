@@ -326,7 +326,7 @@ def test_the_p1_path_never_classifies_locally(records, tools, monkeypatch):
     import profiler.classifier
     import runtime.gateway
     monkeypatch.setattr(profiler.classifier, "classify_tools", forbidden)
-    monkeypatch.setattr(runtime.gateway, "classify_tools", forbidden)
+    assert not hasattr(runtime.gateway, "classify_tools"), "runtime.gateway must not import the static classifier"
     with _CountingProfileServer(records) as server:
         client, _ = _client(server.url)
         assert post(client, MCP_REQUEST).json()["status"] == "PROFILE_READY"

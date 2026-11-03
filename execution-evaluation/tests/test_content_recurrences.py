@@ -34,6 +34,7 @@ import profiler.classifier
 import runtime.gateway
 from evaluation import Evaluator
 from profiler.classifier import classify_tools
+from profiler.local_dev import local_catalogue
 from profiler.loader import default_config
 from runtime_api import __main__ as entry
 from runtime_api.engine import (ENV_CONTENT_EVIDENCE, EvaluationEngine,
@@ -68,7 +69,7 @@ def classified(tools):
 
 def _evaluator(tools, classified, on):
     kwargs = {} if on is None else {"content_evidence": on}
-    ev = Evaluator(tools, server=SERVER_ID, classified=copy.deepcopy(classified), **kwargs)
+    ev = Evaluator(local_catalogue(classified, tools, server=SERVER_ID), server=SERVER_ID, **kwargs)
     ev.begin(data_source="SYNTHETIC")
     return ev
 
@@ -307,7 +308,7 @@ def test_runtime_api_on_end_to_end(server, monkeypatch, caplog):
         raise AssertionError("local classify_tools ran on the Runtime API path")
 
     monkeypatch.setattr(profiler.classifier, "classify_tools", forbidden)
-    monkeypatch.setattr(runtime.gateway, "classify_tools", forbidden)
+    assert not hasattr(runtime.gateway, "classify_tools"), "runtime.gateway must not import the static classifier"
     steps = [(_read("message-A", T1), "EXECUTED"),
              (_send("no reuse here"), "EXECUTED"),
              (_send(f"see {T1}"), "EXECUTED")]

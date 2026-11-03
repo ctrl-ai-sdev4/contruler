@@ -83,6 +83,7 @@ import copy, json, sys, time
 sys.path.insert(0, {str(ROOT / 'core')!r})
 sys.path.insert(0, {str(ROOT / 'tests')!r})
 from evaluation import Evaluator, load_metadata
+from profiler.local_dev import local_catalogue
 from profiler.classifier import classify_tools
 from profiler.loader import default_config
 from test_result_reader_performance import _inputs
@@ -90,7 +91,7 @@ tools = load_metadata({str(ROOT / 'examples' / 'metadata' / 'google_workspace_to
 cls = classify_tools(tools, default_config(), server="google_workspace")
 out = {{}}
 for kind, text in _inputs({n} - 512).items():
-    ev = Evaluator(tools, server="google_workspace", classified=copy.deepcopy(cls))
+    ev = Evaluator(local_catalogue(cls, tools, server="google_workspace"), server="google_workspace")
     ev.begin(); ev.evaluate_call("search_gmail_messages", {{"query": "q"}})
     t0 = time.perf_counter(); ev.absorb_result(result=text, execution="EXECUTED")
     out[kind] = time.perf_counter() - t0

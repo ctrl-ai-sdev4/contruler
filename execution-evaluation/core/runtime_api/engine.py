@@ -1,20 +1,21 @@
 """Stages P2+P3: PEI from a PROFILE_READY record; confirmed results folded back.
 
 When a record reaches PROFILE_READY (P1), the engine builds -- or reuses, per
-session -- an `Evaluator(tools=raw_metadata, server=..., profiles=verified)`
-and runs `evaluate_call(tool_name, arguments)`. The returned
+session -- an `Evaluator(<SuppliedCatalogue>, server=...)` over the server's
+profiles and tool snapshot, and runs `evaluate_call(tool_name, arguments)`. The returned
 `policy_evaluation_input` is stored VERBATIM and the record transitions to
 PEI_READY. Nothing here decides anything: a PEI is pre-execution evidence, not
 a verdict and not permission to run the tool. There is no Decision Engine and
 no Enforcement here; the P3 result callback is `apply_result()` below.
 
-NO LOCAL CLASSIFICATION. The Evaluator is built with `profiles=`, a
-`runtime.profiles.ProfileSet` the supply layer verified against the Static
-Profile Server, and the Core has no other constructor: without a set the
-Evaluator raises `ProfilesRequired`, and neither `runtime.gateway` nor this
-package imports `profiler.classifier`. A record whose profile supply failed is
-FAILED with the supply's error code; it is never evaluated against anything
-built here.
+NO LOCAL CLASSIFICATION, NO LOCAL METADATA, NO STATIC RE-CHECK. The
+Evaluator is built from a `runtime.supplied.SuppliedCatalogue` the supply layer
+obtained from the Static Profile Server -- its profiles and its tool snapshot,
+trusted as served -- and the Core has no other constructor: without one the
+Evaluator raises `CatalogueRequired`, and neither `runtime.gateway` nor this
+package imports `profiler.classifier` or reads a metadata file. A record whose
+profile supply failed is FAILED with the supply's error code; it is never
+evaluated against anything built here.
 
 SESSION STATE (P2+P3). Each session keeps ONE `Evaluator` holding its `S(t)`
 for its whole life. A PRE evaluation leaves the call pending; the P3 result
@@ -59,7 +60,7 @@ from typing import Any, Mapping
 
 from evaluation import Evaluator
 from reach.authorization import Boundary
-from runtime.profiles import LOCAL_DEV, ProfileSet, ProfilesRequired
+from runtime.supplied import LOCAL_DEV, CatalogueRequired, SuppliedCatalogue
 
 from .d1 import capture_d1_context
 from .store import EvaluationStore, IllegalTransition, canonical_body
@@ -70,7 +71,7 @@ ENV_CBASE_JSON = "ARSF_CBASE_JSON"
 ENV_CBASE_PATH = "ARSF_CBASE_PATH"
 ENV_MAX_SESSIONS = "ARSF_MAX_SESSIONS"
 #: Sessions retained at once. Each holds one Evaluator (its S(t) plus a
-#: per-session deep copy of the verified catalogue). Bounded so an
+#: per-session deep copy of the supplied catalogue). Bounded so an
 #: unauthenticated dev endpoint cannot grow session memory without limit.
 DEFAULT_MAX_SESSIONS = 1_000
 ENV_MAX_SESSION_CALLS = "ARSF_MAX_SESSION_CALLS"
@@ -222,7 +223,10 @@ class EvaluationEngine:
     # ---- the P1 -> P2 hand-off (ProfileSupplier.on_profile_ready) --------
 
     def on_profile_ready(self, store: EvaluationStore, evaluation_id: str,
-                         tools: list) -> None:
+                         tools: list | None = None) -> None:
+        """P1 -> P2 hand-off. `tools` is accepted for seam compatibility and
+        IGNORED: the record's SuppliedCatalogue carries the server's snapshot,
+        and nothing else may name the tools a session observes against."""
         try:
             record = store.get(evaluation_id)
         except Exception:
@@ -251,7 +255,7 @@ class EvaluationEngine:
 
         try:
             state, created = self._get_or_create_session(
-                session_id, tools, server, record.catalogue,
+                session_id, server, record.catalogue,
                 catalogue_key=catalogue_key, claimed_source=claimed_source)
         except _SessionCapacity:
             self._fail(store, evaluation_id, "SESSION_CAPACITY", retryable=True)
@@ -422,8 +426,8 @@ class EvaluationEngine:
 
     # ---- sessions --------------------------------------------------------
 
-    def _get_or_create_session(self, session_id: str, tools: list,
-                               server: str | None, catalogue: tuple, *,
+    def _get_or_create_session(self, session_id: str,
+                               server: str | None, catalogue: SuppliedCatalogue, *,
                                catalogue_key, claimed_source
                                ) -> tuple[_SessionState, bool]:
         with self._lock:
@@ -432,18 +436,18 @@ class EvaluationEngine:
                 return existing, False
             if len(self._sessions) >= self.max_sessions:
                 raise _SessionCapacity()
-            # Per-session deep copy of the verified set: the cached
-            # ProfileSet is SHARED by reference across evaluations, and
-            # the Gateway indexes the entry dicts directly, so a private copy
-            # keeps one session from mutating another's profiles. Cost: one
+            # Per-session deep copy of the supplied catalogue: the cached one
+            # is SHARED by reference across evaluations, and the Gateway
+            # indexes the entry dicts directly, so a private copy keeps one
+            # session from mutating another's profiles (the session's S(t)
+            # lives in the Evaluator, never inside the catalogue). Cost: one
             # ~catalogue-sized copy per live session, bounded by max_sessions.
-            if not isinstance(catalogue, ProfileSet) or catalogue.source == LOCAL_DEV:
+            if not isinstance(catalogue, SuppliedCatalogue) or catalogue.source == LOCAL_DEV:
                 # Unreachable through the store (it refuses both), kept as the
                 # engine's own statement of what it evaluates against.
-                raise ProfilesRequired("a session needs a server-verified ProfileSet")
-            profiles = copy.deepcopy(catalogue)
-            evaluator = Evaluator(tools, server=server, boundary=self.boundary,
-                                  profiles=profiles,
+                raise CatalogueRequired("a session needs a server-supplied SuppliedCatalogue")
+            evaluator = Evaluator(copy.deepcopy(catalogue), server=server,
+                                  boundary=self.boundary,
                                   content_evidence=self.content_evidence)
             evaluator.begin(data_source="SYNTHETIC")
             state = _SessionState(evaluator, server=server,
@@ -477,7 +481,7 @@ class EvaluationEngine:
         out = {"profile_id": ref.get("profile_id"),
                "profile_version": ref.get("profile_version"),
                "profile_digest": ref.get("profile_digest")}
-        # Catalogue 1.1 only: which catalogue/snapshot the verified profile
+        # Catalogue 1.1 only: which catalogue/snapshot the served profile
         # belongs to. Server-made identifiers; a 1.0 ref carries none of them,
         # so the 1.0 /pei body is unchanged. D1's static_profile_ref keeps
         # its three keys either way (d1.py).
@@ -498,10 +502,11 @@ class EvaluationEngine:
 
 
 def _catalogue_key(record) -> tuple:
-    """What a session's catalogue IS: the server, the corpus metadata hash
-    and every verified profile's version. Equal keys mean the same verified
-    content (profile_version is content-addressed); a server-side reissue or
-    a new snapshot changes the key."""
+    """What a session's catalogue IS: the server, the server-stated corpus
+    metadata hash and every served profile's version (server-issued,
+    content-addressed by the SPS; read as provenance, never recomputed here).
+    Equal keys mean the same served content; a server-side reissue or a new
+    snapshot changes the key."""
     supply = record.profile_supply or {}
     refs = record.profile_refs or {}
     versions = hashlib.sha256(json.dumps(

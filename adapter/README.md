@@ -58,7 +58,7 @@ Hermes POST 이벤트 (실행 결과 또는 차단 결과 등)
 
 ### PRE 실행 모드와 개발용 시험
 
-모드 선택은 `__init__.py::register()`가 담당하며 policy에는 `_make_policy_router()`, pre_intake에는 `pre_intake.py::make_intake_router()`를 사용합니다. `ctx.get_config()`로 읽는 Plugin 설정 키는 `ctrlai_execution_mode`, `ctrlai_guard_port`, `ctrlai_arsf_url`, `ctrlai_arsf_timeout_seconds`입니다. 실제 사용자 설정을 넣는 위치는 사용할 Hermes 버전·홈·프로필에서 확인해야 하며, 테스트의 메모리 설정 대역과 구분합니다.
+모드 선택은 `__init__.py::register()`가 담당하며 policy에는 `_make_policy_router()`, pre_intake에는 `pre_intake.py::make_intake_router()`, guard_control에는 `guard_control.py::make_control_router()`를 사용합니다. `ctx.get_config()`로 읽는 Plugin 설정 키는 `ctrlai_execution_mode`, `ctrlai_guard_port`, `ctrlai_arsf_url`, `ctrlai_arsf_timeout_seconds`, `ctrlai_control_token`, `ctrlai_control_deadline_seconds`, `ctrlai_control_poll_seconds`입니다. 실제 사용자 설정을 넣는 위치는 사용할 Hermes 버전·홈·프로필에서 확인해야 하며, 테스트의 메모리 설정 대역과 구분합니다.
 
 | 경로 | 활성화 조건 | Tool 범위·응답 및 오류 처리 |
 | --- | --- | --- |
@@ -66,11 +66,12 @@ Hermes POST 이벤트 (실행 결과 또는 차단 결과 등)
 | legacy의 G3 시험 분기 | legacy에서 `CTRLAI_ADAPTER_G3_TEST_ENABLED=1` | Identity가 일치하는 정확한 `terminal/pwd`만 전송. 일치하는 Mock ACK 뒤 `None`; 대상 terminal의 설정·Identity·인자·전송·ACK 실패는 block. 다른 Tool은 기본 관측 유지 |
 | policy 개발 경로 | 정확히 `policy`, `ctrlai_guard_port`가 bool이 아닌 정수 1..65535, G3 비활성화 | 정확한 `terminal/pwd` 및 Identity가 확인된 native MCP. 최종 ALLOW/CONTINUE일 때만 `None`; DENY·오류·미지원 Tool은 block |
 | pre_intake 개발 경로 | 정확히 `pre_intake`, 유효한 ARSF URL·Timeout, G3 비활성화 | native MCP의 PRE 접수 요청·202 검증·접수 기록. 성공·실패 모두 block이며 내장 Tool은 전송하지 않음 |
+| guard_control 경로 (2026-10-30, 응답 1.0은 2026-11-02) | 정확히 `guard_control`, 유효한 ARSF URL·`ctrlai_control_token`·(선택) Timeout·deadline·poll, G3 비활성화 | pre_intake와 같은 PRE 접수 뒤 `GET …/{evaluation_id}/control`을 전체 deadline 안에서 조회. ARSF 통제 응답 `control_schema_version` "1.0"만 수용(이전 9키 응답·다른 버전은 block). READY + 유효한 ALLOW/CONTINUE + `tool_call`·`evaluation_id` 일치일 때만 `None`. DENY는 정책 차단, ESCALATE·TRANSFORM은 정상 결과로 받아 기록하지만 승인·수정 워크플로가 없어 원본 미실행(block). 그 외 전부 block. 설정·규칙은 [CHANGELOG](CHANGELOG.md) 2026-10-30·2026-11-02 항목 |
 | 잘못된 모드·설정 | 미지원 모드, NULL·잘못된 타입·포트, 설정 조회 예외 등 | `_on_router_block()` 등록. 관측을 시도하고 정적 block 반환 |
 
 모드·policy 포트는 등록 시 snapshot입니다. policy는 호출 시에도 G3 충돌과 Hook payload 또는 `args` 안의 `port` 주입을 거부합니다. Hermes `get_config()`가 설정 파일 읽기 오류를 키 누락으로 처리할 가능성까지 Adapter가 구별하지는 못합니다.
 
-등록되는 PRE callback은 legacy/G3의 `_on_pre_tool_call`, policy의 `policy_router`, pre_intake의 `intake_router`, 설정 거부 시 `_on_router_block` 중 하나입니다. pre_intake의 URL·Timeout도 등록 시 확정하며 G3 비활성 조건은 호출 시에도 검사합니다.
+등록되는 PRE callback은 legacy/G3의 `_on_pre_tool_call`, policy의 `policy_router`, pre_intake의 `intake_router`, guard_control의 `control_router`, 설정 거부 시 `_on_router_block` 중 하나입니다. pre_intake의 URL·Timeout도 등록 시 확정하며 G3 비활성 조건은 호출 시에도 검사합니다.
 
 G3는 독립 모드 문자열이 아니라 legacy의 선택적 개발 시험입니다. 현재 등록 Handler의 조회 시점 Identity를 확인한 내장 `terminal`의 정확한 `{"command":"pwd"}` 요청만 HTTP로 전송합니다. 설정은 Tool 인자가 아닌 로컬 시험 프로세스 환경에서 공급합니다.
 
@@ -121,7 +122,7 @@ CHANGELOG가 안내하는 설정 위치는 `plugins.entries.ctrlai_adapter.setti
 
 `fetch_evaluation_status()`는 별도 호출 시 설정된 주소의 `GET /v1/runtime/evaluations/{evaluation_id}`를 사용해 ID를 검사하고 기록의 상태·실패 사유를 갱신합니다. 접수 응답의 `status_url`은 따라가지 않습니다. Hook의 자동 polling(주기적 상태 조회), 최종 Decision 대기·연결, 실행 결과 보고는 구현하지 않았습니다. 실제 ARSF·Static Profile Server와 Catalogue 준비 조건은 CHANGELOG를 참고하며, 아래 Mock 시험으로 실제 환경 연결을 검증했다고 해석하지 않습니다.
 
-**policy는 HTTP 202를 최종 통제 결과로 거부하고, pre_intake는 HTTP 202를 접수증으로 검증한 뒤에도 차단합니다.** 두 전송 경로의 계약과 목적은 다릅니다.
+**policy는 HTTP 202를 최종 통제 결과로 거부하고, pre_intake는 HTTP 202를 접수증으로 검증한 뒤에도 차단합니다.** 두 전송 경로의 계약과 목적은 다릅니다. **guard_control**([guard_control.py](hermes_plugin/ctrlai_adapter/guard_control.py))은 pre_intake와 같은 접수 뒤 ARSF의 최종 통제 결과(응답 버전 1.0)를 읽어 검증된 ALLOW/CONTINUE에만 계속을 반환합니다. ESCALATE(REQUEST_USER_DECISION + message)와 TRANSFORM(REQUEST_REVISION + transform)은 정상 결과로 검증·보관하지만, 사용자 승인·재개와 Agent 수정 요청 기능은 아직 없으므로 원본 Tool을 실행하지 않고 그 사실을 차단 메시지에 밝힙니다(승인 대기 중이라고 표시하지 않으며 PD 문구를 Agent에 전달하지 않음). 실행 결과 callback은 아직 어느 모드에도 없으므로 허용된 호출도 ARSF에는 pending으로 남습니다(같은 세션의 다음 호출은 `SESSION_BUSY`). ARSF 서버와 이 Adapter는 응답 버전이 같아야 하므로 함께 배포해야 합니다(한쪽만 바뀌면 모든 호출이 차단됩니다).
 
 ### POST 관측과 실행 근거
 
@@ -173,6 +174,7 @@ adapter/
 │       ├── mock_transport.py
 │       ├── policy_transport.py
 │       ├── pre_intake.py
+│       ├── guard_control.py
 │       ├── allow_hook.py
 │       ├── terminal_identity.py
 │       ├── hermes_registry.py
@@ -181,7 +183,7 @@ adapter/
 └── tests/
     ├── mock_guard_receiver.py
     ├── live_mock_receiver.py
-    └── test_*.py                  # 17개 테스트 파일, 아래 목록 참조
+    └── test_*.py                  # 19개 테스트 파일, 아래 목록 참조
 
 guard_api/
 ├── receiver.py
@@ -198,6 +200,7 @@ guard_api/
 | `hermes_plugin/ctrlai_adapter/mock_transport.py` | 실행 코드: loopback HTTP 전송·ACK와 세 ID 검증. 운영 Decision 파서 아님 |
 | `hermes_plugin/ctrlai_adapter/policy_transport.py` | 실행 코드: 개발용 HTTP 200 통제 결과 및 세 ID 검증 |
 | `hermes_plugin/ctrlai_adapter/pre_intake.py` | 실행 코드: native MCP PRE 접수·202 검증·router별 기록·명시적 상태 조회. 항상 차단 지시 반환 |
+| `hermes_plugin/ctrlai_adapter/guard_control.py` | 실행 코드: PRE 접수 + 최종 통제 결과(응답 1.0) 조회(deadline 내 반복). 검증된 ALLOW/CONTINUE에만 계속. DENY·ESCALATE·TRANSFORM·실패는 차단하고 정상 결과는 기록 |
 | `hermes_plugin/ctrlai_adapter/allow_hook.py` | 실행 코드: terminal/pwd·native MCP의 ALLOW 계속 및 DENY/오류 차단 |
 | `hermes_plugin/ctrlai_adapter/terminal_identity.py` | 실행 코드: 주입된 등록 정보와 기준 Handler의 객체 동일성 관측 |
 | `hermes_plugin/ctrlai_adapter/hermes_registry.py` | 실행 코드: 이미 로딩된 Hermes 내부 Registry의 terminal·native MCP Identity 조회 |
@@ -233,6 +236,8 @@ guard_api/
 | [test_allow_hermes_dispatch.py](tests/test_allow_hermes_dispatch.py) | 10 | 비HTTP 6종·HTTP 고유 4종·실제 POST 관측 연결 |
 | [test_post_observation.py](tests/test_post_observation.py) | 39 | POST snapshot·한도·소비·불확실성 평가 |
 | [test_pre_intake_handoff.py](tests/test_pre_intake_handoff.py) | 4 | Mock 202·PRE 차단·수동 POST 전달·설정 거부·POST unload 공존 |
+| [test_guard_control.py](tests/test_guard_control.py) | 24 | guard_control(응답 1.0): 설정 거부, ALLOW 계속, PENDING 대기, 동일 바이트 재전송, DENY 차단, ESCALATE·TRANSFORM 정상 수용·보관·미실행, 경계값 수용, FAILED·deadline·늦은 ALLOW·ID 불일치·모순 쌍·상태/결과 불일치·message·transform 오류·버전 불일치(이전 9키 포함)·형식 오류·크기 초과·비200·토큰·접수 실패 차단 (Fake ARSF) |
+| [test_guard_control_hermes_dispatch.py](tests/test_guard_control_hermes_dispatch.py) | 11 (+5 실제 ARSF) | Hermes 소스 dispatch 경계(응답 1.0): ALLOW면 합성 Handler 1회, DENY·ESCALATE·TRANSFORM·FAILED·timeout·ID 변조·모순 쌍·PENDING+ALLOW·다른 버전은 0회, TRANSFORM 인자 불변; `CTRLAI_GUARD_CONTROL_URL`·토큰 파일 지정 시 실제 ARSF에 대해 5건 |
 | **Adapter 합계** | **329** | **17개 파일** |
 | [../guard_api/test_receiver.py](../guard_api/test_receiver.py) | 17 | 별도 개발 Receiver 검증 |
 
@@ -516,6 +521,13 @@ pre_intake와 기존 POST의 최소 공존 시험은 다음 명령으로 실행�
 
 ```bash
 python3 -I -S -B adapter/tests/test_pre_intake_handoff.py -v
+```
+
+guard_control 모드(2026-10-30, 응답 1.0은 2026-11-02)는 다음으로 실행합니다. 첫 명령은 Fake ARSF만 쓰고, 둘째는 Hermes 시험 소스가 필요하며(아래 "Hermes 시험 소스 경로"), `CTRLAI_GUARD_CONTROL_URL`·`CTRLAI_GUARD_CONTROL_TOKEN_FILE`을 지정하면 실제 ARSF에 대한 5건이 추가로 실행됩니다.
+
+```bash
+python3 -I -S -B -m unittest discover -s adapter/tests -p "test_guard_control.py" -v
+python3 -I -S -B adapter/tests/test_guard_control_hermes_dispatch.py -v
 ```
 
 4개 테스트는 실제 router·요청 생성·접수 검증·POST callback·FIFO·UNKNOWN 평가 코드를 사용하되 MCP Identity와 HTTP 202 전송 응답은 대역입니다. 합성 blocked/plugin_block POST를 직접 전달하며 실제 Hermes의 자동 POST 발생을 증명하지 않습니다. 설정/G3 거부 시 등록 유지와 POST unload·늦은 POST 거부도 확인하지만 PRE IntakeStore 정리 보장은 시험하지 않습니다. 실제 HTTP framing·TLS·ARSF 종단 간 연결은 이 시험 범위가 아닙니다.

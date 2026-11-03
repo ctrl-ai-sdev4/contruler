@@ -18,6 +18,7 @@ from contextlib import ExitStack
 from copy import deepcopy
 import importlib
 import importlib.abc
+import importlib.machinery
 import importlib.util
 import json
 import os
@@ -103,6 +104,45 @@ class SourceOnlyLoader(importlib.abc.Loader):
         exec(code, module.__dict__)
 
 
+STDLIB_DIR = (Path(sys.base_prefix) / 'lib' /
+              f'python{sys.version_info.major}.{sys.version_info.minor}').resolve()
+ABSENT_STDLIB_PROBES = []
+
+
+def absent_stdlib_probe(fullname):
+    """True only for an optional top-level import that the interpreter's OWN
+    standard library attempts and that does not exist in this interpreter.
+
+    Example: Python 3.12 platform.py runs `try: import _wmi / except ImportError`
+    at import time (uuid imports platform), and 3.12 omits the Windows-only
+    `_wmi` from sys.stdlib_module_names (3.13 lists it). Such a probe must fail
+    the normal way (ModuleNotFoundError), not as a guard violation. Anything
+    that exists, is a submodule, or is imported by non-stdlib code (Hermes,
+    Adapter, this test) is still refused by SourceAllowlist.
+    """
+    if '.' in fullname:
+        return False
+    # The importer is the first frame outside the import machinery itself
+    # (frozen bootstrap and the importlib package, e.g. import_module()).
+    machinery = STDLIB_DIR / 'importlib'
+    frame = sys._getframe(2)
+    while frame is not None:
+        name = frame.f_code.co_filename
+        if not (name.startswith('<frozen importlib') or Path(name).resolve().is_relative_to(machinery)):
+            break
+        frame = frame.f_back
+    if frame is None:
+        return False
+    importer = Path(frame.f_code.co_filename).resolve()
+    if (not importer.is_relative_to(STDLIB_DIR)
+            or {'site-packages', 'dist-packages'}.intersection(importer.parts)):
+        return False
+    search = [str(STDLIB_DIR), str(STDLIB_DIR / 'lib-dynload')]
+    return (importlib.machinery.BuiltinImporter.find_spec(fullname) is None
+            and importlib.machinery.FrozenImporter.find_spec(fullname) is None
+            and importlib.machinery.PathFinder.find_spec(fullname, search) is None)
+
+
 class SourceAllowlist(importlib.abc.MetaPathFinder):
     def __init__(self, sources):
         self.sources = sources
@@ -116,6 +156,11 @@ class SourceAllowlist(importlib.abc.MetaPathFinder):
             )
         if fullname.split('.')[0] in sys.stdlib_module_names:
             return None
+        if absent_stdlib_probe(fullname):
+            # Normal import semantics for a module that does not exist here: the
+            # standard library's own `try: import X / except ImportError` runs.
+            ABSENT_STDLIB_PROBES.append(fullname)
+            raise ModuleNotFoundError(f'No module named {fullname!r}', name=fullname)
         forbidden('unexpected import: ' + fullname)
 
 
@@ -614,6 +659,12 @@ class AllowHermesDispatchTests(unittest.TestCase):
     STANDALONE and any(arg.startswith('HttpDenyHermesDispatchTests') for arg in sys.argv[1:]),
     'Select the HTTP class explicitly in a fresh python3 -I -S -B process')
 class HttpDenyHermesDispatchTests(AllowHermesDispatchTests):
+    # This class answers every Receiver request with DENY and forbids entering Tool execution
+    # (setUp patches _execute_tool), so the inherited ALLOW case cannot apply here: running the
+    # whole class used to fail on it. ALLOW over real loopback HTTP is covered by
+    # test_hermes_source_mcp_identity.py (MCP) and AllowHermesDispatchTests (in-memory sender).
+    test_allow_runs_fake_handler_once_through_real_registry = None
+
     @classmethod
     def setUpClass(cls):
         cls.stack = ExitStack()

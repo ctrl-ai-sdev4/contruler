@@ -1,4 +1,17 @@
-"""Stage P1: connect a RECEIVED MCP evaluation to the Static Profile Server.
+"""Stage P1, LEGACY resolve-1.0 mode: connect a RECEIVED MCP evaluation to the
+Static Profile Server one tool at a time.
+
+LEGACY (2026-10-30). The production supply path is Catalogue 1.1
+(`catalogue_supply.CatalogueSupplier`, the default). This module is kept for
+explicit compatibility use only (ARSF_PROFILE_SUPPLY_MODE=resolve-1.0): it
+depends on a LOCALLY HELD metadata snapshot (`examples/metadata`, see
+`DEFAULT_METADATA_SNAPSHOTS`) as the tool list it resolves and observes
+against, and its 1.0 validator still binds each profile to that snapshot by
+the 1.0 contract's own hashes. Neither is the trust model of the 1.1 path,
+where the server supplies the snapshot and nothing is recomputed. A
+deployment that needs no local metadata must not select this mode. It is
+never selected implicitly.
+
 
 One supply job per stored record, started when the record is CREATED (an
 idempotent replay returns the original record and starts nothing). The job
@@ -55,16 +68,21 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Mapping
 
-from capability_supply import fetch_catalogue, hashing
 from capability_supply.errors import (BindingMismatch, ExpiredProfile,
                                       IncompleteCatalogue, IntegrityMismatch,
                                       InvalidResponse, ProfileSupplyError,
                                       ServerUnavailable)
 
-from runtime.profiles import SPS_RESOLVE_1_0, ProfileSet, verified_profile_set
+from runtime.supplied import SPS_RESOLVE_1_0, SuppliedCatalogue, supplied_catalogue
 from .store import EvaluationStore, EvaluationRecord, IllegalTransition
 
 logger = logging.getLogger("arsf.runtime_api")
+
+
+def _hashing():
+    """The 1.0 contract's hash recipes, loaded only when the legacy path runs."""
+    from capability_supply import hashing
+    return hashing
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -141,7 +159,7 @@ class ProfileSupplier:
         self._cache_lock = threading.Lock()
         self._jobs_lock = threading.Lock()
         self._active_jobs = 0
-        #: (base_url, server_id, metadata_hash) -> {"profiles": ProfileSet,
+        #: (base_url, server_id, metadata_hash) -> {"profiles": SuppliedCatalogue,
         #: "summary": dict, "refs": dict, "valid_until": float}. The set is
         #: shared BY REFERENCE with every record it serves.
         self._catalogue_cache: dict[tuple, dict] = {}
@@ -285,7 +303,7 @@ class ProfileSupplier:
             return entry
 
     def _store_catalogue(self, server_id: str, corpus_hash: str,
-                         profiles: ProfileSet, summary: Mapping,
+                         profiles: SuppliedCatalogue, summary: Mapping,
                          refs: Mapping, earliest_expiry: float | None) -> float:
         """Cache the verified catalogue; return how long it may be used
         (epoch seconds), whether or not it was cached."""
@@ -328,7 +346,7 @@ class ProfileSupplier:
                 if not isinstance(tools, list) or not tools:
                     raise ValueError("metadata snapshot is not a tools list")
                 self._metadata_cache[server_id] = (tools,
-                                                   hashing.metadata_hash(tools))
+                                                   _hashing().metadata_hash(tools))
             return self._metadata_cache[server_id]
 
     def _run(self, store: EvaluationStore, evaluation_id: str,
@@ -365,6 +383,7 @@ class ProfileSupplier:
             }
 
         try:
+            from capability_supply.catalogue import fetch_catalogue   # legacy, loaded on use
             entries = fetch_catalogue(tools, base_url=self.base_url,
                                       server_id=server_id,
                                       timeout=self.timeout,
@@ -382,7 +401,9 @@ class ProfileSupplier:
         else:
             # Verified by `fetch_catalogue` (single-call contract), typed as
             # what the Core accepts and labelled with this path.
-            shared = verified_profile_set(entries, source=SPS_RESOLVE_1_0)
+            # The 1.0 entries over the LOCAL snapshot they were resolved for.
+            shared = supplied_catalogue(entries, tools, source=SPS_RESOLVE_1_0,
+                                        server=server_id, refs=refs)
             summary = {"catalogue_size": len(shared),
                        "metadata_hash": corpus_hash,
                        "verified_at": _utc_now()}

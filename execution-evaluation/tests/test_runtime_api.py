@@ -419,7 +419,8 @@ def test_readyz_reports_saturation_and_replay_keeps_its_original_id():
     assert ready.status_code == 503
     assert ready.json() == {"status": "NOT_READY",
                             "dependencies": {"evaluation_store": "SATURATED",
-                                             "profile_supply": "UNCONFIGURED"}}
+                                             "profile_supply": "UNCONFIGURED",
+                                             "decision_source": "UNCONFIGURED"}}
 
     # A NEW evaluation is indeed refused while /readyz says NOT_READY...
     new_request = {**MCP_REQUEST, "request_id": "req-TEST-D",

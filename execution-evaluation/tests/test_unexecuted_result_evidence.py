@@ -24,6 +24,7 @@ import pytest
 import evaluation as evaluation_module
 from evaluation import Evaluator, load_metadata
 from profiler.classifier import classify_tools
+from profiler.local_dev import local_catalogue
 from profiler.loader import default_config
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,7 +62,7 @@ def run(tools, classified, execution, result, monkeypatch):
         return real(**kwargs)
 
     monkeypatch.setattr(evaluation_module, "evaluate_invariants", spy)
-    ev = Evaluator(tools, server=SERVER, classified=copy.deepcopy(classified))
+    ev = Evaluator(local_catalogue(classified, tools, server=SERVER), server=SERVER)
     ev.gateway.content_evidence = True
     ev.begin()
     ev.evaluate_call(SEARCH["tool"], SEARCH["arguments"])
@@ -241,7 +242,7 @@ def test_a_seen_handover_stays_observed_beside_an_unread_result(tools, classifie
     """Control: an identifier seen in an EXECUTED result is still a fact when a
     LATER call ran without its result being read; only the read says the list
     may be incomplete."""
-    ev = Evaluator(tools, server=SERVER, classified=copy.deepcopy(classified))
+    ev = Evaluator(local_catalogue(classified, tools, server=SERVER), server=SERVER)
     ev.begin()
     ev.evaluate_call(SEARCH["tool"], SEARCH["arguments"])
     ev.absorb_result(result=SEARCH["result"], execution="EXECUTED")
