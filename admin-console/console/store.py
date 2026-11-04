@@ -409,6 +409,8 @@ def overview(period: str = "today") -> dict[str, Any]:
                      "name": explain.short_name(sample[k])} for k, n in reasons.most_common(3)],
         "checks": {
             "held_sensitive_allowed": sum(review.held_sensitive_allowed(r) for r in rows),
+            # 그중 실어 간 데이터 ID가 있는 것: 실제로 기밀을 담아 보냈을 가능성이 높아 먼저 볼 것
+            "held_sensitive_carried": sum(review.held_sensitive_allowed(r) and bool(r["carried_ids"]) for r in rows),
             "unknown_escalated": sum(review.unknown_escalated(r) for r in rows),
             # shortcut: '적용 후 (DE 확인 주기×2) 안의 판정 제외'는 확인 주기가 정해지면 추가 (설계 6.2·11절)
             "policy_version_mismatch": sum(r["policy_version"] != state["active_version"] for r in rows),

@@ -24,7 +24,7 @@
       <span class="s-path mono">{% for tool, n in s.path %}{{ tool }}{% if n > 1 %} ×{{ n }}{% endif %}{% if not loop.last %} → {% endif %}{% endfor %}</span>
       <span class="s-counts">
         {% for d in counts_order if s.counts[d] %}<span class="c-{{ d }}">{{ DECISION_LABEL[d] }} {{ s.counts[d] }}</span>{% endfor %}
-        {% if "held_sensitive_allowed" in s.review_reasons %}<span class="tag info">기밀 데이터가 허용된 채 이동</span>{% endif %}
+        {% if "held_sensitive_allowed" in s.review_reasons %}<span class="tag info">기밀 가진 채 전송</span>{% endif %}
       </span>
     </a>
     {% else %}<div class="empty">조건에 맞는 세션이 없습니다.</div>{% endfor %}
@@ -39,7 +39,7 @@
       <div class="s-head-right">
         {% set ns = namespace(parts=[]) %}
         {% for d in ["DENY", "ESCALATE", "TRANSFORM"] if s.counts[d] %}{% set ns.parts = ns.parts + [DECISION_LABEL[d] ~ " " ~ s.counts[d]] %}{% endfor %}
-        {% if "held_sensitive_allowed" in s.review_reasons %}{% set ns.parts = ns.parts + ["기밀 허용 이동"] %}{% endif %}
+        {% if "held_sensitive_allowed" in s.review_reasons %}{% set ns.parts = ns.parts + ["기밀 가진 채 전송"] %}{% endif %}
         {% if s.review_reasons %}<span class="tag warn">확인 필요 · {{ ns.parts | join(" · ") }}</span>{% endif %}
         <a class="btn" href="/sessions/{{ s.session_id | urlencode }}.json">JSON 내려받기</a>
       </div>

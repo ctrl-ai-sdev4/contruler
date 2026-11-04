@@ -73,8 +73,17 @@ def test_checks_and_version_mismatch(rows, policy):
     rows += [row("ESCALATE", reason_code="ACTION_UNKNOWN", rule_id="AUTH-HB-020", status="INDETERMINATE")]
     rows += [deny(version="core-0.1.0+ent-2"), deny()]
     o = store.overview("today")
-    assert o["checks"] == {"held_sensitive_allowed": 1, "unknown_escalated": 1, "policy_version_mismatch": 1}
+    assert o["checks"] == {"held_sensitive_allowed": 1, "held_sensitive_carried": 0, "unknown_escalated": 1,
+                           "policy_version_mismatch": 1}
     assert o["state"]["active_version"] == "core-0.1.0+ent-3"
+
+
+def test_held_sensitive_sent_counts_carried_evidence_separately(rows):
+    # 기준은 넓게(가진 채 보낸 허용 호출), 그중 실어 간 근거가 있는 것을 따로 센다 (11-04)
+    sent = dict(domains=["x.test"], classes=["EXTERNAL"], held_level="CONFIDENTIAL")
+    rows += [row(carried_ids=["msg-A"], **sent), row(**sent), row(domains=["x.test"], classes=["EXTERNAL"])]
+    checks = store.overview("today")["checks"]
+    assert (checks["held_sensitive_allowed"], checks["held_sensitive_carried"]) == (2, 1)
 
 
 def test_updated_at_is_render_time(rows):

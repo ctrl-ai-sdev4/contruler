@@ -72,6 +72,7 @@ a.barrow:hover{background:var(--soft);color:var(--ink)}
 .check{display:flex;gap:16px;align-items:center;padding:16px 20px;background:#F9FAFB;border-radius:12px;text-decoration:none;color:var(--ink)}
 .check:hover{background:var(--soft);color:var(--ink)}
 .check .num{font-size:28px;min-width:24px}.check small{display:block;color:var(--sub);font-size:12px}.check>span:nth-child(2){flex:1}
+.check small b{color:var(--ink)}
 .check .go{color:var(--blue);font-size:13px;white-space:nowrap}
 .c-blue{color:var(--blue)}.c-esc{color:var(--esc)}
 .line{margin:12px 0 0;font-size:13px}.line.ok{color:var(--allow)}.line.warn{color:var(--deny);font-weight:700}

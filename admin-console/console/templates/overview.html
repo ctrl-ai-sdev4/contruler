@@ -49,7 +49,7 @@
   <div class="checks">
     <a class="check" href="/sessions?flag=needs_review{{ qp }}">
       <b class="num c-blue">{{ o.checks.held_sensitive_allowed }}</b>
-      <span><b>기밀 데이터가 허용된 채 이동</b><small>기밀 이상 데이터를 들고 사내·거래처로 보낸 호출</small></span>
+      <span><b>기밀을 가진 채 보낸 호출</b><small>기밀 이상 데이터를 가진 상태에서 보내 허용된 호출</small><small class="nowrap">그중 실어 간 근거 있음 <b>{{ o.checks.held_sensitive_carried }}건</b></small></span>
       <span class="go">세션 보기 →</span>
     </a>
     <a class="check" href="/decisions?decision=ESCALATE&has_unknown=1{{ qp }}">

@@ -298,6 +298,17 @@ def test_session_json_filename_is_safe(client, rows):
     assert r.status_code == 200 and r.headers["content-disposition"] == 'attachment; filename="__1.json"'
 
 
+def test_held_sensitive_wording(client):
+    # "이동"은 실제로 옮겨진 것처럼 읽혀서, 기준 그대로(가진 채 보낸 호출) 말하고 근거 있는 건수를 같이 보여준다
+    login(client)
+    text = lambda path: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get(path).text))
+    home = text("/")
+    assert "기밀을 가진 채 보낸 호출" in home and "그중 실어 간 근거 있음 3건" in home
+    sessions = text("/sessions?flag=all&selected=s-gmail_normal")
+    assert "기밀 가진 채 전송" in sessions
+    assert all("허용된 채 이동" not in p and "기밀 허용 이동" not in p for p in (home, sessions))
+
+
 def test_logout(client):
     login(client)
     client.post("/logout")
