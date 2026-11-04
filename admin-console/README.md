@@ -90,28 +90,16 @@ python -m pytest                               # 환경변수 없이도 돈다 (
 | `CONSOLE_EMAIL` | 예 | 임시 로그인 계정 1개의 이메일 (설계 13절, 2차에 Users 테이블) |
 | `CONSOLE_PASSWORD_HASH` | 예 | `python -m console.auth`로 만든 scrypt 해시. 비밀번호 원문은 어디에도 두지 않는다 |
 | `CONSOLE_SECRET` | 예 | 쿠키·CSRF 서명 키, 32자 이상. 없으면 서버가 켜지지 않는다 |
-| `CONSOLE_DATA_DIR` | 배포 시 예 | 정책 버전·적용 기록 JSON 폴더 (기본 `fixtures/`). 초안을 여기에 쓰므로 쓰기 가능하고 재배포에도 남는 곳(볼륨) |
-| `CONSOLE_INSECURE_COOKIE` | 아니오 | `1`이면 http에서도 쿠키를 보낸다. 로컬 전용, 배포에서는 설정하지 않는다 |
-
-운영에서 시크릿(`CONSOLE_PASSWORD_HASH`, `CONSOLE_SECRET`)은 Secrets Manager로 넣는다.
+| `CONSOLE_DATA_DIR` | 아니오 | 정책 버전·적용 기록 JSON 폴더 (기본 `fixtures/`). 초안을 올리면 여기에 쓴다 |
+| `CONSOLE_INSECURE_COOKIE` | 아니오 | `1`이면 http에서도 쿠키를 보낸다. 로컬 전용 |
 
 ## 배포
 
-```bash
-cd admin-console
-python -m pip install -r requirements.txt
-# 첫 배포만: requirements 설치 후, fixtures/policy_*.json 두 파일을 $CONSOLE_DATA_DIR 로 복사 (이미 있으면 덮지 않는다)
-python -m uvicorn console.app:app --host 0.0.0.0 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips '<프록시 IP>'
-```
+배포 위치·방식은 아직 팀 합의 전이다 (설계 14절 8번). 지금 코드 기준으로 지켜야 할 조건만 적는다.
 
-- **worker 1개**: 정책 초안 번호를 프로세스 안 잠금으로만 막는다 (`store.create_version`의 shortcut). DB로 옮기면(CTRLAI-141) 풀린다.
-- **HTTPS 필수**: 쿠키는 HTTPS에서만 보낸다. 앞단(ALB·nginx)에서 TLS를 끝내고 `X-Forwarded-*`를 넘긴다.
-- **IP 허용 목록 필수**: 로그인 실패 잠금이 없다 (설계 13절). 보안 그룹·앞단에서 막는다.
-- **업로드 크기**: 앱이 정책 파일을 256KB(+폼 여유 64KB)로 막지만, 앞단에도 본문 크기 제한을 둔다.
-- **상태 확인**: `GET /login`이 200이면 켜진 것.
-- 글꼴(Pretendard, SIL OFL)은 `console/static/fonts/`에 들어 있어 외부 CDN이 필요 없다.
-
-배포 위치·시크릿·IP 목록은 팀 합의 항목이다 (설계 14절 8번).
+- 서버(worker) 1개: 정책 초안 번호를 프로세스 안 잠금으로만 막는다. DB로 옮기면(CTRLAI-141) 풀린다.
+- HTTPS: 쿠키는 HTTPS에서만 보낸다.
+- IP 허용 목록: 로그인 실패 잠금이 없다 (설계 13절).
 
 ## 데이터
 
