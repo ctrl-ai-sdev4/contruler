@@ -195,6 +195,14 @@ def _run_builtin_allow(*, tool_name, session_id, tool_call_id, args, port, resum
         approved_arguments = json.loads(encoded)["arguments"]
         result = send_policy_request(request, host="127.0.0.1", port=port)
         if (type(result) is dict and type(result.get("decision")) is str
+                and result["decision"] == "TRANSFORM"):
+            # Recheck substituted senders without duplicating the wire contract.
+            _json_value(result, set())
+            raw = json.dumps(result, ensure_ascii=False, allow_nan=False,
+                             separators=(",", ":")).encode("utf-8")
+            snapshot = _parse_policy_response(raw, expected_ids=expected_ids)
+            return {"action": "block", "message": snapshot["transform"]["instruction"]}
+        if (type(result) is dict and type(result.get("decision")) is str
                 and result["decision"] == "ESCALATE"):
             if resume is None:
                 return _terminal_escalate_poc(result, expected_ids, tool_name=tool_name,
@@ -252,6 +260,14 @@ def run_mcp_allow(*, registry_name, session_id, tool_call_id, args, port):
         )
         expected_ids = tuple(request[name] for name in _IDS)
         result = send_policy_request(request, host="127.0.0.1", port=port)
+        if (type(result) is dict and type(result.get("decision")) is str
+                and result["decision"] == "TRANSFORM"):
+            # Keep the same substituted-sender boundary as the builtin path.
+            _json_value(result, set())
+            raw = json.dumps(result, ensure_ascii=False, allow_nan=False,
+                             separators=(",", ":")).encode("utf-8")
+            snapshot = _parse_policy_response(raw, expected_ids=expected_ids)
+            return {"action": "block", "message": snapshot["transform"]["instruction"]}
         # Match the terminal boundary even when a test replaces the sender.
         if (type(result) is not dict
                 or set(result) != {"tool_call", "decision", "directive"}

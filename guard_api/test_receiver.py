@@ -60,6 +60,23 @@ def en_escalate_result(original):
         })
 
 
+def en_transform_result(original, transform=None):
+    return enforcement.build_transform_adapter_result(
+        original_call=original,
+        pd_response={
+            **{name: original[name] for name in receiver._IDS},
+            "decision_id": " 결정-" + original["request_id"] + " ",
+            "evaluation_id": " 평가-" + original["call_id"] + " ",
+            "decision": "TRANSFORM",
+            "transform": transform if transform is not None else {
+                "operation": "TARGETS_REDUCE", "target": "message_ids",
+                "max": 1, "current": 2,
+                "instruction": " Reduce message_ids to 1 or fewer and send again. ",
+                "extra": {"nested": [None, True, 0, 1.5, " 원문 🙂 "]},
+            },
+        })
+
+
 def exchange(server, raw, *, method="POST", path=receiver.PATH, headers=None):
     connection = HTTPConnection("127.0.0.1", server.server_port, timeout=3)
     try:
@@ -300,6 +317,153 @@ class ControlResultTests(unittest.TestCase):
         self.assertNotIn(secret, "".join(traceback.format_exception(caught.exception)))
 
 
+class TransformControlResultTests(unittest.TestCase):
+    def setUp(self):
+        self.original = fixture()
+        self.ids = tuple(self.original[name] for name in receiver._IDS)
+
+    def reject(self, result):
+        with self.assertRaises(ValueError) as caught:
+            receiver._validate_control_result(result, self.ids)
+        self.assertEqual("invalid control result", str(caught.exception))
+
+    def test_real_en_transform_has_exact_six_fields_and_is_not_mutated(self):
+        for name in receiver._IDS:
+            self.original[name] = " " + self.original[name] + " 호출 "
+        self.ids = tuple(self.original[name] for name in receiver._IDS)
+        result = en_transform_result(self.original)
+        self.assertEqual({"tool_call", "decision_id", "evaluation_id", "decision",
+                          "directive", "transform"}, set(result))
+        self.assertEqual(("TRANSFORM", "REQUEST_REVISION"),
+                         (result["decision"], result["directive"]))
+        before = copy.deepcopy((self.original, result))
+        self.assertIsNone(receiver._validate_control_result(result, self.ids))
+        self.assertEqual(before, (self.original, result))
+
+    def test_wrong_decision_directive_pairs_are_rejected(self):
+        pairs = [("TRANSFORM", value) for value in
+                 ("CONTINUE", "BLOCK", "REQUEST_USER_DECISION", "request_revision", "", None, True, [])]
+        pairs += [(decision, "REQUEST_REVISION") for decision in
+                  ("ALLOW", "DENY", "ESCALATE", "transform", None, True, [])]
+        for decision, directive in pairs:
+            with self.subTest(decision=decision, directive=directive):
+                self.reject({**en_transform_result(self.original),
+                             "decision": decision, "directive": directive})
+
+    def test_missing_top_level_fields_and_mixed_payloads_are_rejected(self):
+        for field in en_transform_result(self.original):
+            result = en_transform_result(self.original)
+            del result[field]
+            with self.subTest(missing=field):
+                self.reject(result)
+        for field in ("message", "extra", "error", "failure", "reason_code", "policy", "detail"):
+            with self.subTest(extra=field):
+                self.reject({**en_transform_result(self.original), field: None})
+
+    def test_call_ids_must_be_exact_and_complete(self):
+        for field in receiver._IDS:
+            for value in ("different", None, True, 1, [], {}, "", " \t", "\ud800"):
+                result = en_transform_result(self.original)
+                result["tool_call"][field] = value
+                with self.subTest(field=field, value=repr(value)):
+                    self.reject(result)
+            result = en_transform_result(self.original)
+            del result["tool_call"][field]
+            self.reject(result)
+        result = en_transform_result(self.original)
+        result["tool_call"]["extra"] = "unexpected"
+        self.reject(result)
+        for value in (None, [], "call"):
+            self.reject({**en_transform_result(self.original), "tool_call": value})
+
+    def test_trace_ids_require_nonblank_utf8_strings(self):
+        for field in ("decision_id", "evaluation_id"):
+            for value in (None, True, 1, [], {}, "", " \t\n", "\ud800"):
+                with self.subTest(field=field, value=repr(value)):
+                    self.reject({**en_transform_result(self.original), field: value})
+
+    def test_missing_or_invalid_transform_fields_are_rejected(self):
+        for value in (None, {}, [], "transform", True, 1):
+            self.reject({**en_transform_result(self.original), "transform": value})
+        for field in ("operation", "target", "max", "instruction"):
+            result = en_transform_result(self.original)
+            del result["transform"][field]
+            with self.subTest(missing=field):
+                self.reject(result)
+        invalid = {
+            "operation": (None, True, 1, [], {}, "", "targets_reduce", "LIMIT_REDUCE"),
+            "target": (True, 1, [], {}),
+            "max": (None, True, False, "1", [], {}, -1, -0.5, 0.5,
+                    float("inf"), float("-inf"), float("nan")),
+            "current": (True, False, "1", [], {}, -1, -0.5, 0.5,
+                        float("inf"), float("-inf"), float("nan")),
+            "instruction": (None, True, 1, [], {}, ""),
+        }
+        for field, values in invalid.items():
+            for value in values:
+                result = en_transform_result(self.original)
+                result["transform"][field] = value
+                with self.subTest(field=field, value=repr(value)):
+                    self.reject(result)
+
+    def test_en_boundary_values_optional_fields_and_extras_are_preserved(self):
+        base = en_transform_result(self.original)["transform"]
+        # The real EN builder must accept each payload before Receiver validation.
+        payloads = [
+            {key: value for key, value in base.items() if key != "current"},
+            {**base, "target": None, "current": None},
+            {**base, "target": "", "max": 0.0, "current": 1.0, "instruction": " \t\n"},
+            {**base, "target": " \t", "max": 1.0, "current": 0.0},
+            {**base, "max": 10 ** 100, "current": 0, "message": None,
+             "future": {"nested": ["z", "a", "z"]}},
+        ]
+        for index, transform in enumerate(payloads):
+            with self.subTest(case=index):
+                result = en_transform_result(self.original, transform)
+                before = copy.deepcopy(result)
+                self.assertIsNone(receiver._validate_control_result(result, self.ids))
+                self.assertEqual(before, result)
+                self.assertEqual(transform, result["transform"])
+                for field in ("max", "current"):
+                    if field in transform:
+                        self.assertIs(type(transform[field]), type(result["transform"][field]))
+
+    def test_nested_nonjson_nonfinite_and_invalid_unicode_are_rejected(self):
+        cycle = {}
+        cycle["self"] = cycle
+        values = (cycle, ("tuple",), {"set"}, b"bytes", object(), {1: "nonstring key"},
+                  {"\ud800": "invalid key"}, {"nested": ["\ud800"]},
+                  {"nested": [float("nan")]}, {"nested": [float("inf")]})
+        for index, value in enumerate(values):
+            result = en_transform_result(self.original)
+            result["transform"]["extra"] = value
+            with self.subTest(case=index):
+                self.reject(result)
+        for field in ("target", "instruction"):
+            result = en_transform_result(self.original)
+            result["transform"][field] = "\ud800"
+            self.reject(result)
+
+    def test_limit_counts_complete_utf8_response_bytes(self):
+        result = en_transform_result(self.original)
+        result["transform"]["extra"] = ""
+        remaining = 16 * 1024 - len(encode(result))
+        result["transform"]["extra"] = "가" * (remaining // 3) + "x" * (remaining % 3)
+        self.assertEqual(16 * 1024, len(encode(result)))
+        self.assertIsNone(receiver._validate_control_result(result, self.ids))
+        result["transform"]["extra"] += "x"
+        self.reject(result)
+
+    def test_validation_errors_do_not_expose_sensitive_transform(self):
+        result = en_transform_result(self.original)
+        secret = "SYNTHETIC_TRANSFORM_MUST_NOT_ESCAPE"
+        result["transform"].update(instruction=secret, extra={"private": secret, "bad": "\ud800"})
+        with self.assertRaises(ValueError) as caught:
+            receiver._validate_control_result(result, self.ids)
+        self.assertNotIn(secret, str(caught.exception))
+        self.assertNotIn(secret, "".join(traceback.format_exception(caught.exception)))
+
+
 class HTTPTests(unittest.TestCase):
     def setUp(self):
         self.context = receiver.running_receiver()
@@ -465,6 +629,41 @@ class EnforcementHTTPTests(unittest.TestCase):
         self.assertEqual(produced[0][1], produced[0][0])
         self.assertEqual(before, body)
         self.assertEqual(0, server.error_count)
+
+    def test_real_en_transform_returns_http_200_json_with_verbatim_payload(self):
+        body = fixture()
+        for name in receiver._IDS:
+            body[name] = " " + body[name] + " 호출 "
+        produced = []
+
+        def processor(original):
+            result = en_transform_result(original)
+            produced.append((result, copy.deepcopy(result)))
+            return result
+
+        before = copy.deepcopy(body)
+        with receiver.running_receiver(processor=processor) as server:
+            status, raw = exchange(server, encode(body))
+            self.assertEqual(200, status)
+            self.assertEqual(encode(produced[0][1]), raw)
+            self.assertEqual(en_transform_result(before), json.loads(raw))
+            self.assertEqual((1, tuple(body[name] for name in receiver._IDS)), server.receipt_snapshot())
+        self.assertEqual(produced[0][1], produced[0][0])
+        self.assertEqual(before, body)
+        self.assertEqual(0, server.error_count)
+
+    def test_invalid_transform_closes_without_reply_or_fallback_decision(self):
+        changes = (
+            lambda result: {**result, "directive": "CONTINUE"},
+            lambda result: {**result, "tool_call": {**result["tool_call"], "call_id": "other"}},
+            lambda result: {key: value for key, value in result.items() if key != "evaluation_id"},
+            lambda result: {**result, "message": None},
+            lambda result: {**result, "transform": {**result["transform"], "max": True}},
+            lambda result: {**result, "transform": {**result["transform"], "extra": "가" * (16 * 1024)}},
+        )
+        for index, change in enumerate(changes):
+            with self.subTest(case=index):
+                self.assert_no_control_reply(lambda original: change(en_transform_result(original)), fixture())
 
     def test_invalid_escalate_processor_results_close_without_reply_or_output(self):
         changes = (

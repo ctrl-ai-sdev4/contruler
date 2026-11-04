@@ -263,7 +263,7 @@ class HTTPTests(SafeTests):
     def test_receiver_and_adapter_keep_exact_response_byte_limit(self):
         limit = transport._MAX_RESPONSE_BYTES
         self.assertEqual(16 * 1024, limit)
-        self.assertEqual(limit, dev.receiver._MAX_ESCALATE_RESPONSE_BYTES)
+        self.assertEqual(limit, dev.receiver._MAX_CONTROL_RESPONSE_BYTES)
         real_builder = dev.enforcement.build_escalate_adapter_result
         for target in (limit, limit + 1):
             def padded_builder(*, original_call, pd_response):

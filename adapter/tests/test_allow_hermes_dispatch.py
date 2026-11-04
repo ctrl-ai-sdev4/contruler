@@ -1066,6 +1066,7 @@ class WrappedHermesDispatchTests(unittest.TestCase):
             self.stack, pytest_mode=True)
         self.calls, self.posts, self.requests = [], [], []
         self.choice, self.decision, self.interrupted = 'once', 'ESCALATE', False
+        self.transform_instruction = ' \nReduce the target list and send again. 😀\t '
         self.response_change = lambda response: None
         self.on_callback = lambda: None
         self.reenter = False
@@ -1118,10 +1119,16 @@ class WrappedHermesDispatchTests(unittest.TestCase):
             response = {'tool_call': {key: request[key] for key in self.allow._IDS},
                         'decision': self.decision,
                         'directive': {'ALLOW': 'CONTINUE', 'DENY': 'BLOCK',
-                                      'ESCALATE': 'REQUEST_USER_DECISION'}[self.decision]}
+                                      'ESCALATE': 'REQUEST_USER_DECISION',
+                                      'TRANSFORM': 'REQUEST_REVISION'}[self.decision]}
             if self.decision == 'ESCALATE':
                 response.update(decision_id='decision', evaluation_id='evaluation',
                                 message={'title': 'Decide', 'risks': ['risk'], 'unchecked': []})
+            elif self.decision == 'TRANSFORM':
+                response.update(decision_id='transform-decision', evaluation_id='transform-evaluation',
+                                transform={'operation': 'TARGETS_REDUCE', 'target': None,
+                                           'max': 1.0, 'current': None,
+                                           'instruction': self.transform_instruction})
             self.response_change(response)
             return response
 
@@ -1179,6 +1186,269 @@ class WrappedHermesDispatchTests(unittest.TestCase):
     def assert_restored(self):
         self.assertIs(self.original_entry, self.registry.get_entry('terminal'))
         self.assertEqual(100_000, self.registry.get_max_result_size('terminal'))
+
+    def test_transform_blocks_builtin_handlers_and_preserves_instruction_and_arguments(self):
+        self.decision = 'TRANSFORM'
+        resume = importlib.import_module('ctrlai_adapter.terminal_resume').TerminalResume
+        with patch.object(resume, 'prepare') as prepare, patch.object(resume, 'approve') as approve, \
+             patch.object(self.allow, '_terminal_escalate_poc') as poc, \
+             patch.object(self.allow, '_current_classic_cli_callback') as acquire, \
+             patch.object(self.registry, 'dispatch', wraps=self.registry.dispatch) as dispatch:
+            for tool_name, arguments in (
+                ('terminal', {'command': 'synthetic', 'workdir': '/synthetic', 'nested': [True, 1]}),
+                ('read_file', {'path': '/synthetic/file', 'offset': 2}),
+            ):
+                for outer in (True, False):
+                    for instruction in (' \nReduce the target list and send again. 😀\t ', ' \t\n'):
+                        with self.subTest(tool=tool_name, outer=outer, instruction=repr(instruction)):
+                            self.transform_instruction = instruction
+                            before = deepcopy(arguments)
+                            result = self.invoke(tool_name=tool_name, arguments=arguments, outer=outer)
+                            self.assertEqual({'error': instruction}, result)
+                            self.assertEqual(before, arguments)
+                            self.assertEqual(before, self.requests[-1]['arguments'])
+                            self.assertEqual('blocked', self.posts[-1]['status'])
+                            self.assertEqual('plugin_block', self.posts[-1]['error_type'])
+                            self.assertEqual(instruction, self.posts[-1]['error_message'])
+                            self.assertEqual(before, self.posts[-1]['args'])
+                            self.assert_restored()
+                            self.assertIs(self.read_entry, self.registry.get_entry('read_file'))
+        self.assertEqual([], self.calls)
+        self.assertEqual([], self.read_calls)
+        self.assertEqual(8, len(self.posts))
+        dispatch.assert_not_called()
+        prepare.assert_not_called()
+        approve.assert_not_called()
+        poc.assert_not_called()
+        acquire.assert_not_called()
+        self.callback.assert_not_called()
+
+    def test_invalid_transform_sender_results_never_dispatch_or_request_approval(self):
+        self.decision = 'TRANSFORM'
+        changes = [lambda response: response.update(directive='CONTINUE'),
+                   lambda response: response.update(directive='REQUEST_USER_DECISION'),
+                   lambda response: response.pop('transform'),
+                   lambda response: response.pop('evaluation_id'),
+                   lambda response: response.update(transform=None),
+                   lambda response: response.update(message=None),
+                   lambda response: response['transform'].update(operation='LIMIT_REDUCE'),
+                   lambda response: response['transform'].update(max=True),
+                   lambda response: response['transform'].update(instruction=''),
+                   lambda response: response['transform'].update(extra=('tuple',))]
+        for field in self.allow._IDS:
+            changes.append(lambda response, field=field: response['tool_call'].update({field: 'other'}))
+        resume = importlib.import_module('ctrlai_adapter.terminal_resume').TerminalResume
+        with patch.object(resume, 'prepare') as prepare, patch.object(resume, 'approve') as approve, \
+             patch.object(self.allow, '_terminal_escalate_poc') as poc:
+            for tool_name in ('terminal', 'read_file'):
+                for index, change in enumerate(changes):
+                    self.response_change = change
+                    arguments = {'command': 'pwd'} if tool_name == 'terminal' else {'path': '/synthetic'}
+                    with self.subTest(tool=tool_name, case=index):
+                        self.assertEqual({'error': self.allow._BLOCK_MESSAGE},
+                                         self.invoke(tool_name=tool_name, arguments=arguments))
+                        self.assertEqual('plugin_block', self.posts[-1]['error_type'])
+        self.assertEqual([], self.calls)
+        self.assertEqual([], self.read_calls)
+        self.callback.assert_not_called()
+        prepare.assert_not_called()
+        approve.assert_not_called()
+        poc.assert_not_called()
+        self.assert_restored()
+
+    def test_transform_stale_response_cannot_supply_another_calls_instruction(self):
+        self.decision = 'TRANSFORM'
+        responses = []
+        self.response_change = lambda response: responses.append(deepcopy(response))
+        self.assertEqual({'error': self.transform_instruction}, self.invoke())
+
+        def stale(response):
+            response.clear()
+            response.update(deepcopy(responses[0]))
+
+        self.response_change = stale
+        ids = {**self.ids, 'tool_call_id': 'second'}
+        self.assertEqual({'error': self.allow._BLOCK_MESSAGE}, self.invoke(dispatch_ids=ids, frame_ids=ids))
+        self.response_change = lambda response: None
+        self.transform_instruction = 'Revise second call'
+        self.assertEqual({'error': self.transform_instruction}, self.invoke(dispatch_ids=ids, frame_ids=ids))
+        self.assertEqual([], self.calls)
+        self.assertEqual([], self.read_calls)
+        self.assertEqual(['call', 'second', 'second'], [post['tool_call_id'] for post in self.posts])
+        self.assertEqual(3, len({request['request_id'] for request in self.requests}))
+        self.callback.assert_not_called()
+        self.assert_restored()
+
+    def test_transform_does_not_reuse_or_grant_escalate_approval(self):
+        self.decision = 'ESCALATE'
+        self.invoke()
+        self.assertEqual(1, len(self.calls))
+        self.decision = 'TRANSFORM'
+        self.assertEqual({'error': self.transform_instruction}, self.invoke())
+        self.assertEqual(1, len(self.calls))
+        self.assertEqual(1, self.callback.call_count)
+        self.decision = 'ESCALATE'
+        self.choice = 'deny'
+        self.assertEqual({'error': self.allow._BLOCK_MESSAGE}, self.invoke())
+        self.assertEqual(1, len(self.calls))
+        self.assertEqual(2, self.callback.call_count)
+        self.assert_restored()
+
+    def prepare_native_mcp(self):
+        """Reuse the closure-shaped MCP double; no SDK, RPC or server is loaded."""
+        handler_calls = []
+        body = Mock(return_value=json.dumps({'synthetic_mcp': True}))
+        handlers = stub('tools.mcp_tool_handlers', handler_calls=handler_calls, record_handler=body)
+        factory = FunctionType(synthetic_mcp_factory.__code__, vars(handlers), '_make_tool_handler')
+        factory.__kwdefaults__ = {'native_images': False}
+        handlers._make_tool_handler = factory
+        core = stub('tools.mcp_tool', _lock=threading.RLock(),
+                    _mcp_tool_server_names={GMAIL_TOOL: 'ctrlai-gmail'})
+        self.stack.enter_context(patch.dict(sys.modules, {
+            'tools.mcp_tool': core,
+            'tools.mcp_tool_handlers': handlers,
+            'tools.mcp_tool_registration': stub('tools.mcp_tool_registration', _handlers=handlers),
+        }))
+        self.registry.register(
+            name=GMAIL_TOOL, toolset='mcp-ctrlai-gmail',
+            schema={'name': GMAIL_TOOL, 'parameters': {'type': 'object', 'properties': {}}},
+            handler=factory('ctrlai-gmail', 'list_gmail_labels', 2, native_images=True))
+        lookup = self.stack.enter_context(patch.object(
+            self.allow, 'observe_registered_mcp_identity', wraps=self.allow.observe_registered_mcp_identity))
+        return lookup, handler_calls, body, core
+
+    def test_native_transform_blocks_before_registry_and_mcp_handler(self):
+        self.decision = 'TRANSFORM'
+        lookup, handler_calls, body, _ = self.prepare_native_mcp()
+        arguments = {'message_ids': ['synthetic-a', 'synthetic-b'], 'nested': [True, 1]}
+        before = deepcopy(arguments)
+        responses = []
+        self.response_change = lambda response: responses.append((response, deepcopy(response)))
+        resume = importlib.import_module('ctrlai_adapter.terminal_resume').TerminalResume
+        with patch.object(resume, 'prepare') as prepare, patch.object(resume, 'approve') as approve, \
+             patch.object(self.allow, '_terminal_escalate_poc') as poc, \
+             patch.object(self.allow, '_current_classic_cli_callback') as acquire, \
+             patch.object(self.registry, 'dispatch', wraps=self.registry.dispatch) as dispatch:
+            for outer in (True, False):
+                for instruction in (' \nReduce message_ids and send again. 😀\t ', ' \t\n'):
+                    self.transform_instruction = instruction
+                    with self.subTest(outer=outer, instruction=repr(instruction)):
+                        result = self.invoke(tool_name=GMAIL_TOOL, arguments=arguments, outer=outer)
+                        self.assertEqual({'error': instruction}, result)
+                        self.assertEqual(before, arguments)
+                        self.assertEqual(before, self.requests[-1]['arguments'])
+                        self.assertEqual({'origin': 'mcp', 'tool_name': 'list_gmail_labels',
+                                          'mcp_server_id': 'ctrlai-gmail'}, self.requests[-1]['tool'])
+                        self.assertEqual('blocked', self.posts[-1]['status'])
+                        self.assertEqual('plugin_block', self.posts[-1]['error_type'])
+                        self.assertEqual(instruction, self.posts[-1]['error_message'])
+                        self.assertEqual(before, self.posts[-1]['args'])
+        self.assertEqual([], handler_calls)
+        body.assert_not_called()
+        dispatch.assert_not_called()
+        self.assertEqual(4, lookup.call_count)
+        self.assertEqual(4, len(self.requests))
+        self.assertEqual(4, len(self.posts))
+        for response, snapshot in responses:
+            self.assertEqual(snapshot, response)
+        prepare.assert_not_called()
+        approve.assert_not_called()
+        poc.assert_not_called()
+        acquire.assert_not_called()
+        self.callback.assert_not_called()
+
+    def test_native_transform_invalid_responses_never_enter_mcp_handler(self):
+        self.decision = 'TRANSFORM'
+        _, handler_calls, body, _ = self.prepare_native_mcp()
+        changes = [lambda response: response.update(directive='CONTINUE'),
+                   lambda response: response.update(directive='REQUEST_USER_DECISION'),
+                   lambda response: response.pop('transform'),
+                   lambda response: response.pop('decision_id'),
+                   lambda response: response.update(evaluation_id=' '),
+                   lambda response: response.update(transform=None),
+                   lambda response: response.update(message=None),
+                   lambda response: response['transform'].update(operation='LIMIT_REDUCE'),
+                   lambda response: response['transform'].update(max=True),
+                   lambda response: response['transform'].update(instruction=''),
+                   lambda response: response['transform'].update(extra=('tuple',))]
+        for field in self.allow._IDS:
+            changes.append(lambda response, field=field: response['tool_call'].update({field: 'other'}))
+        with patch.object(self.registry, 'dispatch', wraps=self.registry.dispatch) as dispatch, \
+             patch.object(self.allow, '_terminal_escalate_poc') as poc:
+            for index, change in enumerate(changes):
+                self.response_change = change
+                with self.subTest(case=index):
+                    self.assertEqual({'error': self.allow._BLOCK_MESSAGE},
+                                     self.invoke(tool_name=GMAIL_TOOL, arguments={}))
+        self.assertEqual([], handler_calls)
+        body.assert_not_called()
+        dispatch.assert_not_called()
+        poc.assert_not_called()
+        self.callback.assert_not_called()
+
+    def test_native_transform_real_identity_rejects_wrong_mapping_and_handler(self):
+        self.decision = 'TRANSFORM'
+        lookup, handler_calls, body, core = self.prepare_native_mcp()
+        with patch.dict(core._mcp_tool_server_names, {GMAIL_TOOL: 'wrong-server'}):
+            self.assertEqual({'error': self.allow._BLOCK_MESSAGE}, self.invoke(tool_name=GMAIL_TOOL, arguments={}))
+        entry = self.registry.get_entry(GMAIL_TOOL)
+        with patch.object(entry, 'toolset', 'mcp-wrong-server'):
+            self.assertEqual({'error': self.allow._BLOCK_MESSAGE}, self.invoke(tool_name=GMAIL_TOOL, arguments={}))
+        foreign = Mock(side_effect=AssertionError('foreign handler forbidden'))
+        with patch.object(entry, 'handler', foreign):
+            self.assertEqual({'error': self.allow._BLOCK_MESSAGE}, self.invoke(tool_name=GMAIL_TOOL, arguments={}))
+        self.assertEqual(3, lookup.call_count)
+        self.assertEqual([], self.requests)
+        self.assertEqual([], handler_calls)
+        body.assert_not_called()
+        foreign.assert_not_called()
+        self.callback.assert_not_called()
+
+    def test_native_transform_stale_response_cannot_supply_another_calls_instruction(self):
+        self.decision = 'TRANSFORM'
+        _, handler_calls, body, _ = self.prepare_native_mcp()
+        responses = []
+        self.response_change = lambda response: responses.append(deepcopy(response))
+        self.assertEqual({'error': self.transform_instruction}, self.invoke(tool_name=GMAIL_TOOL, arguments={}))
+
+        def stale(response):
+            response.clear()
+            response.update(deepcopy(responses[0]))
+
+        self.response_change = stale
+        ids = {**self.ids, 'tool_call_id': 'second'}
+        self.assertEqual({'error': self.allow._BLOCK_MESSAGE},
+                         self.invoke(tool_name=GMAIL_TOOL, arguments={}, dispatch_ids=ids, frame_ids=ids))
+        self.response_change = lambda response: None
+        self.transform_instruction = 'Revise second MCP call'
+        self.assertEqual({'error': self.transform_instruction},
+                         self.invoke(tool_name=GMAIL_TOOL, arguments={}, dispatch_ids=ids, frame_ids=ids))
+        self.assertEqual([], handler_calls)
+        body.assert_not_called()
+        self.assertEqual(['call', 'second', 'second'], [post['tool_call_id'] for post in self.posts])
+        self.assertEqual(3, len({request['request_id'] for request in self.requests}))
+        self.callback.assert_not_called()
+
+    def test_native_decisions_keep_allow_deny_and_unsupported_escalate_behavior(self):
+        _, handler_calls, body, _ = self.prepare_native_mcp()
+        resume = importlib.import_module('ctrlai_adapter.terminal_resume').TerminalResume
+        with patch.object(resume, 'prepare') as prepare, patch.object(resume, 'approve') as approve, \
+             patch.object(self.allow, '_terminal_escalate_poc') as poc:
+            for decision in ('ALLOW', 'TRANSFORM', 'DENY', 'ESCALATE', 'TRANSFORM'):
+                self.decision = decision
+                result = self.invoke(tool_name=GMAIL_TOOL, arguments={})
+                if decision == 'ALLOW':
+                    self.assertEqual({'synthetic_mcp': True}, result)
+                else:
+                    message = self.transform_instruction if decision == 'TRANSFORM' else self.allow._BLOCK_MESSAGE
+                    self.assertEqual({'error': message}, result)
+        self.assertEqual([('ctrlai-gmail', 'list_gmail_labels', True)], handler_calls)
+        body.assert_called_once()
+        prepare.assert_not_called()
+        approve.assert_not_called()
+        poc.assert_not_called()
+        self.callback.assert_not_called()
+        self.assert_restored()
 
     def test_once_executes_original_once_and_emits_one_post(self):
         result = self.invoke()

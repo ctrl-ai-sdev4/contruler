@@ -43,6 +43,16 @@ def escalate_result(request):
                         "extra": {"nested": [None, True, {"순서": "유지\n\t"}]}}}
 
 
+def transform_result(request):
+    return {"tool_call": {key: request[key] for key in allow._IDS},
+            "decision_id": " decision_transform ", "evaluation_id": " evaluation_transform ",
+            "decision": "TRANSFORM", "directive": "REQUEST_REVISION",
+            "transform": {"operation": "TARGETS_REDUCE", "target": None,
+                          "max": 1.0, "current": None,
+                          "instruction": " \nReduce the target list and send again. 😀\t ",
+                          "extra": {"nested": [None, True, "unchanged"]}}}
+
+
 def classic_cli_fixture():
     """Memory-only Host shapes; never import/instantiate a real CLI or UI."""
     state = SimpleNamespace(calls=[], choice="once", error=None)
@@ -385,6 +395,131 @@ class AllowHookTests(unittest.TestCase):
                 self.sender.side_effect = parsed_sender
                 self.assert_block(self.call())
                 self.assertEqual(1, self.sender.call_count)
+
+    def test_transform_builtin_block_preserves_instruction_and_arguments_without_approval(self):
+        resume = Mock()
+        with patch.object(allow, "observe_loaded_builtin_identity", return_value=
+                          allow.BuiltinIdentityObservation(True, "synthetic", "read_file", "file", "scope")), \
+             patch.object(allow, "_terminal_escalate_poc") as poc, \
+             patch.object(allow, "_current_classic_cli_callback") as acquire:
+            for tool_name, args in (("terminal", {"command": "synthetic", "nested": [True, 1]}),
+                                    ("read_file", {"path": "/synthetic", "offset": 2})):
+                for instruction in (" \nReduce the target list and send again. 😀\t ", " \t\n"):
+                    with self.subTest(tool=tool_name, instruction=repr(instruction)):
+                        responses = []
+
+                        def sender(request, **kw):
+                            result = transform_result(request)
+                            result["transform"]["instruction"] = instruction
+                            responses.append((result, copy.deepcopy(result)))
+                            return result
+
+                        self.sender.side_effect = sender
+                        inputs = {**fixture(), "tool_name": tool_name, "args": args}
+                        before = copy.deepcopy(inputs)
+                        result = adapter._on_allow_pre_tool_call(port=12345, terminal_resume=resume, **inputs)
+                        self.assertEqual({"action": "block", "message": instruction}, result)
+                        self.assertEqual(before, inputs)
+                        self.assertEqual(responses[0][1], responses[0][0])
+        poc.assert_not_called()
+        acquire.assert_not_called()
+        resume.prepare.assert_not_called()
+        resume.approve.assert_not_called()
+        self.wait_factory.assert_not_called()
+
+    def test_transform_real_transport_parser_result_reaches_builtin_block(self):
+        def sender(request, **kw):
+            return transport._parse_policy_response(
+                json.dumps(transform_result(request), ensure_ascii=False).encode("utf-8"),
+                expected_ids=tuple(request[key] for key in allow._IDS))
+
+        self.sender.side_effect = sender
+        self.assertEqual({"action": "block", "message": " \nReduce the target list and send again. 😀\t "},
+                         self.call())
+        self.assertEqual(1, self.sender.call_count)
+
+    def test_invalid_transform_from_substituted_sender_blocks_without_approval(self):
+        changes = []
+        for field in ("tool_call", "decision_id", "evaluation_id", "decision", "directive", "transform"):
+            changes.append(lambda result, field=field: result.pop(field))
+        for field in allow._IDS:
+            changes.append(lambda result, field=field: result["tool_call"].pop(field))
+            for value in ("different", None, True, ""):
+                changes.append(lambda result, field=field, value=value: result["tool_call"].update({field: value}))
+        for field in ("decision_id", "evaluation_id"):
+            for value in (None, True, 1, "", " \t", "\ud800"):
+                changes.append(lambda result, field=field, value=value: result.update({field: value}))
+        for field, values in {
+            "decision": ("ALLOW", "DENY", "transform", None),
+            "directive": ("CONTINUE", "BLOCK", "REQUEST_USER_DECISION", None),
+            "transform": (None, {}, [], "transform"),
+        }.items():
+            for value in values:
+                changes.append(lambda result, field=field, value=value: result.update({field: value}))
+        for field in ("operation", "target", "max", "instruction"):
+            changes.append(lambda result, field=field: result["transform"].pop(field))
+        for field, values in {
+            "operation": ("LIMIT_REDUCE", None), "target": (True,),
+            "max": (True, -1, 0.5, float("inf")), "current": (False, -1),
+            "instruction": (None, "", True, "\ud800"),
+            "extra": (("tuple",), {1: "nonstring key"}, {"nested": ["\ud800"]}),
+        }.items():
+            for value in values:
+                changes.append(lambda result, field=field, value=value: result["transform"].update({field: value}))
+        changes.append(lambda result: result.update(message=None))
+        resume = Mock()
+        with patch.object(allow, "observe_loaded_builtin_identity", return_value=
+                          allow.BuiltinIdentityObservation(True, "synthetic", "read_file", "file", "scope")), \
+             patch.object(allow, "_terminal_escalate_poc") as poc, \
+             patch.object(allow, "_current_classic_cli_callback") as acquire:
+            for tool_name, args in (("terminal", {"command": "pwd"}), ("read_file", {"path": "/synthetic"})):
+                for index, change in enumerate(changes):
+                    def sender(request, **kw):
+                        result = transform_result(request)
+                        change(result)
+                        return result
+
+                    self.sender.reset_mock()
+                    self.sender.side_effect = sender
+                    with self.subTest(tool=tool_name, case=index):
+                        self.assert_block(self.call(tool_name=tool_name, args=args, terminal_resume=resume))
+                        self.assertEqual(1, self.sender.call_count)
+        poc.assert_not_called()
+        acquire.assert_not_called()
+        resume.prepare.assert_not_called()
+        resume.approve.assert_not_called()
+        self.wait_factory.assert_not_called()
+
+    def test_transform_rechecks_ids_captured_before_sender_mutation(self):
+        def sender(request, **kw):
+            for field in allow._IDS:
+                request[field] = "changed"
+            return transform_result(request)
+
+        self.sender.side_effect = sender
+        self.assert_block(self.call())
+        self.assertEqual(1, self.sender.call_count)
+
+    def test_transform_results_and_failure_are_not_reused_across_calls(self):
+        results = []
+
+        def sender(request, **kw):
+            result = transform_result(request)
+            result["transform"]["instruction"] = "Revise " + request["call_id"]
+            results.append(copy.deepcopy(result))
+            return result
+
+        self.sender.side_effect = sender
+        self.assertEqual({"action": "block", "message": "Revise first"}, self.call(tool_call_id="first"))
+        self.sender.side_effect = None
+        self.sender.return_value = results[0]
+        self.assert_block(self.call(tool_call_id="second"))
+        self.sender.side_effect = sender
+        self.assertEqual({"action": "block", "message": "Revise third"}, self.call(tool_call_id="third"))
+        self.sender.side_effect = transport.PolicyResponseError("response_timeout", processing_unknown=True)
+        self.assert_block(self.call(tool_call_id="fourth"))
+        self.assertEqual(4, self.sender.call_count)
+        self.assertEqual(4, len({item.args[0]["request_id"] for item in self.sender.call_args_list}))
 
     def test_escalate_is_distinct_from_deny_and_failure_but_never_allows(self):
         self.sender.side_effect = lambda request, **kw: escalate_result(request)
@@ -782,6 +917,160 @@ class AllowHookTests(unittest.TestCase):
         first, second = [item.args[0] for item in self.sender.call_args_list]
         self.assertNotEqual(first["request_id"], second["request_id"])
         self.assertEqual(("first_call", "second_call"), (first["call_id"], second["call_id"]))
+
+
+class MCPTransformHookTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, {}, clear=True))
+        self.enterContext(patch("socket.socket", side_effect=AssertionError("network forbidden")))
+        self.enterContext(patch("subprocess.Popen", side_effect=AssertionError("process forbidden")))
+        self.inputs = {**fixture(), "tool_name": "mcp__fixture_server__read_tool",
+                       "args": {"message_ids": ["synthetic-a", "synthetic-b"], "nested": [True, 1]}}
+        self.observation = allow.MCPIdentityObservation(
+            True, "synthetic", self.inputs["tool_name"], "fixture-server", "read-tool", "scope")
+        self.lookup = self.enterContext(patch.object(
+            allow, "observe_registered_mcp_identity", return_value=self.observation))
+        self.sender = self.enterContext(patch.object(
+            allow, "send_policy_request", side_effect=lambda request, **kw: transform_result(request)))
+        self.poc = self.enterContext(patch.object(allow, "_terminal_escalate_poc"))
+        self.acquire = self.enterContext(patch.object(allow, "_current_classic_cli_callback"))
+        resume = importlib.import_module("ctrlai_adapter.terminal_resume").TerminalResume
+        self.prepare = self.enterContext(patch.object(resume, "prepare"))
+        self.approve = self.enterContext(patch.object(resume, "approve"))
+        settings = {"ctrlai_execution_mode": "policy", "ctrlai_guard_port": 12345}
+        ctx = SimpleNamespace(get_config=settings.get, register_hook=Mock(), on_unload=Mock())
+        adapter.register(ctx)
+        self.router = dict(call.args for call in ctx.register_hook.call_args_list)["pre_tool_call"]
+
+    def tearDown(self):
+        self.poc.assert_not_called()
+        self.acquire.assert_not_called()
+        self.prepare.assert_not_called()
+        self.approve.assert_not_called()
+
+    def invoke(self, **overrides):
+        return self.router(**{**self.inputs, **overrides})
+
+    def assert_block(self, result):
+        self.assertEqual({"action": "block", "message": allow._BLOCK_MESSAGE}, result)
+
+    def test_native_transform_policy_route_preserves_instruction_arguments_and_mapping(self):
+        before = copy.deepcopy(self.inputs)
+        for parsed in (False, True):
+            for instruction in (" \nReduce message_ids and send again. 😀\t ", " \t\n"):
+                responses = []
+
+                def sender(request, **kw):
+                    result = transform_result(request)
+                    result["transform"]["instruction"] = instruction
+                    responses.append((result, copy.deepcopy(result)))
+                    if parsed:
+                        return transport._parse_policy_response(
+                            json.dumps(result, ensure_ascii=False).encode("utf-8"),
+                            expected_ids=tuple(request[key] for key in allow._IDS))
+                    return result
+
+                self.sender.reset_mock()
+                self.sender.side_effect = sender
+                with self.subTest(parsed=parsed, instruction=repr(instruction)):
+                    self.assertEqual({"action": "block", "message": instruction}, self.invoke())
+                    self.assertEqual(before, self.inputs)
+                    self.assertEqual(responses[0][1], responses[0][0])
+                    request = self.sender.call_args.args[0]
+                    self.sender.assert_called_once_with(request, host="127.0.0.1", port=12345)
+                    self.assertEqual(before["args"], request["arguments"])
+                    self.assertEqual({"origin": "mcp", "tool_name": "read-tool",
+                                      "mcp_server_id": "fixture-server"}, request["tool"])
+                    self.assertEqual(before["tool_call_id"], request["call_id"])
+                    self.assertEqual(before["session_id"], request["session_id"])
+
+    def test_native_transform_each_call_id_mismatch_and_missing_id_block(self):
+        for field in allow._IDS:
+            for missing in (False, True):
+                def sender(request, **kw):
+                    result = transform_result(request)
+                    if missing:
+                        del result["tool_call"][field]
+                    else:
+                        result["tool_call"][field] = "other"
+                    return result
+
+                self.sender.reset_mock()
+                self.sender.side_effect = sender
+                with self.subTest(field=field, missing=missing):
+                    self.assert_block(self.invoke())
+                    self.sender.assert_called_once()
+
+    def test_native_transform_invalid_substituted_response_blocks_without_retry(self):
+        changes = [lambda result: result.update(directive="CONTINUE"),
+                   lambda result: result.update(directive="REQUEST_USER_DECISION"),
+                   lambda result: result.update(message=None),
+                   lambda result: result.pop("transform")]
+        for field in ("decision_id", "evaluation_id"):
+            changes.append(lambda result, field=field: result.pop(field))
+            for value in (None, True, "", " \t", "\ud800"):
+                changes.append(lambda result, field=field, value=value: result.update({field: value}))
+        for value in (None, {}, [], True):
+            changes.append(lambda result, value=value: result.update(transform=value))
+        for field, values in {
+            "operation": ("LIMIT_REDUCE", None), "target": (True,),
+            "max": (True, -1, 0.5, float("inf")), "current": (False, -1),
+            "instruction": (None, "", True, "\ud800"),
+            "extra": (("tuple",), {1: "nonstring key"}, {"nested": ["\ud800"]}),
+        }.items():
+            for value in values:
+                changes.append(lambda result, field=field, value=value: result["transform"].update({field: value}))
+        for index, change in enumerate(changes):
+            def sender(request, **kw):
+                result = transform_result(request)
+                change(result)
+                return result
+
+            self.sender.reset_mock()
+            self.sender.side_effect = sender
+            with self.subTest(case=index):
+                self.assert_block(self.invoke())
+                self.sender.assert_called_once()
+
+    def test_native_transform_identity_rejection_precedes_policy_send(self):
+        name = self.inputs["tool_name"]
+        invalid = [allow.MCPIdentityObservation(False, "unverified"),
+                   allow.MCPIdentityObservation(True, "synthetic", "wrong", "fixture-server", "read-tool", "scope"),
+                   allow.MCPIdentityObservation(True, "synthetic", name, "", "read-tool", "scope"),
+                   allow.MCPIdentityObservation(True, "synthetic", name, "fixture-server", None, "scope"),
+                   allow.MCPIdentityObservation(True, "synthetic", name, "fixture-server", "read-tool", "")]
+        for observation in invalid:
+            self.lookup.return_value = observation
+            self.assert_block(self.invoke())
+        self.sender.assert_not_called()
+
+    def test_native_transform_ids_are_captured_before_sender_mutation(self):
+        def sender(request, **kw):
+            for field in allow._IDS:
+                request[field] = "changed"
+            return transform_result(request)
+
+        self.sender.side_effect = sender
+        self.assert_block(self.invoke())
+        self.sender.assert_called_once()
+
+    def test_native_transform_does_not_reuse_another_calls_result(self):
+        replies = []
+
+        def sender(request, **kw):
+            result = transform_result(request)
+            result["transform"]["instruction"] = "Revise " + request["call_id"]
+            replies.append(copy.deepcopy(result))
+            return result
+
+        self.sender.side_effect = sender
+        self.assertEqual({"action": "block", "message": "Revise first"}, self.invoke(tool_call_id="first"))
+        self.sender.side_effect = None
+        self.sender.return_value = replies[0]
+        self.assert_block(self.invoke(tool_call_id="second"))
+        self.sender.side_effect = sender
+        self.assertEqual({"action": "block", "message": "Revise third"}, self.invoke(tool_call_id="third"))
+        self.assertEqual(3, len({call.args[0]["request_id"] for call in self.sender.call_args_list}))
 
 
 if __name__ == "__main__":

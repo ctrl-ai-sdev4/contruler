@@ -81,6 +81,25 @@ def en_escalate_processor(original, *, message=None):
     return enforcement.build_escalate_adapter_result(original_call=original, pd_response=pd)
 
 
+def transform_result(request):
+    return {"tool_call": {name: request[name] for name in IDS},
+            "decision_id": " 결정_transform ", "evaluation_id": " 평가_transform ",
+            "decision": "TRANSFORM", "directive": "REQUEST_REVISION",
+            "transform": {"operation": "TARGETS_REDUCE", "target": "message_ids",
+                          "max": 1, "current": 2,
+                          "instruction": " Reduce message_ids to 1 or fewer and send again. ",
+                          "extra": {"ordered": [2, 1, 2], "text": " 원문 🙂 "}}}
+
+
+def en_transform_processor(original, *, transform=None):
+    expected = transform_result(original)
+    pd = {**expected["tool_call"], **{name: expected[name] for name in
+          ("decision_id", "evaluation_id", "decision", "transform")}}
+    if transform is not None:
+        pd["transform"] = transform
+    return enforcement.build_transform_adapter_result(original_call=original, pd_response=pd)
+
+
 def wire_reply(handler, raw, *, status=200, length="auto", content_type="application/json",
                extra_headers=()):
     handler.close_connection = True
@@ -302,6 +321,160 @@ class ParserTests(unittest.TestCase):
         for decision in ("ALLOW", "DENY"):
             result = normal_result(self.request, decision)
             self.assertEqual(result, self.parse(result))
+
+    def test_transform_preserves_exact_six_fields_and_literal_or_escaped_unicode(self):
+        result = transform_result(self.request)
+        before = copy.deepcopy(result)
+        self.assertEqual({"tool_call", "decision_id", "evaluation_id", "decision",
+                          "directive", "transform"}, set(result))
+        for raw in (encode(result), json.dumps(result, ensure_ascii=False).encode("utf-8")):
+            self.assertEqual(before, transport._parse_policy_response(raw, expected_ids=self.ids))
+        self.assertEqual(before, result)
+
+    def test_transform_en_boundaries_optional_fields_and_extras_are_accepted(self):
+        base = transform_result(self.request)["transform"]
+        payloads = [base,
+            {key: value for key, value in base.items() if key != "current"},
+            {**base, "target": None, "current": None},
+            {**base, "target": "", "max": 0.0, "current": 1.0, "instruction": " \t\n"},
+            {**base, "target": " \t", "max": 1.0, "current": 0.0},
+            {**base, "max": 10 ** 100, "current": 0, "message": None,
+             "future": {"nested": [None, True, 1.5, "z", "a", "z"]}},
+        ]
+        for index, payload in enumerate(payloads):
+            with self.subTest(case=index):
+                produced = en_transform_processor(self.request, transform=payload)
+                before = copy.deepcopy(produced)
+                receiver._validate_control_result(produced, self.ids)
+                parsed = self.parse(produced)
+                self.assertEqual(before, parsed)
+                self.assertEqual(before, produced)
+                for field in ("max", "current"):
+                    if field in payload:
+                        self.assertIs(type(payload[field]), type(parsed["transform"][field]))
+
+    def test_transform_each_call_id_mismatch_is_rejected(self):
+        for name in IDS:
+            result = transform_result(self.request)
+            result["tool_call"][name] += "different"
+            with self.subTest(field=name), self.assertRaises(transport.PolicyResponseError) as caught:
+                self.parse(result)
+            self.assertEqual("id_mismatch", caught.exception.stage)
+            self.assertEqual(name, caught.exception.field)
+            self.assertTrue(caught.exception.processing_unknown)
+
+    def test_transform_missing_fields_invalid_ids_and_mixed_payloads_are_rejected(self):
+        cases = []
+        for field in transform_result(self.request):
+            result = transform_result(self.request)
+            del result[field]
+            cases.append(result)
+        for field in IDS:
+            result = transform_result(self.request)
+            del result["tool_call"][field]
+            cases.append(result)
+        for field in (*IDS, "decision_id", "evaluation_id"):
+            for value in (None, True, 1, [], {}, "", " \t\n", "\ud800"):
+                result = transform_result(self.request)
+                (result["tool_call"] if field in IDS else result)[field] = value
+                cases.append(result)
+        for field in ("message", "error", "failure", "extra", "reason_code", "policy", "detail"):
+            cases.append({**transform_result(self.request), field: None})
+        result = transform_result(self.request)
+        result["tool_call"]["extra"] = None
+        cases.append(result)
+        cases.append({**transform_result(self.request), "tool_call": []})
+        for index, result in enumerate(cases):
+            with self.subTest(case=index), self.assertRaises(transport.PolicyResponseError) as caught:
+                self.parse(result)
+            self.assertEqual("response_structure", caught.exception.stage)
+            self.assertTrue(caught.exception.processing_unknown)
+
+    def test_transform_wrong_decision_directive_pairs_are_rejected(self):
+        pairs = [("TRANSFORM", value) for value in
+                 ("CONTINUE", "BLOCK", "REQUEST_USER_DECISION", "request_revision", "", None, True, [])]
+        pairs += [(decision, "REQUEST_REVISION") for decision in
+                  ("ALLOW", "DENY", "ESCALATE", "transform", None, True, [])]
+        for decision, directive in pairs:
+            result = {**transform_result(self.request), "decision": decision, "directive": directive}
+            with self.subTest(decision=decision, directive=directive), \
+                 self.assertRaises(transport.PolicyResponseError) as caught:
+                self.parse(result)
+            self.assertEqual("response_structure", caught.exception.stage)
+
+    def test_transform_missing_or_invalid_payload_fields_are_rejected(self):
+        cases = [{**transform_result(self.request), "transform": value}
+                 for value in (None, {}, [], True, 1, "transform")]
+        for field in ("operation", "target", "max", "instruction"):
+            result = transform_result(self.request)
+            del result["transform"][field]
+            cases.append(result)
+        invalid = {
+            "operation": (None, True, 1, [], {}, "", "targets_reduce", "LIMIT_REDUCE"),
+            "target": (True, 1, [], {}),
+            "max": (None, True, False, "1", [], {}, -1, -0.5, 0.5,
+                    float("inf"), float("-inf"), float("nan")),
+            "current": (True, False, "1", [], {}, -1, -0.5, 0.5,
+                        float("inf"), float("-inf"), float("nan")),
+            "instruction": (None, True, 1, [], {}, ""),
+        }
+        for field, values in invalid.items():
+            for value in values:
+                result = transform_result(self.request)
+                result["transform"][field] = value
+                cases.append(result)
+        for index, result in enumerate(cases):
+            with self.subTest(case=index), self.assertRaises(transport.PolicyResponseError) as caught:
+                self.parse(result)
+            self.assertEqual("response_structure", caught.exception.stage)
+
+    def test_transform_json_integrity_utf8_and_nested_extras_are_checked(self):
+        valid = encode(transform_result(self.request))
+        cases = [b"\xff", valid + b" trailing",
+                 valid.replace(b'"transform": {', b'"transform": {"operation":"duplicate",'),
+                 valid.replace(b'"extra": {', b'"extra": {"text":"duplicate",')]
+        cases.extend(valid.replace(b'"ordered": [2, 1, 2]', b'"ordered": [' + number + b']')
+                     for number in (b"NaN", b"Infinity", b"-Infinity", b"1e999"))
+        for field in ("target", "instruction", "extra", "\ud800"):
+            result = transform_result(self.request)
+            result["transform"][field] = {"nested": ["\ud800"]} if field == "extra" else "\ud800"
+            cases.append(encode(result))
+        for index, raw in enumerate(cases):
+            with self.subTest(case=index), self.assertRaises(transport.PolicyResponseError) as caught:
+                transport._parse_policy_response(raw, expected_ids=self.ids)
+            self.assertEqual("response_structure", caught.exception.stage)
+
+    def test_transform_limit_counts_complete_utf8_response_bytes(self):
+        result = transform_result(self.request)
+        result["transform"]["extra"] = ""
+        size = len(json.dumps(result, ensure_ascii=False).encode("utf-8"))
+        remaining = transport._MAX_RESPONSE_BYTES - size
+        result["transform"]["extra"] = "가" * (remaining // 3) + "x" * (remaining % 3)
+        raw = json.dumps(result, ensure_ascii=False).encode("utf-8")
+        self.assertEqual(transport._MAX_RESPONSE_BYTES, len(raw))
+        self.assertEqual(result, transport._parse_policy_response(raw, expected_ids=self.ids))
+        result["transform"]["extra"] += "x"
+        raw = json.dumps(result, ensure_ascii=False).encode("utf-8")
+        with self.assertRaises(transport.PolicyResponseError):
+            transport._parse_policy_response(raw, expected_ids=self.ids)
+
+    def test_transform_validation_failure_does_not_expose_instruction(self):
+        result = transform_result(self.request)
+        secret = "SYNTHETIC_TRANSFORM_MUST_NOT_ESCAPE"
+        result["transform"].update(instruction=secret, extra={"private": secret, "bad": "\ud800"})
+        output, logs = io.StringIO(), io.StringIO()
+        handler = logging.StreamHandler(logs)
+        logging.getLogger().addHandler(handler)
+        try:
+            with redirect_stdout(output), redirect_stderr(output), \
+                 self.assertRaises(transport.PolicyResponseError) as caught:
+                self.parse(result)
+            self.assertEqual("response_structure", caught.exception.stage)
+            self.assertNotIn(secret, "".join(traceback.format_exception(caught.exception)))
+            self.assertEqual("", output.getvalue())
+            self.assertEqual("", logs.getvalue())
+        finally:
+            logging.getLogger().removeHandler(handler)
 
     def test_escalate_preserves_exact_six_fields_message_order_and_extras(self):
         result = escalate_result(self.request)
@@ -656,6 +829,88 @@ class HTTPTests(unittest.TestCase):
                 self.assertEqual(produced[0], result)
                 self.assertEqual(normal_result(request, decision), result)
                 self.assertEqual(before, request)
+
+    def test_real_en_transform_passes_receiver_and_transport_over_http(self):
+        produced = []
+
+        def processor(original):
+            result = en_transform_processor(original)
+            produced.append((result, copy.deepcopy(result)))
+            return result
+
+        request = make_request()
+        before = copy.deepcopy(request)
+        with self.server(processor=processor) as server:
+            result = transport.send_policy_request(request, port=server.server_port)
+            self.assertEqual((1, tuple(request[name] for name in IDS)), server.receipt_snapshot())
+        self.assertEqual(transform_result(before), result)
+        self.assertEqual(produced[0][1], result)
+        self.assertEqual(produced[0][1], produced[0][0])
+        self.assertEqual(before, request)
+
+    def test_transform_wire_status_content_type_ids_and_invalid_payload(self):
+        # Corrupt only the wire reply, after the actual EN and Receiver checks.
+        cases = [(202, "application/json", None, False, "http_rejected"),
+                 (200, "text/plain", None, False, "response_structure"),
+                 (200, "application/json; charset=latin-1", None, False, "response_structure"),
+                 (200, "application/json", None, True, "response_structure")]
+        cases += [(200, "application/json", name, False, "id_mismatch") for name in IDS]
+        for status, content_type, mismatch, bad_payload, stage in cases:
+            def injected(handler, _status, body):
+                if mismatch is not None:
+                    body["tool_call"][mismatch] += "different"
+                if bad_payload:
+                    body["transform"]["max"] = True
+                wire_reply(handler, encode(body), status=status, content_type=content_type)
+
+            before = len(self.connections)
+            with self.subTest(status=status, field=mismatch, bad_payload=bad_payload), \
+                 self.server(injected, processor=en_transform_processor) as server:
+                error = self.failure(stage, make_request(), server)
+                if mismatch is not None:
+                    self.assertEqual(mismatch, error.field)
+            self.assertEqual(before + 1, len(self.connections))
+
+    def test_transform_http_size_limit_matches_receiver_utf8_bytes(self):
+        request = make_request()
+        result = en_transform_processor(request)
+        result["transform"]["extra"] = ""
+        remaining = transport._MAX_RESPONSE_BYTES - len(json.dumps(result, ensure_ascii=False).encode("utf-8"))
+        result["transform"]["extra"] = "가" * (remaining // 3) + "x" * (remaining % 3)
+        with self.server(processor=lambda original: result) as server:
+            self.assertEqual(result, transport.send_policy_request(request, port=server.server_port))
+
+        def oversized(handler, status, body):
+            body["transform"]["extra"] += "x"
+            REPLY(handler, status, body)
+
+        with self.server(oversized, processor=lambda original: result) as server:
+            self.failure("response_structure", request, server)
+
+    def test_consecutive_transform_and_existing_decisions_keep_results_separate(self):
+        decisions = ("TRANSFORM", "ALLOW", "ESCALATE", "DENY", "TRANSFORM")
+        pending = iter(decisions)
+
+        def processor(original):
+            decision = next(pending)
+            if decision == "TRANSFORM":
+                payload = transform_result(original)["transform"]
+                payload["extra"] = {name: original[name] for name in IDS}
+                return en_transform_processor(original, transform=payload)
+            if decision == "ESCALATE":
+                return en_escalate_processor(original)
+            return enforcement.build_allow_deny_result(
+                original_call=original, pd_response={"request_id": original["request_id"], "decision": decision})
+
+        with self.server(processor=processor) as server:
+            for index, decision in enumerate(decisions):
+                request = make_request(call="call_" + str(index), session="session_" + str(index))
+                result = transport.send_policy_request(request, port=server.server_port)
+                self.assertEqual(decision, result["decision"])
+                self.assertEqual({name: request[name] for name in IDS}, result["tool_call"])
+                if decision == "TRANSFORM":
+                    self.assertEqual(result["tool_call"], result["transform"]["extra"])
+            self.assertEqual(len(decisions), server.receipt_snapshot()[0])
 
     def test_injected_en_escalate_wire_response_is_preserved(self):
         # Inject at the wire seam, bypassing Receiver control-result validation.

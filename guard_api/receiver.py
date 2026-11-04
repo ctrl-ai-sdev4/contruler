@@ -8,7 +8,7 @@ Without a processor, ACKs retain the existing Mock contract for compatibility.
 There are no Adapter/Core imports, persistent payloads or import-time sockets.
 Processor errors close the connection without a response: no final Failure
 schema or HTTP error status mapping is defined by this test seam.
-ESCALATE responses use the current Adapter's 16 KiB wire budget as a local
+ESCALATE and TRANSFORM responses use the current Adapter's 16 KiB wire budget as a local
 development compatibility limit, not an operating API or message-size policy.
 
 Run explicitly: python -B guard_api/receiver.py
@@ -26,7 +26,7 @@ import threading
 PATH = "/v1/runtime/evaluations"
 _IDS = ("request_id", "session_id", "call_id")
 _MAX_BODY_BYTES = 64 * 1024  # Development safety limits, not production policy.
-_MAX_ESCALATE_RESPONSE_BYTES = 16 * 1024  # Match the current development Adapter.
+_MAX_CONTROL_RESPONSE_BYTES = 16 * 1024  # Match the current development Adapter.
 _SOCKET_TIMEOUT = 2.0
 
 
@@ -158,14 +158,48 @@ def _validate_escalate_payload(result):
         # Use exactly _reply's encoding so the complete response, not just the
         # message or character count, fits the existing Adapter wire limit.
         raw = json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
-        if len(raw) > _MAX_ESCALATE_RESPONSE_BYTES:
+        if len(raw) > _MAX_CONTROL_RESPONSE_BYTES:
+            raise ValueError
+    except (ValueError, TypeError, RecursionError):
+        raise ValueError("invalid control result") from None
+
+
+def _validate_transform_payload(result):
+    """Match the EN transform subset, retaining the Receiver's JSON/wire checks."""
+    try:
+        for field in ("decision_id", "evaluation_id"):
+            _identifier(result[field])
+        transform = result["transform"]
+        if type(transform) is not dict:
+            raise ValueError
+        operation = transform.get("operation")
+        if type(operation) is not str or operation != "TARGETS_REDUCE":
+            raise ValueError
+        if "target" not in transform:
+            raise ValueError
+        if transform["target"] is not None and type(transform["target"]) is not str:
+            raise ValueError
+        for field in ("max", "current"):
+            if field == "current" and transform.get(field) is None:
+                continue
+            value = transform.get(field)
+            # JSON Schema integer includes 1.0, but not bool or fractions.
+            if not ((type(value) is int
+                     or (type(value) is float and value.is_integer())) and value >= 0):
+                raise ValueError
+        instruction = transform.get("instruction")
+        if type(instruction) is not str or len(instruction) < 1:
+            raise ValueError
+        _json_value(result, set())
+        raw = json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        if len(raw) > _MAX_CONTROL_RESPONSE_BYTES:
             raise ValueError
     except (ValueError, TypeError, RecursionError):
         raise ValueError("invalid control result") from None
 
 
 def _validate_control_result(result, ids):
-    """Accept legacy three-field ALLOW/DENY or provisional six-field ESCALATE."""
+    """Accept legacy ALLOW/DENY and six-field ESCALATE/TRANSFORM results."""
     if (type(result) is not dict
             or type(result.get("decision")) is not str
             or type(result.get("directive")) is not str):
@@ -174,6 +208,8 @@ def _validate_control_result(result, ids):
     fields = {"tool_call", "decision", "directive"}
     if pair == ("ESCALATE", "REQUEST_USER_DECISION"):
         fields.update(("decision_id", "evaluation_id", "message"))
+    elif pair == ("TRANSFORM", "REQUEST_REVISION"):
+        fields.update(("decision_id", "evaluation_id", "transform"))
     elif pair not in (("ALLOW", "CONTINUE"), ("DENY", "BLOCK")):
         raise ValueError("invalid control result")
     if set(result) != fields:
@@ -185,6 +221,8 @@ def _validate_control_result(result, ids):
         raise ValueError("invalid control result")
     if pair == ("ESCALATE", "REQUEST_USER_DECISION"):
         _validate_escalate_payload(result)
+    elif pair == ("TRANSFORM", "REQUEST_REVISION"):
+        _validate_transform_payload(result)
 
 
 class _Handler(BaseHTTPRequestHandler):

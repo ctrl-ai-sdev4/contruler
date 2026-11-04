@@ -1,6 +1,6 @@
 """Development-only EN response transport; separate from the M-0.3 Mock ACK.
 
-Accept legacy three-field ALLOW/DENY and provisional six-field ESCALATE results.
+Accept legacy ALLOW/DENY and provisional six-field ESCALATE/TRANSFORM results.
 These are development formats, not a final team API contract. HTTP 200, the loopback
 destination, 16 KiB response limit and 2-second socket inactivity default are
 local test rules, not an operating API contract or an end-to-end deadline.
@@ -99,6 +99,31 @@ def _validate_escalate_message(message):
     json.dumps(message, ensure_ascii=False, allow_nan=False).encode("utf-8")
 
 
+def _validate_transform(transform):
+    if type(transform) is not dict:
+        raise ValueError
+    operation = transform.get("operation")
+    if type(operation) is not str or operation != "TARGETS_REDUCE":
+        raise ValueError
+    if "target" not in transform:
+        raise ValueError
+    if transform["target"] is not None and type(transform["target"]) is not str:
+        raise ValueError
+    for field in ("max", "current"):
+        if field == "current" and transform.get(field) is None:
+            continue
+        value = transform.get(field)
+        # JSON Schema integer includes 1.0, but not bool or fractions.
+        if not ((type(value) is int
+                 or (type(value) is float and value.is_integer())) and value >= 0):
+            raise ValueError
+    instruction = transform.get("instruction")
+    if type(instruction) is not str or len(instruction) < 1:
+        raise ValueError
+    # Include escaped surrogate text in nested extras/keys without rewriting it.
+    json.dumps(transform, ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+
 def _parse_policy_response(raw, *, expected_ids):
     try:
         if type(raw) is not bytes or len(raw) > _MAX_RESPONSE_BYTES:
@@ -115,6 +140,8 @@ def _parse_policy_response(raw, *, expected_ids):
         fields = {"tool_call", "decision", "directive"}
         if pair == ("ESCALATE", "REQUEST_USER_DECISION"):
             fields.update(("decision_id", "evaluation_id", "message"))
+        elif pair == ("TRANSFORM", "REQUEST_REVISION"):
+            fields.update(("decision_id", "evaluation_id", "transform"))
         elif pair not in (("ALLOW", "CONTINUE"), ("DENY", "BLOCK")):
             raise ValueError
         if set(result) != fields:
@@ -127,13 +154,16 @@ def _parse_policy_response(raw, *, expected_ids):
                 if type(value) is not str or not value.strip():
                     raise ValueError
                 value.encode("utf-8")
-        if pair == ("ESCALATE", "REQUEST_USER_DECISION"):
+        if pair in (("ESCALATE", "REQUEST_USER_DECISION"), ("TRANSFORM", "REQUEST_REVISION")):
             for field in ("decision_id", "evaluation_id"):
                 value = result[field]
                 if type(value) is not str or not value.strip():
                     raise ValueError
                 value.encode("utf-8")
-            _validate_escalate_message(result["message"])
+            if pair == ("ESCALATE", "REQUEST_USER_DECISION"):
+                _validate_escalate_message(result["message"])
+            else:
+                _validate_transform(result["transform"])
     except (ValueError, TypeError, UnicodeError, RecursionError):
         raise PolicyResponseError("response_structure", processing_unknown=True) from None
     for name, expected in zip(_IDS, expected_ids):
@@ -179,15 +209,15 @@ def _read_response(response, expected_ids):
 
 def send_policy_request(request: object, *, port: int, host: str = "127.0.0.1",
                         timeout: float = 2.0) -> dict:
-    """Send once; return an ID-matched legacy ALLOW/DENY or provisional ESCALATE.
+    """Send once; return an ID-matched ALLOW/DENY, ESCALATE or TRANSFORM.
 
     The expected IDs come from the very bytes sent. A normal result describes
     a control instruction; it never executes or authorizes a Tool here.
     Socket inactivity timeout is not an overall deadline. No IDs are generated,
     normalized or replaced; failures never become a normal Decision.
-    ESCALATE trace IDs are validated as text; there is no independent request
-    evaluation_id to compare. Returning ESCALATE does not request approval or
-    suspend/resume execution.
+    ESCALATE/TRANSFORM trace IDs are validated as text; there is no independent
+    request evaluation_id to compare. Returning a result does not request
+    approval, suspend/resume execution, revise arguments or contact an agent.
     """
     _configuration(host, port, timeout)
     payload, expected_ids = _prepare(request)
