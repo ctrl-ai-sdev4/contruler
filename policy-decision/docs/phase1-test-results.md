@@ -34,8 +34,16 @@ PD 판단 실패는 EN 정상 응답을 만들지 않고 `DecisionUnavailable`(c
 ## 3. 데모 시나리오 실행 결과
 
 ARSF 고정 시나리오(`tests/fixtures/arsf/`)를 프로필별 새 서비스에서 세션 단위로 실행했다.
-프로필은 테스트 값이다 (`tests/fixtures/profiles/`, 운영 기준값 아님). core는 Enterprise 설정 없음.
 칸은 `Decision (EN directive)`, 걸린 Rule은 NOT_MATCH가 아닌 것만 적는다.
+
+프로필은 테스트 값이다 (`tests/fixtures/profiles/`, 운영 기준값 아님).
+
+| 프로필 | 뜻 | 정한 것 |
+|---|---|---|
+| core | 회사 설정 없음, Core 기본값만 | 없음. 사내 도메인을 몰라 모든 목적지를 외부로 본다 |
+| dev | 사내만 알려 준 개발용 | 사내 도메인 `example-corp.test`. 금지 항목 없음 |
+| standard | 보통 회사 | dev + 셸 도구 금지, Google Workspace 삭제 금지, 금지 도메인 `evil.test`, 1회 50개 조정 가능 한도 |
+| strict | 엄격한 회사 | standard + Google Workspace만 허용, 삭제·공유·인증 금지, 사내·협력사로만 전송, 절대 한도, 데이터 이동 통제표, 권한 부여 확인 요청 |
 
 ### 대표 시나리오: gmail_protected_egress (외부 전송)
 
