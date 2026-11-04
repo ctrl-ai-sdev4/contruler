@@ -104,9 +104,12 @@ python -m pytest                               # 환경변수 없이도 돈다 (
 
 ## 데이터
 
-- **판정 기록**: 지금은 DB 연결 전이라 `fixtures/decisions.json`을 메모리에 올린다. 이 파일은 PD로 EV의 고정 시나리오를 돌려 만든 실제 판정 행이다.
-  실제 연동은 PD가 판정마다 `audit.decisions`에 1행 INSERT하고(CTRLAI-106), `store.py`의 조회 함수만 SQL로 바꾼다(CTRLAI-141). 화면과 `app.py`는 그대로.
-- **시연용 판정 다시 만들기**: PD 브랜치(`feat/policy-decision-engine`)의 policy-decision 폴더에서
+- **판정 기록**: 지금은 DB 연결 전이라 `fixtures/decisions.json`(41행)을 메모리에 올린다. EV를 실시간으로 돌린 결과가 아니라, 아래 순서로 한 번 만들어 둔 시연용 데이터다.
+  1. EV 쪽 `execution-evaluation/`의 **ARSF 고정 시나리오**를 PD의 `tools/capture_arsf.py`로 실행해, 호출마다 PD가 받는 요청(PEI)을 고정 파일로 저장 (`policy-decision/tests/fixtures/arsf/`, 원문 인자는 저장 안 함)
+  2. PD의 `tools/export_audit_rows.py`가 그 요청을 Decision Engine으로 판정(기업 설정 `enterprise.demo-1.json`)하고, `audit/record.py`로 1행씩 만들어 저장
+  - 예외: `s-extra-*` 세션 2개(`bulk_relabel_150`, `label_delete`)는 EV 시나리오가 아니라 PD가 테스트용으로 만든 호출(`tests/fixtures/arsf/extra_calls.json`)이다.
+- **DB 연동 후**: PD가 판정마다 `audit.decisions`에 1행 INSERT하고(CTRLAI-106), `store.py`의 조회 함수만 SQL로 바꾼다(CTRLAI-141). 화면과 `app.py`는 그대로.
+- **시연용 판정 다시 만들기**: 두 도구 모두 PD 브랜치(`feat/policy-decision-engine`)에 있다. 그 브랜치의 policy-decision 폴더에서
   `python tools/export_audit_rows.py --out <admin-console 경로>/fixtures/decisions.json`
 - **정책 버전·적용 기록**: `$CONSOLE_DATA_DIR/policy_versions.json`, `policy_applies.json`. 적용 중 = 가장 최근 적용 기록. 올린 버전은 고치거나 지우지 않는다.
 - **초안 검증**: PD의 `adapter.config` 검사(`load` + `inspect_policy`)를 그대로 부른다 (`console/policy_check.py`, `jsonschema` 필요).

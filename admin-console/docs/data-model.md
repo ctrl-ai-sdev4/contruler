@@ -4,6 +4,8 @@ DB 설계(테이블·DDL·권한)는 Notion 12절. 지금은 같은 모양의 JS
 
 ## 판정 기록 (`fixtures/decisions.json` = `audit.decisions` 한 행)
 
+출처: EV의 ARSF 고정 시나리오를 캡처한 요청을 PD로 판정해 만든 시연용 41행 (`s-extra-*` 2개는 PD 테스트용 호출). 자세한 순서는 README "데이터".
+
 | 칸 | 뜻 |
 |---|---|
 | `decision_id`, `decided_at`(UTC) | 판정 ID, 시각 |
