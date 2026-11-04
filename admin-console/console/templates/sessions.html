@@ -78,7 +78,7 @@
               {%- if t.destination_domains %} · {{ t.destination_domains | join(", ") }} · {{ L.join(t.destination_classes, L.DEST_CLASS) }}{% endif %}</div>
             {% if t.decision != "ALLOW" %}<a class="t-reason c-{{ t.decision }}" href="/decisions/{{ t.decision_id | urlencode }}">{{ t.rule_id or t.reason_code }} · {{ t.reason_name }}</a>{% endif %}
           </div>
-          <span class="mono muted">{{ t.decided_at | kst }}</span>
+          <span class="muted">{{ t.decided_at | kst }}</span>
         </li>
       {% endfor %}
       </ol>

@@ -70,7 +70,7 @@
         {% for r in page["items"] %}
         {% set href = qs(query, selected=r.decision_id) %}
         <tr class="{{ 'sel' if detail and detail.decision_id == r.decision_id }}">
-          <td class="mono"><a class="rowlink" href="{{ href }}">{{ r.decided_at | kst }}</a></td>
+          <td><a class="rowlink" href="{{ href }}">{{ r.decided_at | kst }}</a></td>
           <td><span class="badge b-{{ r.decision }}">{{ DECISION_LABEL[r.decision] }}</span></td>
           <td><a class="rowlink reason" href="{{ href }}">{{ r.reason_name }}</a>
             <span class="meta"><span class="mono">{{ r.rule_id or ("—" if r.decision == "ALLOW" else r.reason_code) }}</span>{% if r.repeat > 1 %}<span class="tag">×{{ r.repeat }}</span>{% endif %}{% if r.unknown %}<span class="tag unk">모름</span>{% endif %}</span></td>
