@@ -1,0 +1,2 @@
+CONTRULER_CTRLAI48_READ_FILE_OK
+Synthetic, non-sensitive content for the CONTRULER ESCALATE CLI smoke test.

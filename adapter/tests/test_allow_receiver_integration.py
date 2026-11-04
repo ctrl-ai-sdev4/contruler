@@ -1,6 +1,6 @@
 """Synthetic Hook -> real loopback HTTP -> real EN -> Hook result integration.
 
-PD decisions are fixtures, not real EV/PD evaluation. Identity is mocked and
+PD decisions and trace IDs are fixtures, not real EV/PD evaluation. Identity is mocked and
 LIVE is only the existing bridge's label, not real Hermes evidence. No Hook
 registration, Hermes import or Tool execution occurs. Detailed parser and
 input-validation matrices remain in the existing unit/transport tests.
@@ -36,6 +36,9 @@ def load_source(name, path):
 receiver = load_source("allow_integration_receiver", ROOT / "guard_api/receiver.py")
 enforcement = load_source("allow_integration_enforcement", ROOT / "enforcement/ctrlai_enforcement.py")
 IDS = ("request_id", "session_id", "call_id")
+# Synthetic PD fixture values, not IDs issued by a real policy evaluation.
+DECISION_ID = "synthetic-receiver-decision"
+EVALUATION_ID = "synthetic-receiver-evaluation"
 
 
 class AllowReceiverIntegrationTests(unittest.TestCase):
@@ -72,7 +75,7 @@ class AllowReceiverIntegrationTests(unittest.TestCase):
             patch.object(allow, "observe_loaded_terminal_identity", return_value=
                          identity.TerminalIdentityObservation(True, "matched_at_lookup")),
             patch.object(allow, "send_policy_request", side_effect=traced_transport),
-            patch.object(enforcement, "build_allow_deny_result", wraps=enforcement.build_allow_deny_result),
+            patch.object(enforcement, "build_adapter_result", wraps=enforcement.build_adapter_result),
         ]
         values = []
         for item in patches:
@@ -86,9 +89,11 @@ class AllowReceiverIntegrationTests(unittest.TestCase):
         self.processes.assert_not_called()
 
     def process_request(self, request):
-        result = enforcement.build_allow_deny_result(
+        result = enforcement.build_adapter_result(
             original_call=request,
-            pd_response={"request_id": request["request_id"], "decision": self.decision},
+            pd_response={**{key: request[key] for key in IDS},
+                         "decision_id": DECISION_ID, "evaluation_id": EVALUATION_ID,
+                         "decision": self.decision},
         )
         self.en_results.append(copy.deepcopy(result))
         return result
@@ -122,9 +127,12 @@ class AllowReceiverIntegrationTests(unittest.TestCase):
         self.processor.assert_called_once_with(request)
         self.en.assert_called_once_with(
             original_call=request,
-            pd_response={"request_id": request["request_id"], "decision": decision},
+            pd_response={**{key: request[key] for key in IDS},
+                         "decision_id": DECISION_ID, "evaluation_id": EVALUATION_ID,
+                         "decision": decision},
         )
         self.assertEqual([{"tool_call": {key: request[key] for key in IDS},
+                           "decision_id": DECISION_ID, "evaluation_id": EVALUATION_ID,
                            "decision": decision, "directive": directive}], self.en_results)
 
     def assert_block(self, result):

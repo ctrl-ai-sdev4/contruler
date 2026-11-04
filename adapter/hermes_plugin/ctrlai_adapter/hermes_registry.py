@@ -12,11 +12,64 @@ from dataclasses import dataclass
 from hashlib import sha256
 import re
 import sys
-from types import CodeType, FunctionType, ModuleType
+from types import CodeType, FunctionType, MappingProxyType, ModuleType
 
 from .terminal_identity import (
     ScopedToolRegistration, TerminalIdentityObservation, observe_terminal_identity,
 )
+
+
+BUILTIN_SPECS = MappingProxyType({
+    "terminal": ("terminal", "tools.terminal_tool", "_handle_terminal"),
+    "read_file": ("file", "tools.file_tools", "_handle_read_file"),
+})
+
+
+@dataclass(frozen=True, repr=False)
+class BuiltinIdentityObservation:
+    """Bounded builtin lookup, not final dispatch or source-byte attestation."""
+
+    matches_at_lookup: bool
+    reason: str
+    tool_name: str | None = None
+    toolset: str | None = None
+    scope: str | None = None
+
+
+def observe_loaded_builtin_identity(tool_name):
+    """Inspect terminal/read_file independently of the selected entry.
+
+    No imports, discovery or Handler execution. The current-scope entry must
+    match its loaded builtin module, expected toolset and synchronous Handler.
+    Existing terminal observation remains a separate compatibility boundary.
+    """
+    try:
+        if type(tool_name) is not str or tool_name not in BUILTIN_SPECS:
+            return BuiltinIdentityObservation(False, "unsupported_builtin")
+        toolset, module_name, handler_name = BUILTIN_SPECS[tool_name]
+        registry_ns = _loaded_namespace("tools.registry")
+        tool_ns = _loaded_namespace(module_name)
+        if registry_ns is None or tool_ns is None:
+            return BuiltinIdentityObservation(False, "hermes_modules_unavailable")
+        registry_type, entry_type = registry_ns.get("ToolRegistry"), registry_ns.get("ToolEntry")
+        registry = registry_ns.get("registry")
+        reference = tool_ns.get(handler_name)
+        if (not isinstance(registry_type, type) or type(registry) is not registry_type
+                or not isinstance(entry_type, type) or type(reference) is not FunctionType
+                or reference.__globals__ is not tool_ns or tool_ns.get("registry") is not registry):
+            return BuiltinIdentityObservation(False, "reference_unavailable")
+        with registry._lock:
+            scope = registry.current_scope_key()
+            entry = registry.get_entry(tool_name, scope=scope)
+            if (type(scope) is not str or not scope.strip() or type(entry) is not entry_type
+                    or type(entry.name) is not str or entry.name != tool_name
+                    or type(entry.toolset) is not str or entry.toolset != toolset
+                    or entry.handler is not reference or entry.is_async is not False):
+                return BuiltinIdentityObservation(False, "registration_mismatch")
+            scope.encode("utf-8")
+            return BuiltinIdentityObservation(True, "matched_at_lookup", tool_name, toolset, scope)
+    except Exception:
+        return BuiltinIdentityObservation(False, "registry_read_failed")
 
 
 def _loaded_namespace(name):

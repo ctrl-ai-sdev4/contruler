@@ -34,6 +34,9 @@ STANDALONE = __name__ == "__main__"
 HERMES_MODULES = ("hermes_constants", "tools.registry", "tools.schema_sanitizer", "tools.mcp_tool_schema",
                   "tools.mcp_tool_registration")
 ADAPTER_MODULES = ("allow_hook", "hermes_registry", "terminal_identity", "request", "policy_transport")
+# Synthetic response IDs; no real PD evaluation is performed by this receiver.
+DECISION_ID = "synthetic-mcp-identity-decision"
+EVALUATION_ID = "synthetic-mcp-identity-evaluation"
 
 
 class SourceOnlyLoader(importlib.abc.Loader):
@@ -99,6 +102,7 @@ class Capture(BaseHTTPRequestHandler):
         Capture.received.append((self.path, self.headers.get("Content-Type"), raw))
         request = json.loads(raw)
         body = json.dumps({"tool_call": {key: request[key] for key in ("request_id", "session_id", "call_id")},
+                           "decision_id": DECISION_ID, "evaluation_id": EVALUATION_ID,
                            "decision": "ALLOW", "directive": "CONTINUE"}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")

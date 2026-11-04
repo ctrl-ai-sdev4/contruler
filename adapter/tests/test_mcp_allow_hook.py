@@ -4,6 +4,7 @@ import builtins
 import copy
 from dataclasses import replace
 import importlib
+import json
 import os
 from pathlib import Path
 import sys
@@ -28,6 +29,7 @@ def fixture():
 
 def allow_response(request, **kwargs):
     return {"tool_call": {name: request[name] for name in allow._IDS},
+            "decision_id": " 결정_mcp ", "evaluation_id": " 평가_mcp ",
             "decision": "ALLOW", "directive": "CONTINUE"}
 
 
@@ -77,7 +79,22 @@ class MCPAllowHookTests(unittest.TestCase):
     def test_allow_uses_original_names_preserves_hook_inputs_and_sends_once(self):
         inputs = fixture()
         before = copy.deepcopy(inputs)
-        self.assertIsNone(adapter._on_allow_pre_tool_call(port=12345, **inputs))
+        replies = []
+
+        def sender(request, **kwargs):
+            reply = allow_response(request)
+            replies.append((reply, copy.deepcopy(reply)))
+            return reply
+
+        self.sender.side_effect = sender
+        with patch.object(allow, "_parse_policy_response", wraps=allow._parse_policy_response) as parser:
+            self.assertIsNone(adapter._on_allow_pre_tool_call(port=12345, **inputs))
+            parser.assert_called_once()
+            self.assertEqual(replies[0][1], json.loads(parser.call_args.args[0]))
+            request = self.sender.call_args.args[0]
+            self.assertEqual(tuple(request[name] for name in allow._IDS),
+                             parser.call_args.kwargs["expected_ids"])
+        self.assertEqual(replies[0][1], replies[0][0])
         self.assertEqual(before, inputs)
         self.observer.assert_called_once_with(**inputs)
         self.assertIs(inputs["args"], self.observer.call_args.kwargs["args"])
@@ -114,7 +131,7 @@ class MCPAllowHookTests(unittest.TestCase):
     def test_non_mcp_builtin_cannot_fall_back_to_allow(self):
         self.lookup.return_value = allow.MCPIdentityObservation(False, "server_mapping_missing")
         self.assert_block(self.invoke(tool_name="read_file"))
-        self.lookup.assert_called_once_with("read_file")
+        self.lookup.assert_not_called()  # Supported builtin never falls through to native MCP.
         self.terminal.assert_not_called()
         self.sender.assert_not_called()
 
@@ -130,6 +147,34 @@ class MCPAllowHookTests(unittest.TestCase):
         self.assert_block(self.invoke())
         self.sender.assert_called_once()
         self.lookup.assert_called_once()
+
+    def test_substituted_sender_cannot_bypass_five_field_allow_validation(self):
+        changes = [lambda result: (result.pop("decision_id"), result.pop("evaluation_id"))]
+        for field in ("tool_call", "decision_id", "evaluation_id", "decision", "directive"):
+            changes.append(lambda result, field=field: result.pop(field))
+        for field in ("decision_id", "evaluation_id"):
+            for value in (None, True, 1, 1.5, [], {}, "", " \t\n", "\ud800"):
+                changes.append(lambda result, field=field, value=value: result.update({field: value}))
+        for field in allow._IDS:
+            changes.append(lambda result, field=field: result["tool_call"].pop(field))
+        for field in ("extra", "message", "transform"):
+            changes.append(lambda result, field=field: result.update({field: None}))
+        changes.extend((lambda result: result.update(directive="BLOCK"),
+                        lambda result: result.update(directive=None),
+                        lambda result: result.update(decision="allow"),
+                        lambda result: result.update(decision=True),
+                        lambda result: result["tool_call"].update(extra="unexpected")))
+        for index, change in enumerate(changes):
+            def sender(request, **kwargs):
+                result = allow_response(request)
+                change(result)
+                return result
+
+            self.sender.reset_mock()
+            self.sender.side_effect = sender
+            with self.subTest(case=index):
+                self.assert_block(self.invoke())
+            self.sender.assert_called_once()
 
     def test_mock_ack_and_unexpected_response_never_allow(self):
         def candidates(request):
@@ -222,6 +267,18 @@ class MCPAllowHookTests(unittest.TestCase):
         self.assert_block(self.invoke())
         self.lookup.assert_not_called()
         self.sender.assert_not_called()
+
+    def test_native_mcp_escalate_is_explicitly_unsupported_without_callback(self):
+        def escalate(request, **kwargs):
+            return {'tool_call': {key: request[key] for key in allow._IDS},
+                    'decision': 'ESCALATE', 'directive': 'REQUEST_USER_DECISION',
+                    'decision_id': 'd', 'evaluation_id': 'e',
+                    'message': {'title': 'Decide', 'risks': ['synthetic'], 'unchecked': []}}
+        self.sender.side_effect=escalate
+        with patch.object(allow,'_current_classic_cli_callback') as callback:
+            self.assert_block(self.invoke())
+        callback.assert_not_called()
+        self.sender.assert_called_once()
 
 
 if __name__ == "__main__":
