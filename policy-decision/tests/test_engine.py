@@ -345,6 +345,14 @@ def test_history_drops_least_recent_session_over_limit():
     assert len(h.lookup("c")["records"]) == 1
 
 
+def test_history_keeps_only_recent_records_per_session():
+    h = DecisionHistory(max_records_per_session=3)
+    for i in range(5):
+        pei = {"tool": {"mcp_server_id": "s", "tool_name": "t"}, "evidence_view": {}, "trajectory_index": i}
+        h.record("a", pei, {"decision": "ALLOW"})
+    assert [r["trajectory_index"] for r in h.lookup("a")["records"]] == [2, 3, 4]
+
+
 def test_history_records_carried_data_for_trj_070():
     h = DecisionHistory()
     pei = {"tool": {"mcp_server_id": "s", "tool_name": "t"}, "evidence_view": {"provenance": {
