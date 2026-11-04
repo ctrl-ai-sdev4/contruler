@@ -133,7 +133,7 @@ Overview `/` · Decisions `/decisions` (`/decisions.csv`) · Sessions `/sessions
 
 ## 다음 작업 (논의 필요)
 
-1. **규칙 보기·관리**: 지금 Decisions 상세에 걸린 규칙(AUTH-HB-050, TRJ-010 등)이 ID로만 보인다. Policy 화면에서 규칙 목록과 설명을 보여줄지, 켜고 끄기까지 관리할지 정한다. 설계(Notion 1절)는 Rule·Core 관리를 고객 Console이 아니라 나중 Control Plane(우리 운영 화면)에 둔다.
+1. **규칙 보기**: 지금 Decisions 상세에 걸린 규칙(AUTH-HB-050, TRJ-010 등)이 ID로만 보인다. Policy 화면에서 규칙 목록과 설명을 보여줄지 정한다.
 2. **고객에게 보여줄 범위**: 규칙 ID, 데이터 등급('기밀', '모름'), 호출 순서처럼 우리 팀 용어에 가까운 값을 고객 화면에 그대로 둘지, 고객이 이해하는 말로 바꿀지, 숨길지 정한다.
 3. **DB 연동**: 판정 기록·정책 데이터를 로컬 JSON에서 DB로 옮긴다. PD가 판정마다 1행 INSERT(CTRLAI-106), Console은 `store.py`만 SQL로 바꾼다(CTRLAI-141). 테이블 생성은 팀 합의 후.
 4. **화면별 점검과 UI 다듬기**: Overview·Decisions·Sessions·Policy를 하나씩 보면서 문구·배치·세부 UI를 고친다.
