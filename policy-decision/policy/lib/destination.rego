@@ -24,10 +24,9 @@ in_list(domain, patterns) if {
 
 # ---------- 분류 (ADR-016 Q2, ADR-017 F6) ----------
 #
-# 조직 경계: 기업 설정(CONFIGURED)이 있으면 그것, 없으면 Host가 인증한 사용자 도메인.
-# 둘 다 없으면 경계를 모르므로 모든 목적지가 UNKNOWN (외부 취급은 Rule의 설정이 정한다).
-#
-# D1 v1.1은 pei.subject를 사용한다. v1.0/legacy 입력은 기존 ctx.subject를 사용한다.
+# 조직 경계: 기업 설정(CONFIGURED)만 쓴다. 없으면 경계를 모르므로 모든 목적지가 UNKNOWN
+# (외부 취급은 Rule의 설정이 정한다). 사용자 메일 도메인은 경계로 쓰지 않는다: gmail.com 같은
+# 공용 도메인이면 모르는 사람까지 사내가 된다 (ADR-016 Q2 개정 2026-11-04).
 
 cfg := object.get(data.policy, ["destination_policy", "value"], {})
 
@@ -36,15 +35,6 @@ boundary := object.get(cfg, "org_boundary", {})
 org_domains := {d | some d in boundary.domains} if {
 	boundary.source == "CONFIGURED"
 	count(boundary.domains) > 0
-} else := {input.pei.subject.domain} if {
-	input.pei.subject.state == "VERIFIED"
-	input.pei.subject.source == "HOST"
-	input.pei.subject.domain
-} else := {input.ctx.subject.domain} if {
-	object.get(object.get(input, "pei", {}), "schema_version", null) != "1.1"
-	object.get(object.get(input, "pei", {}), "subject", null) == null
-	input.ctx.subject.state == "VERIFIED"
-	input.ctx.subject.domain
 } else := set()
 
 allow_list := object.get(cfg, "allow", [])

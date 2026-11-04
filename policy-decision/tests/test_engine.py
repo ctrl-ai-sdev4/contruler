@@ -546,7 +546,7 @@ def test_unc_es_010_closes_r1_gap_with_missing_inputs():
     assert esc[1]["missing_inputs"] == ["pei.evidence_view.state.trajectory[].returned_sensitivity"]
 
 
-ORG = "example-corp.test"   # Host가 인증한 사용자 도메인 (pei.subject)
+ORG = "example-corp.test"   # Host가 인증한 사용자 도메인 (pei.subject). 조직 경계로는 쓰지 않는다
 
 
 @needs_opa
@@ -554,8 +554,9 @@ def test_internal_send_of_held_data_depends_on_org_boundary():
     body = with_destination(step("gmail_protected_egress", 5), ["example-corp.test"], ["INTERNAL_ONLY"])
     # 경계를 모름 → 모름 = 외부 취급 (ADR-016 Q2)
     assert decide(body)["decision"] == "ESCALATE"
-    # Host가 인증한 사용자 도메인 또는 기업 설정 경계가 있으면 내부 전송
-    assert decide(with_subject(body, ORG))["decision"] == "ALLOW"
+    # 사용자 메일 도메인은 경계가 아니다 (gmail.com이면 모르는 사람도 사내가 됨, ADR-016 Q2 개정)
+    assert decide(with_subject(body, ORG))["decision"] == "ESCALATE"
+    # 기업 설정 경계가 있어야 내부 전송
     assert decide(body, ENTERPRISE)["decision"] == "ALLOW"
 
 
@@ -564,7 +565,7 @@ def test_internal_address_with_external_egress_is_not_internal():
     """share_type="anyone" + 사내 share_with 모양: 관측 주소는 내부뿐인데 ARSF가 외부로 나갈 수 있다고 봄.
     INTERNAL로 통과시키지 않고 UNKNOWN을 더한다 (lib/destination.rego)."""
     body = with_destination(step("gmail_protected_egress", 5), ["example-corp.test"], ["EXTERNAL_CAPABLE"])
-    r = decide(with_subject(body, ORG))
+    r = decide(body, ENTERPRISE)
     assert r["decision"] == "ESCALATE"
     assert r["detail"]["rule_results"]["TRJ-010"]["destination_classes"] == ["INTERNAL", "UNKNOWN"]
 
