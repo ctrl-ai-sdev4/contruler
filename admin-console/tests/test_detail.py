@@ -30,9 +30,25 @@ def test_first_source_wins_over_later_send_attempts(rows):
     assert sources(last["decision_id"])["msg-A"]["trajectory_index"] == 1
 
 
-def test_source_not_found(rows):
-    rows += [first := call("s", 1, targets=["msg-A"], carried=["msg-A"])]   # 자기가 처음 읽은 호출
+def origins(decision_id) -> dict:
+    return {f["carried_id"]: f["origin"] for f in store.get_decision(decision_id)["flows"]}
+
+
+def test_first_read_here_is_not_a_missing_source(rows):
+    # 읽기 호출은 자기가 처음 다룬 데이터를 싣는다. "못 찾음"이 아니라 "여기서 처음"
+    rows += [first := call("s", 1, targets=["msg-A"], carried=["msg-A"])]
     assert sources(first["decision_id"]) == {"msg-A": None}
+    assert origins(first["decision_id"]) == {"msg-A": "here"}
+
+
+def test_source_not_found(rows):
+    rows += [send := call("s", 1, carried=["msg-A"])]   # 자기 대상도 아니고 앞 호출에도 없음
+    assert origins(send["decision_id"]) == {"msg-A": "unknown"}
+
+
+def test_source_found_origin(rows):
+    rows += [call("s", 1, targets=["msg-A"]), send := call("s", 2, carried=["msg-A"])]
+    assert origins(send["decision_id"]) == {"msg-A": "earlier"}
 
 
 def test_other_sessions_and_later_calls_are_not_sources(rows):

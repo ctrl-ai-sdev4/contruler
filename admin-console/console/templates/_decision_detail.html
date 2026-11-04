@@ -33,11 +33,16 @@
   <li>
     {% if f.source %}
     <a class="node src" href="/decisions?decision=&range=30d&session_id={{ d.session_id | urlencode }}&selected={{ f.source.decision_id | urlencode }}"><b>#{{ f.source.trajectory_index | call_no }} {{ f.source.tool_name }}</b><small>{{ f.carried_id }}</small></a>
+    {% elif f.origin == "here" %}
+    <span class="node src"><b>#{{ d.trajectory_index | call_no }} {{ d.tool_name }}</b><small>{{ f.carried_id }}</small></span>
+    <span class="muted">이 호출에서 처음 다룸</span>
     {% else %}
     <span class="node none"><b>앞 호출에서 찾지 못함</b><small>{{ f.carried_id }}</small></span>
     {% endif %}
+    {% if f.origin != "here" %}
     <span class="arrow" aria-label="에서">→</span>
     <span class="node now"><b>#{{ d.trajectory_index | call_no }} {{ d.tool_name }}</b><small>{% if d.destination_domains %}{{ d.destination_domains | join(", ") }} · {{ L.join(d.destination_classes, L.DEST_CLASS) }}{% else %}이 호출{% endif %}</small></span>
+    {% endif %}
   </li>
   {% endfor %}
 </ul>

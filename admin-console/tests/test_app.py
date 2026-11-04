@@ -317,6 +317,13 @@ def test_sessions_list_explains_needs_review(client):
     assert "허용이 아닌 판정(차단·승인 요청·변환·시스템 오류)" in text and "기밀을 가진 채 보낸 허용 호출" in text
 
 
+def test_read_call_flow_says_first_read_here(client):
+    login(client)
+    panel = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get(
+        "/decisions?decision=&selected=dec-s-gmail_protected_egress_direct-1").text.split('aria-label="판정 상세"')[1]))
+    assert "이 호출에서 처음 다룸" in panel and "앞 호출에서 찾지 못함" not in panel
+
+
 def test_logout(client):
     login(client)
     client.post("/logout")

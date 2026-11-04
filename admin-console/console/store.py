@@ -141,7 +141,9 @@ def _flows(r: dict[str, Any]) -> list[dict[str, Any]]:
     flows = []
     for cid in r["carried_ids"]:
         src = next((p for p in earlier if cid in p["target_ids"]), None)
-        flows.append({"carried_id": cid, "source": src and {k: src[k] for k in (
+        # earlier: 앞 호출에서 옴 / here: 이 호출이 처음 다룬 데이터(읽기 호출) / unknown: 근거를 못 찾음
+        origin = "earlier" if src else ("here" if cid in r["target_ids"] else "unknown")
+        flows.append({"carried_id": cid, "origin": origin, "source": src and {k: src[k] for k in (
             "decision_id", "trajectory_index", "tool_name")}})
     return flows
 
