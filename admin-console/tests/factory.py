@@ -1,0 +1,37 @@
+"""테스트용 판정 행. fixture 대신 직접 만든 행으로 store 계산값을 정확히 맞춘다."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from itertools import count
+
+from console import store
+
+_ids = count()
+
+
+def row(decision="ALLOW", *, days_ago=0, reason_code="NO_MATCHING_RULE", rule_id=None, status="MATCH",
+        domains=(), classes=(), held_level=None, fail_closed=False, version="core-0.1.0+ent-3", **extra):
+    """판정 행 1개. days_ago=0 이면 오늘(KST 0시 이후), 1 이상이면 오늘 이전 그만큼 앞. extra는 칸을 덮어쓴다."""
+    i = next(_ids)
+    at = store.since("today") + timedelta(seconds=i) if days_ago == 0 else store.since("today") - timedelta(days=days_ago - 1, hours=1)
+    return {"decision_id": f"dec-{i}", "decided_at": at, "session_id": f"s-{i}", "trajectory_index": 1,
+            "evaluation_id": f"eval-{i}", "tool_name": "send_gmail_message", "target_ids": ["msg-1"], "target_count": 1,
+            "destination_domains": list(domains), "destination_classes": list(classes), "carried_ids": [],
+            "held_level": held_level, "held_unknown": False, "decision": decision, "reason_code": reason_code,
+            "rule_id": rule_id, "fail_closed": fail_closed, "policy_version": version,
+            "rule_results": {rule_id: {"status": status, "missing_inputs": ["pei.evidence_view.observed.actual_action"]}}
+            if rule_id else {}, "message": None, **extra}
+
+
+def deny(code="DESTINATION_DENYLISTED", **kw):
+    return row("DENY", reason_code=code, rule_id="AUTH-HB-050", **kw)
+
+
+def escalate(code="HELD_DATA_MOVEMENT_CONTROLLED", **kw):
+    return row("ESCALATE", reason_code=code, rule_id="TRJ-010", **kw)
+
+
+def unknown(**kw):
+    """'모름' 때문에 멈춘 판정: 대표 규칙이 INDETERMINATE인 ESCALATE."""
+    return row("ESCALATE", reason_code="ACTION_UNKNOWN", rule_id="AUTH-HB-020", status="INDETERMINATE", **kw)

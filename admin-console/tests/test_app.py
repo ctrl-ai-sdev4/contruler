@@ -56,6 +56,48 @@ def test_csv_has_every_row_without_grouping(client):
     assert len(lines) - 1 == store.list_decisions("today", decision=None)["total"]
 
 
+def test_rule_filter_applies_to_screen_and_csv(client):
+    login(client)
+    expected = store.list_decisions("today", decision=None, rule_id="AUTH-HB-050")["total"]
+    lines = client.get("/decisions.csv?decision=&rule_id=AUTH-HB-050").text.strip().splitlines()
+    assert expected > 0 and len(lines) - 1 == expected
+    assert all(line.split(",")[3] == "AUTH-HB-050" for line in lines[1:])
+    page = client.get("/decisions?decision=&rule_id=AUTH-HB-050").text
+    assert '<option selected value="AUTH-HB-050">' in page and "TRJ-010" not in page.split("<tbody>")[1].split("</tbody>")[0]
+
+
+def test_checkbox_can_be_unchecked(client):
+    # 체크박스와 같은 이름의 hidden 값이 폼에 있으면, 체크를 풀어도 조건이 계속 전송된다
+    login(client)
+    on = client.get("/decisions?fail_closed=1&has_unknown=1").text
+    assert on.count('name="fail_closed"') == 1 and on.count('name="has_unknown"') == 1
+    assert 'name="fail_closed" value="1" checked' in on
+    assert 'name="fail_closed" value="1" checked' not in client.get("/decisions").text
+
+
+def test_checkbox_values_other_than_1_are_no_condition(client):
+    # 화면에 안 보이는 조건이 걸리면 안 된다: 체크박스로 만들 수 없는 값은 조건 없음과 같게
+    login(client)
+    every = len(client.get("/decisions.csv?decision=").text.strip().splitlines())
+    assert len(client.get("/decisions.csv?decision=&fail_closed=0&has_unknown=no").text.strip().splitlines()) == every
+
+
+def test_reason_cell_shows_short_name_rule_and_unknown_tag(client):
+    login(client)
+    page = client.get("/decisions?decision=ESCALATE&has_unknown=1").text
+    assert "근거 부족 · 실제 행동 확인 불가" in page and 'class="tag unk">모름<' in page
+
+
+def test_tool_filter_is_autocomplete_input_and_table_link(client):
+    # 도구는 수백 개가 될 수 있어 드롭다운 대신 자동완성 입력칸. 표의 도구 이름을 누르면 그 도구로 거른다
+    login(client)
+    page = client.get("/decisions?range=today").text
+    assert '<select name="tool_name"' not in page
+    assert 'name="tool_name" list="tool-options"' in page and '<datalist id="tool-options">' in page
+    assert 'href="?range=today&amp;tool_name=send_gmail_message"' in page
+    assert "조건에 맞는 판정이 없습니다" in client.get("/decisions?tool_name=send_gmail").text   # 정확히 같은 이름만
+
+
 def test_logout(client):
     login(client)
     client.post("/logout")

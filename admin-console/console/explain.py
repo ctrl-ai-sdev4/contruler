@@ -38,6 +38,7 @@ TEMPLATES = {
 
 # 사유 짧은 이름 (Overview 많이 멈춘 이유). 9절 문장을 줄인 것, 11-04 확정. ★ 3개는 Figma 문구
 SHORT = {
+    "NO_MATCHING_RULE": "걸린 규칙 없음",
     "TOOL_DENYLISTED": "금지된 도구 호출",
     "TOOL_NOT_ALLOWLISTED": "허용 목록 밖 도구 호출",
     "ACTION_DENYLISTED": "금지된 행동 시도",

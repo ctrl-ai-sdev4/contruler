@@ -45,7 +45,8 @@ def test_short_name_order_matches_sentence():
 
 
 def test_every_sentence_code_has_short_name():
-    assert set(explain.SHORT) == set(explain.TEMPLATES) - {"NO_MATCHING_RULE"}
+    assert set(explain.SHORT) == set(explain.TEMPLATES)   # 허용(NO_MATCHING_RULE)도 표에 영어 코드가 나오지 않게
+    assert explain.short_name(first(reason_code="NO_MATCHING_RULE")) == "걸린 규칙 없음"
 
 
 def test_held_never_shows_public_when_unknown():

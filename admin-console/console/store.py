@@ -19,6 +19,7 @@ FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "decisions.json"
 KST = timezone(timedelta(hours=9))
 PERIODS = ("today", "24h", "7d", "30d")
 DECISIONS = ("ALLOW", "DENY", "ESCALATE", "TRANSFORM")
+STOPPED = ("DENY", "ESCALATE")   # 실행 전에 멈춘 판정. 변환은 줄여서 실행되므로 뺀다 (11-04, Figma 기준)
 LIMIT, MAX_LIMIT = 50, 200
 
 
@@ -50,13 +51,14 @@ def _in_period(period: str) -> list[dict[str, Any]]:
 
 
 def _match(r: dict[str, Any], decision: str | None, fail_closed: bool | None, reason_code: str | None,
-           tool_name: str | None, session_id: str | None, has_unknown: bool | None) -> bool:
-    if decision == "stopped" and r["decision"] == "ALLOW":
+           rule_id: str | None, tool_name: str | None, session_id: str | None, has_unknown: bool | None) -> bool:
+    if decision == "stopped" and r["decision"] not in STOPPED:
         return False
     if decision in DECISIONS and r["decision"] != decision:
         return False
     return ((fail_closed is None or r["fail_closed"] == fail_closed)
             and (not reason_code or r["reason_code"] == reason_code)
+            and (not rule_id or r["rule_id"] == rule_id)
             and (not tool_name or r["tool_name"] == tool_name)
             and (not session_id or r["session_id"] == session_id)
             and (has_unknown is None or review.unknown_escalated(r) == has_unknown))
@@ -75,33 +77,50 @@ def with_explanation(r: dict[str, Any]) -> dict[str, Any]:
 
 
 def list_decisions(period: str = "today", decision: str | None = "stopped", fail_closed: bool | None = None,
-                   reason_code: str | None = None, tool_name: str | None = None, session_id: str | None = None,
-                   has_unknown: bool | None = None, cursor: str | None = None, limit: int = LIMIT) -> dict[str, Any]:
+                   reason_code: str | None = None, rule_id: str | None = None, tool_name: str | None = None,
+                   session_id: str | None = None, has_unknown: bool | None = None,
+                   cursor: str | None = None, limit: int = LIMIT) -> dict[str, Any]:
     rows = _in_period(period)
-    rest = dict(fail_closed=fail_closed, reason_code=reason_code, tool_name=tool_name,
+    rest = dict(fail_closed=fail_closed, reason_code=reason_code, rule_id=rule_id, tool_name=tool_name,
                 session_id=session_id, has_unknown=has_unknown)
     base = [r for r in rows if _match(r, None, **rest)]   # 칩 건수는 decision 조건만 빼고 센다
     c = Counter(r["decision"] for r in base)
-    counts = {"stopped": len(base) - c["ALLOW"], **{d: c[d] for d in DECISIONS},
+    counts = {"stopped": sum(c[d] for d in STOPPED), **{d: c[d] for d in DECISIONS},
               "fail_closed": sum(r["fail_closed"] for r in base)}
     matched = [r for r in rows if _match(r, decision, **rest)]
     items, next_cursor = _page(matched, cursor, limit)
-    return {"items": [with_explanation(r) for r in items], "next_cursor": next_cursor,
+    items = [{**with_explanation(r), "reason_name": explain.short_name(r), "unknown": review.unknown_escalated(r)}
+             for r in items]
+    return {"items": items, "next_cursor": next_cursor,
             "counts": counts, "total": len(matched),
             "reason_codes": sorted({r["reason_code"] for r in rows if r["decision"] != "ALLOW"}),
+            "rule_ids": sorted({r["rule_id"] for r in rows if r["rule_id"]}),
             "tool_names": sorted({r["tool_name"] for r in rows})}
 
 
 def decision_trend(period: str = "today", **filters) -> list[dict[str, Any]]:
-    """멈춘 호출 추이. today·24h는 시간 단위, 7d·30d는 일 단위 (KST)."""
+    """멈춘 호출 추이. today·24h는 시간 단위, 7d·30d는 일 단위 (KST). 빈 칸도 0으로 넣어 축이 끊기지 않게 한다."""
     hourly = period in ("today", "24h")
-    buckets: dict[str, Counter] = defaultdict(Counter)
+
+    def floor(t: datetime) -> datetime:
+        t = t.astimezone(KST)
+        return t.replace(minute=0, second=0, microsecond=0) if hourly else t.replace(hour=0, minute=0, second=0,
+                                                                                       microsecond=0)
+
+    step = timedelta(hours=1) if hourly else timedelta(days=1)
+    buckets: dict[datetime, Counter] = {}
+    t, end = floor(since(period)), floor(datetime.now(timezone.utc))
+    while t <= end:   # 시각 순서로 만든다 (글자로 정렬하면 자정을 넘길 때 순서가 깨짐)
+        buckets[t] = Counter()
+        t += step
     for r in _in_period(period):
-        if r["decision"] in ("DENY", "ESCALATE") and _match(r, None, **{k: filters.get(k) for k in (
-                "fail_closed", "reason_code", "tool_name", "session_id", "has_unknown")}):
-            t = r["decided_at"].astimezone(KST)
-            buckets[t.strftime("%H시" if hourly else "%m/%d")][r["decision"]] += 1
-    return [{"t": t, "deny": c["DENY"], "escalate": c["ESCALATE"]} for t, c in sorted(buckets.items())]
+        if r["decision"] in STOPPED and _match(r, None, **{k: filters.get(k) for k in (
+                "fail_closed", "reason_code", "rule_id", "tool_name", "session_id", "has_unknown")}):
+            bucket = buckets.get(floor(r["decided_at"]))
+            if bucket is not None:   # 시계가 어긋난 미래 행은 버린다
+                bucket[r["decision"]] += 1
+    return [{"t": t.strftime("%H시" if hourly else "%m/%d"), "deny": c["DENY"], "escalate": c["ESCALATE"]}
+            for t, c in buckets.items()]
 
 
 def get_decision(decision_id: str) -> dict[str, Any] | None:
@@ -172,9 +191,6 @@ def policy_state() -> dict[str, Any]:
     version = latest["policy_version"] if latest else None
     return {"active_version": version, "latest_decision_version": version,
             "last_decided_at": latest["decided_at"] if latest else None}
-
-
-STOPPED = ("DENY", "ESCALATE")   # 실행 전에 멈춘 판정. 변환은 줄여서 실행되므로 뺀다 (11-04, Figma 기준)
 
 
 def overview(period: str = "today") -> dict[str, Any]:

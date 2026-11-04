@@ -36,6 +36,8 @@ templates.env.globals.update(L=labels, DECISION_LABEL=labels.DECISION)
 templates.env.filters["kst"] = lambda t, fmt="%H:%M:%S": t.astimezone(store.KST).strftime(fmt) if t else "—"
 templates.env.filters["pct"] = lambda x: "—" if x is None else f"{x * 100:.1f}%"
 templates.env.filters["held"] = lambda r: labels.held(r["held_level"], r["held_unknown"])
+# 화면의 호출 번호는 1부터 (데이터 trajectory_index는 0부터)
+templates.env.filters["call_no"] = lambda i: "—" if i is None else str(i + 1)
 # 지금 주소 조건에서 일부만 바꾼 링크. 값이 None이면 그 조건을 뺀다
 templates.env.globals["qs"] = lambda query, **change: "?" + urlencode(
     {k: v for k, v in {**query, **change}.items() if v is not None})
@@ -65,7 +67,8 @@ def period_of(value: str) -> str:
 
 
 def flag_of(value: str | None) -> bool | None:
-    return None if value in (None, "") else value == "1"
+    """체크박스 조건. "1"만 켬, 나머지는 조건 없음 (화면에 안 보이는 '끔' 조건을 만들지 않는다)."""
+    return True if value == "1" else None
 
 
 def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLResponse:
@@ -104,18 +107,20 @@ def overview(request: Request, range: str = "today"):
                   query=dict(request.query_params), active="overview")
 
 
-def _decision_filters(decision, fail_closed, reason_code, tool_name, session_id, has_unknown) -> dict:
+def _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown) -> dict:
     return dict(decision=decision or None, fail_closed=flag_of(fail_closed), reason_code=reason_code or None,
-                tool_name=tool_name or None, session_id=session_id or None, has_unknown=flag_of(has_unknown))
+                rule_id=rule_id or None, tool_name=tool_name or None, session_id=session_id or None,
+                has_unknown=flag_of(has_unknown))
 
 
 @app.get("/decisions")
 def decisions(request: Request, range: str = "today", decision: str = "stopped", fail_closed: str | None = None,
-              reason_code: str | None = None, tool_name: str | None = None, session_id: str | None = None,
-              has_unknown: str | None = None, cursor: str | None = None, selected: str | None = None):
+              reason_code: str | None = None, rule_id: str | None = None, tool_name: str | None = None,
+              session_id: str | None = None, has_unknown: str | None = None, cursor: str | None = None,
+              selected: str | None = None):
     require_login(request)
     period = period_of(range)
-    filters = _decision_filters(decision, fail_closed, reason_code, tool_name, session_id, has_unknown)
+    filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown)
     page = store.list_decisions(period, cursor=cursor, **filters)
     page["items"] = review.group_repeats(page["items"])
     detail = store.get_decision(selected) if selected else None
@@ -128,10 +133,10 @@ def decisions(request: Request, range: str = "today", decision: str = "stopped",
 
 @app.get("/decisions.csv")
 def decisions_csv(request: Request, range: str = "today", decision: str = "stopped", fail_closed: str | None = None,
-                  reason_code: str | None = None, tool_name: str | None = None, session_id: str | None = None,
-                  has_unknown: str | None = None):
+                  reason_code: str | None = None, rule_id: str | None = None, tool_name: str | None = None,
+                  session_id: str | None = None, has_unknown: str | None = None):
     require_login(request)
-    filters = _decision_filters(decision, fail_closed, reason_code, tool_name, session_id, has_unknown)
+    filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown)
     period = period_of(range)
     cursor, out = None, []
     while True:   # 최대 1만 행
