@@ -1,30 +1,65 @@
 {% set d = detail %}
-<div class="chips"><span class="badge b-{{ d.decision }}">{{ DECISION_LABEL[d.decision] }}</span><span class="mono">{{ d.decision_id }}</span></div>
-<p style="line-height:1.6">{{ d.explanation or d.reason_code }}</p>
-{% if d.message %}
-<div class="card" style="padding:10px 12px;background:var(--esc-bg);border-color:#F3DFA8">
-  <div class="muted">사용자에게 보인 승인 요청</div>
-  <b>{{ d.message.title }}</b>
-  <ul style="margin:6px 0 0;padding-left:18px">{% for s in d.message.risks + d.message.unchecked %}<li>{{ s }}</li>{% endfor %}</ul>
-</div>
-{% endif %}
-<dl class="kv" style="margin-top:12px">
+<div class="dt-head"><span class="badge b-{{ d.decision }}">{{ DECISION_LABEL[d.decision] }}</span><span class="mono muted">{{ d.decision_id }}</span></div>
+<p class="dt-sentence">{{ d.explanation or d.reason_code }}</p>
+
+<h3 class="dt-h">기본 정보</h3>
+<dl class="kv">
   <dt>시간</dt><dd>{{ d.decided_at | kst("%Y-%m-%d %H:%M:%S") }}</dd>
-  <dt>세션</dt><dd class="mono"><a href="/sessions?flag=all&range=30d&selected={{ d.session_id | urlencode }}">{{ d.session_id }}</a> · {{ d.trajectory_index }}번째 호출</dd>
+  <dt>세션</dt><dd class="mono"><a href="/sessions?flag=all&range=30d&selected={{ d.session_id | urlencode }}">{{ d.session_id }} · {{ d.trajectory_index | call_no }}번째 호출</a></dd>
   <dt>도구</dt><dd class="mono">{{ d.tool_name }}</dd>
-  {% if d.target_ids %}<dt>대상</dt><dd class="mono">{{ d.target_ids | join(", ") }}{% if d.target_count %} ({{ d.target_count }}건){% endif %}</dd>{% endif %}
-  {% if d.destination_domains %}<dt>목적지</dt><dd class="mono">{{ d.destination_domains | join(", ") }} <span class="muted">({{ L.join(d.destination_classes, L.DEST_CLASS) }})</span></dd>{% endif %}
+  {% if d.target_ids %}{% set n = d.target_ids | length %}
+  <dt>대상</dt><dd>
+    {%- if n > 3 %}<span class="mono">{{ d.target_ids[:3] | join(", ") }}</span> 외 {{ n - 3 }}개{% if d.target_count %} <span class="muted">(대상 {{ d.target_count }}건)</span>{% endif %}
+    <details class="ids"><summary>전체 {{ n }}개 보기</summary><p class="mono">{{ d.target_ids | join(", ") }}</p></details>
+    {%- else %}<span class="mono">{{ d.target_ids | join(", ") }}</span>{% endif %}</dd>{% endif %}
+  {% if d.destination_domains %}<dt>목적지</dt><dd><span class="mono">{{ d.destination_domains | join(", ") }}</span> · {{ L.join(d.destination_classes, L.DEST_CLASS) }}</dd>{% endif %}
   <dt>가진 데이터</dt><dd>{{ d | held }}</dd>
-  {% if d.carried_ids %}<dt>실어 간 데이터</dt><dd class="mono">{{ d.carried_ids | join(", ") }}</dd>{% endif %}
-  <dt>대표 사유</dt><dd>{{ d.rule_id or "—" }} · <span class="mono">{{ d.reason_code }}</span></dd>
-  {% if d.matched_rules | length > 1 %}<dt>함께 걸림</dt><dd>{{ d.matched_rules | reject("equalto", d.rule_id) | join(", ") }}</dd>{% endif %}
-  <dt>정책</dt><dd class="mono">{{ d.policy_version }}</dd>
+  <dt>정책 버전</dt><dd class="mono">{{ d.policy_version }}</dd>
 </dl>
-{% if d.evidence or d.missing %}
-<h2 style="margin-top:14px">판단 근거</h2>
-<ul style="margin:0;padding-left:18px">
-  {% for name, state in d.evidence %}<li>{{ name }} <span class="muted">· {{ state }}</span></li>{% endfor %}
-  {% for name in d.missing %}<li>{{ name }} <span class="error">· 근거 없음</span></li>{% endfor %}
+
+{% if d.rules %}
+<h3 class="dt-h">걸린 규칙</h3>
+<ul class="rules">
+  {% for r in d.rules %}
+  <li><span><b class="mono">{{ r.rule_id }}</b><small class="mono">{{ r.reason_code or "—" }}</small></span>{% if r.representative %}<span class="tag rep">대표</span>{% endif %}</li>
+  {% endfor %}
 </ul>
 {% endif %}
-<details style="margin-top:12px"><summary>원본 (rule_results)</summary><pre>{{ d.rule_results | tojson(indent=1) }}</pre></details>
+
+{% if d.flows %}
+<h3 class="dt-h">데이터 흐름</h3>
+<ul class="flows">
+  {% for f in d.flows %}
+  <li>
+    {% if f.source %}
+    <a class="node src" href="/decisions?decision=&range=30d&session_id={{ d.session_id | urlencode }}&selected={{ f.source.decision_id | urlencode }}"><b>#{{ f.source.trajectory_index | call_no }} {{ f.source.tool_name }}</b><small>{{ f.carried_id }}</small></a>
+    {% else %}
+    <span class="node none"><b>앞 호출에서 찾지 못함</b><small>{{ f.carried_id }}</small></span>
+    {% endif %}
+    <span class="arrow" aria-label="에서">→</span>
+    <span class="node now"><b>#{{ d.trajectory_index | call_no }} {{ d.tool_name }}</b><small>{% if d.destination_domains %}{{ d.destination_domains | join(", ") }} · {{ L.join(d.destination_classes, L.DEST_CLASS) }}{% else %}이 호출{% endif %}</small></span>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+<div class="dt-actions">
+  <a class="btn soft" href="/sessions?flag=all&range=30d&selected={{ d.session_id | urlencode }}">세션 흐름 보기</a>
+  <details class="more">
+    <summary class="btn">자세히 (판단 근거 · 원본)</summary>
+    <h3 class="dt-h">판단 근거</h3>
+    {% if d.evidence or d.missing %}
+    <ul class="plain">
+      {% for name, state in d.evidence %}<li>{{ name }} <span class="muted">· {{ state }}</span></li>{% endfor %}
+      {% for name in d.missing %}<li>{{ name }} <span class="error">· 근거 없음</span></li>{% endfor %}
+    </ul>
+    {% else %}<p class="muted">기록된 근거가 없습니다.</p>{% endif %}
+    {% if d.decision == "ESCALATE" and d.message %}
+    <h3 class="dt-h">사용자에게 보인 승인 요청</h3>
+    <div class="msg"><b>{{ d.message.title }}</b>
+      <ul class="plain">{% for s in (d.message.risks or []) + (d.message.unchecked or []) %}<li>{{ s }}</li>{% endfor %}</ul></div>
+    {% endif %}
+    <h3 class="dt-h">원본 (rule_results)</h3>
+    <pre>{{ d.rule_results | tojson(indent=1) }}</pre>
+  </details>
+</div>

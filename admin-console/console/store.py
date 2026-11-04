@@ -123,16 +123,42 @@ def decision_trend(period: str = "today", **filters) -> list[dict[str, Any]]:
             for t, c in buckets.items()]
 
 
+def _flows(r: dict[str, Any]) -> list[dict[str, Any]]:
+    """실어 간 ID마다 출처 호출: 같은 세션 앞 호출 중 target_ids에 그 ID가 있는 가장 이른 호출 (없으면 None).
+    가장 이른 것을 고르는 이유: 앞의 보내기 시도도 같은 ID를 대상으로 가져서, 가까운 것을 고르면 처음 읽은 곳이 가려진다."""
+    me = r["trajectory_index"]
+    earlier = [] if me is None else sorted(
+        (p for p in _rows() if p["session_id"] == r["session_id"]
+         and p["trajectory_index"] is not None and p["trajectory_index"] < me),
+        key=lambda p: (p["trajectory_index"], p["decided_at"]))
+    flows = []
+    for cid in r["carried_ids"]:
+        src = next((p for p in earlier if cid in p["target_ids"]), None)
+        flows.append({"carried_id": cid, "source": src and {k: src[k] for k in (
+            "decision_id", "trajectory_index", "tool_name")}})
+    return flows
+
+
+def _rules(r: dict[str, Any]) -> list[dict[str, Any]]:
+    """걸린 규칙: 대표 사유 규칙(INDETERMINATE여도) 맨 앞, 나머지는 MATCH만 규칙 ID 순."""
+    rep = r["rule_id"]
+    others = sorted(k for k, v in r["rule_results"].items() if v.get("status") == "MATCH" and k != rep)
+    head = [{"rule_id": rep, "reason_code": r["reason_code"], "representative": True}] if rep else []
+    return head + [{"rule_id": k, "reason_code": r["rule_results"][k].get("reason_code"), "representative": False}
+                   for k in others]
+
+
 def get_decision(decision_id: str) -> dict[str, Any] | None:
     r = next((r for r in _rows() if r["decision_id"] == decision_id), None)
     if r is None:
         return None
     return {**with_explanation(r),
-            "matched_rules": sorted(k for k, v in r["rule_results"].items() if v.get("status") == "MATCH"),
+            "rules": _rules(r),
             "evidence": [(labels.input_path(i["path"]), i["state"])
                          for v in r["rule_results"].values() if v.get("status") == "MATCH"
                          for i in v.get("decisive_inputs", [])],
-            "missing": explain.missing_inputs(r)}
+            "missing": explain.missing_inputs(r),
+            "flows": _flows(r)}
 
 
 def _session(rows: list[dict[str, Any]]) -> dict[str, Any]:

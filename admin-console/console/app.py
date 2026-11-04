@@ -123,9 +123,7 @@ def decisions(request: Request, range: str = "today", decision: str = "stopped",
     filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown)
     page = store.list_decisions(period, cursor=cursor, **filters)
     page["items"] = review.group_repeats(page["items"])
-    detail = store.get_decision(selected) if selected else None
-    if detail is None and page["items"] and not selected:
-        detail = store.get_decision(page["items"][0]["decision_id"])
+    detail = store.get_decision(selected) if selected else None   # 줄을 눌렀을 때만 오른쪽 패널
     query = {k: v for k, v in request.query_params.items() if k not in ("cursor", "selected")}
     return render(request, "decisions.html", period=period, page=page, detail=detail, query=query,
                   filters=filters, trend=store.decision_trend(period, **filters), active="decisions")

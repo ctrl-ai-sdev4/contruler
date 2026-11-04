@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -86,6 +88,39 @@ def test_reason_cell_shows_short_name_rule_and_unknown_tag(client):
     login(client)
     page = client.get("/decisions?decision=ESCALATE&has_unknown=1").text
     assert "근거 부족 · 실제 행동 확인 불가" in page and 'class="tag unk">모름<' in page
+
+
+def test_detail_folds_long_target_list(client):
+    login(client)
+    did = next(r["decision_id"] for r in store.list_decisions("today", decision=None)["items"]
+               if len(r["target_ids"]) > 100)
+    panel = client.get(f"/decisions?decision=&selected={did}").text.split('aria-label="판정 상세"')[1]
+    assert "m-000, m-001, m-002 외 148개" in re.sub(r"<[^>]+>", "", panel)   # 화면에 보이는 글자 기준
+    assert "<details" in panel and "m-149, ARCHIVE" in panel   # 전체는 펼쳐서 본다
+
+
+def test_detail_panel_only_after_row_click(client):
+    login(client)
+    assert 'aria-label="판정 상세"' not in client.get("/decisions").text   # 처음엔 표만
+    did = store.list_decisions("today")["items"][0]["decision_id"]
+    opened = client.get(f"/decisions?range=today&selected={did}").text
+    assert 'aria-label="판정 상세"' in opened
+    assert 'href="?range=today" aria-label="상세 닫기"' in opened   # 닫기 = 선택만 뺀 같은 주소
+    assert 'aria-label="판정 상세"' not in client.get("/decisions?selected=no-such-id").text
+
+
+def test_detail_panel_sections(client):
+    login(client)
+    d = store.get_decision("dec-s-gmail_protected_egress_direct-2")   # #1에서 읽은 message-A를 #2에서 보냄
+    assert d["decision"] == "ESCALATE" and d["message"]
+    panel = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get(
+        f"/decisions?decision=&selected={d['decision_id']}").text.split('aria-label="판정 상세"')[1]))
+    assert "걸린 규칙" in panel and "대표" in panel
+    assert "데이터 흐름" in panel and "#2 get_gmail_message_content message-A" in panel
+    assert "세션 흐름 보기" in panel
+    more = panel.split("자세히")[1]   # 근거·승인 요청 문구·원본은 "자세히" 안에
+    assert "판단 근거" in more and d["message"]["title"] in more and "원본" in more
+    assert "행동" not in panel.split("자세히")[0]
 
 
 def test_tool_filter_is_autocomplete_input_and_table_link(client):
