@@ -5,6 +5,7 @@
 
 - 설계: Notion "admin-console-server-api" (페이지 주소, store 함수, DB 테이블)
 - 화면 기준: `docs/figma/*.png`
+- 구조·백엔드·프론트·데이터 문서: `docs/` (architecture · backend · frontend · data-model)
 - 협업 규칙(커밋·브랜치·PR): 저장소 루트의 `CONTRIBUTING.md`
 
 ## 준비물
@@ -99,7 +100,7 @@ python -m pytest                               # 환경변수 없이도 돈다 (
 
 - 서버(worker) 1개: 정책 초안 번호를 프로세스 안 잠금으로만 막는다. DB로 옮기면(CTRLAI-141) 풀린다.
 - HTTPS: 쿠키는 HTTPS에서만 보낸다.
-- IP 허용 목록: 로그인 실패 잠금이 없다 (설계 13절).
+- IP 허용 목록 (설계 13절).
 
 ## 데이터
 
@@ -127,5 +128,5 @@ Overview `/` · Decisions `/decisions` (`/decisions.csv`) · Sessions `/sessions
 ## 알려진 한계 (1차)
 
 - 시연 데이터는 실행할 때마다 시각을 옮겨서 가장 최근 판정이 "1분 전"이 되게 보여준다 (`store._rows`).
-- 서버 1개(worker 1개) 기준. 로그인은 계정 1개 임시 로그인이고 실패 잠금이 없다.
+- 서버 1개(worker 1개) 기준. 로그인은 계정 1개 임시 로그인이다.
 - 승인 요청이 실제로 승인됐는지, EN이 실행했는지는 판정 기록에 없어서 화면에 없다 (설계 15절 나중 후보).
