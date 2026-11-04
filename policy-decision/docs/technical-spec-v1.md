@@ -5,6 +5,7 @@
 | Jira | CTRLAI-84 |
 | 기준 | 2026-11-04, main `033fcb6` + `558947d` (1차 결과표 시험) |
 | 상태 | 1차 (함수 호출, PD→EN 직접 연결). HTTP·Audit 저장·승인 연동은 범위 밖 (7절) |
+| 시험 범위 | PD 단독. 임의로 만든 시나리오와 시험용 설정으로 확인했고, 실제 환경 통합 시험은 아님 (4절) |
 | 읽는 사람 | CTRL+AI 팀 개발자 |
 | 같이 볼 문서 | [Decision API 계약 v0.1](contract/Decision_API_계약_v0.1.md) (필드 정의 원본), [ADR 목록](decisions.md), [1차 테스트 결과](phase1-test-results.md), Rule 쉬운 설명은 Notion "Contruler Decision Rule 정리" |
 
@@ -297,6 +298,10 @@ ESCALATE는 **위험할 수 있거나 판단에 필요한 정보가 모자랄 �
 Rule별 입력 경로·설정·INDETERMINATE 조건은 [Rule 메타데이터](policy/Policy_Rule_메타데이터_v0.md), 쉬운 설명은 Notion "Contruler Decision Rule 정리" 5절.
 
 ## 4. 테스트 결과
+
+> **이 절의 시험 범위:** PD 단독 시험이다. 시나리오는 PD를 확인하려고 임의로 만든 것이고, 입력은 그 시나리오를
+> EV로 한 번 돌려 파일로 저장해 둔 것이다. 회사 설정도 시험용 값이다.
+> 실제 에이전트·실제 도구 실행·실제 고객사 정책으로 한 통합 시험이 아니며, `/control`·Adapter까지 이어서 확인하지 않았다.
 
 ### 4.1 시험 구성과 결과
 
