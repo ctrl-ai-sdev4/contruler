@@ -11,7 +11,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 # 로그인 계정 (임시 로그인, 계정 1개)
 export CONSOLE_EMAIL=admin@sample.test
 export CONSOLE_PASSWORD_HASH="$(.venv/bin/python -m console.auth)"   # 비밀번호 입력
-export CONSOLE_SECRET="$(openssl rand -hex 32)"
+export CONSOLE_SECRET="$(openssl rand -hex 32)"   # 필수 (32자 이상). 없으면 서버가 켜지지 않는다
 export CONSOLE_INSECURE_COOKIE=1   # 로컬 http에서만. 배포 환경에서는 쓰지 않는다
 
 .venv/bin/uvicorn console.app:app --reload

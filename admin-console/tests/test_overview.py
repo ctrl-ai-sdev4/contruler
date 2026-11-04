@@ -25,6 +25,12 @@ def test_seven_day_average_excludes_today(rows):
     assert o["stop_rate_7d"] == pytest.approx(14 / 20)
 
 
+def test_seven_day_average_uses_days_with_history(rows):
+    # 시작 이틀째: 어제·그제 10건씩이면 평균 10 (7로 나누면 2.9가 돼서 오늘이 크게 튀어 보임)
+    rows += [deny(days_ago=1) for _ in range(10)] + [deny(days_ago=2) for _ in range(10)]
+    assert store.overview("today")["deny_avg_7d"] == pytest.approx(10.0)
+
+
 def test_seven_day_average_is_none_without_history(rows):
     rows += [deny()]
     o = store.overview("today")

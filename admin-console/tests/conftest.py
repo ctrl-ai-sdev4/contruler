@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 
-from console import store
+os.environ.setdefault("CONSOLE_SECRET", "test-only-secret-" + "x" * 32)   # console.app을 불러오기 전에 (서명 키 필수)
+
+from console import store  # noqa: E402
 
 
 @pytest.fixture()

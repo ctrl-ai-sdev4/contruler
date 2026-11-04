@@ -4,9 +4,8 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
-CORE = Path(__file__).resolve().parents[2] / "policy-decision" / "data" / "core-0.1.0.json"
+from console.policy_check import CORE   # Core 파일 경로는 policy_check 한 곳에서만 정한다
 
 # 민감도 순서는 Core 설정을 따른다 (PD 판정과 같은 기준)
 LEVELS: list[str] = json.loads(CORE.read_text())["policy"]["data_movement_controls"]["value"]["levels"]

@@ -214,6 +214,8 @@ def test_upload_requires_csrf_token(client, tmp_path):
     before = (tmp_path / "policy_versions.json").read_text()
     assert upload(client, DEMO, None).status_code == 403
     assert upload(client, DEMO, "wrong-token").status_code == 403
+    client.get("/policy")   # 세션에 토큰이 생긴 뒤에 비교까지 가는지 본다
+    assert upload(client, DEMO, "토큰").status_code == 403   # ASCII가 아니어도 500이 아니라 거절
     assert (tmp_path / "policy_versions.json").read_text() == before
 
 
@@ -235,9 +237,65 @@ def test_upload_invalid_shows_error_and_saves_nothing(client, tmp_path):
     assert (tmp_path / "policy_versions.json").read_text() == before
 
 
+def test_oversized_upload_is_refused_before_reading_body(client, tmp_path):
+    # FastAPI는 폼을 다 받아 둔 뒤 핸들러를 부른다. 크기는 Content-Length로 먼저 거른다
+    login(client)
+    before = (tmp_path / "policy_versions.json").read_text()
+    r = upload(client, b"x" * (400 * 1024), csrf_of(client.get("/policy").text))
+    assert r.status_code == 413 and "256KB" in r.text
+    assert (tmp_path / "policy_versions.json").read_text() == before
+
+
 def test_upload_requires_login(client):
     r = upload(client, DEMO, "x")
     assert r.status_code == 303 and r.headers["location"].startswith("/login")
+
+
+def test_csv_cells_cannot_run_as_spreadsheet_formulas(client, rows):
+    # 대상 ID·목적지는 Agent가 정하는 값이라, 엑셀에서 수식으로 실행되지 않게 앞에 '를 붙인다
+    from factory import deny
+    rows += [deny(target_ids=['=HYPERLINK("http://evil.test","열기")'], domains=["@evil.test"], tool_name="+tool")]
+    login(client)
+    line = client.get("/decisions.csv?decision=").text.strip().splitlines()[1]
+    assert "'=HYPERLINK" in line and ",'@evil.test," in line and ",'+tool," in line
+    assert ",DENY," in line   # 평범한 값은 그대로
+
+
+def test_errors_are_pages_not_json(client):
+    # 설계 3절: 잘못된 조건 → 400 화면, 없는 ID → 404 화면 (브라우저에 {"detail": ...} 글자가 보이지 않게)
+    login(client)
+    for path, status, words in [("/decisions?range=week", 400, "알 수 없는 기간: week"),
+                                ("/decisions/no-such-id", 404, "판정을 찾을 수 없습니다"),
+                                ("/policy?v=abc", 400, "주소 조건이 올바르지 않습니다")]:
+        r = client.get(path)
+        assert r.status_code == status and r.headers["content-type"].startswith("text/html"), path
+        assert words in r.text and "Contruler Console" in r.text and 'href="/"' in r.text, path
+    r = upload(client, DEMO, "wrong-token")
+    assert r.status_code == 403 and r.headers["content-type"].startswith("text/html")
+
+
+def test_server_refuses_to_start_without_a_real_secret():
+    # 키가 없으면 켤 때마다 새 키 → 재시작마다 로그아웃, worker 2개면 무작위 로그인 실패. 조용히 넘어가지 않는다
+    from console.app import session_secret
+    with pytest.raises(RuntimeError, match="CONSOLE_SECRET"):
+        session_secret({})
+    with pytest.raises(RuntimeError, match="32"):
+        session_secret({"CONSOLE_SECRET": "short"})
+    assert session_secret({"CONSOLE_SECRET": "k" * 32}) == "k" * 32
+
+
+def test_session_json_filename_is_safe(client, rows):
+    # 세션 ID는 데이터에서 오므로, 응답 머리(Content-Disposition)를 깨는 글자는 바꾼다
+    from urllib.parse import quote
+    from factory import row
+    rows += [row(session_id='s"1;x')]
+    login(client)
+    r = client.get(f"/sessions/{quote(rows[0]['session_id'])}.json")
+    assert r.status_code == 200 and r.headers["content-disposition"] == 'attachment; filename="s_1_x.json"'
+    assert r.json()["session_id"] == 's"1;x'   # 내용은 원래 ID 그대로
+    rows += [row(session_id="세션1")]   # 응답 머리는 latin-1이라 한글도 바꾼다
+    r = client.get(f"/sessions/{quote('세션1')}.json")
+    assert r.status_code == 200 and r.headers["content-disposition"] == 'attachment; filename="__1.json"'
 
 
 def test_logout(client):

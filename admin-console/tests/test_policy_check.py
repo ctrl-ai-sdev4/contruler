@@ -33,3 +33,16 @@ def test_rejected_with_pd_message(raw, message):
 def test_size_limit():
     with pytest.raises(PolicyError, match="KB"):
         policy_check.check(b" " * (policy_check.MAX_BYTES + 1), enterprise_version="ent-5")
+
+
+def test_core_is_read_once_and_callers_cannot_change_it(monkeypatch):
+    from console import labels
+    assert labels.CORE == policy_check.CORE   # 경로는 한 곳에서만 정한다
+    pd = policy_check._pd_config()
+    calls = []
+    real_load = pd.load
+    monkeypatch.setattr(pd, "load", lambda path: calls.append(path) or real_load(path))
+    policy_check._core_file.cache_clear()
+    first = policy_check.core()
+    first["policy"].clear()   # 받은 쪽이 바꿔도
+    assert policy_check.core()["policy"] and len(calls) == 1   # 다음 호출은 원본 그대로, 파일은 한 번만 읽음

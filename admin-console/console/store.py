@@ -370,8 +370,12 @@ def overview(period: str = "today") -> dict[str, Any]:
     stopped = [r for r in rows if r["decision"] in STOPPED]
     state = policy_state()
 
-    week_start = since("today") - timedelta(days=7)
-    week = [r for r in _rows() if week_start <= r["decided_at"] < since("today")]
+    today = since("today")
+    week = [r for r in _rows() if today - timedelta(days=7) <= r["decided_at"] < today]
+    # 하루 평균의 분모 = 기록이 있는 날부터 어제까지 (최대 7일). 시작한 지 며칠 안 됐을 때 평균이 작게 나오지 않게
+    first_day = min((r["decided_at"] for r in week), default=today).astimezone(KST).replace(
+        hour=0, minute=0, second=0, microsecond=0)
+    days = max(1, (today - first_day).days)
     week_rate = (sum(r["decision"] in STOPPED for r in week) / len(week)) if week else None
 
     dest: dict[str, Counter] = defaultdict(Counter)
@@ -392,7 +396,7 @@ def overview(period: str = "today") -> dict[str, Any]:
     return {
         "total": len(rows), "stopped": len(stopped),
         "stop_rate": len(stopped) / len(rows) if rows else None, "stop_rate_7d": week_rate,
-        "deny_avg_7d": sum(r["decision"] == "DENY" for r in week) / 7 if week else None,
+        "deny_avg_7d": sum(r["decision"] == "DENY" for r in week) / days if week else None,
         "tiles": {**{d: c[d] for d in DECISIONS}, "fail_closed": sum(r["fail_closed"] for r in rows)},
         "destinations": destinations[:5],
         "other_destinations": {"places": len(rest), **{k: sum(d[k] for d in rest)

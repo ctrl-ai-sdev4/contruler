@@ -11,15 +11,18 @@ import hmac
 import io
 import json
 import os
+import re
 import secrets
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from console import auth, labels, policy_check, review, store
@@ -27,12 +30,35 @@ from console import auth, labels, policy_check, review, store
 HERE = Path(__file__).resolve().parent
 CSV_MAX_ROWS = 10_000
 
+
+def session_secret(env) -> str:
+    """쿠키 서명 키. 없을 때 임시 키로 켜지면 재시작마다 로그아웃되고 worker끼리 키가 달라서, 켜지 않고 멈춘다."""
+    secret = env.get("CONSOLE_SECRET") or ""
+    if not secret:
+        raise RuntimeError("CONSOLE_SECRET 환경변수가 필요합니다 (README의 openssl rand -hex 32)")
+    if len(secret) < 32:
+        raise RuntimeError("CONSOLE_SECRET은 32자 이상이어야 합니다")
+    return secret
+
+
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 # 로그인·로그아웃 POST는 SameSite=Lax 쿠키로 막고, 데이터를 바꾸는 폼(정책 초안)은 CSRF 토큰도 확인한다
-app.add_middleware(SessionMiddleware, secret_key=os.environ.get("CONSOLE_SECRET") or os.urandom(32).hex(),
+app.add_middleware(SessionMiddleware, secret_key=session_secret(os.environ),
                    session_cookie="console", max_age=8 * 3600, same_site="lax",
                    https_only=os.environ.get("CONSOLE_INSECURE_COOKIE") != "1")
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+UPLOAD_PATH, UPLOAD_MAX = "/policy/versions", policy_check.MAX_BYTES + 64 * 1024   # 파일 + 메모·토큰·경계 여유
+
+
+@app.middleware("http")
+async def _limit_upload(request: Request, call_next):
+    """FastAPI는 폼을 다 받아 둔 뒤 핸들러를 부르므로, 큰 업로드는 본문을 읽기 전에 Content-Length로 거른다."""
+    if request.method == "POST" and request.url.path == UPLOAD_PATH:
+        size = request.headers.get("content-length", "")
+        if not size.isdigit() or int(size) > UPLOAD_MAX:   # 길이를 안 밝힌(chunked) 업로드도 거절
+            return HTMLResponse(f"<p>파일이 너무 큽니다 (최대 {policy_check.MAX_BYTES // 1024}KB). "
+                                '<a href="/policy">돌아가기</a></p>', status_code=413)
+    return await call_next(request)
 
 templates = Jinja2Templates(directory=HERE / "templates")
 templates.env.globals.update(L=labels, DECISION_LABEL=labels.DECISION)
@@ -65,6 +91,19 @@ class LoginRequired(Exception):
 def _to_login(request: Request, _exc: LoginRequired):
     target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
     return RedirectResponse(f"/login?next={quote(target)}", status_code=303)
+
+
+@app.exception_handler(StarletteHTTPException)
+def _error_page(request: Request, exc: StarletteHTTPException):
+    """400·403·404 등은 화면으로 (설계 3절). 메시지는 우리가 쓴 문장이고, 화면에 넣을 때 이스케이프된다."""
+    message = "찾는 화면이 없습니다." if exc.detail == "Not Found" else str(exc.detail)   # 없는 주소는 Starlette 기본 문구
+    return render(request, "error.html", status_code=exc.status_code, code=exc.status_code, message=message)
+
+
+@app.exception_handler(RequestValidationError)
+def _bad_query(request: Request, _exc: RequestValidationError):
+    # 예: /policy?v=abc. FastAPI 기본은 422 JSON이라 400 화면으로 바꾼다
+    return render(request, "error.html", status_code=400, code=400, message="주소 조건이 올바르지 않습니다.")
 
 
 def require_login(request: Request) -> str:
@@ -143,6 +182,12 @@ def decisions(request: Request, range: str = "today", decision: str = "stopped",
                   filters=filters, trend=store.decision_trend(period, **filters), active="decisions")
 
 
+def csv_cell(value) -> str:
+    """엑셀이 수식으로 읽는 글자로 시작하면 앞에 '를 붙인다. 대상 ID·도구 이름은 Agent가 정하는 값이라 (CSV 수식 주입)."""
+    text = "" if value is None else str(value)
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
 @app.get("/decisions.csv")
 def decisions_csv(request: Request, range: str = "today", decision: str = "stopped", fail_closed: str | None = None,
                   reason_code: str | None = None, rule_id: str | None = None, tool_name: str | None = None,
@@ -163,10 +208,11 @@ def decisions_csv(request: Request, range: str = "today", decision: str = "stopp
     w.writerow(["decided_at_kst", "decision", "reason_code", "rule_id", "session_id", "trajectory_index",
                 "tool_name", "targets", "destinations", "held", "explanation", "decision_id"])
     for r in rows:
-        w.writerow([r["decided_at"].astimezone(store.KST).isoformat(), r["decision"], r["reason_code"], r["rule_id"],
-                    r["session_id"], r["trajectory_index"], r["tool_name"], " ".join(r["target_ids"]),
-                    " ".join(r["destination_domains"]), labels.held(r["held_level"], r["held_unknown"]),
-                    r["explanation"] or "", r["decision_id"]])
+        w.writerow(map(csv_cell, [r["decided_at"].astimezone(store.KST).isoformat(), r["decision"], r["reason_code"],
+                                  r["rule_id"], r["session_id"], r["trajectory_index"], r["tool_name"],
+                                  " ".join(r["target_ids"]), " ".join(r["destination_domains"]),
+                                  labels.held(r["held_level"], r["held_unknown"]), r["explanation"] or "",
+                                  r["decision_id"]]))
     return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="decisions.csv"'})
 
@@ -202,7 +248,9 @@ def session_json(request: Request, session_id: str):
     if s is None:
         raise HTTPException(404, "세션을 찾을 수 없습니다")
     body = {k: v for k, v in s.items() if k != "rows"}
-    return JSONResponse(json_safe(body), headers={"Content-Disposition": f'attachment; filename="{session_id}.json"'})
+    # 세션 ID는 데이터에서 오므로, 응답 머리(latin-1)를 깨는 글자는 영문·숫자 말고 모두 _로
+    filename = re.sub(r"[^\w.-]", "_", session_id, flags=re.ASCII)
+    return JSONResponse(json_safe(body), headers={"Content-Disposition": f'attachment; filename="{filename}.json"'})
 
 
 @app.get("/sessions/{session_id}")
@@ -232,7 +280,7 @@ def csrf_token(request: Request) -> str:
 
 def check_csrf(request: Request, token: str) -> None:
     expected = request.session.get("csrf")
-    if not expected or not hmac.compare_digest(expected, token):
+    if not expected or not hmac.compare_digest(expected.encode(), token.encode()):   # str 비교는 ASCII만 받음
         raise HTTPException(403, "요청을 확인할 수 없습니다. 화면을 새로고침한 뒤 다시 시도하세요.")
 
 
@@ -256,7 +304,7 @@ def policy(request: Request, v: int | None = None, all: str | None = None):
     return _policy_page(request, v, all)
 
 
-@app.post("/policy/versions")
+@app.post(UPLOAD_PATH)
 def create_policy_version(request: Request, file: UploadFile = File(...), note: str = Form(""), csrf: str = Form("")):
     user = require_login(request)
     check_csrf(request, csrf)

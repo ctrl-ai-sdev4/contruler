@@ -6,6 +6,7 @@ PD 패키지 이름 `adapter`는 저장소 루트의 Hermes adapter/와 겹쳐�
 
 from __future__ import annotations
 
+import copy
 import importlib
 import importlib.util
 import sys
@@ -35,8 +36,14 @@ def _pd_config() -> ModuleType:
     return importlib.import_module("pd_adapter.config")
 
 
+@cache
+def _core_file() -> dict[str, Any]:
+    return _pd_config().load(CORE)   # Core는 배포 때만 바뀌고, 배포하면 서버가 다시 켜진다
+
+
 def core() -> dict[str, Any]:
-    return _pd_config().load(CORE)
+    """Core 설정. 파일은 한 번만 읽고, 받는 쪽이 바꿔도 캐시가 오염되지 않게 복사본을 준다."""
+    return copy.deepcopy(_core_file())
 
 
 def check(raw: bytes, *, enterprise_version: str) -> tuple[dict[str, Any], dict[str, Any]]:
