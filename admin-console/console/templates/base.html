@@ -19,7 +19,7 @@
     <a href="/decisions" class="{{ 'on' if active == 'decisions' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"/></svg>Decisions</a>
     <a href="/sessions" class="{{ 'on' if active == 'sessions' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="12" cy="13" r="2"/><circle cx="19" cy="18" r="2"/><path d="M6.5 7.5l4 4M13.5 14.5l4 2.5"/></svg>Sessions</a>
     <div class="group">SETTINGS</div>
-    <span class="soon" aria-disabled="true" title="정책 적용 흐름 확정 후"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>Policy<em>준비 중</em></span>
+    <a href="/policy" class="{{ 'on' if active == 'policy' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>Policy</a>
     <form class="me" method="post" action="/logout">
       <span class="avatar" aria-hidden="true">관</span>
       {# shortcut: 1차 임시 로그인은 계정 1개·역할 없음이라 고정 글자. 2차 역할 도입 때 교체 #}

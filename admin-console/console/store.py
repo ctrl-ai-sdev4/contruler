@@ -1,12 +1,15 @@
 """화면과 DB 사이의 약속 (설계 문서 7절). 화면은 이 모듈의 함수만 부른다.
 
 shortcut: 지금은 fixtures/decisions.json(PD tools/export_audit_rows.py로 만든 실제 판정 행)을 메모리에서 읽는다.
-DB 마이그레이션 후 같은 함수를 SQL 버전으로 바꾼다. 정책 버전·적용 기록은 그때 추가 (3번 작업).
+정책 버전·적용 기록은 fixtures/policy_*.json (CONSOLE_DATA_DIR). DB 마이그레이션 후(CTRLAI-141) 같은 함수를 SQL 버전으로 바꾼다.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
+import threading
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from functools import cache
@@ -14,9 +17,11 @@ from itertools import groupby
 from pathlib import Path
 from typing import Any
 
-from console import explain, labels, review
+from console import explain, labels, policy_check, review
 
 FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "decisions.json"
+# 정책 버전·적용 기록 JSON이 있는 폴더. 기본은 fixtures/, 테스트·로컬 실험은 CONSOLE_DATA_DIR로 바꾼다
+DATA_DIR = Path(os.environ.get("CONSOLE_DATA_DIR") or FIXTURE.parent)
 KST = timezone(timedelta(hours=9))
 PERIODS = ("today", "24h", "7d", "30d")
 SESSION_FLAGS = ("needs_review", "all")
@@ -214,12 +219,149 @@ def get_session(session_id: str) -> dict[str, Any] | None:
     return s
 
 
+def _read(name: str) -> list[dict[str, Any]]:
+    path = DATA_DIR / name
+    return json.loads(path.read_text()) if path.exists() else []
+
+
+def _policy_version(v: dict[str, Any]) -> str:
+    """판정 기록의 policy_version과 같은 모양: core 버전 + 기업 설정의 enterprise_version."""
+    return f"{v['core_version']}+{v['config']['policy'].get('enterprise_version')}"
+
+
+def _applies() -> list[dict[str, Any]]:
+    return sorted(({**a, "applied_at": _parse(a["applied_at"])} for a in _read("policy_applies.json")),
+                  key=lambda a: (a["applied_at"], a["id"]))
+
+
 def policy_state() -> dict[str, Any]:
-    # shortcut: 정책 버전 테이블 전이라 적용 중 버전 = 가장 최근 판정의 버전. 3번 작업 후 policy_applies로
+    """적용 중 = 가장 최근 적용 기록의 버전 (되돌리기도 새 기록). DE가 쓰는 버전 = 가장 최근 판정의 버전 (12.4절)."""
+    versions = {v["version_no"]: v for v in _read("policy_versions.json")}
+    applies = _applies()
+    active = versions.get(applies[-1]["to_version"]) if applies else None
     latest = max(_rows(), key=lambda r: r["decided_at"], default=None)
-    version = latest["policy_version"] if latest else None
-    return {"active_version": version, "latest_decision_version": version,
+    return {"active_version": _policy_version(active) if active else None,
+            "active_label": active["config"]["policy"].get("enterprise_version") if active else None,
+            "active_no": active["version_no"] if active else None,
+            "applied_at": applies[-1]["applied_at"] if active else None,
+            "latest_decision_version": latest["policy_version"] if latest else None,
             "last_decided_at": latest["decided_at"] if latest else None}
+
+
+def list_versions() -> list[dict[str, Any]]:
+    """버전 기록, 최신 번호부터. 상태: 적용 중 / 이전(적용된 적 있음) / 초안(적용된 적 없음)."""
+    applies = _applies()
+    active_no = applies[-1]["to_version"] if applies else None
+    windows: dict[int, tuple] = {}   # 버전마다 마지막으로 적용된 기간 (다음 적용 기록 전까지)
+    for a, nxt in zip(applies, applies[1:] + [None]):
+        windows[a["to_version"]] = (a["applied_at"], nxt["applied_at"] if nxt else None)
+    by_version = Counter(r["policy_version"] for r in _rows())
+    stopped = {d: Counter(r["policy_version"] for r in _rows() if r["decision"] == d) for d in STOPPED}
+    out = []
+    ordered = sorted(_read("policy_versions.json"), key=lambda v: v["version_no"])
+    for prev, v in zip([None] + ordered[:-1], ordered):
+        pv, no = _policy_version(v), v["version_no"]
+        total = by_version[pv]
+        changed = _changed_keys(v["config"]["policy"], prev["config"]["policy"] if prev else {})
+        out.append({**v, "label": v["config"]["policy"].get("enterprise_version"), "policy_version": pv,
+                    "created_at": _parse(v["created_at"]), "changed_count": len(changed),
+                    "status": "active" if no == active_no else ("previous" if no in windows else "draft"),
+                    "applied_from": windows.get(no, (None, None))[0], "applied_until": windows.get(no, (None, None))[1],
+                    "stats": {"total": total,
+                              "deny_rate": stopped["DENY"][pv] / total if total else None,
+                              "escalate_rate": stopped["ESCALATE"][pv] / total if total else None}})
+    return out[::-1]
+
+
+STATUS_LABEL = {"AVAILABLE": "적용", "NOT_CONFIGURED": "설정 안 됨", "LOAD_FAILED": "불러오기 실패"}
+_PROVENANCE = ("source", "version")   # 출처·버전 표시만 바뀐 건 설정 변경이 아님 (PD inspect_policy와 같은 기준)
+
+
+def _control(setting: Any) -> Any:
+    return {k: v for k, v in setting.items() if k not in _PROVENANCE} if isinstance(setting, dict) else setting
+
+
+def _setting_keys() -> list[str]:
+    return sorted(k for k in policy_check.core()["policy"]
+                  if k not in ("bundle_version", "enterprise_version") and not k.startswith("_"))
+
+
+def _changed_keys(mine: dict[str, Any], before: dict[str, Any]) -> set[str]:
+    """직전 버전(없으면 Core만 = 빈 설정) 대비 회사 설정이 바뀐 키. 배너·버전 표·설정 카드가 모두 이 기준."""
+    return {k for k in _setting_keys() if _control(mine.get(k)) != _control(before.get(k))}
+
+
+def version_settings(version_no: int, show_all: bool = False) -> dict[str, Any] | None:
+    """버전의 설정 항목. 기본은 직전 버전(첫 버전은 Core만) 대비 바뀐 것만."""
+    versions = sorted(_read("policy_versions.json"), key=lambda v: v["version_no"])
+    me = next((v for v in versions if v["version_no"] == version_no), None)
+    if me is None:
+        return None
+    prev = max((v for v in versions if v["version_no"] < version_no), key=lambda v: v["version_no"], default=None)
+    mine, before = me["config"]["policy"], (prev["config"]["policy"] if prev else {})
+    core = policy_check.core()["policy"]
+    merged = policy_check.effective(me["config"])
+    changed_keys = _changed_keys(mine, before)
+    rows = []
+    for key in _setting_keys():
+        setting = merged.get(key) or {}
+        rows.append({"key": key, "source": "회사" if key in mine else "Core",
+                     "status": STATUS_LABEL.get(setting.get("status"), setting.get("status")),
+                     "floor": bool((core.get(key) or {}).get("floor")), "value": setting.get("value"),
+                     "changed": key in changed_keys})
+    changed = [r for r in rows if r["changed"]]
+    return {"version_no": version_no, "previous": prev["version_no"] if prev else None,
+            "changed_count": len(changed), "total": len(rows), "rows": rows if show_all else changed}
+
+
+def list_applies() -> list[dict[str, Any]]:
+    """적용 기록, 최신부터. from_version은 칸이 없고 바로 앞 기록의 to_version (12.3절)."""
+    labels_ = {v["version_no"]: v["config"]["policy"].get("enterprise_version") for v in _read("policy_versions.json")}
+    applies = _applies()
+    return [{**a, "to_label": labels_.get(a["to_version"], f"#{a['to_version']}"),
+             "from_label": labels_.get(prev["to_version"], f"#{prev['to_version']}") if prev else None}
+            for prev, a in zip([None] + applies[:-1], applies)][::-1]
+
+
+def policy_history() -> list[dict[str, Any]]:
+    """적용 기록 패널: 초안 등록과 적용을 시간순으로 섞어 최신부터 (6.6절 history)."""
+    uploads = [{"kind": "upload", "at": _parse(v["created_at"]), "label": v["config"]["policy"].get("enterprise_version"),
+                "by": v["created_by"], "note": v["note"], "warnings": len(v["validation"].get("warnings", []))}
+               for v in _read("policy_versions.json")]
+    applies = [{"kind": "apply", "at": a["applied_at"], "label": a["to_label"], "from_label": a["from_label"],
+                "by": a["applied_by"], "note": a["note"]} for a in list_applies()]
+    return sorted(uploads + applies, key=lambda h: h["at"], reverse=True)
+
+
+NOTE_MAX = 500
+_write_lock = threading.Lock()
+
+
+def _write(name: str, data: list[dict[str, Any]]) -> None:
+    """임시 파일에 다 쓴 뒤 바꿔치기: 쓰다가 죽어도 원래 파일이 반쯤 덮이지 않는다."""
+    path = DATA_DIR / name
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+    os.replace(tmp, path)
+
+
+def create_version(raw: bytes, *, note: str, by: str) -> dict[str, Any]:
+    """초안 올리기: PD 검사를 통과하면 다음 번호(ent-N)로 저장한다. 실패하면 아무것도 쓰지 않고 PolicyError.
+    적용은 하지 않는다 (적용·되돌리기는 2차)."""
+    if len(note) > NOTE_MAX:
+        raise policy_check.PolicyError(f"메모는 {NOTE_MAX}자까지입니다")
+    # shortcut: 프로세스 안 잠금이라 서버 1개(worker 1개)에서만 번호가 안 겹친다. DB로 옮기면(CTRLAI-141) PK로 막음
+    with _write_lock:
+        versions = _read("policy_versions.json")
+        no = max((v["version_no"] for v in versions), default=0) + 1
+        config, report = policy_check.check(raw, enterprise_version=f"ent-{no}")
+        canonical = json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+        v = {"version_no": no, "config": config, "sha256": "sha256:" + hashlib.sha256(canonical).hexdigest(),
+             "core_version": report["bundle_version"],
+             "validation": {"warnings": report["warnings"], "changes": [c["path"] for c in report["changes"]]},
+             "note": note, "created_by": by, "created_at": datetime.now(timezone.utc).isoformat()}
+        _write("policy_versions.json", versions + [v])
+    return v
 
 
 def overview(period: str = "today") -> dict[str, Any]:
@@ -264,7 +406,7 @@ def overview(period: str = "today") -> dict[str, Any]:
         "checks": {
             "held_sensitive_allowed": sum(review.held_sensitive_allowed(r) for r in rows),
             "unknown_escalated": sum(review.unknown_escalated(r) for r in rows),
-            # shortcut: 적용 기록이 없어 '적용 후 (확인 주기×2) 제외'를 아직 못 함. policy_applies 생기면 추가
+            # shortcut: '적용 후 (DE 확인 주기×2) 안의 판정 제외'는 확인 주기가 정해지면 추가 (설계 6.2·11절)
             "policy_version_mismatch": sum(r["policy_version"] != state["active_version"] for r in rows),
         },
         "state": state,

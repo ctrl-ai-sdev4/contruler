@@ -1,31 +1,34 @@
 """Admin Console 서버 (서버 렌더링). 실행: uvicorn console.app:app
 
 페이지 주소는 설계 문서 5절. 화면 상태(기간·필터·선택)는 전부 주소 조건에 둔다.
-Policy 화면은 정책 적용 흐름(3번 작업) 확정 후 추가한다.
+Policy는 1차 보기 + 초안 올리기만. 적용·되돌리기는 2차.
 """
 
 from __future__ import annotations
 
 import csv
+import hmac
 import io
+import json
 import os
+import secrets
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from console import auth, labels, review, store
+from console import auth, labels, policy_check, review, store
 
 HERE = Path(__file__).resolve().parent
 CSV_MAX_ROWS = 10_000
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-# shortcut: CSRF 토큰 없이 SameSite=Lax 쿠키로만 막는다 (지금 POST는 로그인·로그아웃뿐). 정책 폼을 넣을 때 토큰 추가
+# 로그인·로그아웃 POST는 SameSite=Lax 쿠키로 막고, 데이터를 바꾸는 폼(정책 초안)은 CSRF 토큰도 확인한다
 app.add_middleware(SessionMiddleware, secret_key=os.environ.get("CONSOLE_SECRET") or os.urandom(32).hex(),
                    session_cookie="console", max_age=8 * 3600, same_site="lax",
                    https_only=os.environ.get("CONSOLE_INSECURE_COOKIE") != "1")
@@ -38,6 +41,17 @@ templates.env.filters["pct"] = lambda x: "—" if x is None else f"{x * 100:.1f}
 templates.env.filters["held"] = lambda r: labels.held(r["held_level"], r["held_unknown"])
 # 화면의 호출 번호는 1부터 (데이터 trajectory_index는 0부터)
 templates.env.filters["call_no"] = lambda i: "—" if i is None else str(i + 1)
+
+
+def _public(x):
+    """PD 설정의 `_`로 시작하는 키는 메모(주석)라 화면 값에서 뺀다."""
+    if isinstance(x, dict):
+        return {k: _public(v) for k, v in x.items() if not k.startswith("_")}
+    return [_public(v) for v in x] if isinstance(x, list) else x
+
+
+# 설정 값 표시용 JSON. 한글은 그대로 (HTML 이스케이프는 Jinja 자동 이스케이프가 맡음)
+templates.env.filters["setting_json"] = lambda v, indent=None: json.dumps(_public(v), ensure_ascii=False, indent=indent)
 # 지금 주소 조건에서 일부만 바꾼 링크. 값이 None이면 그 조건을 뺀다
 templates.env.globals["qs"] = lambda query, **change: "?" + urlencode(
     {k: v for k, v in {**query, **change}.items() if v is not None})
@@ -205,3 +219,50 @@ def json_safe(x):
     if isinstance(x, (list, tuple)):
         return [json_safe(v) for v in x]
     return x
+
+
+# ---------- 정책 (1차: 보기 + 초안 올리기) ----------
+
+def csrf_token(request: Request) -> str:
+    """로그인 세션마다 무작위 토큰 하나. 폼에 hidden으로 넣고 POST에서 비교한다."""
+    if "csrf" not in request.session:
+        request.session["csrf"] = secrets.token_urlsafe(32)
+    return request.session["csrf"]
+
+
+def check_csrf(request: Request, token: str) -> None:
+    expected = request.session.get("csrf")
+    if not expected or not hmac.compare_digest(expected, token):
+        raise HTTPException(403, "요청을 확인할 수 없습니다. 화면을 새로고침한 뒤 다시 시도하세요.")
+
+
+def _policy_page(request: Request, v: int | None, all: str | None, status_code: int = 200, error: str | None = None):
+    state = store.policy_state()
+    versions = store.list_versions()
+    draft = next((x for x in versions if x["status"] == "draft"), None)
+    selected = v or (draft or {}).get("version_no") or state["active_no"]
+    settings = store.version_settings(selected, show_all=all == "1") if selected else None
+    if v is not None and settings is None:
+        raise HTTPException(404, "정책 버전을 찾을 수 없습니다")
+    return render(request, "policy.html", status_code=status_code, active="policy", state=state, versions=versions,
+                  draft=draft, settings=settings, history=store.policy_history(), show_all=all == "1",
+                  query=dict(request.query_params), csrf=csrf_token(request), error=error,
+                  max_kb=policy_check.MAX_BYTES // 1024, note_max=store.NOTE_MAX)
+
+
+@app.get("/policy")
+def policy(request: Request, v: int | None = None, all: str | None = None):
+    require_login(request)
+    return _policy_page(request, v, all)
+
+
+@app.post("/policy/versions")
+def create_policy_version(request: Request, file: UploadFile = File(...), note: str = Form(""), csrf: str = Form("")):
+    user = require_login(request)
+    check_csrf(request, csrf)
+    raw = file.file.read(policy_check.MAX_BYTES + 1)   # 상한+1까지만 읽어 큰 파일로 메모리를 잡지 않음
+    try:
+        v = store.create_version(raw, note=note.strip(), by=user)
+    except policy_check.PolicyError as exc:
+        return _policy_page(request, None, None, status_code=400, error=str(exc))
+    return RedirectResponse(f"/policy?v={v['version_no']}", status_code=303)

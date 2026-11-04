@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
+import json
 import re
+import shutil
 
 import pytest
 from fastapi.testclient import TestClient
 
-from console import auth, store
+from console import auth, policy_check, store
 
 EMAIL, PASSWORD = "admin@sample.test", "test-only-password"
 
 
 @pytest.fixture()
-def client(monkeypatch):
+def client(monkeypatch, tmp_path):
+    for name in ("policy_versions.json", "policy_applies.json"):   # 초안 올리기가 실제 fixtures/를 바꾸지 않게
+        shutil.copy(store.FIXTURE.parent / name, tmp_path / name)
+    monkeypatch.setattr(store, "DATA_DIR", tmp_path)
     monkeypatch.setenv("CONSOLE_EMAIL", EMAIL)
     monkeypatch.setenv("CONSOLE_PASSWORD_HASH", auth.hash_password(PASSWORD))
     from console.app import app
@@ -164,10 +169,75 @@ def test_call_numbers_start_at_1_on_every_screen(client):
     assert "3번째 호출" in panel and "#2 get_gmail_message_content" in panel and "#3 send_gmail_message" in panel
 
 
+def test_setting_value_json_is_readable():
+    # 한글을 \\uXXXX로 바꾸지 않고, PD 설정의 메모 키(_comment 등)는 화면에서 뺀다
+    from console.app import templates
+    show = templates.env.filters["setting_json"]
+    value = {"_comment": "메모", "deny": ["evil.test"], "rules": [{"_adr": "ADR-1", "tools": ["메일"]}]}
+    assert show(value) == '{"deny": ["evil.test"], "rules": [{"tools": ["메일"]}]}'
+
+
 def test_sessions_flag_is_validated(client):
     login(client)
     assert client.get("/sessions?flag=all").status_code == 200
     assert client.get("/sessions?flag=everything").status_code == 400   # 기간(range)과 같게 경계에서 막음
+
+
+def csrf_of(page: str) -> str:
+    return re.search(r'name="csrf" value="([^"]+)"', page).group(1)
+
+
+def upload(client, raw: bytes, csrf: str | None, note="거래처 추가"):
+    data = {"note": note} | ({"csrf": csrf} if csrf is not None else {})
+    return client.post("/policy/versions", data=data, files={"file": ("ent.json", raw, "application/json")},
+                       follow_redirects=False)
+
+
+DEMO = (policy_check.PD_ROOT / "data" / "enterprise.demo-1.json").read_bytes()
+
+
+def test_policy_page_shows_active_version_and_history(client):
+    login(client)
+    page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/policy").text))
+    assert "지금 적용 중" in page and "demo-1" in page and "버전 기록" in page and "적용 기록" in page
+    assert "Decision Engine도 demo-1으로 판정 중" in page   # 최근 판정 버전과 일치
+
+
+def test_settings_show_korean_name_and_key(client):
+    login(client)
+    page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/policy?v=2&all=1").text))
+    assert "외부 전송 경계 destination_policy" in page
+
+
+def test_upload_requires_csrf_token(client, tmp_path):
+    login(client)
+    before = (tmp_path / "policy_versions.json").read_text()
+    assert upload(client, DEMO, None).status_code == 403
+    assert upload(client, DEMO, "wrong-token").status_code == 403
+    assert (tmp_path / "policy_versions.json").read_text() == before
+
+
+def test_upload_valid_draft_is_saved_and_shown(client, tmp_path):
+    login(client)
+    r = upload(client, DEMO, csrf_of(client.get("/policy").text))
+    assert (r.status_code, r.headers["location"]) == (303, "/policy?v=3")
+    saved = json.loads((tmp_path / "policy_versions.json").read_text())
+    assert [v["config"]["policy"]["enterprise_version"] for v in saved] == ["sample-0.1.0", "demo-1", "ent-3"]
+    page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/policy?v=3").text))
+    assert "검토 중 초안 ent-3" in page
+
+
+def test_upload_invalid_shows_error_and_saves_nothing(client, tmp_path):
+    login(client)
+    before = (tmp_path / "policy_versions.json").read_text()
+    r = upload(client, b'{"policy": {"tool_policy": {}, "tool_policy": {}}}', csrf_of(client.get("/policy").text))
+    assert r.status_code == 400 and "중복 JSON 키" in r.text
+    assert (tmp_path / "policy_versions.json").read_text() == before
+
+
+def test_upload_requires_login(client):
+    r = upload(client, DEMO, "x")
+    assert r.status_code == 303 and r.headers["location"].startswith("/login")
 
 
 def test_logout(client):

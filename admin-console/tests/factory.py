@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from itertools import count
 
 from console import store
@@ -35,3 +35,19 @@ def escalate(code="HELD_DATA_MOVEMENT_CONTROLLED", **kw):
 def unknown(**kw):
     """'모름' 때문에 멈춘 판정: 대표 규칙이 INDETERMINATE인 ESCALATE."""
     return row("ESCALATE", reason_code="ACTION_UNKNOWN", rule_id="AUTH-HB-020", status="INDETERMINATE", **kw)
+
+
+T0 = datetime(2026, 10, 22, tzinfo=timezone.utc)
+
+
+def version(no, label, **policy):
+    """정책 버전 1개 (policy_versions.json 한 항목)."""
+    return {"version_no": no, "config": {"policy": {"enterprise_version": label, **policy}},
+            "sha256": f"sha256:{no:064x}", "core_version": "core-0.1.0", "validation": {"warnings": []},
+            "note": f"메모 {no}", "created_by": "admin@sample.test", "created_at": (T0 + timedelta(days=no)).isoformat()}
+
+
+def apply(no, to, days):
+    """적용 기록 1개 (policy_applies.json 한 항목). T0에서 days일 뒤."""
+    return {"id": no, "to_version": to, "applied_at": (T0 + timedelta(days=days)).isoformat(),
+            "applied_by": "admin@sample.test", "note": f"적용 {to}"}

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from factory import deny, escalate, row
+from factory import apply, deny, escalate, row, version
 
 from console import store
 
@@ -61,10 +61,11 @@ def test_tools_count_only_deny_and_escalate(rows):
     assert tools["batch_get"]["stopped"] == 0
 
 
-def test_checks_and_version_mismatch(rows):
+def test_checks_and_version_mismatch(rows, policy):
+    policy([version(3, "ent-3")], [apply(1, 3, 0)])   # 적용 중 = ent-3
     rows += [row(domains=["x.test"], classes=["TRUSTED_EXTERNAL"], held_level="CONFIDENTIAL")]
     rows += [row("ESCALATE", reason_code="ACTION_UNKNOWN", rule_id="AUTH-HB-020", status="INDETERMINATE")]
-    rows += [deny(version="core-0.1.0+ent-2"), deny()]   # 가장 최근 판정 = ent-3
+    rows += [deny(version="core-0.1.0+ent-2"), deny()]
     o = store.overview("today")
     assert o["checks"] == {"held_sensitive_allowed": 1, "unknown_escalated": 1, "policy_version_mismatch": 1}
     assert o["state"]["active_version"] == "core-0.1.0+ent-3"

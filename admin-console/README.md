@@ -24,6 +24,9 @@ fixture 다시 만들기 (policy-decision 폴더에서):
 python3 tools/export_audit_rows.py --out <admin-console 경로>/fixtures/decisions.json
 ```
 
-- 화면: Overview `/`, Decisions `/decisions`, Sessions `/sessions`. Policy는 정책 적용 흐름 확정 후.
+- 화면: Overview `/`, Decisions `/decisions`, Sessions `/sessions`, Policy `/policy` (1차는 보기 + 초안 올리기, 적용·되돌리기는 2차).
+- 정책 버전·적용 기록: `fixtures/policy_versions.json`, `fixtures/policy_applies.json`. 적용 중 = 가장 최근 적용 기록.
+  초안을 올리면 이 파일에 쓰므로, 로컬 실험은 `export CONSOLE_DATA_DIR=<다른 폴더>`로 복사본을 쓴다 (서버 1개 기준).
+- 초안 검증은 PD의 `adapter.config` 검사를 그대로 부른다 (`console/policy_check.py`, `jsonschema` 필요).
 - 조회는 `console/store.py` 함수로만 한다. DB 버전으로 바꿀 때 이 파일만 바꾼다.
 - 배포 시 IP 허용 목록 필수 (로그인 실패 잠금 없음).

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from console import store
@@ -11,3 +13,14 @@ def rows(monkeypatch):
     data: list[dict] = []
     monkeypatch.setattr(store, "_rows", lambda: tuple(data))
     return data
+
+
+@pytest.fixture()
+def policy(tmp_path, monkeypatch):
+    """versions·applies 목록을 받아 임시 폴더에 쓴다. store는 그 폴더를 읽는다."""
+    monkeypatch.setattr(store, "DATA_DIR", tmp_path)
+
+    def write(versions, applies):
+        (tmp_path / "policy_versions.json").write_text(json.dumps(versions, ensure_ascii=False))
+        (tmp_path / "policy_applies.json").write_text(json.dumps(applies, ensure_ascii=False))
+    return write

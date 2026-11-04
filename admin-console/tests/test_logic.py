@@ -76,3 +76,11 @@ def test_retry_rows_keep_latest_and_repeats_group():
     assert [x["decision_id"] for x in review.latest_per_evaluation([older, r])] == [r["decision_id"]]
     grouped = review.group_repeats([r, {**r, "decision_id": "x"}, first(decision="ALLOW")])
     assert [g["repeat"] for g in grouped] == [2, 1]
+
+
+def test_every_core_setting_has_korean_name():
+    # Core에 설정이 새로 생기면 이 테스트가 이름표를 채우라고 알려준다
+    core = json.loads(labels.CORE.read_text())["policy"]
+    keys = {k for k in core if k not in ("bundle_version", "enterprise_version") and not k.startswith("_")}
+    assert set(labels.SETTING) == keys
+    assert labels.SETTING["destination_policy"] == "외부 전송 경계"   # Figma 문구
