@@ -133,6 +133,43 @@ def test_tool_filter_is_autocomplete_input_and_table_link(client):
     assert "조건에 맞는 판정이 없습니다" in client.get("/decisions?tool_name=send_gmail").text   # 정확히 같은 이름만
 
 
+def test_sessions_layout(client):
+    login(client)
+    sid = "s-copy_value_after_egress_open"   # send_gmail_message 3번 연속
+    page = client.get(f"/sessions?flag=all&selected={sid}").text
+    header, body = page.split('<main class="content">')
+    listing, detail = body.split('aria-label="세션 상세"')
+    assert 'name="q"' in listing and 'name="q"' not in header   # 검색은 목록 위
+    assert f'href="/sessions/{sid}.json"' in detail.split("</header>")[0]   # JSON은 상세 머리
+    assert "window.print" not in page   # PDF 버튼 없음
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", listing))
+    assert "send_gmail_message ×3" in text
+    assert "확인 필요 · 차단 2 · 승인 요청 1" in re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", detail))
+    subs = re.findall(r'<div class="t-sub">(.*?)</div>', detail, re.S)
+    # 타임라인 둘째 줄 = 대상 · 목적지 · 분류 (행동 없음). #2는 대상 없이 외부로 보낸 호출
+    assert re.sub(r"\s+", " ", subs[2]).strip() == "— · external-partner.test · 외부"
+
+
+def test_call_numbers_start_at_1_on_every_screen(client):
+    # 데이터의 trajectory_index는 0부터, 화면 번호는 1부터 (Figma). 화면마다 다르면 같은 호출이 다른 번호가 된다
+    from console.app import templates
+    call_no = templates.env.filters["call_no"]
+    assert (call_no(0), call_no(4), call_no(None)) == ("1", "5", "—")
+    login(client)
+    sid = "s-gmail_protected_egress_direct"   # #0 search, #1 get, #2 send
+    timeline = client.get(f"/sessions?flag=all&selected={sid}").text.split('aria-label="세션 상세"')[1]
+    assert re.findall(r'class="t-n n-\w+">(\d+)<', timeline)[:3] == ["1", "2", "3"]
+    panel = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get(
+        f"/decisions?decision=&selected=dec-{sid}-2").text.split('aria-label="판정 상세"')[1]))
+    assert "3번째 호출" in panel and "#2 get_gmail_message_content" in panel and "#3 send_gmail_message" in panel
+
+
+def test_sessions_flag_is_validated(client):
+    login(client)
+    assert client.get("/sessions?flag=all").status_code == 200
+    assert client.get("/sessions?flag=everything").status_code == 400   # 기간(range)과 같게 경계에서 막음
+
+
 def test_logout(client):
     login(client)
     client.post("/logout")

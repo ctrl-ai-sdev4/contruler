@@ -172,6 +172,8 @@ def sessions(request: Request, range: str = "today", flag: str = "needs_review",
              cursor: str | None = None, selected: str | None = None):
     require_login(request)
     period = period_of(range)
+    if flag not in store.SESSION_FLAGS:
+        raise HTTPException(400, f"알 수 없는 목록 조건: {flag}")
     page = store.list_sessions(period, flag=flag, q=q or None, cursor=cursor)
     sid = selected or (page["items"][0]["session_id"] if page["items"] else None)
     query = {k: v for k, v in request.query_params.items() if k not in ("cursor", "selected")}

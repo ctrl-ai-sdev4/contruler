@@ -10,6 +10,7 @@ import json
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from functools import cache
+from itertools import groupby
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ from console import explain, labels, review
 FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "decisions.json"
 KST = timezone(timedelta(hours=9))
 PERIODS = ("today", "24h", "7d", "30d")
+SESSION_FLAGS = ("needs_review", "all")
 DECISIONS = ("ALLOW", "DENY", "ESCALATE", "TRANSFORM")
 STOPPED = ("DENY", "ESCALATE")   # 실행 전에 멈춘 판정. 변환은 줄여서 실행되므로 뺀다 (11-04, Figma 기준)
 LIMIT, MAX_LIMIT = 50, 200
@@ -171,6 +173,7 @@ def _session(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "call_count": len(rows),
         "counts": Counter(r["decision"] for r in rows),
         "tool_sequence": [r["tool_name"] for r in rows],
+        "path": [(tool, len(list(run))) for tool, run in groupby(r["tool_name"] for r in rows)],   # 연속 같은 도구는 ×N
         "max_held_level": max(known, key=labels.level_rank) if known else None,
         "held_unknown": any(r["held_unknown"] for r in rows),
         "review_reasons": review.review_reasons(rows),
@@ -207,7 +210,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
     s = _session(rows)
     s["external_destinations"] = sorted({d for r in rows if _outside(r) for d in r["destination_domains"]})
     s["flows"] = [r for r in s["rows"] if r["carried_ids"] and r["destination_domains"]]
-    s["steps"] = [with_explanation(r) for r in s["rows"]]
+    s["steps"] = [{**with_explanation(r), "reason_name": explain.short_name(r)} for r in s["rows"]]
     return s
 
 
