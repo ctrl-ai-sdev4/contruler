@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}판정 기록{% endblock %}
+{% block header %}
+{% include "_period.html" %}
+<div class="right">
+  <span class="muted">{{ page.total }}건</span>
+  <a class="btn" href="/decisions.csv{{ qs(query) }}">CSV 내보내기</a>
+  <button class="btn" type="button" onclick="window.print()">PDF 보고서</button>
+</div>
+{% endblock %}
+{% block content %}
+{% set c = page.counts %}
+<div class="chips">
+  {% for key, name, n in [("stopped", "차단·승인·변환", c.stopped), ("DENY", "차단", c.DENY), ("ESCALATE", "승인 요청", c.ESCALATE), ("TRANSFORM", "변환", c.TRANSFORM), ("ALLOW", "허용", c.ALLOW), ("", "전체", c.stopped + c.ALLOW)] %}
+  <a class="chip {{ 'on' if (filters.decision or '') == key }}" href="{{ qs(query, decision=key, cursor=None, selected=None) }}">{{ name }} {{ n }}</a>
+  {% endfor %}
+  <a class="chip {{ 'on' if filters.fail_closed }}" href="{{ qs(query, fail_closed=None if filters.fail_closed else '1', decision='', cursor=None) }}">시스템 오류 {{ c.fail_closed }}</a>
+  <form method="get" class="chips" style="margin-left:auto">
+    {% for k, v in query.items() if k not in ("reason_code", "tool_name", "session_id") %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+    <select name="reason_code" aria-label="사유"><option value="">사유 전체</option>{% for r in page.reason_codes %}<option {{ 'selected' if filters.reason_code == r }}>{{ r }}</option>{% endfor %}</select>
+    <select name="tool_name" aria-label="도구"><option value="">도구 전체</option>{% for t in page.tool_names %}<option {{ 'selected' if filters.tool_name == t }}>{{ t }}</option>{% endfor %}</select>
+    <input type="search" name="session_id" value="{{ filters.session_id or '' }}" placeholder="세션 ID" aria-label="세션 ID">
+    <button class="btn" type="submit">적용</button>
+  </form>
+</div>
+
+{% if trend %}
+<section class="card">
+  <h2>멈춘 호출 추이 <span class="muted">{{ "시간 단위" if period in ("today", "24h") else "일 단위" }} · <span style="color:#C93636">■</span> 차단 <span style="color:#E8A317">■</span> 승인 요청</span></h2>
+  {% set top = (trend | map(attribute="deny") | max) + (trend | map(attribute="escalate") | max) or 1 %}
+  <div class="trend">{% for t in trend %}<div title="{{ t.t }} · 차단 {{ t.deny }} · 승인 요청 {{ t.escalate }}"><span class="e" style="height:{{ t.escalate / top * 100 }}%"></span><span class="d" style="height:{{ t.deny / top * 100 }}%"></span></div>{% endfor %}</div>
+  <div class="trend-labels">{% for t in trend %}<span>{{ t.t }}</span>{% endfor %}</div>
+</section>
+{% endif %}
+
+<div class="split">
+  <section class="card list" style="padding:0;overflow-x:auto">
+    {% if page["items"] %}
+    <table>
+      <thead><tr><th>시간</th><th>판정</th><th>사유</th><th>도구</th><th>대상·목적지</th><th>세션</th></tr></thead>
+      <tbody>
+      {% for r in page["items"] %}
+      {% set href = qs(query, selected=r.decision_id) %}
+      <tr class="{{ 'sel' if detail and detail.decision_id == r.decision_id }}">
+        <td class="mono"><a class="rowlink" href="{{ href }}">{{ r.decided_at | kst }}</a></td>
+        <td><a class="rowlink" href="{{ href }}"><span class="badge b-{{ r.decision }}">{{ DECISION_LABEL[r.decision] }}</span>{% if r.repeat > 1 %} <span class="muted">×{{ r.repeat }}</span>{% endif %}</a></td>
+        <td><a class="rowlink" href="{{ href }}">{{ r.reason_code }}<br><span class="muted">{{ r.rule_id or "" }}</span></a></td>
+        <td class="mono">{{ r.tool_name }}</td>
+        <td class="mono">{{ r.target_ids | join(", ") }}{% if r.destination_domains %}<br>→ {{ r.destination_domains | join(", ") }}{% endif %}</td>
+        <td class="mono"><a href="/sessions?flag=all&range={{ period }}&selected={{ r.session_id | urlencode }}">{{ r.session_id }}</a> · {{ r.trajectory_index }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <div class="muted" style="padding:10px">최신순 · 같은 세션·도구·사유의 연속 시도는 한 줄(×N)로 묶음
+      {% if page.next_cursor %} · <a href="{{ qs(query, cursor=page.next_cursor) }}">더 보기</a>{% endif %}</div>
+    {% else %}<div class="empty">조건에 맞는 판정이 없습니다.</div>{% endif %}
+  </section>
+
+  <aside class="card detail" aria-label="판정 상세">
+    {% if detail %}{% include "_decision_detail.html" %}{% else %}<div class="empty">왼쪽에서 판정을 고르세요.</div>{% endif %}
+  </aside>
+</div>
+{% endblock %}

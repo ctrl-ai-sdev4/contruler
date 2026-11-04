@@ -1,0 +1,30 @@
+{% set d = detail %}
+<div class="chips"><span class="badge b-{{ d.decision }}">{{ DECISION_LABEL[d.decision] }}</span><span class="mono">{{ d.decision_id }}</span></div>
+<p style="line-height:1.6">{{ d.explanation or d.reason_code }}</p>
+{% if d.message %}
+<div class="card" style="padding:10px 12px;background:var(--esc-bg);border-color:#F3DFA8">
+  <div class="muted">사용자에게 보인 승인 요청</div>
+  <b>{{ d.message.title }}</b>
+  <ul style="margin:6px 0 0;padding-left:18px">{% for s in d.message.risks + d.message.unchecked %}<li>{{ s }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+<dl class="kv" style="margin-top:12px">
+  <dt>시간</dt><dd>{{ d.decided_at | kst("%Y-%m-%d %H:%M:%S") }}</dd>
+  <dt>세션</dt><dd class="mono"><a href="/sessions?flag=all&range=30d&selected={{ d.session_id | urlencode }}">{{ d.session_id }}</a> · {{ d.trajectory_index }}번째 호출</dd>
+  <dt>도구</dt><dd class="mono">{{ d.tool_name }}</dd>
+  {% if d.target_ids %}<dt>대상</dt><dd class="mono">{{ d.target_ids | join(", ") }}{% if d.target_count %} ({{ d.target_count }}건){% endif %}</dd>{% endif %}
+  {% if d.destination_domains %}<dt>목적지</dt><dd class="mono">{{ d.destination_domains | join(", ") }} <span class="muted">({{ L.join(d.destination_classes, L.DEST_CLASS) }})</span></dd>{% endif %}
+  <dt>가진 데이터</dt><dd>{{ d | held }}</dd>
+  {% if d.carried_ids %}<dt>실어 간 데이터</dt><dd class="mono">{{ d.carried_ids | join(", ") }}</dd>{% endif %}
+  <dt>대표 사유</dt><dd>{{ d.rule_id or "—" }} · <span class="mono">{{ d.reason_code }}</span></dd>
+  {% if d.matched_rules | length > 1 %}<dt>함께 걸림</dt><dd>{{ d.matched_rules | reject("equalto", d.rule_id) | join(", ") }}</dd>{% endif %}
+  <dt>정책</dt><dd class="mono">{{ d.policy_version }}</dd>
+</dl>
+{% if d.evidence or d.missing %}
+<h2 style="margin-top:14px">판단 근거</h2>
+<ul style="margin:0;padding-left:18px">
+  {% for name, state in d.evidence %}<li>{{ name }} <span class="muted">· {{ state }}</span></li>{% endfor %}
+  {% for name in d.missing %}<li>{{ name }} <span class="error">· 근거 없음</span></li>{% endfor %}
+</ul>
+{% endif %}
+<details style="margin-top:12px"><summary>원본 (rule_results)</summary><pre>{{ d.rule_results | tojson(indent=1) }}</pre></details>

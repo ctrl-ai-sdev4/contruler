@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} — Contruler Console</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="shell">
+  <nav class="side" aria-label="메인 메뉴">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
+      {# shortcut: 1차는 고객 하나라 고정 글자. 2차 Users 때 로그인 계정의 회사로 바꿈 (설계 7·13절) #}
+      <span><b>Contruler Console</b><small>Sample Co.</small></span>
+    </div>
+    <div class="group">MONITORING</div>
+    <a href="/" class="{{ 'on' if active == 'overview' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg>Overview</a>
+    <a href="/decisions" class="{{ 'on' if active == 'decisions' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"/></svg>Decisions</a>
+    <a href="/sessions" class="{{ 'on' if active == 'sessions' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="12" cy="13" r="2"/><circle cx="19" cy="18" r="2"/><path d="M6.5 7.5l4 4M13.5 14.5l4 2.5"/></svg>Sessions</a>
+    <div class="group">SETTINGS</div>
+    <span class="soon" aria-disabled="true" title="정책 적용 흐름 확정 후"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>Policy<em>준비 중</em></span>
+    <form class="me" method="post" action="/logout">
+      <span class="avatar" aria-hidden="true">관</span>
+      {# shortcut: 1차 임시 로그인은 계정 1개·역할 없음이라 고정 글자. 2차 역할 도입 때 교체 #}
+      <span class="who"><b>Admin</b><small>{{ user }}</small></span>
+      <button type="submit">Log out</button>
+    </form>
+  </nav>
+  <div class="main">
+    <header class="top">
+      <h1>{{ self.title() }}</h1>
+      {% block header %}{% endblock %}
+    </header>
+    <main class="content">{% block content %}{% endblock %}</main>
+  </div>
+</div>
+</body>
+</html>

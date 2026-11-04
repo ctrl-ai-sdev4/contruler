@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% block title %}Overview{% endblock %}
+{% block header %}
+<div class="right">
+  {% include "_period.html" %}
+  {% set s = o.state %}
+  {% if s.latest_decision_version %}
+    {% if s.latest_decision_version == s.active_version %}<span class="pill ok">✓ 정책 반영됨</span>
+    {% else %}<span class="pill warn" title="최근 판정 버전 {{ s.latest_decision_version }}">! 버전 불일치</span>{% endif %}
+    <span class="muted">적용 정책 <span class="mono">{{ s.active_version }}</span></span>
+  {% else %}<span class="muted">판정 기록 없음</span>{% endif %}
+  <span class="muted">{{ o.updated_at | kst("%H:%M") }} 갱신</span>
+  <button class="btn" type="button" onclick="window.print()">보고서 PDF</button>
+</div>
+{% endblock %}
+{% block content %}
+{% set qp = "&range=" ~ period %}
+{% set label = {"today": "오늘", "24h": "최근 24시간", "7d": "최근 7일", "30d": "최근 30일"}[period] %}
+<section class="card hero">
+  <div class="hero-main">
+    <div class="hero-label">{{ label }} 실행 전에 멈춘 호출</div>
+    {% if o.total %}
+    <div class="hero-num"><b>{{ "{:,}".format(o.stopped) }}</b>건</div>
+    <div class="hero-sub">전체 {{ "{:,}".format(o.total) }}건 중 {{ o.stop_rate | pct }}
+      {%- if o.stop_rate_7d is not none %}
+        {%- set now_r, week_r = (o.stop_rate * 1000) | round, (o.stop_rate_7d * 1000) | round %}
+        · <span class="{{ 'up' if now_r > week_r else '' }}">7일 평균 {{ o.stop_rate_7d | pct }}{{ "보다 높아요" if now_r > week_r else ("보다 낮아요" if now_r < week_r else "와 같아요") }}</span>
+      {%- endif %}</div>
+    {% else %}<div class="empty">이 기간에 판정이 없습니다.</div>{% endif %}
+  </div>
+  <div class="stats">
+    <a class="stat s-deny" href="/decisions?decision=DENY{{ qp }}">
+      <span>차단</span><b>{{ "{:,}".format(o.tiles.DENY) }}</b>
+      <small>{% if period in ("today", "24h") and o.deny_avg_7d is not none %}7일 평균 {{ "{:g}".format(o.deny_avg_7d | round(1)) }}건{% else %}실행하지 않고 막은 호출{% endif %}</small>
+    </a>
+    <a class="stat s-esc" href="/decisions?decision=ESCALATE{{ qp }}">
+      <span>승인 요청</span><b>{{ "{:,}".format(o.tiles.ESCALATE) }}</b><small>사람 확인이 필요한 호출</small>
+    </a>
+  </div>
+  <div class="hero-foot">
+    <a href="/decisions?decision=ALLOW{{ qp }}">허용 <b>{{ "{:,}".format(o.tiles.ALLOW) }}</b></a>
+    <a href="/decisions?decision=TRANSFORM{{ qp }}">변환 <b>{{ "{:,}".format(o.tiles.TRANSFORM) }}</b> <small>(한도 안으로 줄여 실행)</small></a>
+    <a href="/decisions?decision=&fail_closed=1{{ qp }}">시스템 오류로 차단 <b>{{ "{:,}".format(o.tiles.fail_closed) }}</b> <small>(차단에 포함)</small></a>
+  </div>
+</section>
+
+<section class="card">
+  <h2>지금 확인할 것</h2>
+  <div class="checks">
+    <a class="check" href="/sessions?flag=needs_review{{ qp }}">
+      <b class="num c-blue">{{ o.checks.held_sensitive_allowed }}</b>
+      <span><b>기밀 데이터가 허용된 채 이동</b><small>기밀 이상 데이터를 들고 사내·거래처로 보낸 호출</small></span>
+      <span class="go">세션 보기 →</span>
+    </a>
+    <a class="check" href="/decisions?decision=ESCALATE&has_unknown=1{{ qp }}">
+      <b class="num c-esc">{{ o.checks.unknown_escalated }}</b>
+      <span><b>'모름' 때문에 멈춘 판정</b><small>근거가 없어 승인 요청으로 넘긴 판정</small></span>
+      <span class="go">판정 보기 →</span>
+    </a>
+  </div>
+  {% if o.state.active_version %}{% set ent = o.state.active_version.split("+")[-1] %}
+    {% if o.checks.policy_version_mismatch %}
+    <p class="line warn">! 정책 버전 불일치 {{ o.checks.policy_version_mismatch }}건 · 적용 중 버전({{ ent }})과 다른 버전으로 내려진 판정이 있어요</p>
+    {% else %}
+    <p class="line ok">✓ 정책 버전 불일치 없음 · 모든 판정이 적용 중 버전({{ ent }})으로 내려졌어요</p>
+    {% endif %}
+  {% endif %}
+</section>
+
+<div class="row">
+  <section class="card">
+    <h2>어디로 보내려 했나</h2>
+    <p class="sub">외부 목적지 Top 5 · 한 호출에 목적지가 여러 개면 각각 셈</p>
+    <div class="legend"><span class="k-allow">허용</span><span class="k-esc">승인 요청</span><span class="k-deny">차단</span></div>
+    {% set rest = o.other_destinations %}
+    {% set top = ((o.destinations | map(attribute="total") | list) + [rest.total, 1]) | max %}
+    {% for d in o.destinations %}
+    <div class="barrow" title="{{ d.domain }} · 허용 {{ d.allow }} · 승인 요청 {{ d.escalate }} · 차단 {{ d.deny }}">
+      <span class="mono">{{ d.domain }}</span>
+      <span class="bar">{% for n, c in [(d.allow, "a"), (d.escalate, "e"), (d.deny, "d")] if n %}<span class="{{ c }}" style="width:{{ n / top * 100 }}%"></span>{% endfor %}</span>
+      <b>{{ d.total }}건</b>
+    </div>
+    {% else %}<div class="empty">외부로 보낸 호출이 없습니다.</div>{% endfor %}
+    {% if rest.places %}
+    <div class="barrow" title="그 외 {{ rest.places }}곳 · 허용 {{ rest.allow }} · 승인 요청 {{ rest.escalate }} · 차단 {{ rest.deny }}">
+      <span class="muted">그 외 {{ rest.places }}곳</span>
+      <span class="bar">{% for n, c in [(rest.allow, "a"), (rest.escalate, "e"), (rest.deny, "d")] if n %}<span class="{{ c }}" style="width:{{ n / top * 100 }}%"></span>{% endfor %}</span>
+      <b>{{ rest.total }}건</b>
+    </div>
+    {% endif %}
+  </section>
+  <section class="card">
+    <h2>어떤 도구에서 멈췄나</h2>
+    <p class="sub">멈춘 건수 Top 5 · 비율 = 멈춘 건 ÷ 그 도구 전체 호출</p>
+    <div class="legend"><span class="k-esc">승인 요청</span><span class="k-deny">차단</span></div>
+    {% set top = ((o.tools | map(attribute="stopped") | list) + [1]) | max %}
+    {% for t in o.tools if t.stopped %}
+    <a class="barrow" href="/decisions?tool_name={{ t.tool_name | urlencode }}{{ qp }}" title="{{ t.tool_name }} · 전체 {{ t.total }} · 승인 요청 {{ t.escalate }} · 차단 {{ t.deny }}">
+      <span><span class="mono">{{ t.tool_name }}</span><small class="muted">전체 {{ t.total }}번 호출</small></span>
+      <span class="bar">{% for n, c in [(t.escalate, "e"), (t.deny, "d")] if n %}<span class="{{ c }}" style="width:{{ n / top * 100 }}%"></span>{% endfor %}</span>
+      <span class="num-r"><b>{{ t.stopped }}건</b><small class="muted">{{ t.rate | pct }}</small></span>
+    </a>
+    {% else %}<div class="empty">멈춘 호출이 없습니다.</div>{% endfor %}
+  </section>
+</div>
+
+<section class="card">
+  <div class="card-head"><h2>많이 멈춘 이유</h2><a href="/decisions?decision=stopped{{ qp }}">판정 기록에서 전체 보기 →</a></div>
+  <ol class="ranks">
+    {% for r in o.reasons %}
+    <li><a href="/decisions?reason_code={{ r.reason_code | urlencode }}{{ qp }}" title="{{ r.reason_code }} · {{ r.rule_id or '—' }}">
+      <span class="muted">{{ loop.index }}</span><span>{{ r.name }}</span>
+      <span class="badge b-{{ r.decision }}">{{ DECISION_LABEL[r.decision] }}</span><b>{{ r.count }}</b>
+    </a></li>
+    {% else %}<li class="empty">멈춘 호출이 없습니다.</li>{% endfor %}
+  </ol>
+</section>
+{% endblock %}
