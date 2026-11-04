@@ -1,0 +1,77 @@
+"""설명 문장·이름표·감사 기준 (explain, labels, review). fixture는 PD로 만든 실제 판정 행이다."""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+
+from console import explain, labels, review
+
+ROWS = json.loads((Path(__file__).resolve().parent.parent / "fixtures" / "decisions.json").read_text())
+
+
+def first(**match) -> dict:
+    return copy.deepcopy(next(r for r in ROWS if all(r[k] == v for k, v in match.items())))
+
+
+def test_every_fixture_row_gets_a_sentence():
+    assert all(explain.sentence(r) for r in ROWS)
+
+
+def test_template_fills_blanks_from_row():
+    r = first(reason_code="DESTINATION_DENYLISTED")
+    assert r["destination_domains"][0] in explain.sentence(r)
+    assert "?" not in explain.sentence(first(reason_code="ACTION_DENYLISTED"))   # 행동은 HB-020 결과에서
+
+
+def test_indeterminate_uses_missing_inputs_not_template():
+    r = first(reason_code="ACTION_UNKNOWN")
+    assert explain.sentence(r).startswith("판정에 필요한 근거(실제 행동)")
+    assert review.unknown_escalated(r)
+
+
+def test_fail_closed_and_unknown_code():
+    r = first(decision="DENY")
+    assert "시스템 오류" in explain.sentence({**r, "fail_closed": True})
+    assert explain.sentence({**r, "reason_code": "NEW_CODE_FROM_FUTURE_RULE"}) is None
+
+
+def test_short_name_order_matches_sentence():
+    assert explain.short_name(first(reason_code="DESTINATION_DENYLISTED")) == "보내면 안 되는 곳으로 발송"
+    assert explain.short_name({**first(decision="DENY"), "fail_closed": True}) == "시스템 오류로 차단"
+    assert explain.short_name(first(reason_code="ACTION_UNKNOWN")) == "근거 부족 · 실제 행동 확인 불가"
+    assert explain.short_name({**first(decision="DENY"), "reason_code": "NEW_CODE"}) == "NEW_CODE"
+
+
+def test_every_sentence_code_has_short_name():
+    assert set(explain.SHORT) == set(explain.TEMPLATES) - {"NO_MATCHING_RULE"}
+
+
+def test_held_never_shows_public_when_unknown():
+    assert labels.held(None, False) == "없음"
+    assert labels.held(None, True) == "모름"
+    assert labels.held("PUBLIC", True) == "공개 + 모름"
+    assert labels.held("CONFIDENTIAL", False) == "기밀"
+
+
+def test_sensitive_threshold_follows_core_order():
+    assert labels.LEVELS.index("INTERNAL") < labels.LEVELS.index("CONFIDENTIAL") < labels.LEVELS.index("SENSITIVE")
+    assert [labels.is_sensitive(x) for x in ("PUBLIC", "INTERNAL", "CONFIDENTIAL", "CRITICAL", None)] == [
+        False, False, True, True, False]
+
+
+def test_session_review_reasons():
+    allow = first(decision="ALLOW")
+    sensitive = {**allow, "held_level": "CONFIDENTIAL", "destination_classes": ["INTERNAL"]}
+    assert review.review_reasons([allow]) in ([], ["held_sensitive_allowed"])
+    assert review.review_reasons([sensitive]) == ["held_sensitive_allowed"]
+    assert review.review_reasons([first(decision="DENY")]) == ["non_allow"]
+
+
+def test_retry_rows_keep_latest_and_repeats_group():
+    r = first(decision="DENY")
+    older = {**r, "decision_id": "old", "decided_at": "2026-01-01T00:00:00Z"}
+    assert [x["decision_id"] for x in review.latest_per_evaluation([older, r])] == [r["decision_id"]]
+    grouped = review.group_repeats([r, {**r, "decision_id": "x"}, first(decision="ALLOW")])
+    assert [g["repeat"] for g in grouped] == [2, 1]

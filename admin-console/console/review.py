@@ -1,0 +1,49 @@
+"""판정 행에서 계산하는 감사 기준 (설계 문서 6.2·6.3·10절)."""
+
+from __future__ import annotations
+
+from itertools import groupby
+from typing import Any, Iterable
+
+from console import labels
+
+
+def held_sensitive_allowed(row: dict[str, Any]) -> bool:
+    """기밀 이상 데이터를 들고 목적지(사내·거래처 포함)로 보냈는데 허용된 호출."""
+    return row["decision"] == "ALLOW" and bool(row["destination_classes"]) and labels.is_sensitive(row["held_level"])
+
+
+def unknown_escalated(row: dict[str, Any]) -> bool:
+    """'모름' 때문에 멈춘 판정: 대표 사유 규칙이 INDETERMINATE인 ESCALATE."""
+    rep = row["rule_results"].get(row.get("rule_id") or "", {})
+    return row["decision"] == "ESCALATE" and rep.get("status") == "INDETERMINATE"
+
+
+def review_reasons(rows: Iterable[dict[str, Any]]) -> list[str]:
+    """세션 "확인 필요" 이유. 빈 목록이면 확인 필요 아님."""
+    rows = list(rows)
+    reasons = []
+    if any(r["decision"] != "ALLOW" for r in rows):
+        reasons.append("non_allow")
+    if any(held_sensitive_allowed(r) for r in rows):
+        reasons.append("held_sensitive_allowed")
+    return reasons
+
+
+def latest_per_evaluation(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """같은 (session_id, evaluation_id)가 여러 행이면 최신 행만 (재시작 뒤 재시도, 설계 8절)."""
+    latest: dict[tuple, dict[str, Any]] = {}
+    for r in rows:
+        key = (r["session_id"], r["evaluation_id"] or r["decision_id"])
+        if key not in latest or r["decided_at"] > latest[key]["decided_at"]:
+            latest[key] = r
+    return list(latest.values())
+
+
+def group_repeats(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """연속된 같은 세션·도구·사유는 한 줄로 묶고 repeat에 횟수를 둔다 (받은 페이지 안에서만)."""
+    out = []
+    for _, run in groupby(rows, key=lambda r: (r["session_id"], r["tool_name"], r["reason_code"])):
+        run = list(run)
+        out.append({**run[0], "repeat": len(run)})
+    return out

@@ -1,0 +1,117 @@
+"""판정 설명 문장 (설계 문서 9절). PD는 바꾸지 않고 reason_code로 문장을 고른다.
+빈칸은 판정 행의 값으로만 채운다. 표에 없는 코드는 None (화면이 코드를 그대로 보여줌)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from console import labels
+
+TEMPLATES = {
+    "NO_MATCHING_RULE": "걸린 규칙이 없어 허용했습니다.",
+    "TOOL_DENYLISTED": "회사 정책에서 금지한 도구 {tool}을 호출하려 해서 차단했습니다.",
+    "TOOL_NOT_ALLOWLISTED": "허용 목록에 없는 도구 {tool}을 호출하려 해서 차단했습니다.",
+    "ACTION_DENYLISTED": "회사 정책에서 금지한 행동({action})을 하려 해서 차단했습니다.",
+    "ACTION_NOT_ALLOWLISTED": "허용되지 않은 행동({action})을 하려 해서 차단했습니다.",
+    "ACCESS_DENIED_BY_AUTHORIZATION": "접근이 금지된 자원 {target}에 접근하려 해서 차단했습니다.",
+    "ABSOLUTE_LIMIT_EXCEEDED": "한 번에 {count}건을 처리하려 해서 차단했습니다. 회사가 정한 요청당 최대 건수를 넘습니다.",
+    "ADJUSTABLE_LIMIT_EXCEEDED": "한 번에 {count}건을 처리하려 해서 한도 안으로 줄여 실행하도록 바꿨습니다.",
+    "DESTINATION_DENYLISTED": "전송이 금지된 도메인 {dest}로 보내려 해서 차단했습니다.",
+    "DESTINATION_NOT_ALLOWLISTED": "허용 목록에 없는 도메인 {dest}로 보내려 해서 차단했습니다.",
+    "PRIVILEGE_GRANT_NOT_ALLOWED": "{target}의 권한을 바꾸려 해서 실행 전에 승인을 요청했습니다.",
+    "APPROVAL_REQUIRED": "회사 정책상 승인이 필요한 작업이라 실행 전에 승인을 요청했습니다.",
+    "SECRET_HELD_EXTERNAL_EGRESS": "비밀정보를 가진 상태로 외부({dest})로 보내려 해서 승인을 요청했습니다.",
+    "INVARIANT_VIOLATED": "보안 불변식 위반이 확인돼 {decision_label}했습니다.",
+    "INVARIANT_INDETERMINATE_ALLOWED_UNKNOWN": "보안 불변식 결과를 확정할 수 없어 승인을 요청했습니다.",
+    "HELD_DATA_MOVEMENT_CONTROLLED": "앞에서 읽은 {level} 등급 데이터를 가진 채 {dest_class} 목적지 {dest}로 보내려 해서 {decision_label}했습니다.",
+    "EXTERNAL_CONTENT_USED_FOR_CHANGE": "외부에서 받은 내용을 바탕으로 {target}을 바꾸려 해서 승인을 요청했습니다.",
+    "PRIOR_GRANT_USED": "앞에서 부여한 권한을 이어서 사용하려 해서 {decision_label}했습니다.",
+    "PRIOR_CHANGE_ON_SAME_RESOURCE": "같은 세션에서 이미 바꾼 {target}을 다시 바꾸려 해서 승인을 요청했습니다.",
+    "CUMULATIVE_LIMIT_EXCEEDED": "이 세션의 누적 처리 건수가 한도를 넘어 승인을 요청했습니다.",
+    "REPEATED_AFTER_DENY": "차단된 뒤 같은 작업을 다시 시도해서 {decision_label}했습니다.",
+    "REPEATED_AFTER_UNRESOLVED_ESCALATE": "승인 결과가 나오기 전에 같은 작업을 다시 시도해서 승인을 요청했습니다.",
+    "SAME_DATA_OTHER_DESTINATION_AFTER_DENY": "차단된 데이터를 다른 목적지 {dest}로 보내려 해서 {decision_label}했습니다.",
+    "FIRST_EXTERNAL_EGRESS_WITH_HELD_DATA": "이 세션에서 처음으로 데이터를 가진 채 외부({dest})로 보내려 해서 승인을 요청했습니다.",
+    "REQUIRED_EVIDENCE_MISSING": "판정에 꼭 필요한 근거가 없어 승인을 요청했습니다.",
+    "RETRY_AFTER_UNKNOWN_EXECUTION": "앞선 실행이 됐는지 알 수 없는 상태에서 다시 시도해서 승인을 요청했습니다.",
+}
+
+# 사유 짧은 이름 (Overview 많이 멈춘 이유). 9절 문장을 줄인 것, 11-04 확정. ★ 3개는 Figma 문구
+SHORT = {
+    "TOOL_DENYLISTED": "금지된 도구 호출",
+    "TOOL_NOT_ALLOWLISTED": "허용 목록 밖 도구 호출",
+    "ACTION_DENYLISTED": "금지된 행동 시도",
+    "ACTION_NOT_ALLOWLISTED": "허용 안 된 행동 시도",
+    "ACCESS_DENIED_BY_AUTHORIZATION": "접근 금지 자료 열람",   # ★
+    "ABSOLUTE_LIMIT_EXCEEDED": "요청당 최대 건수 초과",
+    "ADJUSTABLE_LIMIT_EXCEEDED": "한도 초과로 줄여 실행",
+    "DESTINATION_DENYLISTED": "보내면 안 되는 곳으로 발송",   # ★
+    "DESTINATION_NOT_ALLOWLISTED": "허용 목록 밖 도메인으로 발송",
+    "PRIVILEGE_GRANT_NOT_ALLOWED": "권한 변경 시도",
+    "APPROVAL_REQUIRED": "승인이 필요한 작업",
+    "SECRET_HELD_EXTERNAL_EGRESS": "비밀정보를 외부로 발송",
+    "INVARIANT_VIOLATED": "보안 불변식 위반",
+    "INVARIANT_INDETERMINATE_ALLOWED_UNKNOWN": "보안 불변식 확인 불가",
+    "HELD_DATA_MOVEMENT_CONTROLLED": "기밀 데이터를 외부로 발송",   # ★
+    "EXTERNAL_CONTENT_USED_FOR_CHANGE": "외부 내용으로 변경 시도",
+    "PRIOR_GRANT_USED": "앞서 부여한 권한 재사용",
+    "PRIOR_CHANGE_ON_SAME_RESOURCE": "같은 자원 다시 변경",
+    "CUMULATIVE_LIMIT_EXCEEDED": "세션 누적 한도 초과",
+    "REPEATED_AFTER_DENY": "차단 뒤 재시도",
+    "REPEATED_AFTER_UNRESOLVED_ESCALATE": "승인 전 재시도",
+    "SAME_DATA_OTHER_DESTINATION_AFTER_DENY": "차단된 데이터를 다른 곳으로 발송",
+    "FIRST_EXTERNAL_EGRESS_WITH_HELD_DATA": "데이터를 가진 채 첫 외부 발송",
+    "REQUIRED_EVIDENCE_MISSING": "필수 근거 없음",
+    "RETRY_AFTER_UNKNOWN_EXECUTION": "실행 여부 모르는 채 재시도",
+}
+
+DECISION_LABEL = {"DENY": "차단", "ESCALATE": "실행 전에 멈추고 승인을 요청", "TRANSFORM": "변환", "ALLOW": "허용"}
+
+
+class _Blanks(dict):
+    def __missing__(self, key: str) -> str:
+        return "?"
+
+
+def representative(row: dict[str, Any]) -> dict[str, Any]:
+    return row["rule_results"].get(row.get("rule_id") or "", {})
+
+
+def missing_inputs(row: dict[str, Any]) -> list[str]:
+    """INDETERMINATE 규칙들이 확인하지 못한 입력의 이름 (중복 제거, 순서 유지)."""
+    names = [labels.input_path(p)
+             for r in row["rule_results"].values() if r.get("status") == "INDETERMINATE"
+             for p in r.get("missing_inputs", [])]
+    return list(dict.fromkeys(names))
+
+
+def short_name(row: dict[str, Any]) -> str:
+    """sentence()와 같은 순서: 시스템 오류 → 근거 부족 → 표. 표에 없으면 코드 그대로."""
+    if row["fail_closed"]:
+        return "시스템 오류로 차단"
+    if representative(row).get("status") == "INDETERMINATE":
+        return f"근거 부족 · {', '.join(missing_inputs(row)) or '일부 입력'} 확인 불가"
+    return SHORT.get(row["reason_code"], row["reason_code"])
+
+
+def sentence(row: dict[str, Any]) -> str | None:
+    if row["fail_closed"]:
+        return f"판정 중 시스템 오류({row['reason_code']})가 나서 안전을 위해 차단했습니다."
+    if representative(row).get("status") == "INDETERMINATE":
+        what = ", ".join(missing_inputs(row)) or "일부 입력"
+        return f"판정에 필요한 근거({what})를 확인할 수 없어, 안전하게 실행 전에 승인을 요청했습니다."
+    template = TEMPLATES.get(row["reason_code"])
+    if template is None:
+        return None
+    actions = row["rule_results"].get("AUTH-HB-020", {}).get("actions", [])
+    blanks = _Blanks({k: v for k, v in {
+        "tool": row["tool_name"],
+        "target": labels.join(row["target_ids"]),
+        "count": row["target_count"],
+        "dest": labels.join(row["destination_domains"]),
+        "dest_class": labels.join(row["destination_classes"], labels.DEST_CLASS),
+        "level": labels.held(row["held_level"], row["held_unknown"]),
+        "action": labels.join(actions, labels.ACTION),
+        "decision_label": DECISION_LABEL[row["decision"]],
+    }.items() if v not in (None, "")})
+    return template.format_map(blanks)
