@@ -50,9 +50,13 @@ test_classify_without_boundary_is_unknown if {
 	destination.classify("corp.test") == "UNKNOWN" with data.policy as no_boundary with input as {"ctx": {}}
 }
 
-test_classify_uses_host_verified_domain if {
+# 사용자 메일 도메인은 경계가 아니다: gmail.com 사용자면 모든 gmail.com이 사내가 된다 (ADR-016 Q2 개정)
+test_host_verified_domain_is_not_a_boundary if {
 	ctx := {"subject": {"state": "VERIFIED", "domain": "corp.test"}}
-	destination.classify("corp.test") == "INTERNAL" with data.policy as no_boundary with input as {"ctx": ctx}
+	destination.classify("corp.test") == "UNKNOWN" with data.policy as no_boundary with input as {"ctx": ctx}
+	pei := {"schema_version": "1.1", "subject": {"state": "VERIFIED", "source": "HOST", "domain": "gmail.com"}}
+	destination.classify("stranger.gmail.com") == "UNKNOWN" with data.policy as no_boundary with input as {"pei": pei}
+	destination.classify("gmail.com") == "UNKNOWN" with data.policy as no_boundary with input as {"pei": pei}
 }
 
 test_unverified_host_domain_is_ignored if {

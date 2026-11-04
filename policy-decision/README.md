@@ -192,7 +192,7 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 
 - built-in Tool (`policy_evaluation_input.tool.origin`, Evidence Contract 3절): `"built_in"`이면 `mcp_server_id` 없이 받고 내부에서 예약어 `"builtin"`으로 채움. 기업 설정 패턴은 `"builtin/terminal"`, `"builtin/*"`. MCP 서버 이름 `"builtin"`, 이름 안의 `/`는 거부 (`adapter/pei.py`). `origin`이 없으면 `"mcp"`.
 
-- `policy_evaluation_input.subject.domain` + `subject.state == "VERIFIED"` + `subject.source == "HOST"`: D1 v1.1에서 Host가 인증한 사용자 도메인. 기업 경계 설정이 없을 때 조직 경계로 씀 (ADR-016 Q2). v1.1에 `subject`가 없으면 조직 경계를 모르는 것으로 처리하며, v1.0/legacy 입력은 기존 `ctx.subject`를 사용함.
+- `policy_evaluation_input.subject` (D1 v1.1, Host가 인증한 사용자): 받기만 하고 조직 경계로 쓰지 않음. 조직 경계는 기업 설정 `destination_policy.org_boundary`(CONFIGURED)뿐이고, 없으면 모든 목적지를 UNKNOWN(외부 취급)으로 봄. 사용자 도메인이 gmail.com 같은 공용 도메인이면 모르는 사람까지 사내가 되기 때문 (ADR-016 Q2 개정 2026-11-04).
 - 보유 데이터 민감도 (`lib/sensitivity.rego`, Evidence Contract v1.1 4.4): 결과를 읽은 이전 호출(`EXECUTED`, 결과가 있는 `EXECUTION_UNKNOWN`)의 `state.trajectory[].returned_sensitivity` 중 최고 등급. 어느 데이터가 어느 호출에서 왔는지는 따지지 않음(과잉 통제 쪽). `NOT_EXECUTED`는 뺌. 항목 state `ASSUMED`(범주 기본값)는 ESCALATE 근거로만 씀. `[]`·`null`·`NO_EVIDENCE`·목록 밖 등급은 모름. UNC-ES-010 필수 근거 경로는 `state.trajectory[].returned_sensitivity`(아는 등급이 하나도 없을 때만 부족).
 
 ## 주의
