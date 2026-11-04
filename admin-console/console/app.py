@@ -35,7 +35,7 @@ def session_secret(env) -> str:
     """쿠키 서명 키. 없을 때 임시 키로 켜지면 재시작마다 로그아웃되고 worker끼리 키가 달라서, 켜지 않고 멈춘다."""
     secret = env.get("CONSOLE_SECRET") or ""
     if not secret:
-        raise RuntimeError("CONSOLE_SECRET 환경변수가 필요합니다 (README의 openssl rand -hex 32)")
+        raise RuntimeError("CONSOLE_SECRET 환경변수가 필요합니다 (README \"값 만들기\": python -c \"import secrets; print(secrets.token_hex(32))\")")
     if len(secret) < 32:
         raise RuntimeError("CONSOLE_SECRET은 32자 이상이어야 합니다")
     return secret
