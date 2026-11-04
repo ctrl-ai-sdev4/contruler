@@ -13,6 +13,19 @@ from collections import OrderedDict
 from typing import Any
 
 
+def _observed_list(f: dict[str, Any]) -> list:
+    return list(f.get("value") or []) if f.get("state") == "OBSERVED" else []
+
+
+def observed_values(pei: dict[str, Any], name: str) -> list:
+    """evidence_view.observed.<name>의 값. OBSERVED가 아니면 빈 목록 (추정값은 기록하지 않는다)."""
+    return _observed_list(((pei.get("evidence_view") or {}).get("observed") or {}).get(name) or {})
+
+
+def provenance_values(pei: dict[str, Any], name: str) -> list:
+    return _observed_list(((pei.get("evidence_view") or {}).get("provenance") or {}).get(name) or {})
+
+
 class DecisionHistory:
     # shortcut: 프로세스 메모리 저장이라 재시작·다른 worker에서는 기록이 비어 "AVAILABLE + []"로 보이고,
     # 상한을 넘으면 오래된 세션부터 버린다. 그때 TRJ-070이 이전 차단을 못 본다. OQ-25 저장소 결정 후 교체.
@@ -30,17 +43,6 @@ class DecisionHistory:
     def record(self, session_id: str | None, pei: dict[str, Any], response: dict[str, Any]) -> None:
         if not session_id or response.get("decision") is None:
             return
-        view = pei.get("evidence_view") or {}
-        observed = view.get("observed") or {}
-
-        def values(name: str) -> list:
-            f = observed.get(name) or {}
-            return list(f.get("value") or []) if f.get("state") == "OBSERVED" else []
-
-        def provenance(name: str) -> list:
-            f = (view.get("provenance") or {}).get(name) or {}
-            return list(f.get("value") or []) if f.get("state") == "OBSERVED" else []
-
         records = self._by_session.setdefault(session_id, [])
         self._by_session.move_to_end(session_id)
         while len(self._by_session) > self.max_sessions:
@@ -49,11 +51,11 @@ class DecisionHistory:
             "tool": {"mcp_server_id": pei["tool"]["mcp_server_id"],
                      "tool_name": pei["tool"]["tool_name"]},
             "trajectory_index": pei.get("trajectory_index"),
-            "resource_ids": [r.get("value") for r in values("actual_resource_identity")],
-            "destinations": values("destination"),
+            "resource_ids": [r.get("value") for r in observed_values(pei, "actual_resource_identity")],
+            "destinations": observed_values(pei, "destination"),
             # TRJ-070 "같은 데이터를 다른 목적지로" 비교용 (ADR-042): 싣고 간 보유 ID, 재등장 값의 출처 호출 index
-            "carried_ids": provenance("CARRIES"),
-            "recurrence_sources": sorted({r["from_index"] for r in provenance("recurrences")
+            "carried_ids": provenance_values(pei, "CARRIES"),
+            "recurrence_sources": sorted({r["from_index"] for r in provenance_values(pei, "recurrences")
                                           if isinstance(r, dict) and isinstance(r.get("from_index"), int)}),
             "decision": response["decision"],
             "policy_version": (response.get("policy") or {}).get("policy_version"),

@@ -386,6 +386,30 @@ def test_trj_010_reads_arsf_returned_sensitivity():
 
 
 @needs_opa
+def test_request_summary_on_every_decision():
+    """Audit 판정 기록용 요약은 Rule이 걸리지 않은 판정에도 채운다. 모르는 등급은 held_unknown으로 남긴다."""
+    body = step("gmail_protected_egress", 1)
+    assert decide(body)["detail"]["request_summary"]["held_unknown"] is True  # 앞 검색 결과의 등급을 모름
+    field(body, "state.trajectory")["value"] = []
+    s = decide(body)["detail"]["request_summary"]
+    assert (s["held_level"], s["held_unknown"]) == (None, False)  # 가진 데이터 없음
+
+    r = decide(step("gmail_protected_egress", 5))
+    s = r["detail"]["request_summary"]
+    assert (s["held_level"], s["held_unknown"]) == ("CONFIDENTIAL", True)  # 검색 결과는 여전히 모름
+    assert s["destination_classes"] == r["detail"]["rule_results"]["TRJ-010"]["destination_classes"]
+
+    body = with_returned_sensitivity(step("gmail_protected_egress", 5), [level("PUBLIC")])
+    r = decide(body)
+    assert r["decision"] == "ALLOW"
+    assert (r["detail"]["request_summary"]["held_level"], r["detail"]["request_summary"]["held_unknown"]) == ("PUBLIC", False)
+    field(body, "state.trajectory")["truncated"] = True
+    s = decide(body)["detail"]["request_summary"]
+    assert (s["held_level"], s["held_unknown"]) == ("PUBLIC", True)
+    assert set(s) == {"held_level", "held_unknown", "destination_classes", "target_count"}
+
+
+@needs_opa
 @pytest.mark.parametrize("name, expected", [("CONFIDENTIAL", "ESCALATE"), ("PUBLIC", "ALLOW")])
 def test_trj_010_uses_sensitivity_when_present(name, expected):
     body = with_returned_sensitivity(step("gmail_protected_egress", 5), [level(name)])

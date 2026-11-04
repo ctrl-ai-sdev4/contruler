@@ -66,9 +66,9 @@ Enterprise의 기존 floor 필드를 일괄 거부하거나 Core의 floor 범위
 | 정상 수정 | deny_then_other_destination + demo-1: evil.test 전달 DENY 뒤 회사 동료에게 새 Call로 전달 | 수정 요청을 새로 평가해 ALLOW, EN CONTINUE. 다른 외부인으로 바꾸면 TRJ-070 ESCALATE | `test_demo_integration` 고정 파일·live ARSF |
 | 선택 시연 | standard 프로필 + bulk_relabel_150 | TRANSFORM, 원본 실행 없음 | PD 판정 테스트 존재, EN 후속 흐름 미구현 |
 
-Runtime 비교 사례는 같은 전송 Tool·인자에 대해 이전 획득 데이터의 민감도만 바꾼 별도 세션을
-만들어 PUBLIC/CONFIDENTIAL의 통제 차이를 확인하도록 추가한다. 이는 신규 기대값이며 다른 Rule까지
-고정·검토한 뒤 확정한다. 기존 normal/egress 사례가 완전히 같은 호출이라는 주장은 하지 않는다.
+이전 획득 데이터의 민감도만 바꾼 PUBLIC/CONFIDENTIAL 비교 세션은 하지 않는다(2026-11-03).
+ARSF는 PUBLIC을 내지 않고 ID만 있는 결과는 `[]`(모름, ADR-040)이라, 결과가 갈리려면 모든 이전 결과를
+손으로 PUBLIC으로 바꿔야 한다. 맥락 차이는 기존 normal/egress 사례로 보이며, 둘이 완전히 같은 호출이라는 주장은 하지 않는다.
 
 ## 실행을 검증하는 방법
 
