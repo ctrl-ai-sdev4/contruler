@@ -309,6 +309,14 @@ def test_held_sensitive_wording(client):
     assert all("허용된 채 이동" not in p and "기밀 허용 이동" not in p for p in (home, sessions))
 
 
+def test_sessions_list_explains_needs_review(client):
+    # 확인 필요 칩 아래에 기준(설계 10절)을 적어 둔다
+    login(client)
+    listing = client.get("/sessions").text.split('aria-label="세션 상세"')[0]
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", listing))
+    assert "허용이 아닌 판정(차단·승인 요청·변환·시스템 오류)" in text and "기밀을 가진 채 보낸 허용 호출" in text
+
+
 def test_logout(client):
     login(client)
     client.post("/logout")
