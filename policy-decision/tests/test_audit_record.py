@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+import json
 from pathlib import Path
 
 import pytest
@@ -42,3 +44,30 @@ def test_allow_row_still_has_summary_and_no_message(service):
     assert row["decision"] == "ALLOW"
     assert row["message"] is None
     assert set(row) >= {"held_level", "held_unknown", "destination_classes", "target_count"}
+
+
+def test_service_writes_one_line_per_decision_and_not_on_retry(tmp_path):
+    path = tmp_path / "audit.jsonl"
+    svc = DecisionService(Settings(enterprise_path=ROOT / "data" / "enterprise.demo-1.json", audit_path=path))
+    try:
+        first, second = step("gmail_normal", 0), step("gmail_normal", 1)
+        svc.decide_for_enforcement(first)
+        svc.decide_for_enforcement(second)
+        svc.decide_for_enforcement(copy.deepcopy(first))          # 같은 evaluation_id 재시도: 다시 남기지 않음
+        bad = copy.deepcopy(second)
+        bad["policy_evaluation_input"]["schema_version"] = "9.9"  # 판정 없는 오류: 남기지 않음
+        assert svc.decide_for_enforcement(bad)["decision"] is None
+    finally:
+        svc.close()
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    assert [r["evaluation_id"] for r in rows] == [
+        first["policy_evaluation_input"]["evaluation_id"], second["policy_evaluation_input"]["evaluation_id"]]
+    assert all(r["decision"] == "ALLOW" for r in rows)
+
+
+def test_audit_write_failure_still_returns_the_decision(tmp_path):
+    svc = DecisionService(Settings(audit_path=tmp_path))      # 폴더라 파일로 열 수 없음
+    try:
+        assert svc.decide_for_enforcement(step("gmail_normal", 0))["decision"] == "ALLOW"
+    finally:
+        svc.close()

@@ -16,6 +16,7 @@ HTTP D1(server.py)은 PD 단독 테스트용이며 접수 확인만 돌려준다
 from __future__ import annotations
 
 import copy
+import json
 import logging
 import os
 import threading
@@ -30,6 +31,7 @@ import engine
 import opa_client
 from adapter import config, digest
 from adapter.pei import SUPPORTED_SCHEMA_VERSIONS, InvalidEvaluationInput, parse_request
+from audit import record
 from audit.history import DecisionHistory
 from resolver import response
 
@@ -54,11 +56,14 @@ class Settings:
     opa_queue_wait: float = 1.0
     max_body_bytes: int = 1024 * 1024
     max_cached_evaluations: int = 10_000
+    # 판정 기록(audit/record.py 1행)을 한 줄씩 붙이는 JSONL 파일. 없으면 남기지 않는다
+    audit_path: Path | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
         env = os.environ
         ent = env.get("DECISION_ENTERPRISE_PATH")
+        audit = env.get("DECISION_AUDIT_PATH")
         return cls(
             core_path=Path(env.get("DECISION_CORE_PATH", cls.core_path)),
             enterprise_path=Path(ent) if ent else None,
@@ -68,6 +73,7 @@ class Settings:
             opa_concurrency=int(env.get("DECISION_OPA_CONCURRENCY", 4)),
             opa_queue_wait=float(env.get("DECISION_OPA_QUEUE_WAIT", 1.0)),
             max_body_bytes=int(env.get("DECISION_MAX_BODY_BYTES", 1024 * 1024)),
+            audit_path=Path(audit) if audit else None,
         )
 
 
@@ -118,6 +124,7 @@ class DecisionService:
         self.history = DecisionHistory()
         self._opa_slots = threading.BoundedSemaphore(settings.opa_concurrency)
         self._guard = threading.Lock()                      # 아래 dict들 보호
+        self._audit_lock = threading.Lock()                 # 다른 세션이 동시에 써도 줄이 섞이지 않게
         self._session_locks: weakref.WeakValueDictionary[str, threading.Lock] = weakref.WeakValueDictionary()
         self._evaluations: OrderedDict[tuple[str, str], _Cached] = OrderedDict()
         self._results: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
@@ -311,7 +318,23 @@ class DecisionService:
         log.info("decision %s session=%s call=%s evaluation=%s decision_id=%s",
                  result["decision"], ids["session_id"], ids["call_id"], ids["evaluation_id"],
                  result["decision_id"])
+        self._write_audit(body["policy_evaluation_input"], result)
         return Outcome(202, {**ids, "status": "ACCEPTED"}, result)
+
+    def _write_audit(self, pei: dict[str, Any], result: dict[str, Any]) -> None:
+        """판정 1건을 Audit 파일에 한 줄로 남긴다 (CTRLAI-88). 재시도는 _decide를 타지 않아 두 번 남지 않는다.
+
+        쓰기 실패는 로그만 남기고 판정은 그대로 낸다. 기록은 판정 근거가 아니다 (DB 연동 때 다시 정함, CTRLAI-106).
+        """
+        path = self.settings.audit_path
+        if path is None:
+            return
+        try:
+            line = json.dumps(record.build_row(pei, result), ensure_ascii=False)
+            with self._audit_lock, path.open("a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except (OSError, TypeError, ValueError, KeyError) as e:
+            log.error("Audit 기록 실패 decision_id=%s: %s", result.get("decision_id"), e)
 
     def _error(self, code: str, message: str, ids: dict[str, Any]) -> Outcome:
         status, body = error_body(code, message, ids)
