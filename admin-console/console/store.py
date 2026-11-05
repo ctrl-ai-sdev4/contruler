@@ -92,7 +92,7 @@ def list_decisions(period: str = "today", decision: str | None = "stopped", fail
                 session_id=session_id, has_unknown=has_unknown)
     base = [r for r in rows if _match(r, None, **rest)]   # 칩 건수는 decision 조건만 빼고 센다
     c = Counter(r["decision"] for r in base)
-    counts = {"stopped": sum(c[d] for d in STOPPED), **{d: c[d] for d in DECISIONS},
+    counts = {"all": len(base), "stopped": sum(c[d] for d in STOPPED), **{d: c[d] for d in DECISIONS},
               "fail_closed": sum(r["fail_closed"] for r in base)}
     matched = [r for r in rows if _match(r, decision, **rest)]
     items, next_cursor = _page(matched, cursor, limit)

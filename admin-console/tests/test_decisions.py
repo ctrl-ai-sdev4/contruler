@@ -70,3 +70,9 @@ def test_trend_7d_has_every_day(rows):
     today = datetime.now(store.KST).date()
     assert [t["t"] for t in trend] == [(today - timedelta(days=n)).strftime("%m/%d") for n in range(7, -1, -1)]
     assert sum(t["deny"] for t in trend) == 1
+
+
+def test_all_chip_counts_every_decision(rows):
+    rows += [deny(), escalate(), row(), row("TRANSFORM")]
+    page = store.list_decisions("today", decision=None)   # 전체 = decision 조건 없음
+    assert page["counts"]["all"] == 4 and len(page["items"]) == 4

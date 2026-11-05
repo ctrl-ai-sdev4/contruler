@@ -11,7 +11,7 @@
 {% set apply = "this.form.requestSubmit()" %}
 <div class="filters">
   <nav class="chips" aria-label="판정">
-    {% for key, name, n in [("stopped", "차단·승인 요청", c.stopped), ("DENY", "차단", c.DENY), ("ESCALATE", "승인 요청", c.ESCALATE), ("TRANSFORM", "변환", c.TRANSFORM), ("ALLOW", "허용", c.ALLOW)] %}
+    {% for key, name, n in [("", "전체", c.all), ("stopped", "차단·승인 요청", c.stopped), ("DENY", "차단", c.DENY), ("ESCALATE", "승인 요청", c.ESCALATE), ("TRANSFORM", "변환", c.TRANSFORM), ("ALLOW", "허용", c.ALLOW)] %}
     <a class="chip {{ 'on' if (filters.decision or '') == key }}" href="{{ qs(query, decision=key, cursor=None, selected=None) }}"{% if (filters.decision or '') == key %} aria-current="true"{% endif %}>{{ name }} <b>{{ "{:,}".format(n) }}</b></a>
     {% endfor %}
   </nav>

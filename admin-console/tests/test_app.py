@@ -333,6 +333,14 @@ def test_rule_names_shown_where_ids_appear(client):
     assert 'title="AUTH-HB-020 · 행동 유형 제한"' in page   # 표의 규칙 ID는 마우스를 올리면 이름
 
 
+def test_all_chip_lists_allow_and_transform_too(client):
+    login(client)
+    page = client.get("/decisions?decision=").text
+    total = store.list_decisions("today", decision=None)["counts"]["all"]
+    assert re.search(rf'class="chip on" href="\?[^"]*decision=[&"][^>]*>전체 <b>{total}</b>', page)
+    assert "걸린 규칙 없음" in page   # 허용 판정도 표에 나온다
+
+
 def test_logout(client):
     login(client)
     client.post("/logout")
