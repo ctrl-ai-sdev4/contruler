@@ -23,6 +23,8 @@ def main():
     parser.add_argument("--legacy-fixture", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--server-id", default=defaults.server_id)
     parser.add_argument("--mcp-server-version", default=None, help="Only set a version independently known to match the snapshot")
+    parser.add_argument('--push-config', type=Path)
+    parser.add_argument('--push-store', type=Path, default=Path('work/push-server/state.json'))
     args = parser.parse_args()
     if args.legacy_fixture and not args.fixture_repository:
         parser.error("--legacy-fixture requires --fixture-repository")
@@ -32,7 +34,26 @@ def main():
                         repository_backend="json-fixture" if args.fixture_repository else "postgres",
                         server_id=args.server_id, mcp_server_version=args.mcp_server_version)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    server = create_http_server(build_service(settings), args.host, args.port)
+    service = build_service(settings)
+    push = None
+    if args.push_config:
+        import os
+        from .push import PushStore, PushCatalogueRepository
+        from .push_storage import read
+        registrations = read(args.push_config, None)
+        if settings.repository_backend == 'postgres':
+            from .db_config import DatabaseSettings
+            from .postgres_push import PostgresPushStore, PostgresPushCatalogueRepository
+            push = PostgresPushStore(DatabaseSettings.load(), registrations, os.environ.get('CAPABILITY_PUSH_TOKEN'))
+        else:
+            push = PushStore(args.push_store, registrations, os.environ.get('CAPABILITY_PUSH_TOKEN'))
+        if settings.catalogue_mode:
+            wrapper = PostgresPushCatalogueRepository if settings.repository_backend == "postgres" else PushCatalogueRepository
+            service.repository = wrapper(service.repository, push)
+        else:
+            from .push import PushAwareService
+            service = PushAwareService(service, push)
+    server = create_http_server(service, args.host, args.port, push=push)
     logging.info("Listening at http://%s:%s%s", args.host, server.server_port, "/v1/capability-profiles/resolve")
     if settings.catalogue_mode:
         logging.info("ACTIVE catalogue lookup; repository: %s", settings.repository_backend)
@@ -44,6 +65,7 @@ def main():
         pass
     finally:
         server.server_close()
+        if push: push.close()
 
 
 if __name__ == "__main__":

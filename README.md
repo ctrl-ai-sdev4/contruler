@@ -2,7 +2,7 @@
 
 KISIA **S-개발자 4기**에서 4인 팀으로 진행하는 **업무용 AI Agent의 Tool 실행 평가 및 통제** 프로젝트입니다.
 
-> **명칭 및 범위:** 이 저장소는 CTRL+AI 프로젝트의 코드를 관리합니다. `guard`는 GitHub Repository 이름입니다. 이 문서는 2026-10-14 기준 팀 설계 합의와 현재 저장소 구성에 기반합니다.
+> **명칭 및 범위:** 이 저장소는 CTRL+AI 프로젝트의 코드를 관리합니다. `guard`는 GitHub Repository 이름입니다. 프로젝트 설계 설명을 유지하고, 저장소 구성과 Metadata 공급 연동 안내는 2026-11-05 기준으로 갱신했습니다.
 
 ## 프로젝트 개요
 
@@ -51,43 +51,40 @@ Guard는 Tool을 직접 실행하거나 MCP Proxy로 중계하지 않습니다. 
 
 - **우선 대상:** [`taylorwilsdon/google_workspace_mcp`](https://github.com/taylorwilsdon/google_workspace_mcp)의 Gmail MCP Tool
 - **최초 검증:** LLM 없이 사전에 정의된 Gmail Tool 실행 시나리오로 Runtime Observation → Evaluation → Decision → Enforcement 흐름 확인
-- **이후 방향:** Hermes Agent 연동 검토 및 다른 MCP·내장 Tool로 확장
-- **추가 결정 필요:** Hermes 연동을 1차 PoC에 포함할지 여부와 단계별 실제 구현·검증 범위
+- **현재 Hermes 연동:** `profile-management/`에 수정된 Hermes 소스, Metadata 공급 Module, Static Capability Server를 함께 관리합니다. Tool Metadata 공급 연동과 Guard의 전체 실행 통제 연동은 구분합니다.
+- **추가 작업:** Guard와 Adapter의 전체 통제·실행 결과 보고 연결, 기업·직원·기기별 구분 및 운영 배포 검증. Admin Console 세부 구성은 미정입니다.
 
 Gmail MCP의 전체 Tool은 **분석 대상**이지만 모든 Tool 조합을 전수 테스트한다는 뜻은 아닙니다.
 
 ## 저장소 구조 및 현재 코드 상태
 
 ```text
-guard/
-├── README.md
-├── CONTRIBUTING.md
-├── .gitignore
-├── adapter/
-│   └── .gitkeep
-├── execution-evaluation/
-│   ├── README.md
-│   ├── .gitignore
-│   ├── core/
-│   ├── config/
-│   ├── examples/
-│   ├── tests/
-│   └── ...
+contruler/
+├── adapter/                    # Hermes 사용자 Plugin
+├── execution-evaluation/       # Runtime 평가 Core·API·테스트
+├── policy-decision/            # Decision Engine·OPA 정책·테스트
+├── enforcement/                # Decision에 따른 실행 통제 처리
+├── guard_api/                  # 개발용 수신부
 ├── profile-management/
-│   └── .gitkeep
-├── policy-decision/
 │   ├── README.md
-│   ├── engine.py
-│   ├── policy/
-│   ├── tests/
-│   └── ...
-├── enforcement/
-│   └── .gitkeep
-└── admin-console/
-    └── .gitkeep
+│   ├── Static Capability Server/  # HTTP Push·Profile API·PostgreSQL
+│   ├── Metadata Module for Hermes/ # Outbox·전송·재시도
+│   └── Hermes_0.22.2/
+│       └── hermes-agent/       # Metadata 공급을 추가한 Hermes 소스
+└── admin-console/              # 세부 구성 미정
 ```
 
-`execution-evaluation/`에는 기존 **ARSF Evaluation Core** 코드와 설정, 예제, 테스트가 이전되어 있습니다. 기존 Git 이력과 ARSF 자체 문서는 유지합니다. **이 코드가 CTRL+AI 전체 시스템 또는 최종 통합된 Execution Evaluation Module의 구현 완료를 의미하지는 않습니다.** [`policy-decision/`](policy-decision/README.md)에는 Decision Engine 프로토타입과 정책·테스트가 있습니다. 나머지 4개 모듈의 디렉터리는 현재 기본 구조만 마련한 상태이며, 각 디렉터리에는 `.gitkeep` 파일만 있습니다. 실제 코드는 모듈별 개발 과정에서 추가합니다.
+`execution-evaluation/`에는 기존 ARSF Evaluation Core와 Runtime API가 있습니다. `policy-decision/`에는 Decision Engine과 OPA 정책이 있으며, Adapter와 Enforcement 코드도 각 디렉터리에서 관리합니다. 개별 모듈의 구현은 전체 운영 연동 완료를 의미하지 않습니다.
+
+`profile-management/`는 이제 빈 디렉터리가 아닙니다. Hermes의 내장/MCP Tool Metadata를 Module이 전송하고, Capability Server가 PostgreSQL에 저장해 Profile 조회를 제공하는 코드가 포함되어 있습니다. **구성·설정·실행 순서는 [Profile Management README](profile-management/README.md)를 먼저 확인하세요.**
+
+| 안내 | 내용 |
+| --- | --- |
+| [Adapter](adapter/README.md) | Hermes Plugin 설치와 개발용 통제 경로 |
+| [Execution Evaluation](execution-evaluation/README.md) | Runtime 평가·API |
+| [Policy & Decision](policy-decision/README.md) | 정책 평가와 최종 판단 |
+| [Enforcement](enforcement/README.md) | 실행 통제 결과 처리 |
+| [Metadata 공급 연동](profile-management/README.md) | 수정된 Hermes + Module + Capability Server |
 
 ### 기존 ARSF 코드 테스트 예시
 

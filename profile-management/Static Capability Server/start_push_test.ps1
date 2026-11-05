@@ -1,0 +1,13 @@
+param([int]$Port = 8000)
+$ErrorActionPreference = 'Stop'
+$profileEnv = 'C:\Users\ehguq\AppData\Local\hermes\.env'
+$line = Get-Content -LiteralPath $profileEnv | Where-Object { $_ -match '^\s*CAPABILITY_PUSH_TOKEN=' } | Select-Object -Last 1
+if (-not $line) { throw 'CAPABILITY_PUSH_TOKEN missing in Hermes profile .env' }
+$env:CAPABILITY_PUSH_TOKEN = ($line -split '=',2)[1].Trim().Trim('"').Trim("'")
+if ($env:CAPABILITY_PUSH_TOKEN.Length -lt 24) { throw 'Push token must have at least 24 characters' }
+$python = Join-Path $PSScriptRoot '.venv/Scripts/python.exe'
+if (-not (Test-Path -LiteralPath $python)) { $python = (Get-Command python -ErrorAction Stop).Source }
+Push-Location -LiteralPath $PSScriptRoot
+try {
+    & $python -B -m capability_server --port $Port --push-config docs/push-registrations.example.json
+} finally { Pop-Location }

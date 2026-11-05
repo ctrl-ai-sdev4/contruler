@@ -1,0 +1,14 @@
+{
+  "[\"MCP\",\"google_workspace\"]": {
+    "publisher_id": "hermes-local-test",
+    "publisher_epoch": "local-test-epoch-1"
+  },
+  "[\"HERMES_BUILTIN\",\"hermes-local-agent\"]": {
+    "publisher_id": "hermes-local-test",
+    "publisher_epoch": "local-test-epoch-1"
+  },
+  "[\"MCP\",\"notion\"]": {
+    "publisher_id": "hermes-local-test",
+    "publisher_epoch": "local-test-epoch-1"
+  }
+}

@@ -1,0 +1,15 @@
+# Merge this section into the intended profile config.yaml. Disabled by default.
+metadata_push:
+  enabled: false
+  module_dir: 'C:/Users/ehguq/OneDrive/바탕 화면/KISIA/Metadata Module for Hermes'
+  mode: json
+  publisher_id: hermes-local-test
+  publisher_epoch: local-test-epoch-1
+  agent_id: hermes-local-agent
+  agent_version: '0.22.2'
+  mcp_sources:
+    # Left: exact name in mcp_servers. Right: stable registered Capability source ID.
+    google_workspace: google_workspace
+  # HTTP mode is optional; the real server must implement the proposed contract.
+  # base_url: https://capability.example.com
+  # token_secret: CAPABILITY_SERVER_TOKEN

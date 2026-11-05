@@ -50,3 +50,8 @@ Desktop.ini
 # - *.log / *.out.json: potentially meaningful test evidence
 # - *.pem / *.key: may be intentional test fixtures (never commit real secrets)
 # - .vscode/ / .idea/: editor settings are not excluded by default
+
+# Generated Metadata integration data
+/profile-management/Hermes_0.22.2/hermes-agent/work/
+/profile-management/Metadata Module for Hermes/data/demo/
+/profile-management/Metadata Module for Hermes/work/

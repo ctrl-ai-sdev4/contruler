@@ -25,7 +25,7 @@ def reject_constant(value):
     raise ValueError(f"Non-JSON number: {value}")
 
 
-def create_http_server(service, host="127.0.0.1", port=8000):
+def create_http_server(service, host="127.0.0.1", port=8000, push=None):
     class Handler(BaseHTTPRequestHandler):
         def setup(self):
             super().setup()
@@ -49,7 +49,11 @@ def create_http_server(service, host="127.0.0.1", port=8000):
                 url = urlsplit(self.path)
                 path = url.path
                 prefix = "/v1/capability-profiles/catalogues/"
-                if path == "/healthz":
+                if path == "/v1/tool-metadata/state" and push is not None:
+                    push.authenticate(self.headers.get("Authorization"))
+                    with push.lock:
+                        self._send(200, push.state())
+                elif path == "/healthz":
                     self._send(200, {"status": "UP"})
                 elif path == "/readyz":
                     status, body = service.readiness()
@@ -76,11 +80,15 @@ def create_http_server(service, host="127.0.0.1", port=8000):
                 self._error(500, "INTERNAL_ERROR", "Unexpected server error.")
 
         def do_POST(self):
-            if self.path not in {ENDPOINT, BATCH_ENDPOINT}:
+            push_paths = {"/v1/tool-metadata/snapshots":"TOOL_SNAPSHOT", "/v1/tool-metadata/source-status":"SOURCE_STATUS"}
+            is_push = push is not None and self.path in push_paths
+            if self.path not in {ENDPOINT, BATCH_ENDPOINT} and not is_push:
                 self._error(404, "ENDPOINT_NOT_FOUND", "Endpoint not found.")
                 return
             request_id = None
             try:
+                if is_push:
+                    push.authenticate(self.headers.get("Authorization"))
                 if self.headers.get("Transfer-Encoding"):
                     raise InvalidRequest("Transfer-Encoding is not supported; send Content-Length.")
                 lengths = self.headers.get_all("Content-Length", [])
@@ -107,6 +115,9 @@ def create_http_server(service, host="127.0.0.1", port=8000):
                     raise InvalidRequest("Request body must be complete UTF-8 JSON without duplicate keys.") from exc
                 if isinstance(body, dict) and nonempty_string(body.get("request_id")):
                     request_id = body["request_id"]
+                if is_push:
+                    self._send(200, push.apply(body, push_paths[self.path]))
+                    return
                 if self.path == BATCH_ENDPOINT:
                     request = BatchResolveRequest.from_request(body)
                     self._send(200, service.batch_resolve(request))
