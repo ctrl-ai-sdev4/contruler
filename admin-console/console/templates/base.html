@@ -3,16 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}{% endblock %} — Contruler Console</title>
+<title>{% block title %}{% endblock %} — CONTRULER</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
 <div class="shell">
   <nav class="side" aria-label="메인 메뉴">
     <div class="brand">
-      <span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
+      <img class="logo" src="/static/logo.svg" alt="">
       {# shortcut: 1차는 고객 하나라 고정 글자. 2차 Users 때 로그인 계정의 회사로 바꿈 (설계 7·13절) #}
-      <span><b>Contruler Console</b><small>Sample Co.</small></span>
+      <span><b>CONTRULER</b><small>Sample Co.</small></span>
     </div>
     <div class="group">MONITORING</div>
     <a href="/" class="{{ 'on' if active == 'overview' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg>Overview</a>

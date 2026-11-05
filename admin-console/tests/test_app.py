@@ -269,7 +269,7 @@ def test_errors_are_pages_not_json(client):
                                 ("/policy?v=abc", 400, "주소 조건이 올바르지 않습니다")]:
         r = client.get(path)
         assert r.status_code == status and r.headers["content-type"].startswith("text/html"), path
-        assert words in r.text and "Contruler Console" in r.text and 'href="/"' in r.text, path
+        assert words in r.text and "CONTRULER" in r.text and 'href="/"' in r.text, path
     r = upload(client, DEMO, "wrong-token")
     assert r.status_code == 403 and r.headers["content-type"].startswith("text/html")
 

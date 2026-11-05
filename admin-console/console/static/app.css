@@ -14,8 +14,8 @@ a{color:var(--blue)}a:hover{color:#1A4A99}
 .mono{font-family:var(--font-sans);font-size:14px;font-weight:500;letter-spacing:0}
 .muted{color:var(--sub);font-size:13px}
 .shell{display:flex;min-height:100vh}
-.logo{flex:0 0 32px;width:32px;height:32px;border-radius:8px;background:var(--blue);display:flex;align-items:center;justify-content:center}
-.logo svg{width:60%;height:60%;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+/* 로고 마크 (static/logo.svg, 남색 C + 민트 점) */
+.logo{flex:0 0 30px;width:30px;height:31px;display:block}
 nav.side{flex:0 0 240px;background:#fff;border-right:1px solid var(--line);padding:20px 12px 16px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh}
 nav.side .brand{display:flex;gap:10px;align-items:center;padding:0 8px 14px}
 nav.side .brand b,nav.side .who b{display:block;font-size:16px}
@@ -220,7 +220,7 @@ a.toollink{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ell
 dl.kv{display:grid;grid-template-columns:110px 1fr;gap:6px 12px;margin:0}dl.kv dt{color:var(--sub);font-size:13px}dl.kv dd{margin:0}
 .login{min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--soft);padding:16px}
 .login form{background:#fff;border:1px solid var(--line);border-radius:12px;padding:40px;width:100%;max-width:420px;display:flex;flex-direction:column;gap:16px}
-.login .logo{width:44px;height:44px;border-radius:10px;margin-bottom:8px}
+.login .logo{width:44px;height:46px;margin-bottom:8px}
 .login .product{margin:0 0 4px;color:var(--blue);font-weight:700;font-size:16px}
 .login h1{margin:0 0 6px;font-size:26px}
 .login .lead{margin:0 0 8px;color:var(--sub)}
