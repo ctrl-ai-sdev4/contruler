@@ -324,6 +324,15 @@ def test_read_call_flow_says_first_read_here(client):
     assert "이 호출에서 처음 다룸" in panel and "앞 호출에서 찾지 못함" not in panel
 
 
+def test_rule_names_shown_where_ids_appear(client):
+    login(client)
+    page = client.get("/decisions?decision=&selected=dec-s-gmail_protected_egress-5").text
+    panel = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page.split('aria-label="판정 상세"')[1]))
+    assert "TRJ-010 가진 데이터의 외부 전송" in panel   # 상세의 걸린 규칙 카드
+    assert '<option value="AUTH-HB-020">AUTH-HB-020 · 행동 유형 제한</option>' in page   # 규칙 드롭다운
+    assert 'title="AUTH-HB-020 · 행동 유형 제한"' in page   # 표의 규칙 ID는 마우스를 올리면 이름
+
+
 def test_logout(client):
     login(client)
     client.post("/logout")

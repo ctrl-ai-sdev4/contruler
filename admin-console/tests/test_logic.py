@@ -84,3 +84,13 @@ def test_every_core_setting_has_korean_name():
     keys = {k for k in core if k not in ("bundle_version", "enterprise_version") and not k.startswith("_")}
     assert set(labels.SETTING) == keys
     assert labels.SETTING["destination_policy"] == "외부 전송 경계"   # Figma 문구
+
+
+def test_every_pd_rule_has_korean_name():
+    # PD에 규칙이 새로 생기면 이 테스트가 이름표를 채우라고 알려준다
+    import re
+    from console.policy_check import PD_ROOT
+    ids = {m for f in (PD_ROOT / "policy").rglob("*.rego")
+           for m in re.findall(r'"((?:AUTH-HB|INV|TRJ|UNC-ES)-\d+)"', f.read_text())}
+    assert len(ids) == 19 and set(labels.RULE) == ids
+    assert labels.RULE["TRJ-010"] == "가진 데이터의 외부 전송"

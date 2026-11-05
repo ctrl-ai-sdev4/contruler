@@ -27,7 +27,7 @@
     {% for name, label, options, current in [("rule_id", "규칙", page.rule_ids, filters.rule_id), ("reason_code", "사유 코드", page.reason_codes, filters.reason_code)] %}
     <select name="{{ name }}" aria-label="{{ label }}" onchange="{{ apply }}">
       <option value="">{{ label }} 전체</option>
-      {% for v in options %}<option {% if current == v %}selected {% endif %}value="{{ v }}">{{ v }}</option>{% endfor %}
+      {% for v in options %}<option {% if current == v %}selected {% endif %}value="{{ v }}">{{ v }}{% if name == "rule_id" and v in L.RULE %} · {{ L.RULE[v] }}{% endif %}</option>{% endfor %}
     </select>
     {% endfor %}
     <input class="search" type="search" name="session_id" value="{{ filters.session_id or '' }}" placeholder="세션 ID (ses_…)" aria-label="세션 ID">
@@ -73,7 +73,7 @@
           <td><a class="rowlink" href="{{ href }}">{{ r.decided_at | kst }}</a></td>
           <td><span class="badge b-{{ r.decision }}">{{ DECISION_LABEL[r.decision] }}</span></td>
           <td><a class="rowlink reason" href="{{ href }}">{{ r.reason_name }}</a>
-            <span class="meta"><span class="mono">{{ r.rule_id or ("—" if r.decision == "ALLOW" else r.reason_code) }}</span>{% if r.repeat > 1 %}<span class="tag">×{{ r.repeat }}</span>{% endif %}{% if r.unknown %}<span class="tag unk">모름</span>{% endif %}</span></td>
+            <span class="meta"><span class="mono"{% if r.rule_id %} title="{{ r.rule_id }} · {{ L.RULE.get(r.rule_id, r.rule_id) }}"{% endif %}>{{ r.rule_id or ("—" if r.decision == "ALLOW" else r.reason_code) }}</span>{% if r.repeat > 1 %}<span class="tag">×{{ r.repeat }}</span>{% endif %}{% if r.unknown %}<span class="tag unk">모름</span>{% endif %}</span></td>
           <td class="mono c-tool"><a class="toollink" href="{{ qs(query, tool_name=r.tool_name, cursor=None, selected=None) }}" title="{{ r.tool_name }} · 이 도구만 보기">{{ r.tool_name }}</a></td>
           <td class="c-target"><span class="mono" title="{{ r.target_ids | join(', ') }}">{{ ("%d건" % (r.target_count or r.target_ids | length)) if r.target_ids | length > 2 else (r.target_ids | join(", ") or "—") }}</span>
             <span class="meta">{% if r.destination_domains %}{{ r.destination_domains | join(", ") }} · {{ L.join(r.destination_classes, L.DEST_CLASS) }}{% else %}—{% endif %}</span></td>

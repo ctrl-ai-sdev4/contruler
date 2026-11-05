@@ -21,7 +21,7 @@
 <h3 class="dt-h">걸린 규칙</h3>
 <ul class="rules">
   {% for r in d.rules %}
-  <li><span><b class="mono">{{ r.rule_id }}</b><small class="mono">{{ r.reason_code or "—" }}</small></span>{% if r.representative %}<span class="tag rep">대표</span>{% endif %}</li>
+  <li><span><b><span class="mono">{{ r.rule_id }}</span> {{ L.RULE.get(r.rule_id, "") }}</b><small class="mono">{{ r.reason_code or "—" }}</small></span>{% if r.representative %}<span class="tag rep">대표</span>{% endif %}</li>
   {% endfor %}
 </ul>
 {% endif %}

@@ -77,7 +77,7 @@
               {% if t.held_level or t.held_unknown %}<span class="tag info">가진 데이터 {{ t | held }}</span>{% endif %}</div>
             <div class="t-sub">{{ t.target_ids | join(", ") if t.target_ids | length <= 3 else "%d건" % (t.target_count or t.target_ids | length) }}{% if not t.target_ids %}—{% endif %}
               {%- if t.destination_domains %} · {{ t.destination_domains | join(", ") }} · {{ L.join(t.destination_classes, L.DEST_CLASS) }}{% endif %}</div>
-            {% if t.decision != "ALLOW" %}<a class="t-reason c-{{ t.decision }}" href="/decisions/{{ t.decision_id | urlencode }}">{{ t.rule_id or t.reason_code }} · {{ t.reason_name }}</a>{% endif %}
+            {% if t.decision != "ALLOW" %}<a class="t-reason c-{{ t.decision }}" href="/decisions/{{ t.decision_id | urlencode }}"{% if t.rule_id %} title="{{ t.rule_id }} · {{ L.RULE.get(t.rule_id, t.rule_id) }}"{% endif %}>{{ t.rule_id or t.reason_code }} · {{ t.reason_name }}</a>{% endif %}
           </div>
           <span class="muted">{{ t.decided_at | kst }}</span>
         </li>
