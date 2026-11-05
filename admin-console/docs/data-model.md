@@ -2,6 +2,58 @@
 
 DB 설계(테이블·DDL·권한)는 Notion 12절. 지금은 같은 모양의 JSON 파일을 쓴다.
 
+## ERD (1차 테이블 3개)
+
+```mermaid
+erDiagram
+    enterprise_versions["policy.enterprise_versions"] {
+        int version_no PK
+        jsonb config "NOT NULL, 버전 이름 = config.policy.enterprise_version"
+        text sha256 "NOT NULL"
+        text core_version "NOT NULL"
+        jsonb validation "NOT NULL, 검증 경고"
+        text note
+        text created_by "NOT NULL"
+        timestamptz created_at "NOT NULL"
+    }
+    policy_applies["policy.policy_applies"] {
+        bigint id PK
+        int to_version FK "NOT NULL"
+        timestamptz applied_at "NOT NULL"
+        text applied_by "NOT NULL"
+        text note "NOT NULL"
+    }
+    decisions["audit.decisions"] {
+        text decision_id PK
+        timestamptz decided_at "NOT NULL, UTC"
+        text session_id "NOT NULL"
+        int trajectory_index "0부터"
+        text evaluation_id "재시도 구분"
+        text tool_name "NOT NULL"
+        text[] target_ids
+        int target_count
+        text[] destination_domains
+        text[] destination_classes
+        text[] carried_ids
+        text held_level "없으면 NULL"
+        boolean held_unknown "NOT NULL"
+        text decision "NOT NULL, ALLOW DENY ESCALATE TRANSFORM"
+        text reason_code
+        text rule_id
+        boolean fail_closed "NOT NULL"
+        text policy_version "NOT NULL, core-0.1.0+ent-3"
+        jsonb rule_results "NOT NULL"
+        jsonb message "ESCALATE만"
+    }
+    enterprise_versions ||--o{ policy_applies : "to_version (FK)"
+    enterprise_versions ||..o{ decisions : "policy_version 뒤쪽 이름 (논리 연결)"
+```
+
+- 실선 = FK. 점선 = FK 없음: `policy_version`의 `+` 뒤 이름을 `config.policy.enterprise_version`과 맞춰 잇는다.
+- 세션은 테이블이 없다. `decisions.session_id`로 묶고 `trajectory_index` 순으로 정렬해 계산한다.
+- 쓰는 쪽: `audit.decisions` = PD INSERT만, Console SELECT만. 정책 두 테이블 = Console SELECT·INSERT, PD SELECT. 어느 테이블도 UPDATE·DELETE 하지 않는다.
+- 인덱스: `decisions (decided_at DESC)`, `decisions (session_id, trajectory_index)`, `policy_applies (applied_at DESC)`.
+
 ## 판정 기록 (`fixtures/decisions.json` = `audit.decisions` 한 행)
 
 출처: EV의 ARSF 고정 시나리오를 캡처한 요청을 PD로 판정해 만든 시연용 41행 (`s-extra-*` 2개는 PD 테스트용 호출). 자세한 순서는 README "데이터".
