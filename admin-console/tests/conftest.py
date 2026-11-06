@@ -27,3 +27,12 @@ def policy(tmp_path, monkeypatch):
         (tmp_path / "policy_versions.json").write_text(json.dumps(versions, ensure_ascii=False))
         (tmp_path / "policy_applies.json").write_text(json.dumps(applies, ensure_ascii=False))
     return write
+
+
+@pytest.fixture(autouse=True)
+def _login_attempts():
+    """로그인 실패 기록은 프로세스 메모리에 남으므로 테스트마다 비운다."""
+    from console import auth
+    auth.reset()
+    yield
+    auth.reset()

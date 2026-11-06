@@ -151,9 +151,16 @@ def login_page(request: Request, next: str = "/"):
 
 @app.post("/login")
 def login(request: Request, email: str = Form(...), password: str = Form(...), next: str = Form("/")):
+    # 프록시(로드밸런서) 뒤에서는 uvicorn --proxy-headers --forwarded-allow-ips 로 실제 접속 IP가 들어와야 한다
+    ip = request.client.host if request.client else "-"
+    if auth.locked(ip):   # 막힌 동안은 scrypt를 돌리지 않는다
+        return render(request, "login.html", status_code=429, next=auth.safe_next(next),
+                      error=f"로그인 시도가 너무 많습니다. {auth.LOCK_WINDOW // 60}분 뒤 다시 시도하세요.")
     if not auth.verify(email, password):
+        auth.failed(ip)
         return render(request, "login.html", status_code=401, next=auth.safe_next(next),
                       error="이메일 또는 비밀번호가 맞지 않습니다.")
+    auth.cleared(ip)
     request.session["user"] = email.strip().lower()
     request.session["login_at"] = datetime.now(store.KST).isoformat()   # Users 화면 '이번 로그인' (세션에만 있음)
     return RedirectResponse(auth.safe_next(next), status_code=303)

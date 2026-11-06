@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import os
 import secrets
+import time
 
 N, R, P = 2**14, 8, 1
 
@@ -33,6 +34,37 @@ def verify(email: str, password: str) -> bool:
     _, salt, _ = stored.split("$")
     ok_password = hmac.compare_digest(hash_password(password, base64.b64decode(salt)), stored)
     return hmac.compare_digest(email.strip().lower(), expected_email.lower()) and ok_password
+
+
+# 로그인 실패 제한: 같은 IP가 LOCK_WINDOW 안에 LOCK_AFTER번 틀리면 그동안 비밀번호를 확인하지 않는다.
+# 계정 기준이 아니라 IP 기준: 계정이 1개라 계정을 잠그면 누구나 관리자를 못 들어오게 할 수 있다.
+# shortcut: 프로세스 메모리라 worker 1개 기준 (README). 계정 기능(Cognito)으로 옮기면 그쪽 제한을 쓴다
+LOCK_AFTER, LOCK_WINDOW, PRUNE_AT = 5, 15 * 60, 10_000
+_failures: dict[str, list[float]] = {}
+
+
+def _recent(key: str, now: float) -> list[float]:
+    return [t for t in _failures.get(key, []) if now - t < LOCK_WINDOW]
+
+
+def locked(key: str) -> bool:
+    return len(_recent(key, time.monotonic())) >= LOCK_AFTER
+
+
+def failed(key: str) -> None:
+    now = time.monotonic()
+    if len(_failures) >= PRUNE_AT:   # 여러 IP에서 와도 표가 계속 커지지 않게, 지난 기록만 남은 키를 버린다
+        for k in [k for k in _failures if not _recent(k, now)]:
+            del _failures[k]
+    _failures[key] = _recent(key, now) + [now]
+
+
+def cleared(key: str) -> None:
+    _failures.pop(key, None)
+
+
+def reset() -> None:
+    _failures.clear()
 
 
 def safe_next(target: str | None) -> str:

@@ -39,16 +39,33 @@ def _rows() -> tuple[dict[str, Any], ...]:
     path = DATA_DIR / "decisions.jsonl"
     if path.exists():
         st = path.stat()
-        return _jsonl_rows(path, (st.st_mtime_ns, st.st_size))   # 파일이 바뀌면 다시 읽는다
+        return _jsonl_rows(path, (st.st_mtime_ns, st.st_size))[0]   # 파일이 바뀌면 다시 읽는다
     return _fixture_rows()
 
 
+def unreadable_lines() -> int:
+    """판정 기록에서 읽지 못하고 건너뛴 줄 수 (Overview에 보여 준다). fixture는 0."""
+    path = DATA_DIR / "decisions.jsonl"
+    if not path.exists():
+        return 0
+    st = path.stat()
+    return _jsonl_rows(path, (st.st_mtime_ns, st.st_size))[1]
+
+
 @lru_cache(maxsize=1)
-def _jsonl_rows(path: Path, _stamp: tuple[int, int]) -> tuple[dict[str, Any], ...]:
+def _jsonl_rows(path: Path, _stamp: tuple[int, int]) -> tuple[tuple[dict[str, Any], ...], int]:
+    """(판정 행, 읽지 못한 줄 수). 깨진 줄 하나 때문에 화면 전체가 멈추지 않게 건너뛰고 센다
+    (예: PD가 줄을 쓰다 죽은 뒤 다시 켜져 그 뒤에 이어 붙인 줄)."""
     # 마지막 줄바꿈 뒤는 PD가 아직 쓰는 중일 수 있어 버린다
-    lines = path.read_text(encoding="utf-8").split("\n")[:-1]
-    rows = [{**r, "decided_at": _parse(r["decided_at"])} for r in map(json.loads, filter(None, lines))]
-    return tuple(review.latest_per_evaluation(rows))
+    lines = path.read_text(encoding="utf-8", errors="replace").split("\n")[:-1]
+    rows, bad = [], 0
+    for line in filter(None, lines):
+        try:
+            r = json.loads(line)
+            rows.append({**r, "decided_at": _parse(r["decided_at"])})
+        except (ValueError, KeyError, TypeError, AttributeError):
+            bad += 1
+    return tuple(review.latest_per_evaluation(rows)), bad
 
 
 @cache
@@ -135,7 +152,7 @@ def list_decisions(period: str = "today", decision: str | None = "stopped", fail
             "dest_classes": sorted({c for r in rows for c in r["destination_classes"]})}
 
 
-def decision_trend(period: str = "today", **filters) -> list[dict[str, Any]]:
+def decision_trend(period: str = "today") -> list[dict[str, Any]]:
     """판정 추이 (차단·승인 요청·변환·전체). today·24h는 시간 단위, 7d·30d는 일 단위 (KST). 빈 칸도 0으로 넣어 축이 끊기지 않게 한다."""
     hourly = period in ("today", "24h")
 
@@ -151,23 +168,20 @@ def decision_trend(period: str = "today", **filters) -> list[dict[str, Any]]:
         buckets[t] = Counter()
         t += step
     for r in _in_period(period):
-        if _match(r, None, **{k: filters.get(k) for k in (
-                "fail_closed", "reason_code", "rule_id", "tool_name", "session_id", "has_unknown")}):
-            bucket = buckets.get(floor(r["decided_at"]))
-            if bucket is not None:   # 시계가 어긋난 미래 행은 버린다
-                bucket[r["decision"]] += 1
-                bucket["total"] += 1
+        bucket = buckets.get(floor(r["decided_at"]))
+        if bucket is not None:   # 시계가 어긋난 미래 행은 버린다
+            bucket[r["decision"]] += 1
+            bucket["total"] += 1
     return [{"t": t.strftime("%H시" if hourly else "%m/%d"), "deny": c["DENY"], "escalate": c["ESCALATE"],
              "transform": c["TRANSFORM"], "total": c["total"]} for t, c in buckets.items()]
 
 
-def _flows(r: dict[str, Any]) -> list[dict[str, Any]]:
+def _flows(r: dict[str, Any], session: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """실어 간 ID마다 출처 호출: 같은 세션 앞 호출 중 target_ids에 그 ID가 있는 가장 이른 호출 (없으면 None).
     가장 이른 것을 고르는 이유: 앞의 보내기 시도도 같은 ID를 대상으로 가져서, 가까운 것을 고르면 처음 읽은 곳이 가려진다."""
     me = r["trajectory_index"]
     earlier = [] if me is None else sorted(
-        (p for p in _rows() if p["session_id"] == r["session_id"]
-         and p["trajectory_index"] is not None and p["trajectory_index"] < me),
+        (p for p in session if p["trajectory_index"] is not None and p["trajectory_index"] < me),
         key=lambda p: (p["trajectory_index"], p["decided_at"]))
     flows = []
     for cid in r["carried_ids"]:
@@ -199,7 +213,7 @@ def get_decision(decision_id: str) -> dict[str, Any] | None:
                          for i in v.get("decisive_inputs", [])],
             "missing": explain.missing_inputs(r),
             "checked": _checked(r),
-            "flows": _flows(r)}
+            "flows": _flows(r, [p for p in _rows() if p["session_id"] == r["session_id"]])}
 
 
 _CHECK_ORDER = {"MATCH": 0, "INDETERMINATE": 1}   # 그 외(NOT_MATCH 등) = 통과
@@ -285,7 +299,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
     s["held_from"] = next((r["trajectory_index"] for r in rows
                            if s["max_held_level"] and r["held_level"] == s["max_held_level"]), None)
     # 흐름 한 줄 = 목적지 있는 호출이 실어 간 ID 하나 (출처는 판정 상세와 같은 _flows)
-    s["flows"] = [{**f, "call": r} for r in rows if r["destination_domains"] for f in _flows(r)]
+    s["flows"] = [{**f, "call": r} for r in rows if r["destination_domains"] for f in _flows(r, rows)]
     s["story"] = _story(rows, s["flows"])
     s["steps"] = [{**with_explanation(r), "reason_name": explain.short_name(r)} for r in rows]
     return s
@@ -480,8 +494,7 @@ def overview(period: str = "today") -> dict[str, Any]:
     now = datetime.now(timezone.utc)
     span = timedelta(days=1) if period == "today" else now - since(period, now)
     prev_from, prev_to = since(period, now) - span, now - span
-    outbound = [r for r in stopped if labels.is_sensitive(r["held_level"])
-                and {"EXTERNAL", "UNKNOWN"} & set(r["destination_classes"])]
+    outbound = [r for r in stopped if _sensitive_out(r)]   # 보고서와 같은 기준
     methods = Counter("NONE" if r["fail_closed"] or not r["rule_id"] else r["rule_id"].split("-")[0] for r in stopped)
     indeterminate = Counter(k for r in rows for k, v in r["rule_results"].items() if v.get("status") == "INDETERMINATE")
     tools: dict[str, Counter] = defaultdict(Counter)
@@ -520,6 +533,7 @@ def overview(period: str = "today") -> dict[str, Any]:
             "indeterminate_rules": sorted(((k, n) for k, n in indeterminate.items() if n >= 5), key=lambda x: (-x[1], x[0])),
         },
         "state": state,
+        "unreadable": unreadable_lines(),
         "updated_at": datetime.now(timezone.utc),   # shortcut: 화면 연 시각. htmx 60초 갱신 넣으면 그 시각
     }
 
