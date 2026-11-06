@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from urllib.request import Request,urlopen
 
-MODULE=Path('C:/KISIA/Metadata Module for Hermes')
+MODULE=Path(__file__).resolve().parents[2]/'Metadata Module for Hermes'
 sys.path.insert(0,str(MODULE))
 from metadata_bridge import Bridge
 from metadata_bridge.publisher import HttpPublisher

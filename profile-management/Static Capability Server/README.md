@@ -2,7 +2,11 @@
 
 Tool Metadata를 받아 분류하고, Capability Profile을 저장해 Guard에 제공한다. Legacy MCP Profile Schema 1.0과 Snapshot/Catalogue Profile Schema 1.1을 지원한다. MCP 123개·Hermes 내장 83개는 개발 fixture의 개수이며 실제 수집 개수는 환경에 따라 달라진다.
 
-## 현재 연동 구조 (2026-11-05)
+## 자동 등록 추가 (2026-11-06)
+
+`docs/push-publishers.example.json`의 `mode: auto`에서는 허용 발행자와 epoch만 설정하면 새 출처를 자동 접수합니다. 소유 등록은 기존 `metadata_push_state` JSONB에 ACK·데이터와 함께 저장하며 추가 migration은 없습니다. 다른 발행자가 동일 출처를 덮어쓰면 409로 거부합니다. 기존 출처별 `push-registrations.example.json`은 수동 모드로 계속 호환됩니다. [v1.3·설정·검증 문서](../docs/README.md).
+
+## 현재 연동 구조
 
 ```text
 수정된 Hermes → Metadata Module → HTTP Push → Capability Server → PostgreSQL
@@ -13,7 +17,7 @@ Tool Metadata를 받아 분류하고, Capability Profile을 저장해 Guard에 �
 Metadata Module은 같은 상위 폴더의 별도 패키지다. 서버가 Hermes를 실행하거나 Tool을 직접 호출하지 않는다. 전체 구성·Hermes 설정은 [상위 README](../README.md)를 참고한다.
 
 - 실제 서버 기본 저장소는 PostgreSQL이다. `--fixture-repository`를 명시할 때만 JSON 시험 모드를 사용한다.
-- Push를 켜려면 `--push-config`와 `CAPABILITY_PUSH_TOKEN`이 필요하다. 등록 파일의 publisher/epoch/Source와 Hermes 설정이 일치해야 한다.
+- Push를 켜려면 `--push-config`와 `CAPABILITY_PUSH_TOKEN`이 필요하다. 자동 모드는 등록 파일의 publisher/epoch와 Hermes 설정이 일치해야 한다. 기존 수동 모드는 Source 등록도 필요하다.
 - Snapshot·Catalogue·Profile과 수신 완료 기록을 하나의 DB 트랜잭션으로 저장한다. 중복 응답과 순번 기록도 재시작 뒤 유지한다.
 - 연결 해제·정상 빈 목록은 ACTIVE 제공 상태를 해제하고 과거 이력은 보존한다. 동일한 유효 내용으로 재연결하면 기존 Catalogue를 재활성화할 수 있다.
 - 기업·직원·기기별 소유 구분과 AWS 배포는 별도 후속 작업이다.
@@ -24,12 +28,12 @@ Metadata Module은 같은 상위 폴더의 별도 패키지다. 서버가 Hermes
 
 ```powershell
 python -m pip install -r requirements.txt
-python -B -m capability_server --port 8000 --push-config docs/push-registrations.example.json
+python -B -m capability_server --port 8000 --push-config docs/push-publishers.example.json
 ```
 
 DB 설정은 서버 폴더의 `.env` 또는 프로세스 환경변수, Push 토큰은 서버 프로세스의 `CAPABILITY_PUSH_TOKEN`으로 공급한다. 서버는 시작 시 DDL을 자동 실행하지 않는다. Secret 실제 값은 저장소에 포함하지 않는다.
 
-`start_push_test.ps1`도 PostgreSQL 모드를 실행하지만 특정 개발자의 Hermes 프로필 `.env` 경로가 하드코딩되어 있다. 다른 PC에서는 위 명령과 자신의 환경 설정을 사용한다. 기본 bind는 `127.0.0.1`이므로 원격 배포 시 listen 주소·HTTPS·네트워크 접근 정책을 별도로 구성해야 한다.
+`start_push_test.ps1`은 `-ProfileDirectory`와 `-PushConfig`를 받으며 기본적으로 자동 등록 예제를 사용한다. 프로세스 토큰을 우선 사용하고 없으면 지정 프로필 `.env`에서 읽는다. 기본 bind는 `127.0.0.1`이므로 원격 배포 시 listen 주소·HTTPS·네트워크 접근 정책을 별도로 구성해야 한다.
 
 ## 요청 모드
 
@@ -121,7 +125,7 @@ python -B scripts/export_catalogue_fixtures.py --output tests/fixtures/hermes_ca
 
 `tests/fixtures/contracts/catalogues/`에 MCP/Hermes 전체 P8 응답, `mcp/`와 `hermes/`에 원본/정규화/{profile,integrity} 대표 fixture를 생성한다. `legacy/profiles-1.0.json`은 변경 전 Builder에서 고정 시각으로 생성한 회귀 기준이며 exporter가 덮어쓰지 않는다.
 
-기존 통합 점검은 테스트용 MCP 서버와 실제 Hermes 수집 코드·Module·HTTP·PostgreSQL 경로를 대상으로 했다. 외부 업무 MCP 인증·LLM 전체 실행, Guard 전체 통제, 운영 mTLS·전자서명·Key rotation 및 ECS/Terraform 배포 완료를 뜻하지 않는다. 이번 README 갱신에서는 테스트·DB 변경을 실행하지 않았다.
+기존 통합 점검은 테스트용 MCP 서버와 실제 Hermes 수집 코드·Module·HTTP·PostgreSQL 경로를 대상으로 했다. 외부 업무 MCP 인증·LLM 전체 실행, Guard 전체 통제, 운영 mTLS·전자서명·Key rotation 및 ECS/Terraform 배포 완료를 뜻하지 않는다. 이번 자동 등록 변경은 격리된 localhost PostgreSQL을 포함해 서버 테스트 132개를 실행해 통과했다. 운영 RDS는 변경하지 않았다.
 
 
 ## Push 저장과 검증 문서

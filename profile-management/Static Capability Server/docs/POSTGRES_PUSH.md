@@ -1,3 +1,5 @@
+> 2026-11-06: 아래는 과거 검증·적용 기록입니다. 현재 자동 등록 설명은 ../../docs/Static_Capability_Server_v1.3.md를 참고하세요.
+
 # PostgreSQL Push rollout — 2026-11-01
 
 ## Scope

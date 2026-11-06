@@ -6,18 +6,34 @@ from .storage import read, write
 from .publisher import DeliveryError
 
 class JsonReceiver:
-    def __init__(self, directory, registrations):
+    def __init__(self, directory, registrations=None, *, publishers=None):
         self.path = Path(directory) / "receiver.json"
-        self.registrations = registrations
+        self.registrations = registrations or {}
+        self.publishers = publishers
         self.lock = threading.RLock()
 
     def send(self, event):
         key = source_key(event["source"])
-        if self.registrations.get(key) != (event["publisher_id"], event["publisher_epoch"]):
-            raise DeliveryError("PUBLISHER_NOT_REGISTERED", False)
         snapshot = validate_event(event)
         with self.lock:
             state = read(self.path, {"format_version": 1, "events": {}, "sources": {}, "snapshots": {}})
+            identity = (event["publisher_id"], event["publisher_epoch"])
+            if self.publishers is None:
+                if self.registrations.get(key) != identity:
+                    raise DeliveryError("PUBLISHER_NOT_REGISTERED", False)
+            else:
+                if self.publishers.get(identity[0]) != identity[1]:
+                    raise DeliveryError("PUBLISHER_NOT_REGISTERED", False)
+                owner = state.get("registrations", {}).get(key)
+                if owner is None:
+                    for record in state["events"].values():
+                        if source_key(record["request"]["source"]) == key:
+                            request = record["request"]
+                            owner = [request["publisher_id"], request["publisher_epoch"]]
+                            break
+                if owner is not None and tuple(owner) != identity:
+                    raise DeliveryError("SOURCE_OWNER_CONFLICT", False)
+                state.setdefault("registrations", {})[key] = list(identity)
             fingerprint = digest(event)
             existing = state["events"].get(event["event_id"])
             if existing:

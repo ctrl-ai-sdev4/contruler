@@ -74,8 +74,12 @@ class MetadataRuntime:
             if not isinstance(config.get(key), str) or not config[key].strip():
                 raise ValueError("metadata_push requires " + key)
         self.sources = config.get("mcp_sources", {})
+        if not isinstance(self.sources, dict):
+            raise ValueError("mcp_sources must be an optional name mapping")
         ids = list(self.sources.values())
-        if not all(isinstance(value, str) and value.strip() for value in ids) or len(set(ids)) != len(ids):
+        if (not all(isinstance(name, str) and name.strip() for name in self.sources)
+                or not all(isinstance(value, str) and value.strip() for value in ids)
+                or len(set(ids)) != len(ids)):
             raise ValueError("mcp_sources requires unique non-empty stable IDs")
         package = _module_package(config.get("module_dir"))
         self.source_key = importlib.import_module(package.__name__ + ".contracts").source_key
@@ -86,9 +90,8 @@ class MetadataRuntime:
             self.bridge = package.Bridge(state/"module", config["publisher_id"], config["publisher_epoch"])
             mode = config.get("mode", "json")
             if mode == "json":
-                sources = [self.builtin_source()] + [self.mcp_source(name) for name in self.sources]
-                registrations = {self.source_key(s): (config["publisher_id"], config["publisher_epoch"]) for s in sources}
-                self.publisher = package.JsonReceiver(state/"server", registrations)
+                self.publisher = package.JsonReceiver(state/"server", publishers={
+                    config["publisher_id"]: config["publisher_epoch"]})
             elif mode == "http":
                 self.publisher = _SecretPublisher(package, config)
             else:
@@ -107,9 +110,13 @@ class MetadataRuntime:
         return {"tool_origin": "HERMES_BUILTIN", "agent_id": self.config["agent_id"], "source_version": self.config["agent_version"]}
 
     def mcp_source(self, name, version=None):
-        if name not in self.sources:
-            raise ValueError("MCP source not explicitly registered: " + name)
-        return {"tool_origin": "MCP", "mcp_server_id": self.sources[name], "source_version": version}
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("MCP server name required")
+        source_id = self.sources.get(name, name)
+        # An alias must not silently merge two connected MCP servers' sequences.
+        if any(other != name and target == source_id for other, target in self.sources.items()):
+            raise ValueError("MCP source alias conflicts with another server name")
+        return {"tool_origin": "MCP", "mcp_server_id": source_id, "source_version": version}
 
     def submit(self, source, *, raw=None, status=None, trigger):
         with self.lock:
@@ -189,7 +196,7 @@ def _guard(callback):
 
 
 def _submit_cached(runtime, name, item, trigger):
-    if name not in runtime.sources or runtime.seen.get(name) is item:
+    if runtime.seen.get(name) is item:
         return None
     source = runtime.mcp_source(name, item.get("version"))
     receipt = runtime.submit(source, raw=item.get("raw"), status=item.get("status"), trigger=trigger)

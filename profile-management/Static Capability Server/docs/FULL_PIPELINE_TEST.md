@@ -1,3 +1,5 @@
+> 2026-11-06: 아래는 과거 검증·적용 기록입니다. 현재 자동 공급 설정은 ../../docs/README.md를 참고하세요.
+
 # Hermes → Module → Capability Server → PostgreSQL 테스트
 
 ## 점검 결과 — 2026-11-01

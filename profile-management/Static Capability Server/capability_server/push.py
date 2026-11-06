@@ -9,6 +9,7 @@ from .push_storage import read, write
 from .errors import ServerError, ToolNotFound, UnsupportedProfileSchema
 from .classifier import StaticClassifier
 from .profiles import build_record, bind_request, require_current
+from .push_registration import SourceRegistrations, RegistrationError
 
 class PushError(ServerError):
     def __init__(self, code, status=422):
@@ -27,6 +28,14 @@ class PushStore:
 
     def close(self):
         self.owner.close()
+
+    @property
+    def registrations(self):
+        return self.registration_policy.config
+
+    @registrations.setter
+    def registrations(self, config):
+        self.registration_policy = SourceRegistrations(config)
 
     def authenticate(self, header):
         if not isinstance(header, str) or not hmac.compare_digest(header, "Bearer " + self.token):
@@ -49,13 +58,12 @@ class PushStore:
             key = source_key(event['source'])
         except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
             raise PushError("INVALID_PUSH") from None
-        registration = self.registrations.get(key)
-        if registration is None or registration['publisher_id'] != event['publisher_id']:
-            raise PushError("SOURCE_FORBIDDEN", 403)
-        if registration['publisher_epoch'] != event['publisher_epoch']:
-            raise PushError("EPOCH_CONFLICT", 409)
         with self.lock, self.transaction():
             state = self.state()
+            try:
+                self.registration_policy.check(state, key, event)
+            except RegistrationError as exc:
+                raise PushError(exc.code, exc.status) from None
             previous_event = state['events'].get(event['event_id'])
             if previous_event:
                 if previous_event['fingerprint'] != digest(event):

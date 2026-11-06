@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 from mcp.types import Tool
 
-from hermes_cli.config import atomic_config_write
+from hermes_cli.config import atomic_config_write, atomic_config_replace
 from hermes_constants import set_hermes_home_override, reset_hermes_home_override
 from tools import metadata_push as push
 from tools.mcp_tool import MCPServerTask
@@ -236,3 +236,61 @@ def test_list_change_invalidates_cached_activation_snapshot(configured):
     push.start()
     runtime = push._runtimes[str(home.resolve())]
     assert len(runtime.bridge.inspect()["events"]) == 1
+
+
+def test_unlisted_mcp_auto_supply_without_mapping(configured):
+    home, config = configured
+    config.pop("mcp_sources")
+    atomic_config_replace(home/"config.yaml", {"metadata_push": config})
+    async def listing(cursor=None):
+        return SimpleNamespace(tools=[Tool(name="auto_tool", inputSchema={})])
+    server = make_server(listing)
+    server.name = "never_registered"
+    with patch.object(MCPServerTask, "_register_discovered_tools_if_needed"):
+        asyncio.run(server._discover_tools())
+    runtime = push._runtimes[str(home.resolve())]
+    state = drain(runtime)
+    key = runtime.source_key(runtime.mcp_source(server.name))
+    assert state["sources"][key]["tool_count"] == 1
+    assert runtime.mcp_source(server.name)["mcp_server_id"] == "never_registered"
+    push.session_ended(server)
+    state = drain(runtime)
+    assert state["sources"][key]["status"] == "DISCONNECTED"
+    assert state["sources"][key]["available"] is False
+
+
+def test_empty_mapping_still_supplies_all_connected_mcp(configured):
+    home, config = configured
+    config["mcp_sources"] = {}
+    atomic_config_replace(home/"config.yaml", {"metadata_push": config})
+    for name in ("first_mcp", "second_mcp"):
+        server = SimpleNamespace(name=name, initialize_result=None)
+        push.publish_mcp(server, [{"name": "tool", "inputSchema": {}}], "MCP_CONNECTED")
+    runtime = push._runtimes[str(home.resolve())]
+    state = drain(runtime)
+    for name in ("first_mcp", "second_mcp"):
+        key = runtime.source_key(runtime.mcp_source(name))
+        assert state["sources"][key]["available"] is True
+
+
+def test_optional_alias_cannot_merge_an_unlisted_mcp(configured):
+    home, _ = configured
+    push.start()
+    runtime = push._runtimes[str(home.resolve())]
+    assert runtime.mcp_source("test")["mcp_server_id"] == "test-source"
+    with pytest.raises(ValueError, match="conflicts"):
+        runtime.mcp_source("test-source")
+
+
+def test_auto_supply_replays_unlisted_collection_after_enabling(configured):
+    home, config = configured
+    config.pop("mcp_sources")
+    atomic_config_replace(home/"config.yaml", {"metadata_push": dict(config, enabled=False)})
+    server = SimpleNamespace(name="unlisted", initialize_result=None)
+    push.publish_mcp(server, [{"name": "tool", "inputSchema": {}}], "MCP_CONNECTED")
+    assert not (home/"metadata_push").exists()
+    atomic_config_write(home/"config.yaml", {"metadata_push": config})
+    push.start()
+    runtime = push._runtimes[str(home.resolve())]
+    state = drain(runtime)
+    assert state["sources"][runtime.source_key(runtime.mcp_source("unlisted"))]["available"] is True

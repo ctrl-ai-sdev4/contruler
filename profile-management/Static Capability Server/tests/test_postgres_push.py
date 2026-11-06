@@ -22,7 +22,7 @@ from capability_server.errors import RepositoryError
 from test_postgres_catalogues import LocalSettings, BASE_SCHEMA
 
 TOKEN = 'local-test-only-token-not-a-secret'
-MODULE = Path('C:/KISIA/Metadata Module for Hermes')
+MODULE = Path(__file__).resolve().parents[2] / 'Metadata Module for Hermes'
 
 @unittest.skipUnless(os.environ.get('CAPABILITY_TEST_PG_PORT'), 'isolated PostgreSQL not requested')
 class PostgresPushTests(unittest.TestCase):
@@ -74,6 +74,56 @@ class PostgresPushTests(unittest.TestCase):
         with self.assertRaises(PushError): self.send(conflict)
         with self.assertRaises(PushError): self.send(self.event())
 
+    def test_auto_discovery_is_atomic_across_instances_and_restart(self):
+        config = {'mode':'auto', 'publishers':{
+            'test':{'publisher_epoch':'epoch'}, 'other':{'publisher_epoch':'epoch'}}}
+        self.store = PostgresPushStore(self.settings, config, TOKEN)
+        other = PostgresPushStore(self.settings, config, TOKEN)
+        event = self.event()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            replies = list(pool.map(lambda store: store.apply(event, 'TOOL_SNAPSHOT'), [self.store,other]))
+        self.assertEqual(replies[0], replies[1])
+        self.assertEqual(self.counts(), (1,1,1))
+        restarted = PostgresPushStore(self.settings, config, TOKEN)
+        self.assertEqual(restarted.apply(event, 'TOOL_SNAPSHOT'), replies[0])
+        self.assertEqual(restarted.state()['registrations'][source_key(self.source)]['publisher_id'], 'test')
+        before = restarted.state()
+        takeover = self.event(2); takeover['publisher_id'] = 'other'
+        with self.assertRaises(PushError) as caught:
+            restarted.apply(takeover, 'TOOL_SNAPSHOT')
+        self.assertEqual(caught.exception.code, 'SOURCE_OWNER_CONFLICT')
+        self.assertEqual(restarted.state(), before)
+
+    def test_auto_claim_rolls_back_with_failed_profile_save(self):
+        self.store = PostgresPushStore(self.settings, {'mode':'auto', 'publishers':{
+            'test':{'publisher_epoch':'epoch'}}}, TOKEN)
+        event = self.event()
+        with patch.object(self.store.repository, 'save_catalogue', side_effect=RuntimeError('storage failure')):
+            with self.assertRaises(RepositoryError):
+                self.send(event)
+        self.assertEqual(self.counts(), (0,0,0))
+        self.assertNotIn('registrations', self.store.state())
+        self.send(event)
+        self.assertEqual(self.counts(), (1,1,1))
+
+    def test_two_publishers_racing_for_same_source_have_one_owner(self):
+        config = {'mode':'auto', 'publishers':{
+            'test':{'publisher_epoch':'epoch'}, 'other':{'publisher_epoch':'epoch'}}}
+        stores = [PostgresPushStore(self.settings, config, TOKEN) for _ in range(2)]
+        events = [self.event(), self.event()]
+        events[1]['publisher_id'] = 'other'
+        def attempt(pair):
+            store, event = pair
+            try:
+                store.apply(event, 'TOOL_SNAPSHOT')
+                return 'ACCEPTED'
+            except PushError as exc:
+                return exc.code
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(attempt, zip(stores, events)))
+        self.assertCountEqual(results, ['ACCEPTED','SOURCE_OWNER_CONFLICT'])
+        self.assertEqual(self.counts(), (1,1,1))
+
     def test_disconnect_empty_reconnect_and_previous_version(self):
         original = self.send(self.event())
         self.send(self.event(2,status='DISCONNECTED'))
@@ -108,7 +158,7 @@ class PostgresPushTests(unittest.TestCase):
         from metadata_bridge.publisher import HttpPublisher
         sources=[({'tool_origin':'MCP','mcp_server_id':'google_workspace','source_version':None},'google_workspace_tools.json',123),
                  ({'tool_origin':'HERMES_BUILTIN','agent_id':'hermes','source_version':'0.22.2'},'Hermes_v0.22.2_Builtin_Tool_Registry.json',83)]
-        self.store.registrations = {source_key(s):{'publisher_id':'test','publisher_epoch':'epoch'} for s,_,_ in sources}
+        self.store.registrations = {'mode':'auto', 'publishers':{'test':{'publisher_epoch':'epoch'}}}
         service = CatalogueService(PostgresPushCatalogueRepository(self.store.repository,self.store))
         server = create_http_server(service,port=0,push=self.store)
         thread = threading.Thread(target=server.serve_forever,daemon=True); thread.start()

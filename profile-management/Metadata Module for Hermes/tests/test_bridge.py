@@ -137,6 +137,23 @@ class BridgeTests(unittest.TestCase):
             raw = read(ROOT/filename, None)
             self.assertEqual(len(normalize(raw, source)["tools"]), count)
 
+    def test_auto_receiver_discovers_sources_and_preserves_owner_on_restart(self):
+        receiver = JsonReceiver(self.path/"auto", publishers={"pub":"epoch", "other":"epoch"})
+        self.enqueue()
+        event = self.event()
+        ack = receiver.send(event)
+        restarted = JsonReceiver(self.path/"auto", publishers={"pub":"epoch", "other":"epoch"})
+        self.assertEqual(restarted.send(event), ack)
+        takeover = copy.deepcopy(event)
+        takeover.update(event_id="different", publisher_id="other", source_sequence=2)
+        with self.assertRaises(DeliveryError) as caught:
+            restarted.send(takeover)
+        self.assertEqual(caught.exception.code, "SOURCE_OWNER_CONFLICT")
+        takeover["publisher_id"] = "unknown"
+        with self.assertRaises(DeliveryError):
+            restarted.send(takeover)
+        self.assertEqual(len(read(receiver.path, {})["events"]), 1)
+
     def test_incomplete_and_unauthorized(self):
         with self.assertRaises(ValueError):
             self.bridge.enqueue_snapshot(SOURCE, RAW, snapshot_complete=False, collection_generation=1)

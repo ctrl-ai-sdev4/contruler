@@ -1,5 +1,7 @@
 # CTRL+AI Metadata 공급 연동 안내
 
+2026-11-06: 연결된 MCP는 `mcp_sources` 등록 없이 자동 공급합니다. 서버의 자동 등록 모드와 함께 사용하세요. [최신 문서](../../docs/README.md).
+
 이 폴더는 Hermes 원본 소스에 **내장/MCP Tool Metadata 공급과 연결 상태 전송**을 추가한 사본입니다. 일반 Hermes 설치 명령은 원본 배포본을 설치하므로, CTRL+AI 연동을 사용하려면 이 폴더의 수정된 소스를 실행해야 합니다.
 
 - [CTRL+AI용 변경 기능·실행 안내](../README.md)

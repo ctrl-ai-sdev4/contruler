@@ -2,6 +2,10 @@
 
 `hermes-agent/`는 Metadata 공급 기능을 추가한 Hermes 소스입니다. 원본 프로젝트 소개와 설치 안내는 [Hermes README](hermes-agent/README.md)를 참고하세요.
 
+## 자동 공급 변경 (2026-11-06)
+
+`metadata_push.mcp_sources`가 없어도 연결된 모든 MCP를 공급합니다. 기본 출처는 MCP 설정 이름이며 기존 매핑은 이름 유지용 선택 설정입니다. `{}`도 전체 MCP 공급을 의미합니다. 서버는 발행자 기반 자동 등록 파일로 실행해야 합니다. [현재 설정·변경·검증 안내](../docs/README.md)를 참고하세요.
+
 ## 수정한 기능
 
 | 변경 지점 | 동작 |
@@ -33,10 +37,10 @@ Module은 Hermes 안에서 로드됩니다. 수집 시 전송할 내용을 프�
 ## 주의와 검증
 
 - 전역 `hermes` 명령이나 원본 설치 스크립트는 다른 Hermes 소스를 실행할 수 있습니다. 출력된 소스 위치를 확인합니다.
-- `metadata_push.example.yaml`에는 이전 개인 경로와 JSON 시험 설정이 남아 있습니다. HTTP 연동은 전체 실행 안내의 예시를 기준으로 합니다.
+- `metadata_push.example.yaml`을 현재 저장소 경로와 자동 공급 HTTP 예제로 갱신했습니다. 실제 프로필에는 필요한 설정만 병합합니다.
 - 연동 설정이 비활성화되면 전송하지 않습니다. 전송 실패가 업무 Tool 실행을 자동 차단하는 구조는 아닙니다.
 - 설정 변경 후 재시작합니다. 강제 종료 시 마지막 연결 해제 통지가 서버에 도착한다고 보장하지 않습니다.
 - 상세 변경·과거 테스트 기록: [HERMES_METADATA_PUSH_CHANGES.md](hermes-agent/HERMES_METADATA_PUSH_CHANGES.md). 해당 문서의 초기 JSON 단계 설명과 옛 절대 경로는 과거 기록입니다.
-- Hermes 테스트는 `hermes-agent/`의 `scripts/run_tests.sh`와 해당 테스트 환경 안내를 따릅니다. 이번 README 갱신에서는 테스트나 사용자 Agent를 실행하지 않았습니다.
+- Hermes 테스트는 `hermes-agent/`의 `scripts/run_tests.sh`와 해당 테스트 환경 안내를 따릅니다. 이번 자동 공급 변경에서 관련 테스트 63개를 격리 환경에서 실행해 통과했습니다. 실사용 Agent는 실행하지 않았습니다.
 
 기업·직원·기기 ID 구분은 별도 후속 작업입니다. `agent_id`, MCP 출처 ID와 직원 ID를 같은 의미로 취급하지 않습니다. 원본 라이선스와 저작권 표시는 보존합니다.

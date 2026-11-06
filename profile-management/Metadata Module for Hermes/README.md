@@ -2,6 +2,10 @@
 
 Hermes가 수집한 Tool Metadata와 연결 상태를 받아 **로컬 저장 → 서버 전송 → 실패 시 재시도**하는 Python 모듈입니다. Python 3.10 이상에서 동작하며 Module 자체에는 DB와 외부 패키지가 필요하지 않습니다.
 
+## 자동 공급 변경 (2026-11-06)
+
+Hermes는 연결된 MCP를 `mcp_sources` 없이 공급합니다. HTTP 전송·Outbox는 재사용하고, 로컬 JSON 시험 수신기는 허용 발행자에 속한 출처를 자동 등록하도록 확장했습니다. 서버는 새 `push-publishers.example.json`으로 실행합니다. [최신 설정과 변경 문서](../docs/README.md)를 참고하세요.
+
 ## 현재 역할
 
 ```text
