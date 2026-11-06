@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import re
 import shutil
@@ -112,6 +113,14 @@ def test_detail_panel_only_after_row_click(client):
     assert 'aria-label="판정 상세"' in opened
     assert 'href="?range=today" aria-label="상세 닫기"' in opened   # 닫기 = 선택만 뺀 같은 주소
     assert 'aria-label="판정 상세"' not in client.get("/decisions?selected=no-such-id").text
+
+
+def test_detail_opens_as_modal(client):
+    login(client)
+    did = store.list_decisions("today")["items"][0]["decision_id"]
+    opened = client.get(f"/decisions?range=today&selected={did}").text
+    assert '<dialog class="card detail modal"' in opened and "showModal()" in opened
+    assert "has-detail" not in opened   # 모달은 표 위에 뜨므로 표 칸을 숨기지 않는다
 
 
 def test_detail_panel_sections(client):
@@ -303,7 +312,8 @@ def test_held_sensitive_wording(client):
     login(client)
     text = lambda path: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get(path).text))
     home = text("/")
-    assert "기밀을 가진 채 보낸 호출" in home and "그중 실어 간 근거 있음 3건" in home
+    carried = store.overview("today")["checks"]["held_sensitive_carried"]   # 건수는 fixture에 따라 바뀐다
+    assert "기밀을 가진 채 보낸 호출" in home and f"그중 실어 간 근거 있음 {carried}건" in home
     sessions = text("/sessions?flag=all&selected=s-gmail_normal")
     assert "기밀 가진 채 전송" in sessions
     assert all("허용된 채 이동" not in p and "기밀 허용 이동" not in p for p in (home, sessions))
@@ -345,3 +355,30 @@ def test_logout(client):
     login(client)
     client.post("/logout")
     assert client.get("/", follow_redirects=False).status_code == 303
+
+
+def test_overview_donut_splits_stopped_calls(client, rows):
+    # 멈춘 호출 구성: 차단 / 승인 요청 / 그중 '모름' (11-05). 허용은 97%대라 도넛에서 뺀다
+    from factory import deny, escalate, row
+    login(client)
+    unknown = dict(reason_code="ACTION_UNKNOWN", rule_id="AUTH-HB-020", status="INDETERMINATE")
+    rows += [deny(), deny(), escalate(), row("ESCALATE", **unknown), row()]
+    page = client.get("/").text
+    donut = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page.split('aria-label="멈춘 호출 구성"')[1].split("</figure>")[0])))
+    assert "차단 2 50.0%" in donut and "승인 요청 1 25.0%" in donut and "'모름' 승인 요청 1 25.0%" in donut
+    assert "conic-gradient" in page
+
+
+def test_overview_donut_hidden_without_stopped_calls(client, rows):
+    from factory import row
+    login(client)
+    rows += [row()]
+    assert 'aria-label="멈춘 호출 구성"' not in client.get("/").text
+
+
+def test_theme_toggle_and_inline_logo(client):
+    # 다크 모드 (11-05): 테마 토글 + 로고를 HTML에 넣어 다크에서 C 색이 바뀌게
+    assert '<svg class="logo"' in client.get("/login").text
+    login(client)
+    page = client.get("/").text
+    assert '<svg class="logo"' in page and 'id="theme"' in page and "localStorage" in page

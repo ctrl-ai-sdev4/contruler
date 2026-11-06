@@ -29,6 +29,24 @@
     {% else %}<div class="empty">이 기간에 판정이 없습니다.</div>{% endif %}
   </div>
   <div class="stats">
+    {% if o.stopped %}
+    {# 멈춘 호출 구성 (11-05): 허용은 비율이 너무 커서 빼고, 멈춘 것끼리만 나눈다 #}
+    {% set unk = o.checks.unknown_escalated %}
+    {% set parts = [("차단", o.tiles.DENY, "var(--c-deny)", "decision=DENY"),
+                    ("승인 요청", o.tiles.ESCALATE - unk, "var(--c-esc)", "decision=ESCALATE"),
+                    ("'모름' 승인 요청", unk, "var(--c-unk)", "decision=ESCALATE&has_unknown=1")] %}
+    {% set ns = namespace(at=0, stops=[]) %}
+    {% for _, n, color, _ in parts %}{% set end = ns.at + n / o.stopped * 100 %}
+      {% set ns.stops = ns.stops + [color ~ " " ~ ns.at ~ "% " ~ end ~ "%"] %}{% set ns.at = end %}{% endfor %}
+    <figure class="donut" aria-label="멈춘 호출 구성">
+      <div class="ring" style="background:conic-gradient({{ ns.stops | join(', ') }})"><span><b>{{ "{:,}".format(o.stopped) }}</b>멈춤</span></div>
+      <figcaption>
+        {% for name, n, color, q in parts %}
+        <a href="/decisions?{{ q }}{{ qp }}"><i style="background:{{ color }}"></i><span>{{ name }}</span><b>{{ n }}</b><small>{{ (n / o.stopped) | pct }}</small></a>
+        {% endfor %}
+      </figcaption>
+    </figure>
+    {% endif %}
     <a class="stat s-deny" href="/decisions?decision=DENY{{ qp }}">
       <span>차단</span><b>{{ "{:,}".format(o.tiles.DENY) }}</b>
       <small>{% if period in ("today", "24h") and o.deny_avg_7d is not none %}7일 평균 {{ "{:g}".format(o.deny_avg_7d | round(1)) }}건{% else %}실행하지 않고 막은 호출{% endif %}</small>

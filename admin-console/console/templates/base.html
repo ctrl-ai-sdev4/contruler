@@ -6,12 +6,13 @@
 <title>{% block title %}{% endblock %} — CONTRULER</title>
 <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/app.css">
+{% include "_theme.html" %}
 </head>
 <body>
 <div class="shell">
   <nav class="side" aria-label="메인 메뉴">
     <div class="brand">
-      <img class="logo" src="/static/logo.svg" alt="">
+      {% include "_logo.html" %}
       {# shortcut: 1차는 고객 하나라 고정 글자. 2차 Users 때 로그인 계정의 회사로 바꿈 (설계 7·13절) #}
       <span><b>CONTRULER</b><small>Sample Co.</small></span>
     </div>
@@ -32,6 +33,9 @@
     <header class="top">
       <h1>{{ self.title() }}</h1>
       {% block header %}{% endblock %}
+      <button id="theme" class="btn icon" type="button" onclick="toggleTheme()" aria-label="화면 밝기 바꾸기" title="라이트/다크 모드">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>
+      </button>
     </header>
     <main class="content">{% block content %}{% endblock %}</main>
   </div>

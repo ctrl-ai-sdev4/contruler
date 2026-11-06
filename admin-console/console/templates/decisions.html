@@ -35,7 +35,7 @@
   </form>
 </div>
 
-<div class="split{{ ' has-detail' if detail }}">
+<div class="split">
   <div class="list">
     <section class="card trend-card">
       {% set deny_n, esc_n = trend | sum(attribute="deny"), trend | sum(attribute="escalate") %}
@@ -91,12 +91,26 @@
       {% else %}<div class="empty">조건에 맞는 판정이 없습니다.</div>{% endif %}
     </section>
   </div>
-
-  {% if detail %}
-  <aside class="card detail" aria-label="판정 상세">
-    <a class="close" href="{{ qs(query) }}" aria-label="상세 닫기">×</a>
-    {% include "_decision_detail.html" %}
-  </aside>
-  {% endif %}
 </div>
+
+{% if detail %}
+{# 서버가 ?selected= 로 그린 상세를 표 위 모달로 띄운다. 닫기(×·Esc·바깥 클릭) = 선택만 뺀 같은 주소 #}
+<dialog class="card detail modal" id="detail" aria-label="판정 상세" open>
+  <a class="close" href="{{ qs(query) }}" aria-label="상세 닫기">×</a>
+  {% include "_decision_detail.html" %}
+</dialog>
+<script>
+(() => {
+  const d = document.getElementById("detail"), back = d.querySelector(".close").href;
+  // open 속성은 스크립트 없을 때 보이게 하려는 것. 떼고 모달(배경 막기·Esc)로 다시 연다.
+  // close()로 닫으면 close 이벤트가 늦게 와서 아래 리스너가 바로 페이지를 닫아 버린다
+  d.removeAttribute("open"); d.showModal();
+  d.addEventListener("close", () => location.assign(back));
+  d.addEventListener("click", e => {   // 바깥(배경) 클릭. target만 보면 모달 안쪽 여백 클릭도 닫힌다
+    const r = d.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
+  });
+})();
+</script>
+{% endif %}
 {% endblock %}
