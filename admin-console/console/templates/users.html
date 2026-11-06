@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Users{% endblock %}
+{% block shell_class %}v3{% endblock %}
+{% block header %}
+<span class="muted">Console에 들어올 수 있는 우리 팀 계정</span>
+<div class="right">
+  {# 1차는 서버 설정 계정 1개라 잠가 둔다. 계정 기능(Cognito)을 붙일 때 초대 모달로 바꿈 #}
+  <button class="btn primary" type="button" disabled title="계정을 여러 개 쓰는 단계부터 열려요">사용자 추가</button>
+</div>
+{% endblock %}
+{% block content %}
+<nav class="chips" aria-label="보기">
+  <a class="chip {{ 'on' if tab == 'accounts' }}" href="/users"{% if tab == 'accounts' %} aria-current="page"{% endif %}>계정 <b>1</b></a>
+  <a class="chip {{ 'on' if tab == 'log' }}" href="/users?tab=log"{% if tab == 'log' %} aria-current="page"{% endif %}>관리 작업 기록 <b>{{ history | length }}</b></a>
+</nav>
+
+{% if tab == "accounts" %}
+<p class="us-info"><b>지금은 관리자 계정 1개로 운영해요.</b> 서버 설정에 등록된 계정만 로그인할 수 있고, 초대 · 역할 변경 · 비활성화는 계정 기능을 붙이는 단계에서 열려요.</p>
+<div class="us-grid">
+  <section class="card table-card pc-table">
+    <div class="pc-h"><div><h2>계정</h2><p class="pc-s">사용 중 1</p></div></div>
+    <div class="table-wrap"><table class="pc-tb us-tb">
+      <thead><tr><th>계정</th><th style="width:96px">역할</th><th style="width:104px">상태</th><th style="width:200px">로그인 방식</th><th style="width:124px">이번 로그인</th></tr></thead>
+      <tbody>
+        <tr class="us-row">
+          <td><span class="us-who"><span class="us-av" aria-hidden="true">관</span><b>{{ user }}</b><span class="us-me">나</span></span></td>
+          <td><span class="us-role admin">관리자</span></td>
+          <td><span class="pc-stt">사용 중</span></td>
+          <td>서버 설정 계정<span class="pc-mut">환경변수 · 비밀번호는 해시로만 보관</span></td>
+          <td>{% if login_at %}<span class="us-login">{{ login_at | kst("%m/%d %H:%M") }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+        </tr>
+      </tbody>
+    </table></div>
+    <p class="pc-foot">계정을 여러 개 쓰게 되면 이 표에 초대된 사람 · 역할 · 상태가 함께 보여요.</p>
+  </section>
+
+  <aside class="card us-roles" aria-label="역할">
+    <h2>역할</h2>
+    {% for name, cls, later, items in [
+      ("관리자", "admin", false, [("모든 화면 보기 · 판정 원본", true), ("정책 초안 올리기", true), ("보고서 · 감사 근거 묶음 내보내기", true), ("사용자 추가 · 역할 변경 · 비활성화", true)]),
+      ("조회", "view", true, [("모든 화면 보기 · 판정 원본", true), ("보고서 PDF 내려받기", true), ("정책 올리기 · 감사 근거 · 사용자 관리", false)])] %}
+    <div class="us-rg">
+      <div class="us-rh"><span class="us-role {{ cls }}">{{ name }}</span>{% if later %}<span class="us-later">다음 단계</span>{% endif %}</div>
+      <ul>{% for t, ok in items %}<li class="{{ '' if ok else 'no' }}"><i aria-hidden="true">{{ "✓" if ok else "–" }}</i>{{ t }}</li>{% endfor %}</ul>
+    </div>
+    {% endfor %}
+    <p class="us-note">지금 계정은 관리자라서 모든 기능을 쓸 수 있어요. 조회 역할은 계정을 여러 개 쓰는 단계에서 생겨요.</p>
+  </aside>
+</div>
+
+{% else %}
+<section class="card table-card pc-table">
+  <div class="pc-h"><div><h2>관리 작업 기록</h2><p class="pc-s">지금은 정책 기록(초안 올리기 · 적용)만 남아요 · 로그인 · 계정 기록은 다음 단계부터</p></div></div>
+  {% if history %}
+  <div class="table-wrap"><table class="pc-tb us-tb">
+    <thead><tr><th style="width:140px">시간</th><th style="width:90px">종류</th><th style="width:220px">누가</th><th>무엇을</th></tr></thead>
+    <tbody>
+      {% for h in history %}
+      <tr>
+        <td><span class="us-at">{{ h.at | kst("%m/%d %H:%M") }}</span></td>
+        <td><span class="us-kind">정책</span></td>
+        <td>{{ h.by or "—" }}</td>
+        <td>{% if h.kind == "upload" %}초안 {{ h.label }} 올림 · {{ "경고 %d" % h.warnings if h.warnings else "검증 통과" }}
+          {%- else %}{{ h.label }} 적용{% if h.from_label %} ({{ h.from_label }} → {{ h.label }}){% else %} (최초){% endif %}{% endif %}
+          {%- if h.note %}<span class="pc-mut">"{{ h.note }}"</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<div class="empty">기록이 없어요.</div>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

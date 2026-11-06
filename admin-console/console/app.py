@@ -153,6 +153,7 @@ def login(request: Request, email: str = Form(...), password: str = Form(...), n
         return render(request, "login.html", status_code=401, next=auth.safe_next(next),
                       error="이메일 또는 비밀번호가 맞지 않습니다.")
     request.session["user"] = email.strip().lower()
+    request.session["login_at"] = datetime.now(store.KST).isoformat()   # Users 화면 '이번 로그인' (세션에만 있음)
     return RedirectResponse(auth.safe_next(next), status_code=303)
 
 
@@ -326,6 +327,16 @@ def _policy_page(request: Request, v: int | None, all: str | None, status_code: 
 def policy(request: Request, v: int | None = None, all: str | None = None):
     require_login(request)
     return _policy_page(request, v, all)
+
+
+@app.get("/users")
+def users(request: Request, tab: str = "accounts"):
+    """1차: 서버 설정 관리자 계정 1개만 보여 준다. 초대·역할은 계정 기능(Cognito)을 붙일 때 (11-07)."""
+    require_login(request)
+    at = request.session.get("login_at")
+    return render(request, "users.html", tab="log" if tab == "log" else "accounts",
+                  login_at=datetime.fromisoformat(at) if at else None,
+                  history=store.policy_history(), active="users")
 
 
 @app.post(UPLOAD_PATH)
