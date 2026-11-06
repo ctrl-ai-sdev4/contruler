@@ -245,6 +245,7 @@ def _session(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "max_held_level": max(known, key=labels.level_rank) if known else None,
         "held_unknown": any(r["held_unknown"] for r in rows),
         "review_reasons": review.review_reasons(rows),
+        "external_destinations": sorted({d for r in rows if _outside(r) for d in r["destination_domains"]}),
         "rows": rows,
     }
 
@@ -261,7 +262,7 @@ def list_sessions(period: str = "today", flag: str = "needs_review", q: str | No
     sessions = _sessions(period)
     counts = {"total": len(sessions), "needs_review": sum(bool(s["review_reasons"]) for s in sessions)}
     matched = [s for s in sessions
-               if (flag != "needs_review" or s["review_reasons"]) and (not q or s["session_id"].startswith(q))]
+               if (flag != "needs_review" or s["review_reasons"]) and (not q or any(_found(r, q) for r in s["rows"]))]
     items, next_cursor = _page(matched, cursor, limit)
     return {"items": items, "next_cursor": next_cursor, "counts": counts}
 
@@ -276,10 +277,30 @@ def get_session(session_id: str) -> dict[str, Any] | None:
     if not rows:
         return None
     s = _session(rows)
-    s["external_destinations"] = sorted({d for r in rows if _outside(r) for d in r["destination_domains"]})
-    s["flows"] = [r for r in s["rows"] if r["carried_ids"] and r["destination_domains"]]
-    s["steps"] = [{**with_explanation(r), "reason_name": explain.short_name(r)} for r in s["rows"]]
+    rows = s["rows"]
+    s["held_from"] = next((r["trajectory_index"] for r in rows
+                           if s["max_held_level"] and r["held_level"] == s["max_held_level"]), None)
+    # 흐름 한 줄 = 목적지 있는 호출이 실어 간 ID 하나 (출처는 판정 상세와 같은 _flows)
+    s["flows"] = [{**f, "call": r} for r in rows if r["destination_domains"] for f in _flows(r)]
+    s["story"] = _story(rows, s["flows"])
+    s["steps"] = [{**with_explanation(r), "reason_name": explain.short_name(r)} for r in rows]
     return s
+
+
+def _story(rows: list[dict[str, Any]], flows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """요약 문장 재료. 외부로 보내려 한 호출이 없으면 None (문장 없이 4칸만).
+    read = 외부로 보내려 한 호출이 실어 간 데이터 중 처음 읽은 곳 (등급은 그 보내기 호출이 가진 등급)."""
+    out = [r for r in rows if r["destination_domains"] and _outside(r)]
+    if not out:
+        return None
+    reads = [f for f in flows if f["source"] and f["call"] in out]
+    first = min(reads, key=lambda f: f["source"]["trajectory_index"], default=None)
+    stopped = Counter(r["decision"] for r in out if r["decision"] in STOPPED)
+    return {"read": first and {**first["source"], "carried_id": first["carried_id"],
+                               "held_level": first["call"]["held_level"]},
+            "domains": sorted({d for r in out for d in r["destination_domains"]}),
+            "out": len(out), "stopped": sum(stopped.values()), "stopped_by": dict(stopped),
+            "inside": sum(1 for r in rows if r["destination_domains"] and not _outside(r))}
 
 
 def _read(name: str) -> list[dict[str, Any]]:

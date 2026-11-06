@@ -149,19 +149,19 @@ def test_tool_filter_is_autocomplete_input_and_table_link(client):
 
 def test_sessions_layout(client):
     login(client)
-    sid = "s-copy_value_after_egress_open"   # send_gmail_message 3번 연속
+    sid = "s-copy_value_after_egress_open"
     page = client.get(f"/sessions?flag=all&selected={sid}").text
     header, body = page.split('<main class="content">')
     listing, detail = body.split('aria-label="세션 상세"')
     assert 'name="q"' in listing and 'name="q"' not in header   # 검색은 목록 위
     assert f'href="/sessions/{sid}.json"' in detail.split("</header>")[0]   # JSON은 상세 머리
     assert "window.print" not in page   # PDF 버튼 없음
-    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", listing))
-    assert "send_gmail_message ×3" in text
-    assert "확인 필요 · 차단 2 · 승인 요청 1" in re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", detail))
-    subs = re.findall(r'<div class="t-sub">(.*?)</div>', detail, re.S)
-    # 타임라인 둘째 줄 = 대상 · 목적지 · 분류 (행동 없음). #2는 대상 없이 외부로 보낸 호출
-    assert re.sub(r"\s+", " ", subs[2]).strip() == "— · external-partner.test · 외부"
+    # 목업 v3: 목록에 도구 경로 줄 없음, 상세 머리 pill은 '확인 필요'만 (건수는 요약 카드)
+    assert "send_gmail_message" not in listing
+    assert "확인 필요" in detail.split("</header>")[0]
+    subs = re.findall(r'<div class="ss-what">(.*?)</div>', detail, re.S)
+    # 타임라인 둘째 줄 = 대상 → 목적지 분류 (행동 없음). #3은 대상 없이 외부로 보낸 호출
+    assert re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", subs[2])).strip() == "— → external-partner.test 외부"
 
 
 def test_call_numbers_start_at_1_on_every_screen(client):
@@ -172,7 +172,7 @@ def test_call_numbers_start_at_1_on_every_screen(client):
     login(client)
     sid = "s-gmail_protected_egress_direct"   # #0 search, #1 get, #2 send
     timeline = client.get(f"/sessions?flag=all&selected={sid}").text.split('aria-label="세션 상세"')[1]
-    assert re.findall(r'class="t-n n-\w+">(\d+)<', timeline)[:3] == ["1", "2", "3"]
+    assert re.findall(r'class="ss-no \w+">(\d+)<', timeline)[:3] == ["1", "2", "3"]
     panel = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get(
         f"/decisions?decision=&selected=dec-{sid}-2").text.split('aria-label="판정 상세"')[1]))
     assert "3번째 호출" in panel and "#2 호출에서 읽음 get_gmail_message_content" in panel and "#3 이 호출" in panel
@@ -483,3 +483,70 @@ def test_decision_modal_hides_flow_without_destination(client, rows):
     rows += [d := deny()]
     modal = _text(client.get(f"/decisions?selected={d['decision_id']}").text, 'aria-label="판정 상세"', "</dialog>")
     assert "데이터 흐름" not in modal and "같은 도구" in modal
+
+
+def test_session_flow_card_says_why_when_empty(client, rows):
+    # 흐름이 없으면 칸을 숨기지 않고 이유를 한 줄로 (어떤 세션은 있고 어떤 세션은 없으면 헷갈림, 11-06)
+    from factory import deny, row
+    login(client)
+    rows += [row(session_id="s-read", tool_name="get_gmail_message_content"),
+             deny(session_id="s-send", domains=["evil.test"], classes=["EXTERNAL"]),
+             deny(session_id="s-send", domains=["evil.test"], classes=["EXTERNAL"], trajectory_index=2)]
+    card = lambda sid: _text(client.get(f"/sessions?flag=all&selected={sid}").text, "<h2>데이터 흐름</h2>", "</section>")
+    assert "밖으로 보내는 호출이 없어 그릴 흐름이 없어요" in card("s-read")
+    assert "보내는 호출 2번에 실어 보낸 데이터 기록이 없어요" in card("s-send")
+
+
+def _session_page(client, sid):
+    page = client.get(f"/sessions?flag=all&range=30d&selected={sid}").text
+    return _text(page, '<main class="content">', 'aria-label="세션 상세"'), _text(page, 'aria-label="세션 상세"', "</main>")
+
+
+def test_session_list_item_v3(client):
+    # 목업 v3 목록 한 줄: ID · 시간 · 호출 수 / 가진 데이터 등급 · 외부 N곳 / 판정 건수
+    login(client)
+    listing, _ = _session_page(client, "s-copy_value_after_egress_open")
+    assert "호출 5번" in listing and "가진 데이터 기밀" in listing and "외부 2곳" in listing
+    assert "세션 ID · 목적지 · 대상 ID" in client.get("/sessions").text   # 검색 안내
+
+
+def test_session_summary_sentence_and_facts(client):
+    # 요약 카드: 기록으로 만든 문장 1줄 + 4칸 (호출 · 판정 · 가진 최고 등급 · 외부 목적지)
+    login(client)
+    _, detail = _session_page(client, "s-gmail_protected_egress_direct")
+    assert ("2번째 호출에서 기밀 데이터(message-A)를 읽은 뒤, 외부(external-partner.test)로 1번 보내려 했고 "
+            "모두 실행 전에 멈췄어요 (승인 요청 1).") in detail
+    assert "호출 3번 판정" in detail and "기밀 + 모름 #3 호출부터" in detail and "외부 목적지 1곳 external-partner.test" in detail
+    assert "확인 필요" in detail.split("JSON 내려받기")[0]
+
+
+def test_session_summary_without_external_send_has_no_sentence(client, rows):
+    from factory import row
+    login(client)
+    rows += [row(session_id="s-read", tool_name="get_gmail_message_content")]
+    _, detail = _session_page(client, "s-read")
+    assert "보내려 했고" not in detail and "외부 목적지 0곳" in detail and "가진 최고 등급 없음" in detail
+
+
+def test_session_flow_rows_read_call_destination(client):
+    # 흐름 한 줄: 읽은 자료(#N에서 읽음) → 보내려 한 호출(#N 도구 · 판정 · 규칙) → 목적지
+    login(client)
+    _, detail = _session_page(client, "s-gmail_protected_egress_direct")
+    flow = detail.split("데이터 흐름")[1].split("호출 순서")[0]
+    assert "message-A 기밀 + 모름 #2에서 읽음" in flow and "#3 send_gmail_message 승인 요청 INV-010" in flow
+    assert "external-partner.test 외부" in flow
+
+
+def test_session_timeline_marks_stopped_calls(client):
+    login(client)
+    page = client.get("/sessions?flag=all&range=30d&selected=s-gmail_protected_egress_direct").text
+    assert page.count('class="ss-st stop"') == 1
+    assert 'href="/decisions/dec-s-gmail_protected_egress_direct-2"' in page
+    _, detail = _session_page(client, "s-gmail_protected_egress_direct")
+    assert "INV-010 ·" in detail and "판정 상세 →" in detail
+    assert "가진 데이터 = 그 호출 때 이미 들고 있던 최고 등급" in detail
+
+
+def test_sessions_header_matches_apply_mockup(client):
+    login(client)
+    assert "에이전트 작업 한 번의 호출을 순서대로" not in client.get("/sessions").text

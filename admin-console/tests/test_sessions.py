@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from factory import deny, row
+from factory import deny, escalate, row
 
 from console import store
 
@@ -21,3 +21,60 @@ def test_timeline_step_has_short_reason(rows):
     rows += [row(session_id="s", trajectory_index=0), deny(session_id="s", trajectory_index=1)]
     steps = store.get_session("s")["steps"]
     assert [s["reason_name"] for s in steps][1] == "보내면 안 되는 곳으로 발송"
+
+
+def test_search_matches_destination_or_target_in_any_call(rows):
+    # 목업 v3: 세션 ID · 목적지 · 대상 ID. 세션 안 호출 하나라도 맞으면 그 세션
+    rows += [row(session_id="ses_a", target_ids=["msg-ref-101"]),
+             row(session_id="ses_a", trajectory_index=2, domains=["Northstar.test"], classes=["EXTERNAL"]),
+             row(session_id="ses_b")]
+    found = lambda q: [s["session_id"] for s in store.list_sessions("today", flag="all", q=q)["items"]]
+    assert found("northstar") == ["ses_a"] and found("ref-101") == ["ses_a"]
+    assert found("ses_b") == ["ses_b"] and found("없음") == []
+
+
+def test_list_item_counts_external_destinations(rows):
+    rows += [row(session_id="s", domains=["a.test", "b.test"], classes=["EXTERNAL"]),
+             row(session_id="s", trajectory_index=2, domains=["a.test"], classes=["EXTERNAL"]),
+             row(session_id="s", trajectory_index=3, domains=["corp.test"], classes=["INTERNAL"])]
+    assert store.list_sessions("today", flag="all")["items"][0]["external_destinations"] == ["a.test", "b.test"]
+
+
+def test_summary_facts(rows):
+    # 요약 4칸: 가진 최고 등급이 처음 나온 호출
+    rows += [row(session_id="s", trajectory_index=0),
+             row(session_id="s", trajectory_index=1, held_level="INTERNAL"),
+             row(session_id="s", trajectory_index=2, held_level="CONFIDENTIAL"),
+             row(session_id="s", trajectory_index=3, held_level="CONFIDENTIAL")]
+    s = store.get_session("s")
+    assert s["held_from"] == 2
+
+
+def test_flows_link_read_data_to_send_call(rows):
+    # 흐름 한 줄 = 실어 간 ID 하나: 읽은 호출(출처) → 보내려 한 호출 → 목적지
+    rows += [row(session_id="s", trajectory_index=0, tool_name="get_gmail_message_content", target_ids=["m1"]),
+             escalate(session_id="s", trajectory_index=1, target_ids=["m1"], carried_ids=["m1", "m9"],
+                      domains=["x.test"], classes=["EXTERNAL"], held_level="CONFIDENTIAL"),
+             row(session_id="s", trajectory_index=2, carried_ids=["m1"])]   # 목적지 없음 = 흐름 아님
+    flows = store.get_session("s")["flows"]
+    assert [(f["carried_id"], f["source"] and f["source"]["trajectory_index"], f["call"]["trajectory_index"])
+            for f in flows] == [("m1", 0, 1), ("m9", None, 1)]
+    assert flows[0]["call"]["destination_domains"] == ["x.test"]
+
+
+def test_story_counts_external_sends(rows):
+    # 요약 문장 재료: 처음 읽은 곳 · 외부로 보내려 한 수 · 그중 멈춘 수 · 사내로 보낸 수
+    rows += [row(session_id="s", trajectory_index=0, tool_name="get", target_ids=["m1"]),
+             escalate(session_id="s", trajectory_index=1, carried_ids=["m1"], domains=["x.test"], classes=["EXTERNAL"],
+                      held_level="CONFIDENTIAL"),
+             deny(session_id="s", trajectory_index=2, carried_ids=["m1"], domains=["x.test"], classes=["EXTERNAL"]),
+             row(session_id="s", trajectory_index=3, domains=["x.test"], classes=["EXTERNAL"]),
+             row(session_id="s", trajectory_index=4, domains=["corp.test"], classes=["INTERNAL"])]
+    st = store.get_session("s")["story"]
+    assert (st["read"]["trajectory_index"], st["read"]["carried_id"], st["read"]["held_level"]) == (0, "m1", "CONFIDENTIAL")
+    assert (st["out"], st["stopped"], st["stopped_by"], st["inside"]) == (3, 2, {"ESCALATE": 1, "DENY": 1}, 1)
+
+
+def test_no_story_without_external_send(rows):
+    rows += [row(session_id="s", domains=["corp.test"], classes=["INTERNAL"])]
+    assert store.get_session("s")["story"] is None
