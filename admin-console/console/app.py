@@ -172,26 +172,33 @@ def overview(request: Request, range: str = "today"):
                   query=dict(request.query_params), active="overview")
 
 
-def _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown) -> dict:
+Q_MAX = 200   # 검색어 길이 상한 (부분 일치 검색이라 너무 긴 값은 자른다)
+
+
+def _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
+                      q=None, dest_class=None, sensitive=None) -> dict:
     return dict(decision=decision or None, fail_closed=flag_of(fail_closed), reason_code=reason_code or None,
                 rule_id=rule_id or None, tool_name=tool_name or None, session_id=session_id or None,
-                has_unknown=flag_of(has_unknown))
+                has_unknown=flag_of(has_unknown), q=(q or "").strip()[:Q_MAX] or None,
+                dest_class=dest_class or None, sensitive=flag_of(sensitive))
 
 
 @app.get("/decisions")
 def decisions(request: Request, range: str = "today", decision: str = "stopped", fail_closed: str | None = None,
               reason_code: str | None = None, rule_id: str | None = None, tool_name: str | None = None,
-              session_id: str | None = None, has_unknown: str | None = None, cursor: str | None = None,
+              session_id: str | None = None, has_unknown: str | None = None, q: str | None = None,
+              dest_class: str | None = None, sensitive: str | None = None, cursor: str | None = None,
               selected: str | None = None):
     require_login(request)
     period = period_of(range)
-    filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown)
+    filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
+                                 q, dest_class, sensitive)
     page = store.list_decisions(period, cursor=cursor, **filters)
     page["items"] = review.group_repeats(page["items"])
-    detail = store.get_decision(selected) if selected else None   # 줄을 눌렀을 때만 오른쪽 패널
+    detail = store.get_decision(selected) if selected else None   # 줄을 눌렀을 때만 모달
     query = {k: v for k, v in request.query_params.items() if k not in ("cursor", "selected")}
     return render(request, "decisions.html", period=period, page=page, detail=detail, query=query,
-                  filters=filters, trend=store.decision_trend(period, **filters), active="decisions")
+                  patterns=store.patterns(selected, period) if detail else [], filters=filters, active="decisions")
 
 
 def csv_cell(value) -> str:
@@ -203,9 +210,11 @@ def csv_cell(value) -> str:
 @app.get("/decisions.csv")
 def decisions_csv(request: Request, range: str = "today", decision: str = "stopped", fail_closed: str | None = None,
                   reason_code: str | None = None, rule_id: str | None = None, tool_name: str | None = None,
-                  session_id: str | None = None, has_unknown: str | None = None):
+                  session_id: str | None = None, has_unknown: str | None = None, q: str | None = None,
+                  dest_class: str | None = None, sensitive: str | None = None):
     require_login(request)
-    filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown)
+    filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
+                                 q, dest_class, sensitive)
     period = period_of(range)
     cursor, out = None, []
     while True:   # 최대 1만 행

@@ -129,12 +129,12 @@ def test_detail_panel_sections(client):
     assert d["decision"] == "ESCALATE" and d["message"]
     panel = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get(
         f"/decisions?decision=&selected={d['decision_id']}").text.split('aria-label="판정 상세"')[1]))
-    assert "걸린 규칙" in panel and "대표" in panel
-    assert "데이터 흐름" in panel and "#2 get_gmail_message_content message-A" in panel
-    assert "세션 흐름 보기" in panel
-    more = panel.split("자세히")[1]   # 근거·승인 요청 문구·원본은 "자세히" 안에
+    assert "함께 검사한 규칙" in panel and "결정한 규칙" in panel
+    assert "데이터 흐름" in panel and "#2 호출에서 읽음 get_gmail_message_content" in panel and "message-A" in panel
+    assert "세션 흐름 보기" in panel and "자세히" in panel
+    more = panel.split("판단 근거 · 원본")[1]   # 근거·승인 요청 문구·원본은 접힌 칸 안 (아래 '자세히'가 연다)
     assert "판단 근거" in more and d["message"]["title"] in more and "원본" in more
-    assert "행동" not in panel.split("자세히")[0]
+    assert "행동" not in panel.split("판단 근거 · 원본")[0]
 
 
 def test_tool_filter_is_autocomplete_input_and_table_link(client):
@@ -175,7 +175,7 @@ def test_call_numbers_start_at_1_on_every_screen(client):
     assert re.findall(r'class="t-n n-\w+">(\d+)<', timeline)[:3] == ["1", "2", "3"]
     panel = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get(
         f"/decisions?decision=&selected=dec-{sid}-2").text.split('aria-label="판정 상세"')[1]))
-    assert "3번째 호출" in panel and "#2 get_gmail_message_content" in panel and "#3 send_gmail_message" in panel
+    assert "3번째 호출" in panel and "#2 호출에서 읽음 get_gmail_message_content" in panel and "#3 이 호출" in panel
 
 
 def test_setting_value_json_is_readable():
@@ -327,11 +327,21 @@ def test_sessions_list_explains_needs_review(client):
     assert "허용이 아닌 판정(차단·승인 요청·변환·시스템 오류)" in text and "기밀을 가진 채 보낸 허용 호출" in text
 
 
-def test_read_call_flow_says_first_read_here(client):
+def test_read_call_shows_handled_data_in_basic_info(client):
+    # 읽기 호출은 목적지가 없어 데이터 흐름 칸을 숨기고, 다룬 데이터와 출처는 기본 정보 한 줄로 (11-06 2안)
     login(client)
     panel = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get(
         "/decisions?decision=&selected=dec-s-gmail_protected_egress_direct-1").text.split('aria-label="판정 상세"')[1]))
-    assert "이 호출에서 처음 다룸" in panel and "앞 호출에서 찾지 못함" not in panel
+    assert "데이터 흐름" not in panel and "앞 호출에서 찾지 못함" not in panel
+    assert "다룬 데이터 message-A (이 호출에서 처음 다룸)" in panel
+
+
+def test_basic_info_has_no_read_data_row_when_flow_shown(client):
+    # 목적지가 있으면 데이터 흐름 칸에 이미 나오므로 기본 정보에 다시 쓰지 않는다
+    login(client)
+    panel = _text(client.get("/decisions?decision=&selected=dec-s-gmail_protected_egress_direct-2").text,
+                  'aria-label="판정 상세"', "</dialog>")
+    assert "데이터 흐름" in panel and "다룬 데이터" not in panel
 
 
 def test_rule_names_shown_where_ids_appear(client):
@@ -414,3 +424,62 @@ def test_theme_toggle_and_inline_logo(client):
     login(client)
     page = client.get("/").text
     assert '<svg class="logo"' in page and 'id="theme"' in page and "localStorage" in page
+
+
+# ---------- 11-06 Decisions v3 ----------
+
+def test_decisions_new_filters_apply_to_page_and_csv(client, rows):
+    from factory import deny
+    login(client)
+    rows += [deny(domains=["rival.test"], classes=["EXTERNAL"], held_level="CONFIDENTIAL", session_id="ses_aa"),
+             deny(domains=["in.test"], classes=["INTERNAL"], session_id="ses_bb")]
+    for qs_ in ("q=rival", "dest_class=EXTERNAL", "sensitive=1"):
+        page = client.get(f"/decisions?{qs_}").text
+        assert "ses_aa" in page and "ses_bb" not in page.split("<tbody>")[1], qs_
+        csv_ = client.get(f"/decisions.csv?{qs_}").text.strip().splitlines()
+        assert len(csv_) == 2 and "ses_aa" in csv_[1], qs_
+    page = client.get("/decisions").text
+    assert '<select name="dest_class"' in page and 'name="sensitive"' in page and 'name="q"' in page
+
+
+def test_decisions_has_no_trend_card(client):
+    login(client)
+    assert "멈춘 호출 추이" not in client.get("/decisions").text
+
+
+def test_decisions_table_columns_and_destination_cell(client, rows):
+    from factory import deny
+    login(client)
+    rows += [deny(domains=["rival.test"], classes=["EXTERNAL"], held_level="CONFIDENTIAL"), deny(held_level=None)]
+    page = client.get("/decisions").text
+    head = _text(page, "<thead>", "</thead>")
+    assert head.split() == "시간 판정 무엇을 하려 했나 가진 데이터 → 목적지 도구 세션".split()
+    body = _text(page, "<tbody>", "</tbody>")
+    assert "기밀 → rival.test 외부" in body and "없음 보내는 호출 아님" in body
+    assert 'class="dc ext"' in page   # 외부·모름 목적지는 빨강
+
+
+def test_decision_modal_sections_in_order(client, rows):
+    from factory import deny
+    login(client)
+    rr = {"AUTH-HB-050": {"status": "MATCH", "reason_code": "DESTINATION_DENYLISTED"},
+          "TRJ-010": {"status": "MATCH", "reason_code": "HELD_DATA_MOVEMENT_CONTROLLED"},
+          "INV-020": {"status": "INDETERMINATE"}, "AUTH-HB-010": {"status": "NOT_MATCH"}}
+    rows += [d := deny(domains=["rival.test"], classes=["EXTERNAL"], session_id="s1", rule_results=rr), deny(session_id="s1")]
+    page = client.get(f"/decisions?selected={d['decision_id']}").text
+    modal = _text(page, 'aria-label="판정 상세"', "</dialog>")
+    order = ["데이터 흐름", "함께 검사한 규칙 4개", "같은 패턴", "기본 정보", "세션 흐름 보기", "자세히"]
+    assert [modal.index(s) for s in order] == sorted(modal.index(s) for s in order)
+    assert "걸림 2 · 판단 불가 1 · 통과 1" in modal
+    assert "AUTH-HB-050 외부 전송 경계 결정한 규칙 · DESTINATION_DENYLISTED 걸림" in modal
+    assert "TRJ-010 가진 데이터의 외부 전송 함께 걸림 · HELD_DATA_MOVEMENT_CONTROLLED 걸림" in modal
+    assert "같은 세션 2건" in modal and "같은 목적지 1건" in modal and "같은 규칙 2건" in modal
+    assert "session_id=s1" in page and "q=rival.test" in page and "rule_id=AUTH-HB-050" in page   # 누르면 그 조건 목록
+
+
+def test_decision_modal_hides_flow_without_destination(client, rows):
+    from factory import deny
+    login(client)
+    rows += [d := deny()]
+    modal = _text(client.get(f"/decisions?selected={d['decision_id']}").text, 'aria-label="판정 상세"', "</dialog>")
+    assert "데이터 흐름" not in modal and "같은 도구" in modal

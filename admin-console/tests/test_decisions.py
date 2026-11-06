@@ -76,3 +76,57 @@ def test_all_chip_counts_every_decision(rows):
     rows += [deny(), escalate(), row(), row("TRANSFORM")]
     page = store.list_decisions("today", decision=None)   # 전체 = decision 조건 없음
     assert page["counts"]["all"] == 4 and len(page["items"]) == 4
+
+
+# ---------- 11-06 Decisions v3: 검색 · 목적지 분류 · 기밀 이상만 · 규칙 집계 · 같은 패턴 ----------
+
+def test_search_matches_session_destination_or_target(rows):
+    # 검색 1칸 = 세션 ID · 목적지 · 대상 ID 중 하나라도 들어 있으면 (부분 일치, 대소문자 무시)
+    rows += [a := deny(session_id="ses_7f3a"), b := deny(domains=["Rival-Medical.test"]),
+             c := deny(target_ids=["msg-ref-101"]), deny()]
+    assert ids(store.list_decisions("today", q="7f3a")) == [a["decision_id"]]
+    assert ids(store.list_decisions("today", q="rival-medical")) == [b["decision_id"]]
+    assert ids(store.list_decisions("today", q="ref-101")) == [c["decision_id"]]
+    assert store.list_decisions("today", q="ref-101")["counts"]["all"] == 1   # 칩 숫자도 검색 기준
+
+
+def test_destination_class_filter_and_options(rows):
+    rows += [a := deny(domains=["x.test"], classes=["EXTERNAL"]), deny(domains=["in.test"], classes=["INTERNAL"]),
+             deny(), deny(classes=["UNKNOWN"], days_ago=40)]
+    page = store.list_decisions("today", dest_class="EXTERNAL")
+    assert ids(page) == [a["decision_id"]]
+    assert page["dest_classes"] == ["EXTERNAL", "INTERNAL"]   # 기간 안 기록에 있는 분류만
+
+
+def test_sensitive_only_keeps_confidential_and_above(rows):
+    rows += [a := deny(held_level="CONFIDENTIAL"), deny(held_level="INTERNAL"), deny(),
+             deny(held_unknown=True)]   # 등급 모름은 '기밀 이상'으로 치지 않음
+    assert ids(store.list_decisions("today", sensitive=True)) == [a["decision_id"]]
+
+
+def test_detail_counts_checked_rules(rows):
+    # 함께 검사한 규칙 = rule_results 전부. 걸림(MATCH) · 판단 불가(INDETERMINATE) · 통과(NOT_MATCH), 막대 순서도 그 순
+    rr = {"AUTH-HB-050": {"status": "MATCH"}, "TRJ-010": {"status": "MATCH"}, "INV-020": {"status": "INDETERMINATE"},
+          "AUTH-HB-010": {"status": "NOT_MATCH"}, "AUTH-HB-030": {"status": "NOT_MATCH"}}
+    rows += [d := deny(rule_results=rr)]
+    c = store.get_decision(d["decision_id"])["checked"]
+    assert (c["total"], c["match"], c["indeterminate"], c["pass"]) == (5, 2, 1, 2)
+    assert [s for _, s in c["bar"]] == ["MATCH", "MATCH", "INDETERMINATE", "NOT_MATCH", "NOT_MATCH"]
+    assert c["bar"][0][0] == "AUTH-HB-050"   # 결정한 규칙이 맨 앞
+
+
+def test_patterns_count_stopped_by_session_destination_rule(rows):
+    rows += [d := deny(session_id="s1", domains=["evil.test"], classes=["EXTERNAL"]),
+             deny(session_id="s1"), escalate(session_id="s1"), row(session_id="s1"),   # 허용은 안 셈
+             deny(domains=["evil.test"]), escalate(domains=["Evil.test"]),
+             deny(session_id="s1", days_ago=40)]   # 기간 밖
+    p = store.patterns(d["decision_id"], "today")
+    assert [(x["kind"], x["value"], x["count"]) for x in p] == [
+        ("session", "s1", 3), ("destination", "evil.test", 3), ("rule", "AUTH-HB-050", 3)]
+
+
+def test_patterns_use_tool_without_destination_and_skip_missing_rule(rows):
+    rows += [d := row("DENY", reason_code="INTERNAL_ERROR", fail_closed=True, tool_name="manage_drive_access"),
+             deny(tool_name="manage_drive_access")]
+    p = store.patterns(d["decision_id"], "today")
+    assert [(x["kind"], x["count"]) for x in p] == [("session", 1), ("tool", 2)]   # 규칙 없음 → 규칙 칸 빼기

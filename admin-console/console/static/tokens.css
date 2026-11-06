@@ -11,6 +11,9 @@
   /* 상태 (글자·배지용 = -ink, 바탕 = -bg) */
   --deny-bg:#FFECEF;--deny-ink:#C2183A;--esc-bg:#FFF3DB;--esc-ink:#9A5800;
   --allow-bg:#DEF7F2;--allow-ink:#0A7A68;--tf-bg:#ECEEFF;--tf-ink:#3F4BC4;
+  --deny-line:#F8C6CF;--deny-soft:#FFF6F7;
+  /* 선택한 줄 왼쪽 막대 · 같은 패턴 hover 테두리, 규칙 막대의 '통과' 칸 */
+  --sel-ring:#5B8DEF;--pass:#C6EAE2;
   /* 차트·점 (라이트·다크 같은 색). 판정 4색 + 규칙 종류 4색(AUTH·TRJ·INV·UNC) + 도넛 민트 단계 */
   --c-allow:#14B8A0;--c-deny:#EF3B54;--c-esc:#F59E0B;--c-tf:#6E7BF2;
   --c-auth:#3B6FF5;--c-trj:#F97316;--c-inv:#A855F7;--c-unc:#14B8A6;
@@ -27,6 +30,7 @@
   --mint-bg:#0F3A37;--mint-ink:#4FD8C2;--sel:#1F5A52;--info-bg:#17284A;
   --deny-bg:#3B1822;--deny-ink:#FF8A9B;--esc-bg:#3A2A12;--esc-ink:#F7BA57;
   --allow-bg:#0F3A35;--allow-ink:#4FD8C2;--tf-bg:#252A55;--tf-ink:#AAB2FF;
+  --deny-line:#6A2A38;--deny-soft:#2A161C;--sel-ring:#7AA7FF;--pass:#1F4A45;
   --c-r4:#0B5A50;--c-r5:#0A443D}}
 /* Pretendard v1.3.9 (SIL OFL 1.1, fonts/Pretendard-LICENSE.txt). 외부 CDN 없이 같이 배포 */
 @font-face{font-family:'Pretendard Variable';src:url('/static/fonts/PretendardVariable.woff2') format('woff2-variations');font-weight:45 920;font-style:normal;font-display:swap}
