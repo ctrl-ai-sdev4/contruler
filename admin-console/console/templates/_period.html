@@ -1,5 +1,5 @@
 <div class="seg" role="group" aria-label="기간">
   {% for p, name in [("today", "오늘"), ("24h", "24시간"), ("7d", "7일"), ("30d", "30일")] %}
-  <a href="{{ qs(query or {}, range=p, cursor=None, selected=None) }}" class="{{ 'on' if period == p }}" aria-pressed="{{ 'true' if period == p else 'false' }}">{{ name }}</a>
+  <a href="{{ qs(query or {}, range=p, cursor=None, n=None, selected=None) }}" class="{{ 'on' if period == p }}" aria-pressed="{{ 'true' if period == p else 'false' }}">{{ name }}</a>
   {% endfor %}
 </div>

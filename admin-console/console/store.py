@@ -257,14 +257,18 @@ def _sessions(period: str) -> list[dict[str, Any]]:
     return sorted((_session(rows) for rows in by_id.values()), key=lambda s: s["ended_at"], reverse=True)
 
 
+SESSION_MAX = 1000   # 목록 한 번에 최대. 넘으면 검색으로 좁힌다
+
+
 def list_sessions(period: str = "today", flag: str = "needs_review", q: str | None = None,
-                  cursor: str | None = None, limit: int = LIMIT) -> dict[str, Any]:
+                  n: int = LIMIT) -> dict[str, Any]:
+    """목록 = 앞에서부터 n개 ('더 보기'는 n을 늘려 이어 붙임. 넘기기가 아니라 고른 세션·위치가 그대로)."""
     sessions = _sessions(period)
     counts = {"total": len(sessions), "needs_review": sum(bool(s["review_reasons"]) for s in sessions)}
     matched = [s for s in sessions
                if (flag != "needs_review" or s["review_reasons"]) and (not q or any(_found(r, q) for r in s["rows"]))]
-    items, next_cursor = _page(matched, cursor, limit)
-    return {"items": items, "next_cursor": next_cursor, "counts": counts}
+    n = max(1, min(n, SESSION_MAX))
+    return {"items": matched[:n], "n": n, "matched": len(matched), "more": len(matched) > n, "counts": counts}
 
 
 def _outside(r: dict[str, Any]) -> bool:

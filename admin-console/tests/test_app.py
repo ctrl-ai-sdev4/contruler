@@ -571,3 +571,19 @@ def test_policy_version_rows_select_and_active_card(client):
 def test_sessions_header_matches_apply_mockup(client):
     login(client)
     assert "에이전트 작업 한 번의 호출을 순서대로" not in client.get("/sessions").text
+
+
+def test_session_more_appends_and_keeps_selection(client, rows):
+    # 더 보기를 눌러도 고른 세션·상세는 그대로, 목록만 50개 더 (주소의 n). 남은 수를 버튼에 표시
+    from factory import row
+    login(client)
+    rows[:] = [row(session_id=f"s{i:03d}") for i in range(60)]
+    page = client.get("/sessions?flag=all&selected=s055").text
+    assert page.count('class="ss-item') == 50 and "50 / 60" in page
+    more = re.search(r'<a class="btn" href="([^"]+)">더 보기', page).group(1)
+    assert "n=100" in more and "selected=s055" in more and more.endswith("#ss-new")
+    page = client.get("/sessions" + html.unescape(more).split("#")[0]).text   # 링크는 ?로 시작하는 같은 화면 주소
+    assert page.count('class="ss-item') == 60 and 'class="ss-mc"' not in page   # 다 보여서 버튼 없음
+    assert 'aria-label="세션 상세"' in page and "s055" in _text(page, 'aria-label="세션 상세"', "</header>")
+    item = re.search(r'class="ss-item[^"]*" href="([^"]+)"', page).group(1)
+    assert "n=100" in html.unescape(item)   # 붙은 목록에서 골라도 목록 길이 유지

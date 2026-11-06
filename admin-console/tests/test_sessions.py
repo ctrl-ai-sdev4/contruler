@@ -78,3 +78,19 @@ def test_story_counts_external_sends(rows):
 def test_no_story_without_external_send(rows):
     rows += [row(session_id="s", domains=["corp.test"], classes=["INTERNAL"])]
     assert store.get_session("s")["story"] is None
+
+
+def test_list_shows_first_n_and_how_many_match(rows):
+    # 더 보기 = 이어 붙이기: 앞에서부터 n개. 넘김(cursor)이 아니라 목록이 그대로 길어진다 (11-07)
+    for i in range(7):
+        rows += [row(session_id=f"s{i}")]
+    page = store.list_sessions("today", flag="all", n=3)
+    assert (len(page["items"]), page["matched"], page["more"]) == (3, 7, True)
+    page = store.list_sessions("today", flag="all", n=10)
+    assert (len(page["items"]), page["more"]) == (7, False)
+
+
+def test_list_n_is_clamped(rows):
+    rows += [row(session_id=f"s{i}") for i in range(3)]
+    assert len(store.list_sessions("today", flag="all", n=0)["items"]) == 1   # 최소 1
+    assert store.list_sessions("today", flag="all", n=10**6)["n"] == store.SESSION_MAX
