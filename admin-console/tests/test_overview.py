@@ -37,26 +37,75 @@ def test_seven_day_average_is_none_without_history(rows):
     assert (o["deny_avg_7d"], o["stop_rate_7d"]) == (None, None)
 
 
-def test_reasons_are_top3_with_short_name(rows):
+def test_reasons_are_top6_with_short_name(rows):
     rows += [deny() for _ in range(3)] + [escalate() for _ in range(2)]
     rows += [row("DENY", reason_code="ACCESS_DENIED_BY_AUTHORIZATION", rule_id="AUTH-HB-030")]
     rows += [row("TRANSFORM", reason_code="ADJUSTABLE_LIMIT_EXCEEDED", rule_id="AUTH-HB-040")]   # 변환은 멈춤 아님
+    rows += [row("DENY", reason_code=f"CODE_{i}", rule_id="AUTH-HB-010") for i in range(5)]   # 1건씩 5종류 더
     reasons = store.overview("today")["reasons"]
-    assert [(r["reason_code"], r["count"], r["name"]) for r in reasons] == [
+    assert len(reasons) == 6
+    assert [(r["reason_code"], r["count"], r["name"]) for r in reasons[:2]] == [
         ("DESTINATION_DENYLISTED", 3, "보내면 안 되는 곳으로 발송"),
         ("HELD_DATA_MOVEMENT_CONTROLLED", 2, "기밀 데이터를 외부로 발송"),
-        ("ACCESS_DENIED_BY_AUTHORIZATION", 1, "접근 금지 자료 열람"),
     ]
+    assert all(r["count"] == 1 for r in reasons[2:])   # 같은 건수는 최근 판정이 앞
 
 
-def test_destinations_top5_and_the_rest(rows):
-    for n, d in enumerate(["a.test", "b.test", "c.test", "d.test", "e.test", "f.test", "g.test"]):
-        rows += [deny(domains=[d], classes=["EXTERNAL"]) for _ in range(7 - n)]
-    rows += [row(domains=["g.test"], classes=["EXTERNAL"]), row(domains=["in.test"], classes=["INTERNAL"])]
+def test_previous_period_total_is_same_length_window(rows):
+    # 7일: 지금 기간(최근 7일) 3건, 바로 앞 7일 2건, 그보다 앞 1건(빠져야 함)
+    rows += [row(), row(days_ago=3), deny(days_ago=6)]
+    rows += [row(days_ago=8), deny(days_ago=12), row(days_ago=16)]
+    o = store.overview("7d")
+    assert (o["total"], o["prev_total"]) == (3, 2)
+
+
+def test_trend_counts_transform_and_total(rows):
+    rows += [deny(), escalate(), row("TRANSFORM"), row(), row()]
+    trend = store.decision_trend("today")
+    assert sum(t["deny"] for t in trend) == 1 and sum(t["escalate"] for t in trend) == 1
+    assert sum(t["transform"] for t in trend) == 1 and sum(t["total"] for t in trend) == 5
+
+
+def test_sensitive_outbound_counts_stopped_calls_to_outside_only(rows):
+    # 기밀 이상을 가진 채 외부·모름 목적지로 향해 멈춘 호출. 거래처·허용·기밀 미만은 세지 않음
+    out = dict(held_level="CONFIDENTIAL")
+    rows += [deny(classes=["EXTERNAL"], **out), escalate(classes=["UNKNOWN"], **out), escalate(classes=["EXTERNAL"], **out)]
+    rows += [escalate(classes=["TRUSTED_EXTERNAL"], **out), row(classes=["EXTERNAL"], **out),
+             deny(classes=["EXTERNAL"], held_level="INTERNAL")]
+    assert store.overview("today")["sensitive_outbound"] == {"deny": 1, "escalate": 2, "total": 3}
+
+
+def test_methods_group_stopped_calls_by_rule_kind(rows):
+    # 결정한 규칙 ID 앞부분으로 셈. 규칙 없이 막힌 시스템 오류는 NONE, 변환은 멈춤이 아니라 빠짐
+    rows += [deny(), deny(), escalate(), row("ESCALATE", rule_id="INV-010"), row("ESCALATE", rule_id="UNC-ES-010")]
+    rows += [row("DENY", reason_code="INTERNAL_ERROR", fail_closed=True), row("TRANSFORM", rule_id="AUTH-HB-040")]
+    assert store.overview("today")["methods"] == {"AUTH": 2, "TRJ": 1, "INV": 1, "UNC": 1, "NONE": 1}
+
+
+def test_evidence_rate_is_share_of_rows_with_rule_results(rows):
+    rows += [deny(), escalate(), row(), row()]   # row()는 걸린 규칙이 없어 rule_results가 비어 있음
+    assert store.overview("today")["evidence_rate"] == pytest.approx(2 / 4)
+
+
+def test_indeterminate_rules_are_rules_with_five_or_more(rows):
+    # 판단 불가(INDETERMINATE) 결과가 5번 이상 나온 규칙. 대표 규칙이 아니어도 rule_results 전체에서 셈
+    ind = {"status": "INDETERMINATE"}
+    rows += [row(rule_results={"TRJ-020": ind, "INV-020": ind}) for _ in range(5)]
+    rows += [row(rule_results={"INV-020": ind}), row(rule_results={"AUTH-HB-020": ind})]
+    assert store.overview("today")["checks"]["indeterminate_rules"] == [("INV-020", 6), ("TRJ-020", 5)]
+
+
+def test_needs_review_sessions_counts_sessions(rows):
+    rows += [deny(session_id="s-a"), row(session_id="s-a"), row(session_id="s-b"), escalate(session_id="s-c")]
+    assert store.overview("today")["checks"]["needs_review_sessions"] == 2
+
+
+def test_tool_donut_keeps_top5_and_rest_of_stopped(rows):
+    for n, t in enumerate(["t1", "t2", "t3", "t4", "t5", "t6", "t7"]):
+        rows += [deny(tool_name=t) for _ in range(7 - n)]
     o = store.overview("today")
-    assert [d["domain"] for d in o["destinations"]] == ["a.test", "b.test", "c.test", "d.test", "e.test"]
-    # f.test 2건(차단) + g.test 1건(차단) + 1건(허용). 사내만인 in.test는 세지 않음
-    assert o["other_destinations"] == {"places": 2, "allow": 1, "escalate": 0, "deny": 3, "total": 4}
+    assert [t["tool_name"] for t in o["tools"]] == ["t1", "t2", "t3", "t4", "t5"]
+    assert o["tools_other_stopped"] == 2 + 1
 
 
 def test_tools_count_only_deny_and_escalate(rows):
@@ -73,8 +122,9 @@ def test_checks_and_version_mismatch(rows, policy):
     rows += [row("ESCALATE", reason_code="ACTION_UNKNOWN", rule_id="AUTH-HB-020", status="INDETERMINATE")]
     rows += [deny(version="core-0.1.0+ent-2"), deny()]
     o = store.overview("today")
-    assert o["checks"] == {"held_sensitive_allowed": 1, "held_sensitive_carried": 0, "unknown_escalated": 1,
-                           "policy_version_mismatch": 1}
+    assert {k: o["checks"][k] for k in ("held_sensitive_allowed", "held_sensitive_carried", "unknown_escalated",
+                                        "policy_version_mismatch")} == {
+        "held_sensitive_allowed": 1, "held_sensitive_carried": 0, "unknown_escalated": 1, "policy_version_mismatch": 1}
     assert o["state"]["active_version"] == "core-0.1.0+ent-3"
 
 

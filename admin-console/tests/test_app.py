@@ -47,7 +47,7 @@ def test_wrong_password_and_open_redirect(client):
 def test_screens_render_with_fixture(client):
     login(client)
     home = client.get("/").text
-    assert "오늘 실행 전에 멈춘 호출" in home and "지금 확인할 것" in home and "보내면 안 되는 곳으로 발송" in home
+    assert "이 실행 전에 멈췄어요" in home and "지금 확인할 것" in home and "보내면 안 되는 곳으로 발송" in home
     page = client.get("/decisions").text
     assert "DESTINATION_DENYLISTED" in page
     did = store.list_decisions("today", reason_code="DESTINATION_DENYLISTED")["items"][0]["decision_id"]
@@ -357,23 +357,55 @@ def test_logout(client):
     assert client.get("/", follow_redirects=False).status_code == 303
 
 
-def test_overview_donut_splits_stopped_calls(client, rows):
-    # 멈춘 호출 구성: 차단 / 승인 요청 / 그중 '모름' (11-05). 허용은 97%대라 도넛에서 뺀다
+def _text(page, start, end):
+    return html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page.split(start)[1].split(end)[0])))
+
+
+def test_overview_tool_donut_splits_stopped_calls_by_tool(client, rows):
+    # 오른쪽 도넛 = 멈춘 호출을 도구별로 (11-06). 행동 종류는 PD가 actions를 남기면 바꾼다
     from factory import deny, escalate, row
     login(client)
-    unknown = dict(reason_code="ACTION_UNKNOWN", rule_id="AUTH-HB-020", status="INDETERMINATE")
-    rows += [deny(), deny(), escalate(), row("ESCALATE", **unknown), row()]
+    rows += [deny(tool_name="send_x"), deny(tool_name="send_x"), escalate(tool_name="read_y"), row(tool_name="read_y")]
     page = client.get("/").text
-    donut = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page.split('aria-label="멈춘 호출 구성"')[1].split("</figure>")[0])))
-    assert "차단 2 50.0%" in donut and "승인 요청 1 25.0%" in donut and "'모름' 승인 요청 1 25.0%" in donut
-    assert "conic-gradient" in page
+    donut = _text(page, 'aria-label="어떤 도구에서 멈췄나"', "</figure>")
+    assert "send_x 2" in donut and "read_y 1" in donut and "conic-gradient" in page
 
 
-def test_overview_donut_hidden_without_stopped_calls(client, rows):
+def test_overview_tool_donut_hidden_without_stopped_calls(client, rows):
     from factory import row
     login(client)
     rows += [row()]
-    assert 'aria-label="멈춘 호출 구성"' not in client.get("/").text
+    assert 'aria-label="어떤 도구에서 멈췄나"' not in client.get("/").text
+
+
+def test_overview_lead_sentence_and_cards(client, rows):
+    # 멈춘 호출 = 차단 + 승인 요청 (변환은 따로). 위험 단정 없이 사실만
+    from factory import deny, escalate, row
+    login(client)
+    out = dict(held_level="CONFIDENTIAL", classes=["EXTERNAL"])
+    rows += [deny(**out), escalate(), row("TRANSFORM"), row()]
+    page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/").text))
+    assert re.search(r"2건 ?이 실행 전에 멈췄어요", page)
+    assert "기밀 이상 데이터를 가진 채 외부로 향한 호출 1건" in page
+    assert "모두 실제 위협이라는 뜻은 아니에요" in page and "위험한" not in page
+    assert "변환" in page and "어제 같은 시간 기록 없음" in page   # 앞 기간 판정이 없으면 비교하지 않음
+
+
+def test_overview_trend_bars_show_transform_too(client, rows):
+    # 목업 v3: 시간대별 막대 = 차단·승인 요청·변환 (변환은 멈춤 숫자에는 안 넣지만 막대에는 보여줌)
+    from factory import deny, row
+    login(client)
+    rows += [deny(), row("TRANSFORM")]
+    page = client.get("/").text
+    assert re.search(r'title="[^"]*· 차단 1 · 승인 요청 0 · 변환 1"', page)
+    assert '<span class="t"' in page
+
+
+def test_overview_checks_have_severity_badges(client):
+    # 목업 v3: 확인할 것 카드마다 오른쪽 위 등급 (높음 · 확인 · 점검)
+    login(client)
+    badges = re.findall(r'<span class="ov-sev [^"]*">([^<]+)</span>', client.get("/").text)
+    assert badges == ["높음", "확인", "확인", "점검"]
 
 
 def test_theme_toggle_and_inline_logo(client):

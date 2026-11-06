@@ -10,7 +10,8 @@
 {% include "_theme.html" %}
 </head>
 <body>
-<div class="shell">
+{# v3 = 목업 v3 크기로 다시 만든 화면 (app.css의 .v3). 화면마다 옮기면 이 블록에 v3를 넣는다 #}
+<div class="shell {% block shell_class %}{% endblock %}">
   <nav class="side" aria-label="메인 메뉴">
     <div class="brand">
       {% include "_logo.html" %}

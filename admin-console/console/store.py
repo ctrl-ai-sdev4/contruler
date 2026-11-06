@@ -123,7 +123,7 @@ def list_decisions(period: str = "today", decision: str | None = "stopped", fail
 
 
 def decision_trend(period: str = "today", **filters) -> list[dict[str, Any]]:
-    """멈춘 호출 추이. today·24h는 시간 단위, 7d·30d는 일 단위 (KST). 빈 칸도 0으로 넣어 축이 끊기지 않게 한다."""
+    """판정 추이 (차단·승인 요청·변환·전체). today·24h는 시간 단위, 7d·30d는 일 단위 (KST). 빈 칸도 0으로 넣어 축이 끊기지 않게 한다."""
     hourly = period in ("today", "24h")
 
     def floor(t: datetime) -> datetime:
@@ -138,13 +138,14 @@ def decision_trend(period: str = "today", **filters) -> list[dict[str, Any]]:
         buckets[t] = Counter()
         t += step
     for r in _in_period(period):
-        if r["decision"] in STOPPED and _match(r, None, **{k: filters.get(k) for k in (
+        if _match(r, None, **{k: filters.get(k) for k in (
                 "fail_closed", "reason_code", "rule_id", "tool_name", "session_id", "has_unknown")}):
             bucket = buckets.get(floor(r["decided_at"]))
             if bucket is not None:   # 시계가 어긋난 미래 행은 버린다
                 bucket[r["decision"]] += 1
-    return [{"t": t.strftime("%H시" if hourly else "%m/%d"), "deny": c["DENY"], "escalate": c["ESCALATE"]}
-            for t, c in buckets.items()]
+                bucket["total"] += 1
+    return [{"t": t.strftime("%H시" if hourly else "%m/%d"), "deny": c["DENY"], "escalate": c["ESCALATE"],
+             "transform": c["TRANSFORM"], "total": c["total"]} for t, c in buckets.items()]
 
 
 def _flows(r: dict[str, Any]) -> list[dict[str, Any]]:
@@ -397,18 +398,21 @@ def overview(period: str = "today") -> dict[str, Any]:
     days = max(1, (today - first_day).days)
     week_rate = (sum(r["decision"] in STOPPED for r in week) / len(week)) if week else None
 
-    dest: dict[str, Counter] = defaultdict(Counter)
-    for r in rows:
-        if _outside(r):
-            for d in r["destination_domains"]:
-                dest[d][r["decision"]] += 1
-    destinations = sorted(({"domain": d, "allow": n["ALLOW"], "escalate": n["ESCALATE"], "deny": n["DENY"],
-                            "total": sum(n.values())} for d, n in dest.items()),
-                          key=lambda x: x["total"], reverse=True)
-    rest = destinations[5:]
+    # 바로 앞의 같은 길이 기간 (오늘은 어제 0시~어제 이 시각)
+    now = datetime.now(timezone.utc)
+    span = timedelta(days=1) if period == "today" else now - since(period, now)
+    prev_from, prev_to = since(period, now) - span, now - span
+    outbound = [r for r in stopped if labels.is_sensitive(r["held_level"])
+                and {"EXTERNAL", "UNKNOWN"} & set(r["destination_classes"])]
+    methods = Counter("NONE" if r["fail_closed"] or not r["rule_id"] else r["rule_id"].split("-")[0] for r in stopped)
+    indeterminate = Counter(k for r in rows for k, v in r["rule_results"].items() if v.get("status") == "INDETERMINATE")
     tools: dict[str, Counter] = defaultdict(Counter)
     for r in rows:
         tools[r["tool_name"]][r["decision"]] += 1
+    tool_rows = sorted(({"tool_name": t, "total": sum(n.values()), "escalate": n["ESCALATE"], "deny": n["DENY"],
+                         "stopped": n["DENY"] + n["ESCALATE"],
+                         "rate": (n["DENY"] + n["ESCALATE"]) / sum(n.values())} for t, n in tools.items()),
+                       key=lambda x: x["stopped"], reverse=True)
     reasons = Counter((r["reason_code"], r["rule_id"], r["decision"]) for r in stopped)
     sample = {(r["reason_code"], r["rule_id"], r["decision"]): r for r in stopped}
 
@@ -416,16 +420,16 @@ def overview(period: str = "today") -> dict[str, Any]:
         "total": len(rows), "stopped": len(stopped),
         "stop_rate": len(stopped) / len(rows) if rows else None, "stop_rate_7d": week_rate,
         "deny_avg_7d": sum(r["decision"] == "DENY" for r in week) / days if week else None,
+        "prev_total": sum(prev_from <= r["decided_at"] < prev_to for r in _rows()),
         "tiles": {**{d: c[d] for d in DECISIONS}, "fail_closed": sum(r["fail_closed"] for r in rows)},
-        "destinations": destinations[:5],
-        "other_destinations": {"places": len(rest), **{k: sum(d[k] for d in rest)
-                                                       for k in ("allow", "escalate", "deny", "total")}},
-        "tools": sorted(({"tool_name": t, "total": sum(n.values()), "escalate": n["ESCALATE"], "deny": n["DENY"],
-                          "stopped": n["DENY"] + n["ESCALATE"],
-                          "rate": (n["DENY"] + n["ESCALATE"]) / sum(n.values())} for t, n in tools.items()),
-                        key=lambda x: x["stopped"], reverse=True)[:5],
+        "sensitive_outbound": {"deny": sum(r["decision"] == "DENY" for r in outbound),
+                               "escalate": sum(r["decision"] == "ESCALATE" for r in outbound), "total": len(outbound)},
+        "methods": {k: methods[k] for k in ("AUTH", "TRJ", "INV", "UNC", "NONE")},   # 결정한 규칙 ID 앞부분, NONE = 규칙 없이 막힘
+        "evidence_rate": sum(bool(r["rule_results"]) for r in rows) / len(rows) if rows else None,
+        "tools": tool_rows[:5],
+        "tools_other_stopped": sum(t["stopped"] for t in tool_rows[5:]),
         "reasons": [{"reason_code": k[0], "rule_id": k[1], "decision": k[2], "count": n,
-                     "name": explain.short_name(sample[k])} for k, n in reasons.most_common(3)],
+                     "name": explain.short_name(sample[k])} for k, n in reasons.most_common(6)],
         "checks": {
             "held_sensitive_allowed": sum(review.held_sensitive_allowed(r) for r in rows),
             # 그중 실어 간 데이터 ID가 있는 것: 실제로 기밀을 담아 보냈을 가능성이 높아 먼저 볼 것
@@ -433,6 +437,9 @@ def overview(period: str = "today") -> dict[str, Any]:
             "unknown_escalated": sum(review.unknown_escalated(r) for r in rows),
             # shortcut: '적용 후 (DE 확인 주기×2) 안의 판정 제외'는 확인 주기가 정해지면 추가 (설계 6.2·11절)
             "policy_version_mismatch": sum(r["policy_version"] != state["active_version"] for r in rows),
+            "needs_review_sessions": sum(bool(s["review_reasons"]) for s in _sessions(period)),
+            # 판단 불가가 5번 이상인 규칙: 근거 입력이 들어오지 않는 신호. shortcut: 기준 5는 제안값, 팀이 정하면 바꿈
+            "indeterminate_rules": sorted(((k, n) for k, n in indeterminate.items() if n >= 5), key=lambda x: (-x[1], x[0])),
         },
         "state": state,
         "updated_at": datetime.now(timezone.utc),   # shortcut: 화면 연 시각. htmx 60초 갱신 넣으면 그 시각

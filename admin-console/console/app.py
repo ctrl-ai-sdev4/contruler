@@ -63,6 +63,17 @@ async def _limit_upload(request: Request, call_next):
 templates = Jinja2Templates(directory=HERE / "templates")
 templates.env.globals.update(L=labels, DECISION_LABEL=labels.DECISION)
 templates.env.filters["kst"] = lambda t, fmt="%H:%M:%S": t.astimezone(store.KST).strftime(fmt) if t else "—"
+def _spark(values: list[int], w: int = 120, h: int = 32) -> dict[str, str]:
+    """카드 속 추이선 SVG 경로 (선 + 아래 채움). 값이 없거나 모두 같으면 바닥 근처 평평한 선."""
+    if not values:
+        return {"line": "", "area": ""}
+    lo, hi, n = min(values), max(values), len(values)
+    pts = [(i / max(n - 1, 1) * w, h - 3 - (v - lo) / ((hi - lo) or 1) * (h - 8)) for i, v in enumerate(values)]
+    line = "M" + " L".join(f"{x:.1f} {y:.1f}" for x, y in pts)
+    return {"line": line, "area": f"{line} L{w} {h} L0 {h} Z"}
+
+
+templates.env.filters["spark"] = _spark
 templates.env.filters["pct"] = lambda x: "—" if x is None else f"{x * 100:.1f}%"
 templates.env.filters["held"] = lambda r: labels.held(r["held_level"], r["held_unknown"])
 # 화면의 호출 번호는 1부터 (데이터 trajectory_index는 0부터)
@@ -157,6 +168,7 @@ def logout(request: Request):
 def overview(request: Request, range: str = "today"):
     require_login(request)
     return render(request, "overview.html", period=period_of(range), o=store.overview(range),
+                  trend=store.decision_trend(range),
                   query=dict(request.query_params), active="overview")
 
 
