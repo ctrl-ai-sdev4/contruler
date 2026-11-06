@@ -12,7 +12,7 @@ import os
 import threading
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
-from functools import cache
+from functools import cache, lru_cache
 from itertools import groupby
 from pathlib import Path
 from typing import Any
@@ -34,8 +34,25 @@ def _parse(ts: str) -> datetime:
     return datetime.fromisoformat(ts.replace("Z", "+00:00"))
 
 
-@cache
 def _rows() -> tuple[dict[str, Any], ...]:
+    """DATA_DIR/decisions.jsonl이 있으면 그 기록(목데이터 또는 PD DECISION_AUDIT_PATH)을, 없으면 fixture를 읽는다."""
+    path = DATA_DIR / "decisions.jsonl"
+    if path.exists():
+        st = path.stat()
+        return _jsonl_rows(path, (st.st_mtime_ns, st.st_size))   # 파일이 바뀌면 다시 읽는다
+    return _fixture_rows()
+
+
+@lru_cache(maxsize=1)
+def _jsonl_rows(path: Path, _stamp: tuple[int, int]) -> tuple[dict[str, Any], ...]:
+    # 마지막 줄바꿈 뒤는 PD가 아직 쓰는 중일 수 있어 버린다
+    lines = path.read_text(encoding="utf-8").split("\n")[:-1]
+    rows = [{**r, "decided_at": _parse(r["decided_at"])} for r in map(json.loads, filter(None, lines))]
+    return tuple(review.latest_per_evaluation(rows))
+
+
+@cache
+def _fixture_rows() -> tuple[dict[str, Any], ...]:
     """fixture 시각을 옮겨 가장 최근 판정이 1분 전이 되게 한다 (시연 화면에 '오늘'로 보이도록)."""
     rows = [{**r, "decided_at": _parse(r["decided_at"])} for r in json.loads(FIXTURE.read_text())]
     shift = datetime.now(timezone.utc) - timedelta(minutes=1) - max(r["decided_at"] for r in rows)

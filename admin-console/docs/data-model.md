@@ -56,7 +56,7 @@ erDiagram
 
 ## 판정 기록 (`fixtures/decisions.json` = `audit.decisions` 한 행)
 
-출처: EV의 ARSF 고정 시나리오를 캡처한 요청을 PD로 판정해 만든 시연용 41행 (`s-extra-*` 2개는 PD 테스트용 호출). 자세한 순서는 README "데이터".
+출처: EV의 ARSF 고정 시나리오를 캡처한 요청을 PD로 판정해 만든 시연용 74행·세션 26개 (`s-extra-*` 2개는 PD 테스트용 호출). 여러 날 목데이터는 `$CONSOLE_DATA_DIR/decisions.jsonl` (README "데이터"). 자세한 순서는 README "데이터".
 
 | 칸 | 뜻 |
 |---|---|

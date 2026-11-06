@@ -19,7 +19,8 @@
 <저장소 루트>/
 ├─ admin-console/            ← 모든 명령은 이 폴더에서 실행
 │  ├─ console/               app.py(주소) · store.py(조회·저장, 화면은 이것만 부름) · templates/ · static/
-│  ├─ fixtures/              decisions.json(시연용 판정 41행) · policy_versions.json · policy_applies.json
+│  ├─ fixtures/              decisions.json(시연용 판정 74행) · policy_versions.json · policy_applies.json
+│  ├─ tools/                 make_mock_rows.py(여러 날 목데이터)
 │  └─ tests/
 └─ policy-decision/          ← 같이 있어야 함: Core 정책(data/core-0.1.0.json)과 초안 검증(adapter/config.py)
 ```
@@ -104,13 +105,16 @@ python -m pytest                               # 환경변수 없이도 돈다 (
 
 ## 데이터
 
-- **판정 기록**: 지금은 DB 연결 전이라 `fixtures/decisions.json`(41행)을 메모리에 올린다. EV를 실시간으로 돌린 결과가 아니라, 아래 순서로 한 번 만들어 둔 시연용 데이터다.
-  1. EV 쪽 `execution-evaluation/`의 **ARSF 고정 시나리오**를 PD의 `tools/capture_arsf.py`로 실행해, 호출마다 PD가 받는 요청(PEI)을 고정 파일로 저장 (`policy-decision/tests/fixtures/arsf/`, 원문 인자는 저장 안 함)
+- **판정 기록**: 지금은 DB 연결 전이라 `fixtures/decisions.json`(74행, 세션 26개)을 메모리에 올린다. EV를 실시간으로 돌린 결과가 아니라, 아래 순서로 한 번 만들어 둔 시연용 데이터다.
+  1. EV 쪽 `execution-evaluation/`의 **ARSF 고정 시나리오** 3개와 PD 시나리오(`policy-decision/tests/fixtures/scenarios/`, `benign_*` 포함 21개)를 PD의 `tools/capture_arsf.py --scenarios`로 실행해, 호출마다 PD가 받는 요청(PEI)을 저장 (원문 인자는 저장 안 함)
   2. PD의 `tools/export_audit_rows.py`가 그 요청을 Decision Engine으로 판정(기업 설정 `enterprise.demo-1.json`)하고, `audit/record.py`로 1행씩 만들어 저장
   - 예외: `s-extra-*` 세션 2개(`bulk_relabel_150`, `label_delete`)는 EV 시나리오가 아니라 PD가 테스트용으로 만든 호출(`tests/fixtures/arsf/extra_calls.json`)이다.
 - **DB 연동 후**: PD가 판정마다 `audit.decisions`에 1행 INSERT하고(CTRLAI-106), `store.py`의 조회 함수만 SQL로 바꾼다(CTRLAI-141). 화면과 `app.py`는 그대로.
 - **시연용 판정 다시 만들기**: 두 도구 모두 PD 브랜치(`feat/policy-decision-engine`)에 있다. 그 브랜치의 policy-decision 폴더에서
   `python tools/export_audit_rows.py --out <admin-console 경로>/fixtures/decisions.json`
+- **목데이터 (여러 날)**: fixture는 모두 "지금 직전"에 몰려 있어 7일·30일 화면을 시험하기 어렵다. 아래 명령은 위 판정 행을 세션째 30일에 다시 놓아 `$CONSOLE_DATA_DIR/decisions.jsonl`에 쓴다(행 내용은 그대로, 세션 ID는 `mock-…`, 시드 고정). 이 파일이 있으면 Console은 fixture 대신 이것을 읽고, 파일이 바뀌면 다시 읽는다. 지우면 fixture로 돌아간다. 시각이 만든 때 기준이라 날이 바뀌면 다시 실행한다 (서버는 그대로 두면 됨).
+  `python tools/make_mock_rows.py --days 30 --seed 1`
+- **PD 판정을 바로 보기**: PD를 `DECISION_AUDIT_PATH=<CONSOLE_DATA_DIR>/decisions.jsonl`로 실행하면 PD가 판정마다 같은 형식으로 한 줄씩 붙이고, Console 새로고침에 바로 나온다 (DB 전 임시 연동).
 - **정책 버전·적용 기록**: `$CONSOLE_DATA_DIR/policy_versions.json`, `policy_applies.json`. 적용 중 = 가장 최근 적용 기록. 올린 버전은 고치거나 지우지 않는다.
 - **초안 검증**: PD의 `adapter.config` 검사(`load` + `inspect_policy`)를 그대로 부른다 (`console/policy_check.py`, `jsonschema` 필요).
 
