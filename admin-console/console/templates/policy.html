@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Policy{% endblock %}
+{% block shell_class %}v3{% endblock %}
 {% block header %}
 <span class="muted">회사 정책(Enterprise) 버전을 올리고 검증해요. 적용은 배포 때 반영되고, Rule·Core는 여기서 바꾸지 않아요.</span>
 <div class="right">
@@ -20,18 +21,19 @@
 {% block content %}
 {% set st = state %}
 {% set active_v = versions | selectattr("status", "equalto", "active") | first %}
-<section class="card p-active">
+{% set ST = {"active": ("적용 중", "active"), "previous": ("이전", "prev"), "draft": ("초안", "draft")} %}
+<section class="card pc-act" aria-label="지금 적용 중">
   <div>
-    <div class="hero-label">지금 적용 중</div>
+    <div class="pc-k">지금 적용 중</div>
     {% if st.active_version %}
-    <div class="p-name"><b class="mono">{{ st.active_label }}</b><span class="muted">{{ st.applied_at | kst("%m/%d %H:%M") }}부터</span></div>
-    {% if not st.latest_decision_version %}<p class="line muted">아직 이 버전으로 내린 판정이 없어요</p>
-    {% elif st.latest_decision_version == st.active_version %}<p class="line ok">✓ Decision Engine도 {{ st.active_label }}으로 판정 중</p>
-    {% else %}<p class="line warn">! Decision Engine은 {{ st.latest_decision_version.split("+")[-1] }}으로 판정 중 (최근 판정 {{ st.last_decided_at | kst("%H:%M") }} 기준)</p>{% endif %}
-    {% else %}<div class="p-name"><b>없음</b></div><p class="line muted">적용 기록이 없어요</p>{% endif %}
+    <div class="pc-v"><b class="pc-n">{{ st.active_label }}</b><span class="pc-d">{{ st.applied_at | kst("%m/%d %H:%M") }}부터</span></div>
+    {% if not st.latest_decision_version %}<div class="pc-eng off">아직 이 버전으로 내린 판정이 없어요</div>
+    {% elif st.latest_decision_version == st.active_version %}<div class="pc-eng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Decision Engine도 {{ st.active_label }}으로 판정 중</div>
+    {% else %}<div class="pc-eng warn">! Decision Engine은 {{ st.latest_decision_version.split("+")[-1] }}으로 판정 중 (최근 판정 {{ st.last_decided_at | kst("%H:%M") }} 기준)</div>{% endif %}
+    {% else %}<div class="pc-v"><b class="pc-n">없음</b></div><div class="pc-eng off">적용 기록이 없어요</div>{% endif %}
   </div>
   {% if active_v %}
-  <dl class="p-stats">
+  <dl class="pc-stats">
     <div><dt>이 버전으로 내린 판정</dt><dd>{{ "{:,}".format(active_v.stats.total) }}건</dd></div>
     <div><dt>차단률</dt><dd>{{ active_v.stats.deny_rate | pct }}</dd></div>
     <div><dt>승인 요청률</dt><dd>{{ active_v.stats.escalate_rate | pct }}</dd></div>
@@ -40,60 +42,70 @@
 </section>
 
 {% if draft %}
-<section class="p-draft">
+<section class="pc-draft">
   <div>
-    <div class="p-draft-title"><b>검토 중 초안 <span class="mono">{{ draft.label }}</span></b>
-      {% if draft.validation.warnings %}<span class="tag warn">검증 경고 {{ draft.validation.warnings | length }}</span>{% else %}<span class="tag ok">검증 통과</span>{% endif %}</div>
-    <p class="muted">{{ draft.note or "메모 없음" }} · 바뀐 설정 {{ draft.changed_count }}개 · 적용은 다음 배포 때 반영돼요</p>
+    <div class="pc-dt"><b>검토 중 초안 {{ draft.label }}</b>
+      {% if draft.validation.warnings %}<span class="pc-pill warn">검증 경고 {{ draft.validation.warnings | length }}</span>{% else %}<span class="pc-pill ok">검증 통과</span>{% endif %}</div>
+    <div class="pc-ds">{{ draft.note or "메모 없음" }} · 바뀐 설정 {{ draft.changed_count }}개 · 적용은 다음 배포 때 반영돼요</div>
   </div>
   <a class="btn" href="/policy?v={{ draft.version_no }}#settings">바뀐 설정 보기</a>
 </section>
 {% endif %}
 
-<section class="card table-card">
-  <div class="p-card-head"><h2>버전 기록</h2><p class="sub">올린 버전은 고치거나 지우지 않고 모두 보관해요</p></div>
+<section class="card table-card pc-table">
+  <div class="pc-h"><div><h2>버전 기록</h2><p class="pc-s">올린 버전은 고치거나 지우지 않고 모두 보관해요</p></div></div>
   {% if versions %}
-  <div class="table-wrap"><table>
-    <thead><tr><th>버전</th><th>상태</th><th>적용 기간</th><th>그동안 판정</th><th>바뀐 점 · 메모</th></tr></thead>
+  <div class="table-wrap"><table class="pc-tb pc-vers">
+    <thead><tr><th class="w-ver">버전</th><th class="w-st">상태</th><th class="w-per">적용 기간</th><th class="w-n">그동안 판정</th><th>바뀐 점 · 메모</th></tr></thead>
     <tbody>
-    {% for v in versions %}
-    <tr class="{{ 'sel' if settings and settings.version_no == v.version_no }}">
-      <td><a class="rowlink mono" href="/policy?v={{ v.version_no }}#settings"><b>{{ v.label }}</b></a><span class="meta mono" title="{{ v.sha256 }}">{{ v.sha256[:17] }}…</span></td>
-      <td><span class="tag st-{{ v.status }}">{{ {"active": "적용 중", "previous": "이전", "draft": "초안"}[v.status] }}</span></td>
-      <td>{% if v.applied_from %}{{ v.applied_from | kst("%m/%d %H:%M") }} ~ {{ v.applied_until | kst("%m/%d %H:%M") if v.applied_until else "지금" }}{% else %}<span class="muted">아직 적용 안 함</span>{% endif %}</td>
-      <td>{% if v.stats.total %}{{ "{:,}".format(v.stats.total) }}건 <span class="muted">· 차단 {{ v.stats.deny_rate | pct }} · 승인 {{ v.stats.escalate_rate | pct }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
-      <td>{{ v.note or "—" }}<span class="meta">{{ v.created_at | kst("%m/%d %H:%M") }} 등록 · 바뀐 설정 {{ v.changed_count }} · 경고 {{ v.validation.warnings | length }}</span></td>
+    {% for v in versions %}{% set href = "/policy?v=%d#settings" % v.version_no %}
+    <tr{% if settings and settings.version_no == v.version_no %} class="sel"{% endif %} data-href="{{ href }}">
+      <td><a class="rowlink pc-vn" href="{{ href }}">{{ v.label }}</a><span class="pc-hash" title="{{ v.sha256 }}">{{ v.sha256[:24] }}…</span></td>
+      <td><span class="pc-pill {{ ST[v.status][1] }}">{{ ST[v.status][0] }}</span></td>
+      <td>{% if v.applied_from %}{{ v.applied_from | kst("%m/%d %H:%M") }} ~ {{ v.applied_until | kst("%m/%d %H:%M") if v.applied_until else "지금" }}{% else %}<span class="pc-mut">아직 적용 안 함</span>{% endif %}</td>
+      <td>{% if v.stats.total %}{{ "{:,}".format(v.stats.total) }}건<span class="pc-mut">차단 {{ v.stats.deny_rate | pct }} · 승인 {{ v.stats.escalate_rate | pct }}</span>{% else %}—{% endif %}</td>
+      <td>{{ v.note or "—" }}<span class="pc-mut">{{ v.created_at | kst("%m/%d %H:%M") }} 등록 · 바뀐 설정 {{ v.changed_count }} · 경고 {{ v.validation.warnings | length }}</span></td>
     </tr>
     {% endfor %}
     </tbody>
   </table></div>
   {% else %}<div class="empty">올린 버전이 없어요. 오른쪽 위 "새 초안 올리기"로 시작하세요.</div>{% endif %}
-  <p class="table-foot muted">1차는 보기 전용이에요. 초안 올리기와 검증 결과 확인까지 되고, 적용은 다음 배포 때 반영돼요. 화면에서 적용·되돌리기는 2차예요.</p>
+  <p class="pc-foot">1차는 보기 전용이에요. 초안 올리기와 검증 결과 확인까지 되고, 적용은 다음 배포 때 반영돼요. 화면에서 적용·되돌리기는 2차예요.</p>
 </section>
+<script>
+// 줄 아무 곳이나 눌러도 그 버전 설정 (링크·키보드는 칸 안 링크로 그대로)
+document.querySelectorAll("tr[data-href]").forEach(tr => tr.addEventListener("click", e => {
+  if (!e.target.closest("a")) location.assign(tr.dataset.href);
+}));
+</script>
 
-<div class="p-bottom">
+<div class="pc-bottom">
   {% if settings %}{% set cur = versions | selectattr("version_no", "equalto", settings.version_no) | first %}
-  <section class="card table-card" id="settings">
-    <div class="p-card-head p-settings-head">
+  <section class="card table-card pc-table" id="settings">
+    <div class="pc-h">
       <div><h2>설정 항목</h2>
-        <p class="sub">{{ cur.label }}에서 {% if settings.previous %}직전 버전 대비{% else %}Core만 있을 때 대비{% endif %} 바뀐 설정 {{ settings.changed_count }}개</p></div>
-      <div class="chips">
-        {% for v in versions[:4] %}<a class="chip {{ 'on' if v.version_no == settings.version_no }}" href="{{ qs(query, v=v.version_no) }}#settings">{{ v.label }}</a>{% endfor %}
-        <a class="btn" href="{{ qs(query, v=settings.version_no, all=None if show_all else '1') }}#settings">{{ "바뀐 것만 보기" if show_all else "전체 %d개 보기" % settings.total }}</a>
+        <p class="pc-s">{{ cur.label }}에서 {% if settings.previous %}직전 버전 대비{% else %}Core만 있을 때 대비{% endif %} 바뀐 설정 {{ settings.changed_count }}개{% if show_all %} · 바뀐 것 → 회사 설정 → Core → 설정 안 됨 순{% endif %}</p></div>
+      <div class="pc-hr">
+        <nav class="chips" aria-label="버전">{% for v in versions[:4] %}<a class="chip {{ 'on' if v.version_no == settings.version_no }}" href="{{ qs(query, v=v.version_no) }}#settings">{{ v.label }}</a>{% endfor %}</nav>
+        <a class="btn" href="{{ qs(query, v=settings.version_no, all='0' if show_all else None) }}#settings">{{ "바뀐 것만 보기" if show_all else "전체 %d개 보기" % settings.total }}</a>
       </div>
     </div>
     {% if settings.rows %}
-    <div class="table-wrap"><table class="p-settings">
-      <thead><tr><th>설정</th><th>값</th><th>출처</th><th>상태</th></tr></thead>
+    <div class="table-wrap"><table class="pc-tb pc-set">
+      <thead><tr><th class="w-name">설정</th><th>값</th><th class="w-src">출처</th><th class="w-stt">상태</th></tr></thead>
       <tbody>
       {% for r in settings.rows %}
+      {% if loop.first or loop.previtem.group != r.group %}<tr class="pc-gh"><td colspan="4">{{ GROUPS[r.group] }}</td></tr>{% endif %}
       <tr>
-        <td><b>{{ L.SETTING.get(r.key, r.key) }}</b>{% if r.changed %} <span class="tag info">바뀜</span>{% endif %}<span class="meta mono">{{ r.key }}</span></td>
-        <td>{% set j = r.value | setting_json %}{% if r.value is none %}<span class="muted">—</span>
-          {% elif j | length <= 120 %}<code class="p-json">{{ j }}</code>
-          {% else %}<details class="ids"><summary><code class="p-json">{{ j[:120] }}…</code></summary><pre>{{ r.value | setting_json(1) }}</pre></details>{% endif %}</td>
+        <td><div class="pc-sn"><b>{{ L.SETTING.get(r.key, r.key) }}</b>{% if r.changed %}<span class="pc-pill chg">바뀜</span>{% endif %}</div><span class="pc-mut">{{ r.key }}</span></td>
+        <td>{% if r.value is none %}<span class="pc-none">—</span>
+          {% else %}{% set j = r.value | setting_json %}
+          <details class="pc-jt"><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+            {%- if r["keys"] %}<span class="pc-sum">{{ r["keys"] | join(" · ") }}</span><span class="pc-cnt">항목 {{ r["keys"] | length }}개</span>
+            {%- else %}<span class="pc-sum">{{ j }}</span>{% endif %}</summary>
+            <pre>{{ r.value | setting_json(2) }}</pre></details>{% endif %}</td>
         <td>{{ r.source }}</td>
-        <td class="nowrap {{ 'c-ALLOW' if r.status == '적용' else 'muted' }}">{{ r.status }}{% if r.floor %} · 하한 고정{% endif %}</td>
+        <td><span class="pc-stt {{ '' if r.status == '적용' else 'off' }}">{{ r.status }}</span>{% if r.floor %}<span class="pc-mut">하한 고정</span>{% endif %}</td>
       </tr>
       {% endfor %}
       </tbody>
@@ -102,13 +114,13 @@
   </section>
   {% endif %}
 
-  <aside class="card p-history" aria-label="적용 기록">
+  <aside class="card pc-hist" aria-label="적용 기록">
     <h2>적용 기록</h2>
-    <ol class="p-timeline">
+    <ol class="pc-tl">
       {% for h in history %}
-      <li class="h-{{ h.kind }}">
-        <b><span class="mono">{{ h.label }}</span> {% if h.kind == "upload" %}초안 등록{% else %}적용{% if h.from_label %} ({{ h.from_label }} → {{ h.label }}){% else %} (최초){% endif %}{% endif %}</b>
-        <small class="muted">{{ h.at | kst("%m/%d %H:%M") }}{% if h.kind == "upload" %} · 검증 통과{% if h.warnings %} · 경고 {{ h.warnings }}{% endif %}{% endif %}{% if h.note %} · "{{ h.note }}"{% endif %}</small>
+      <li class="{{ 'up' if h.kind == 'upload' }}">
+        <b>{{ h.label }} {% if h.kind == "upload" %}초안 등록{% else %}적용{% if h.from_label %} ({{ h.from_label }} → {{ h.label }}){% else %} (최초){% endif %}{% endif %}</b>
+        <small>{{ h.at | kst("%m/%d %H:%M") }}{% if h.kind == "upload" %} · 검증 통과{% if h.warnings %} · 경고 {{ h.warnings }}{% endif %}{% endif %}{% if h.note %} · "{{ h.note }}"{% endif %}</small>
       </li>
       {% else %}<li class="empty">기록이 없어요.</li>{% endfor %}
     </ol>

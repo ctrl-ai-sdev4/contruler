@@ -357,6 +357,8 @@ def list_versions() -> list[dict[str, Any]]:
     return out[::-1]
 
 
+# 설정 항목 묶음 (적용안 목업 순서): 이 버전에서 바뀜 → 회사 설정 → Core 기본값 → 설정 안 됨
+SETTING_GROUPS = {"changed": "이 버전에서 바뀜", "company": "회사 설정", "core": "Core 기본값", "unset": "설정 안 됨"}
 STATUS_LABEL = {"AVAILABLE": "적용", "NOT_CONFIGURED": "설정 안 됨", "LOAD_FAILED": "불러오기 실패"}
 _PROVENANCE = ("source", "version")   # 출처·버전 표시만 바뀐 건 설정 변경이 아님 (PD inspect_policy와 같은 기준)
 
@@ -389,10 +391,18 @@ def version_settings(version_no: int, show_all: bool = False) -> dict[str, Any] 
     rows = []
     for key in _setting_keys():
         setting = merged.get(key) or {}
-        rows.append({"key": key, "source": "회사" if key in mine else "Core",
-                     "status": STATUS_LABEL.get(setting.get("status"), setting.get("status")),
-                     "floor": bool((core.get(key) or {}).get("floor")), "value": setting.get("value"),
-                     "changed": key in changed_keys})
+        value = setting.get("value")
+        status = STATUS_LABEL.get(setting.get("status"), setting.get("status"))
+        rows.append({"key": key, "source": "회사" if key in mine else "Core", "status": status,
+                     "floor": bool((core.get(key) or {}).get("floor")), "value": value,
+                     "changed": key in changed_keys,
+                     "group": "changed" if key in changed_keys else "company" if key in mine
+                     else "core" if status == STATUS_LABEL["AVAILABLE"] else "unset",
+                     # 접힌 한 줄 요약: 최상위 키 이름 ('_' 메모 키 제외). 객체가 아니면 None
+                     "keys": [k for k in value if not k.startswith("_")] if isinstance(value, dict) else None})
+    order = list(labels.SETTING)
+    rows.sort(key=lambda r: (list(SETTING_GROUPS).index(r["group"]),
+                             order.index(r["key"]) if r["key"] in order else len(order), r["key"]))
     changed = [r for r in rows if r["changed"]]
     return {"version_no": version_no, "previous": prev["version_no"] if prev else None,
             "changed_count": len(changed), "total": len(rows), "rows": rows if show_all else changed}

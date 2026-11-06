@@ -310,11 +310,13 @@ def _policy_page(request: Request, v: int | None, all: str | None, status_code: 
     versions = store.list_versions()
     draft = next((x for x in versions if x["status"] == "draft"), None)
     selected = v or (draft or {}).get("version_no") or state["active_no"]
-    settings = store.version_settings(selected, show_all=all == "1") if selected else None
+    show_all = all != "0"   # 적용안 목업: 기본은 전체, '바뀐 것만 보기' = all=0
+    settings = store.version_settings(selected, show_all=show_all) if selected else None
     if v is not None and settings is None:
         raise HTTPException(404, "정책 버전을 찾을 수 없습니다")
     return render(request, "policy.html", status_code=status_code, active="policy", state=state, versions=versions,
-                  draft=draft, settings=settings, history=store.policy_history(), show_all=all == "1",
+                  draft=draft, settings=settings, history=store.policy_history(), show_all=show_all,
+                  GROUPS=store.SETTING_GROUPS,
                   query=dict(request.query_params), csrf=csrf_token(request), error=error,
                   max_kb=policy_check.MAX_BYTES // 1024, note_max=store.NOTE_MAX)
 

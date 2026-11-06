@@ -9,7 +9,7 @@ from datetime import timedelta
 import pytest
 from factory import T0, apply, deny, escalate, row, version
 
-from console import policy_check, store
+from console import labels, policy_check, store
 from console.policy_check import PolicyError
 
 
@@ -135,3 +135,26 @@ def test_version_list_counts_changes_against_previous_version(rows, policy):
 def test_version_created_at_is_a_time_value(rows, policy):
     policy([version(1, "ent-1")], [])
     assert store.list_versions()[0]["created_at"] == T0 + timedelta(days=1)   # 화면이 KST로 바꿔 보여줌
+
+
+def test_settings_grouped_changed_company_core_unset(rows, policy):
+    # 적용안 목업: 이 버전에서 바뀜 → 회사 설정 → Core 기본값 → 설정 안 됨, 묶음 안은 규칙 순서(labels.SETTING)
+    p1 = demo_policy()
+    dest = {**p1["destination_policy"], "value": {**p1["destination_policy"]["value"], "deny": ["rival.test"]}}
+    policy([version(1, "ent-1", **p1), version(2, "ent-2", **demo_policy(destination_policy=dest))], [])
+    rows_ = store.version_settings(2, show_all=True)["rows"]
+    ranks = [list(store.SETTING_GROUPS).index(r["group"]) for r in rows_]
+    assert ranks == sorted(ranks) and rows_[0]["group"] == "changed" and rows_[0]["key"] == "destination_policy"
+    company = [r["key"] for r in rows_ if r["group"] == "company"]
+    order = list(labels.SETTING)
+    assert company and company == sorted(company, key=order.index)
+    assert all(r["status"] != "적용" for r in rows_ if r["group"] == "unset")
+    assert all(r["status"] == "적용" and r["source"] == "Core" for r in rows_ if r["group"] == "core")
+
+
+def test_setting_summary_keys_skip_memo_keys(rows, policy):
+    # 접힌 한 줄 = 최상위 키 이름. '_'로 시작하는 메모 키는 뺀다. 객체가 아니면 None
+    policy([version(1, "ent-1", **demo_policy())], [])
+    every = {r["key"]: r for r in store.version_settings(1, show_all=True)["rows"]}
+    assert every["external_content_controls"]["keys"] == ["sources"]   # _comment 빠짐
+    assert every["secret_policy"]["keys"] is None and every["required_evidence"]["keys"] is None   # 값 없음 · 목록

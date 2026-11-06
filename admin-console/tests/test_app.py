@@ -547,6 +547,27 @@ def test_session_timeline_marks_stopped_calls(client):
     assert "가진 데이터 = 그 호출 때 이미 들고 있던 최고 등급" in detail
 
 
+def test_policy_settings_default_all_grouped(client):
+    # 적용안 목업: 기본은 전체, 묶음 머리 4개. '바뀐 것만 보기'는 all=0
+    login(client)
+    page = client.get("/policy").text
+    card = _text(page, 'id="settings"', "</section>")
+    for g in ("이 버전에서 바뀜", "회사 설정", "Core 기본값", "설정 안 됨"):
+        assert g in card
+    assert "deny · allow · allow_enforced 항목 3개" in card   # 접힌 값 = 최상위 키
+    assert 'href="?v=2&amp;all=0#settings"' in page and "바뀐 것만 보기" in card
+    only = _text(client.get("/policy?v=2&all=0").text, 'id="settings"', "</section>")
+    assert "Core 기본값" not in only and "전체 15개 보기" in only
+
+
+def test_policy_version_rows_select_and_active_card(client):
+    login(client)
+    page = client.get("/policy?v=1").text
+    assert page.count('class="sel"') == 1 and 'data-href="/policy?v=1#settings"' in page
+    active = _text(page, 'aria-label="지금 적용 중"', "</section>")
+    assert "demo-1" in active and "Decision Engine도 demo-1으로 판정 중" in active and "차단률" in active
+
+
 def test_sessions_header_matches_apply_mockup(client):
     login(client)
     assert "에이전트 작업 한 번의 호출을 순서대로" not in client.get("/sessions").text
