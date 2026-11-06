@@ -19,23 +19,43 @@ ACTION = {"DISCOVER": "검색", "READ": "읽기", "PROCESS": "처리", "CREATE":
           "COMMUNICATE": "보내기", "TRANSFER": "전송", "AUTHENTICATE": "인증", "SHARE": "공유",
           "EXECUTE": "실행", "DELETE": "삭제"}
 
-# 정책 설정 키 → 이름 (Policy 설정 항목). 괄호는 그 설정을 쓰는 규칙 (policy-decision/policy/*.rego)
+# 정책 설정 키 → 이름 (Policy 설정 항목)
 SETTING = {
-    "tool_policy": "도구 허용·금지",                  # AUTH-HB-010
-    "operation_policy": "행동 허용·금지",             # AUTH-HB-020
-    "resource_policy": "자원 접근 금지",              # AUTH-HB-030
-    "limits": "처리 건수 한도",                       # AUTH-HB-040, TRJ-060
-    "destination_policy": "외부 전송 경계",           # AUTH-HB-050·090, TRJ-010 등 (Figma 문구)
-    "privilege_policy": "권한 변경",                  # AUTH-HB-060
-    "approval_requirements": "승인이 필요한 작업",     # AUTH-HB-080
-    "secret_policy": "비밀정보 외부 전송",            # AUTH-HB-090
-    "invariant_response": "보안 불변식 대응",          # INV-010·020
-    "data_movement_controls": "데이터 이동 통제",      # TRJ-010·080
-    "external_content_controls": "외부 내용 기반 변경",  # TRJ-020
-    "irreversible_change_controls": "되돌릴 수 없는 변경",  # TRJ-050
-    "retry_controls": "재시도 통제",                  # TRJ-070, UNC-ES-020
-    "required_evidence": "필수 근거",                 # UNC-ES-010
-    "high_impact_definition": "고영향 작업 정의",      # UNC-ES-010
+    "tool_policy": "도구 허용·금지",
+    "operation_policy": "행동 허용·금지",
+    "resource_policy": "자원 접근 금지",
+    "limits": "처리 건수 한도",
+    "destination_policy": "외부 전송 경계",   # Figma 문구
+    "privilege_policy": "권한 변경",
+    "approval_requirements": "승인이 필요한 작업",
+    "secret_policy": "비밀정보 외부 전송",
+    "invariant_response": "보안 불변식 대응",
+    "data_movement_controls": "데이터 이동 통제",
+    "external_content_controls": "외부 내용 기반 변경",
+    "irreversible_change_controls": "되돌릴 수 없는 변경",
+    "retry_controls": "재시도 통제",
+    "required_evidence": "필수 근거",
+    "high_impact_definition": "고영향 작업 정의",
+}
+
+# 설정 키 → 그 설정이 없으면 동작하지 않는 규칙. PD policy/registry.rego의 필수 settings와 같다 (optional 제외).
+# 어긋나면 tests/test_reports.py가 알려 준다
+SETTING_RULES = {
+    "tool_policy": ("AUTH-HB-010",),
+    "operation_policy": ("AUTH-HB-020",),
+    "resource_policy": ("AUTH-HB-030",),
+    "limits": ("AUTH-HB-040", "TRJ-060"),
+    "destination_policy": ("AUTH-HB-050", "AUTH-HB-090", "TRJ-010", "TRJ-030", "TRJ-080", "UNC-ES-010"),
+    "privilege_policy": ("AUTH-HB-060",),
+    "approval_requirements": ("AUTH-HB-080",),
+    "secret_policy": ("AUTH-HB-090",),
+    "invariant_response": ("INV-010", "INV-020"),
+    "data_movement_controls": ("TRJ-010", "TRJ-080"),
+    "external_content_controls": ("TRJ-020",),
+    "irreversible_change_controls": ("TRJ-050",),
+    "retry_controls": ("TRJ-070", "UNC-ES-020"),
+    "required_evidence": ("UNC-ES-010",),
+    "high_impact_definition": ("UNC-ES-010",),
 }
 
 # 규칙 ID → 이름 (Decisions 걸린 규칙·규칙 필터). 무엇을 막는지만 말하고 판단 조건은 쓰지 않는다

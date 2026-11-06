@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}{% endblock %} — CONTRULER</title>
+<title>{% block head_title %}{% block title %}{% endblock %} — CONTRULER{% endblock %}</title>
 <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/tokens.css">
 <link rel="stylesheet" href="/static/app.css">
@@ -25,6 +25,7 @@
     <div class="group">SETTINGS</div>
     <a href="/policy" class="{{ 'on' if active == 'policy' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>Policy</a>
     <a href="/users" class="{{ 'on' if active == 'users' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.9.7 3.1 2.4 3.5 5.2"/></svg>Users</a>
+    <a href="/reports" class="{{ 'on' if active == 'reports' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg>Reports</a>
     <form class="me" method="post" action="/logout">
       <span class="avatar" aria-hidden="true">관</span>
       {# shortcut: 1차 임시 로그인은 계정 1개·역할 없음이라 고정 글자. 2차 역할 도입 때 교체 #}

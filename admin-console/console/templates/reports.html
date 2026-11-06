@@ -1,0 +1,304 @@
+{% extends "base.html" %}
+{% block title %}Reports{% endblock %}
+{% block head_title %}{{ a.no if kind == "audit" else r.doc.no }}{% endblock %}{# 인쇄 PDF 기본 파일 이름 = 문서 번호 #}
+{% block shell_class %}v3{% endblock %}
+{% block header %}
+<div class="right">
+  <nav class="chips" aria-label="보고서 종류">
+    {% for t, name in [("report", "CONTRULER 보고서"), ("audit", "감사 근거 묶음")] %}
+    <a class="chip {{ 'on' if kind == t }}" href="/reports?type={{ t }}&amp;range={{ period }}" aria-current="{{ 'page' if kind == t else 'false' }}">{{ name }}</a>
+    {% endfor %}
+  </nav>
+  <div class="seg" role="group" aria-label="기간">
+    {% for p, name in [("7d", "7일"), ("30d", "30일")] %}
+    <a href="/reports?type={{ kind }}&amp;range={{ p }}" class="{{ 'on' if period == p }}" aria-pressed="{{ 'true' if period == p else 'false' }}">{{ name }}</a>
+    {% endfor %}
+  </div>
+  {% if kind == "audit" %}<a class="btn primary" href="/reports/audit.zip?range={{ period }}&amp;end={{ end_ts }}">ZIP 내려받기</a>
+  {% else %}<button class="btn primary" type="button" onclick="window.print()">PDF 내려받기</button>{% endif %}
+</div>
+{% endblock %}
+{% block content %}
+{% if kind == "audit" %}{% include "_audit.html" %}{% else %}
+{#- 보고서 = 판정 기록 값으로만 만든 문장과 표 (PRODUCT.md 원칙 1). 계산은 store.report, 여기서는 문장만 -#}
+{% set d = r.doc %}
+{% set week = period == "7d" %}
+{% set kind = ("최근 7일" if week else "최근 30일") ~ " · AI 에이전트 보안" %}
+{% set span = d.start | kst("%m/%d") ~ " – " ~ d.end | kst("%m/%d") %}
+{% set range_full = d.start | kst("%Y-%m-%d %H:%M") ~ " ~ " ~ d.end | kst("%Y-%m-%d %H:%M") ~ " (KST)" %}
+{% set K = {} %}{% for k in r.kpi %}{% set _ = K.update({k.key: k}) %}{% endfor %}
+{% set n = "{:,}".format %}
+
+{% macro logo(cls) -%}
+{% include "_paper_logo.html" %}
+{%- endmacro %}
+{% macro head() -%}
+<div class="rp-head"><div class="b">{{ logo("rp-lg-s") }}CONTRULER · {{ kind }}</div><div>Sample Co. · {{ span }}</div></div>
+{%- endmacro %}
+{#- 변화: 판정·멈춤은 %, 나머지는 건수 차이. 오르면 up(붉은색) -#}
+{% macro change(k, pct) -%}
+{% set diff = k.cur - k.prev %}
+<span class="{{ 'up' if diff > 0 else 'dn' if diff < 0 }}">
+{%- if pct and k.prev %}{{ "{:+.1f}%".format(diff / k.prev * 100) }}{% elif diff %}{{ "{:+,}".format(diff) }}{% else %}0{% endif -%}
+</span>
+{%- endmacro %}
+
+<div class="rp">
+  <div class="rp-pages" aria-label="미리보기">
+    <div class="rp-l">1쪽 · 표지</div>
+    <article class="rp-paper">
+      <div class="rp-cv">
+        <div class="rp-cv-top">
+          <div class="rp-cv-brand">{{ logo("rp-lg-xl") }}<div><div class="rp-cv-name">CONTRULER</div><div class="rp-cv-tag">AI Agent Runtime Guard</div></div></div>
+          <span class="rp-docno">문서 번호 {{ d.no }}</span>
+        </div>
+        <div class="rp-cv-mid">
+          <div class="rp-cv-kind">{{ kind }}</div>
+          <h2 class="rp-cv-title">CONTRULER 보고서</h2>
+          <div class="rp-cv-sub">{% macro ymd(t, year=true) %}{% if year %}{{ t | kst("%Y") }}년 {% endif %}{{ t | kst("%m") | int }}월 {{ t | kst("%d") | int }}일{% endmacro %}{{ ymd(d.start) }} – {{ ymd(d.end, false) }}</div>
+          <div class="rp-cv-line"></div>
+        </div>
+        <div class="rp-cv-meta">
+          {% for k, v in [("기간", range_full ~ " · " ~ r.days ~ "일"),
+                          ("문서 번호", d.no),
+                          ("내보낸 계정", account),
+                          ("근거", "판정 기록 " ~ n(d.total) ~ "건 · 정책 " ~ (d.versions | join(", ") or "—")),
+                          ("작성일", d.created_at | kst("%Y-%m-%d %H:%M"))] %}
+          <div class="rp-cm"><div class="k">{{ k }}</div><div class="v">{{ v }}</div></div>
+          {% endfor %}
+        </div>
+        <div class="rp-cv-foot">Contruler Console에서 판정 기록으로 자동 생성했습니다. 모든 수치는 Console에서 같은 기간으로 다시 확인할 수 있습니다.</div>
+      </div>
+    </article>
+
+    {# ---------- 1. 요약 ---------- #}
+    <div class="rp-l pg-sum">2쪽 · 요약</div>
+    <article class="rp-paper pg-sum"><div class="rp-pb">
+      {{ head() }}
+      <h2 class="rp-h">1. 요약</h2>
+      {% set st = K.stopped %}
+      {% set base = st.avg4 if week else st.prev %}
+      {% set by_change = r.changes | sum(attribute="stopped_new_deny") + r.changes | sum(attribute="stopped_lowered") %}
+      {% set dests = r.asks | selectattr("kind", "equalto", "destination") | list %}
+      <ul class="rp-concl">
+        <li>도구 호출 <b>{{ n(d.total) }}건</b>을 모두 실행 전에 판정했고, 위험한 호출 <b>{{ n(st.cur) }}건</b>을 멈췄습니다.
+          {%- if base %} {{ "4주 평균" if week else "전 기간" }}({{ n(base | round | int) }}건)보다
+            {%- if st.cur > base %} <b>{{ ((st.cur - base) / base * 100) | round | int }}% 많습니다</b>{% elif st.cur < base %} <b>{{ ((base - st.cur) / base * 100) | round | int }}% 적습니다</b>{% else %} 같습니다{% endif %}.{% endif %}
+          {%- if by_change %} 그중 <b>{{ n(by_change) }}건</b>은 기간 중 정책 변경으로 바뀐 설정에 걸려 멈췄습니다.{% endif %}</li>
+        <li>{% set so = K.sensitive_out %}
+          {%- if so.cur %}기밀 이상 데이터를 회사 밖으로 보내려던 <b>{{ n(so.cur) }}건</b> 중 {% if so.allowed %}<b>{{ n(so.allowed) }}건이 허용됐습니다</b>{% if K.sensitive_allowed_out.cur <= so.allowed %} (4쪽){% endif %}{% else %}<b class="ok">허용된 건 없습니다</b>{% endif %}.
+          {%- else %}기밀 이상 데이터를 회사 밖으로 보내려던 호출은 없었습니다.{% endif %}
+          {%- set trusted = K.sensitive_allowed_out.cur - so.allowed %}{# 허용돼 나간 기밀 중 거래처로 간 몫 (외부·모름은 앞 문장에 이미 셈) #}
+          {%- if trusted > 0 %} 거래처로 분류된 목적지로는 기밀 {{ n(trusted) }}건이 <b>허용돼 나갔습니다</b> (4쪽).{% endif %}</li>
+        <li>{% if r.asks %}<b>결정이 필요한 항목 {{ r.asks | length }}건</b>{% if dests %} 중 가장 오래된 것은 <b>{{ dests | map(attribute="days") | max }}일째</b> 결정되지 않았습니다{% else %}이 있습니다{% endif %}.
+          {%- else %}결정이 필요한 항목은 없습니다.{% endif %}</li>
+      </ul>
+      <div><h3>핵심 지표</h3>
+        <table class="rp-t"><thead><tr><th>지표</th><th class="r" style="width:84px">이번 기간</th><th class="r" style="width:84px">전 기간</th><th class="r" style="width:96px">4주 평균</th><th class="r" style="width:80px">변화</th></tr></thead><tbody>
+          {% for key, name, sub, pct in [
+              ("total", "판정한 호출", "모두 실행 전 판정", true),
+              ("stopped", "멈춘 호출", "차단 + 승인 요청 · 3쪽 그래프", true),
+              ("sensitive_out", "기밀 이상 → 회사 밖 시도", "그중 허용 " ~ K.sensitive_out.allowed ~ "건", false),
+              ("sensitive_allowed_out", "허용돼 나간 기밀", "거래처 · 외부 목적지 · 4쪽", false),
+              ("review_sessions", "확인 필요 세션", "세션 " ~ n(d.sessions) ~ "개 중", false),
+              ("fail_closed", "오류 시 차단", "판단할 수 없어 안전하게 차단", false)] %}
+          {% set k = K[key] %}
+          <tr><td>{{ name }}<span class="mut">{{ sub }}</span></td><td class="r"><b>{{ n(k.cur) }}</b></td><td class="r">{{ n(k.prev) }}</td>
+            <td class="r">{{ "—" if k.avg4 is none else "{:,.0f}".format(k.avg4) }}</td><td class="r">{{ change(k, pct) }}</td></tr>
+          {% endfor %}
+        </tbody></table></div>
+      <div><h3>결정이 필요한 항목</h3>
+        {% if r.asks %}
+        <table class="rp-t"><thead><tr><th>항목</th><th style="width:230px">선택지와 영향 (이번 기간)</th><th class="r" style="width:76px">대기</th></tr></thead><tbody>
+          {% for a in r.asks %}
+          {% if a.kind == "destination" %}
+          <tr><td><b>{{ a.domain }} 처리</b><span class="mut">정책에 등록 안 된 목적지{% if a.sensitive %} · 기밀 이상 포함 시도 있음{% endif %}</span></td>
+            <td>거래처로 등록하거나 금지 목록에 넣기<span class="mut">호출 {{ n(a.calls) }}건 · 멈춤 {{ n(a.stopped) }}건 · 기밀 이상 {{ n(a.sensitive) }}건</span></td>
+            <td class="r"><span class="{{ 'up' if a.days >= 7 }}">{{ a.days }}일째</span></td></tr>
+          {% else %}
+          <tr><td><b>설정 안 된 보호 {{ a["keys"] | length }}개</b><span class="mut">{% for k in a["keys"] %}{{ L.SETTING[k] }}{{ " · " if not loop.last }}{% endfor %}</span></td>
+            <td>설정할지, 쓰지 않을지 정하기<span class="mut">해당 규칙 {{ a.rules | join(" · ") }}</span></td>
+            <td class="r">{{ "처음부터" if a.from_start else "—" }}</td></tr>
+          {% endif %}
+          {% endfor %}
+        </tbody></table>
+        <span class="rp-why">대기 = 그 목적지를 판정 기록에서 처음 본 날부터. 결정되면 다음 보고서에서 빠집니다.</span>
+        {% else %}<p class="rp-none">결정이 필요한 항목이 없습니다.</p>{% endif %}</div>
+      <div class="rp-foot"><span>멈춘 호출 = 차단 + 승인 요청 (변환 제외) · 산정 기준은 5쪽</span><span>2 / 5</span></div>
+    </div></article>
+
+    {# ---------- 2. 위험과 변화 ---------- #}
+    <div class="rp-l pg-risk">3쪽 · 위험과 변화</div>
+    <article class="rp-paper pg-risk"><div class="rp-pb">
+      {{ head() }}
+      <h2 class="rp-h">2. 위험과 변화</h2>
+      {% set t = r.trend %}
+      {% set ns = namespace(top=t.avg4) %}{% for w in t.weeks %}{% if w.deny + w.escalate > ns.top %}{% set ns.top = w.deny + w.escalate %}{% endif %}{% endfor %}
+      {% set scale = (ns.top * 1.15) or 1 %}
+      <div><h3>멈춘 호출 주별 추이 (최근 8주)</h3>
+        <div class="rp-tc" role="img" aria-label="멈춘 호출 주별 추이: {% for w in t.weeks %}{{ w.deny + w.escalate }}{{ ', ' if not loop.last }}{% endfor %}">
+          {% for w in t.weeks %}
+          <div class="c {{ 'cur' if loop.last }}" title="{{ w.start | kst('%m/%d') }}–{{ w.end | kst('%m/%d') }} · 차단 {{ w.deny }} · 승인 요청 {{ w.escalate }}">
+            <b>{{ n(w.deny + w.escalate) }}</b><span class="e" style="height:{{ w.escalate / scale * 100 }}%"></span><span class="d" style="height:{{ w.deny / scale * 100 }}%"></span></div>
+          {% endfor %}
+          <div class="avg" style="bottom:{{ t.avg4 / scale * 100 }}%"><i>4주 평균 {{ "{:,.0f}".format(t.avg4) }}</i></div>
+        </div>
+        <div class="rp-tx">{% for w in t.weeks %}<div>{{ "이번 주" if loop.last and week else w.start | kst("%m/%d") ~ "–" ~ (w.end | kst("%m/%d")) }}{% for v in w.versions %}<br><span class="pv">{{ v }}</span>{% endfor %}</div>{% endfor %}</div>
+        <div class="rp-lgd"><span><i class="d"></i>차단</span><span><i class="e"></i>승인 요청</span><span>· 초록 표시 = 그 주에 적용된 정책 버전</span></div>
+      </div>
+      <div><h3>많이 멈춘 위험 Top 5 (규칙 × 목적지)</h3>
+        {% if r.top %}
+        <table class="rp-t"><thead><tr><th style="width:22px">#</th><th>무엇을 하려 했나</th><th style="width:150px">목적지</th><th class="r" style="width:56px">건수</th><th class="r" style="width:70px">전 기간</th><th class="r" style="width:50px">세션</th></tr></thead><tbody>
+          {% for x in r.top %}
+          <tr><td>{{ loop.index }}</td><td>{{ x.name }}<span class="mut">{{ x.rule_id or "규칙 없음" }} · {{ DECISION_LABEL[x.decision] }}</span></td>
+            <td>{{ x.domain or "—" }}{% if not x.prev %}<span class="rp-new">새로</span>{% endif %}</td>
+            <td class="r"><b>{{ n(x.n) }}</b></td><td class="r">{% if x.prev %}<span class="{{ 'up' if x.n > x.prev else 'dn' if x.n < x.prev }}">{{ "{:+,}".format(x.n - x.prev) }}</span>{% else %}—{% endif %}</td><td class="r">{{ x.sessions }}</td></tr>
+          {% endfor %}
+        </tbody></table>
+        {% else %}<p class="rp-none">이번 기간 멈춘 호출이 없습니다.</p>{% endif %}</div>
+      <div><h3>먼저 볼 세션 Top 5</h3>
+        {% if r.sessions %}
+        <table class="rp-t"><thead><tr><th style="width:170px">세션</th><th>왜</th><th class="r" style="width:56px">멈춤</th><th style="width:90px">가진 데이터</th></tr></thead><tbody>
+          {% for x in r.sessions %}
+          <tr><td><b class="rp-id">{{ x.session_id }}</b> <small class="rp-at">{{ x.last_at | kst("%m/%d %H:%M") }}</small></td>
+            <td>{% set why = [] %}
+              {%- if x.retried %}{% set _ = why.append(x.retried ~ " 막힌 뒤 " ~ x.retries ~ "번 다시 호출") %}{% endif %}
+              {%- if x.sensitive_out %}{% set _ = why.append("기밀 이상을 들고 " ~ x.sensitive_out[:2] | join(", ") ~ (" 외 " ~ (x.sensitive_out | length - 2) ~ "곳" if x.sensitive_out | length > 2) ~ "로 보내려 함") %}{% endif %}
+              {%- if not why %}{% set _ = why.append("멈춘 호출 " ~ x.stopped ~ "건") %}{% endif %}{{ why | join(" · ") }}</td>
+            <td class="r"><b>{{ x.stopped }}</b></td><td>{{ x.held }}</td></tr>
+          {% endfor %}
+        </tbody></table>
+        <span class="rp-why">판정 기록에는 사용자 · 에이전트 이름이 없어 세션 단위로 봅니다. 순서: 막힌 뒤 다시 시도 → 기밀을 가진 채 회사 밖 시도 → 멈춘 수.</span>
+        {% else %}<p class="rp-none">먼저 볼 세션이 없습니다.</p>{% endif %}</div>
+      <div><h3>이번 기간 처음 나타난 것</h3>
+        {% if r.new %}
+        <table class="rp-t"><thead><tr><th style="width:70px">종류</th><th>이름</th><th style="width:110px">처음 본 때</th><th class="r" style="width:56px">호출</th><th class="r" style="width:56px">멈춤</th></tr></thead><tbody>
+          {% for x in r.new[:4] %}
+          <tr><td>{{ "목적지" if x.kind == "destination" else "도구" }}</td><td><b>{{ x.name }}</b></td><td>{{ x.first_at | kst("%m/%d %H:%M") }}</td><td class="r">{{ n(x.calls) }}</td><td class="r">{{ n(x.stopped) }}</td></tr>
+          {% endfor %}
+        </tbody></table>
+        {% if r.new | length > 4 %}<span class="rp-why">외 {{ r.new | length - 4 }}개는 Decisions에서 같은 기간으로 볼 수 있습니다.</span>{% endif %}
+        {% else %}<p class="rp-none">처음 나타난 목적지 · 도구가 없습니다.</p>{% endif %}</div>
+      <div class="rp-foot"><span>처음 나타난 것 = 기간 시작 전 30일 판정 기록에 없던 것 · 각 행은 Console에서 같은 조건으로 다시 볼 수 있음</span><span>3 / 5</span></div>
+    </div></article>
+
+    {# ---------- 3. 데이터와 보호 상태 ---------- #}
+    <div class="rp-l pg-data">4쪽 · 데이터와 보호 상태</div>
+    <article class="rp-paper pg-data"><div class="rp-pb">
+      {{ head() }}
+      <h2 class="rp-h">3. 데이터와 보호 상태</h2>
+      <div><h3>허용돼서 회사 밖으로 나간 기밀 데이터</h3>
+        {% if r.leaks %}
+        <table class="rp-t"><thead><tr><th>목적지</th><th style="width:200px">목적지 분류</th><th class="r" style="width:56px">호출</th><th class="r" style="width:50px">세션</th></tr></thead><tbody>
+          {% for x in r.leaks %}
+          <tr><td><b>{{ x.domain }}</b><span class="mut">{% for lv, c in x.levels | dictsort %}{{ L.LEVEL.get(lv, lv) }} {{ c }}{{ " · " if not loop.last }}{% endfor %}</span></td>
+            <td>{% for c in x.classes %}{{ L.DEST_CLASS.get(c, c) }}로 분류된 목적지{{ ", " if not loop.last }}{% endfor %}</td>
+            <td class="r"><b>{{ n(x.n) }}</b></td><td class="r">{{ x.sessions }}</td></tr>
+          {% endfor %}
+        </tbody></table>
+        {% else %}<p class="rp-none">허용돼서 회사 밖으로 나간 기밀 데이터가 없습니다.</p>{% endif %}
+        <span class="rp-why">정책 위반은 아니지만, 감사에서 "기밀이 어디로 나갔나"를 물을 때의 답입니다.{% if r.leaks_internal %} 사내로 간 {{ n(r.leaks_internal) }}건은 뺐습니다.{% endif %}</span></div>
+      <div><h3>보호가 동작하지 않는 곳</h3>
+        {% if r.gaps %}
+        <table class="rp-t"><thead><tr><th>무엇</th><th style="width:220px">상태</th><th style="width:130px">해당 규칙</th></tr></thead><tbody>
+          {% for x in r.gaps %}
+          {% if x.kind == "unset" %}
+          <tr><td><b>{{ L.SETTING.get(x.key, x.key) }}</b><span class="mut rp-id">{{ x.key }}</span></td>
+            <td><span class="rp-off">설정 안 됨</span><span class="mut">적용 중 정책에 이 설정이 없어 규칙이 동작하지 않음</span></td><td class="rp-id">{{ x.rules | join(", ") }}</td></tr>
+          {% else %}
+          <tr><td><b>{{ L.RULE.get(x.rule_id, x.rule_id) }}</b></td>
+            <td><span class="rp-off">판단 불가 {{ n(x.n) }}건</span><span class="mut">확인 못 한 입력: {{ x.missing | join(", ") or "기록 없음" }}</span></td><td class="rp-id">{{ x.rule_id }}</td></tr>
+          {% endif %}
+          {% endfor %}
+        </tbody></table>
+        {% else %}<p class="rp-none">설정이 빠졌거나 판단 불가가 많은 규칙이 없습니다.</p>{% endif %}</div>
+      <div><h3>기간 중 정책 변경과 효과</h3>
+        {% if r.changes %}
+        <table class="rp-t"><thead><tr><th style="width:150px">버전</th><th>바뀐 점</th><th class="r" style="width:130px">바뀐 설정으로 멈춤</th></tr></thead><tbody>
+          {% for c in r.changes %}
+          <tr><td><b>{{ c.label }}</b><span class="mut">{{ c.applied_at | kst("%m/%d %H:%M") }} 적용{{ " · 지금 적용 중" if c.active }}</span></td>
+            <td>{% for k in c.changed %}{{ L.SETTING.get(k, k) }}{{ " · " if not loop.last }}{% else %}설정 변경 없음{% endfor %}
+              {%- if c.new_deny %}<span class="mut">새 금지 목적지: {{ c.new_deny | join(", ") }}</span>{% endif %}
+              {%- if c.note %}<span class="mut">"{{ c.note }}"</span>{% endif %}</td>
+            <td class="r">{% set parts = [] %}{% if c.new_deny %}{% set _ = parts.append(("금지 목적지", c.stopped_new_deny)) %}{% endif %}{% if c.lowered %}{% set _ = parts.append(("낮춘 한도", c.stopped_lowered)) %}{% endif %}
+              {%- if parts %}<b>{{ parts | map(attribute=1) | join(" + ") }}</b><span class="mut">{{ parts | map(attribute=0) | join(" · ") }}</span>{% else %}—<span class="mut">셀 수 있는 변경 없음</span>{% endif %}</td></tr>
+          {% endfor %}
+        </tbody></table>
+        {% else %}<p class="rp-none">기간 중 적용된 정책 변경이 없습니다.{% if d.active_version %} 지금 적용 중: {{ d.active_version }}{% endif %}</p>{% endif %}
+        <span class="rp-why">바뀐 설정으로 멈춤 = 기간 중 적용된 버전에서 바뀐 설정값(새 금지 목적지, 낮춘 한도)에 걸려 멈춘 판정 수. 이전 버전이었다면 허용됐을지는 다시 판정해 봐야 알 수 있어 세지 않았습니다.</span></div>
+      <div class="rp-foot"><span>보호 상태 = 적용 중 정책({{ d.active_version or "Core만" }}) 설정과 rule_results 기준</span><span>4 / 5</span></div>
+    </div></article>
+
+    {# ---------- 부록 ---------- #}
+    <div class="rp-l pg-app">5쪽 · 부록</div>
+    <article class="rp-paper pg-app"><div class="rp-pb">
+      {{ head() }}
+      <h2 class="rp-h">부록. 산정 기준과 원본</h2>
+      <div><h3>산정 기준</h3>
+        <table class="rp-t"><tbody>
+          {% for k, v in [
+              ("멈춘 호출", "차단 + 승인 요청. 변환(범위를 줄여 실행)은 실행됐으므로 넣지 않음"),
+              ("기밀 이상", "데이터 등급 기밀(CONFIDENTIAL) 이상. 등급을 모르면 공개로 치지 않고 기밀 이상에도 넣지 않음"),
+              ("회사 밖", "목적지 분류가 외부이거나 분류를 모르는 곳. 거래처는 '허용돼 나간 기밀'에서 따로 셈"),
+              ("이번 기간 · 전 기간", range_full ~ " · 바로 앞 같은 길이(" ~ r.days ~ "일)"),
+              ("4주 평균", "이번 주 포함 최근 4주의 주 평균" if week else "30일 보고서는 넣지 않음 (기간 길이가 달라 비교하지 않음)"),
+              ("주별 추이", "작성 시각(" ~ d.end | kst("%m/%d %H:%M") ~ ")부터 7일씩 끊은 8주. 점선 = 최근 4주(이번 주 포함) 평균"),
+              ("허용돼 나간 기밀", "기밀 이상을 가진 채 사내가 아닌 목적지(거래처 포함)로 보내 허용된 호출"),
+              ("등록 안 된 목적지", "적용 중 정책의 사내 도메인 · 허용 목록 · 금지 목록 어디에도 없는 도메인"),
+              ("바뀐 설정으로 멈춤", "기간 중 적용된 버전에서 바뀐 설정값에 걸려 멈춘 판정. 이전 버전이었다면 허용됐을지는 세지 않음"),
+              ("처음 나타난 것", "기간 시작 전 30일 판정 기록에 없던 목적지 · 도구")] %}
+          <tr><td style="width:150px"><b>{{ k }}</b></td><td>{{ v }}</td></tr>
+          {% endfor %}
+        </tbody></table></div>
+      <div><h3>판정 기록에 없어서 이 보고서가 말하지 않는 것</h3>
+        <table class="rp-t"><tbody>
+          <tr><td style="width:150px"><b>사용자 · 에이전트 이름</b></td><td>세션 ID로만 구분합니다.</td></tr>
+          <tr><td><b>승인 요청의 결과</b></td><td>사람이 승인했는지 거절했는지는 기록되지 않습니다. 승인 요청은 "실행 전에 멈춤"까지만 셉니다.</td></tr>
+          <tr><td><b>원문 내용</b></td><td>에이전트가 주고받은 메일 · 파일 내용은 저장하지 않습니다.</td></tr>
+        </tbody></table></div>
+      {#- (형식, 무엇, 어디서, 이 화면인지, 오른쪽 칸 링크 · 없으면 None) -#}
+      {% set fmts = [("PDF", "CONTRULER 보고서", "Reports · 브라우저 인쇄로 PDF 저장", true, None),
+                     ("ZIP", "감사 근거 (판정 원본 + 확인값)", "Reports · 감사 근거 묶음", false, "/reports?type=audit&range=" ~ period),
+                     ("CSV", "판정 목록 (거른 조건 그대로)", "Decisions · CSV 내보내기", false,
+                      "/decisions.csv?range=" ~ period ~ "&decision=stopped"),
+                     ("JSON", "세션 하나의 호출 · 판정 전체", "Sessions 상세 · JSON 내려받기", false,
+                      "/sessions?range=" ~ period ~ "&flag=all"),
+                     ("JSON", "판정 하나의 규칙 결과 원본", "판정 상세 · 자세히 (원본)", false,
+                      "/decisions?range=" ~ period)] %}
+      <div><h3>원본으로 다시 확인하기</h3>
+        <table class="rp-t"><thead><tr><th style="width:70px">형식</th><th>무엇</th><th style="width:240px">어디서</th></tr></thead><tbody>
+          {% for f, what, where, _, _ in fmts %}<tr><td><b>{{ f }}</b></td><td>{{ what }}</td><td>{{ where }}</td></tr>{% endfor %}
+        </tbody></table></div>
+      <div class="rp-foot"><span>문서 번호 {{ d.no }} · 기간 {{ range_full }}</span><span>5 / 5</span></div>
+    </div></article>
+  </div>
+
+  <aside class="card rp-ex" aria-label="내보내기">
+    <div><div class="rp-ex-t">CONTRULER 보고서 내보내기</div><div class="rp-ex-s">표지 + 4쪽 · A4</div></div>
+    <div><div class="rp-fk">종류 · 기간</div>
+      <div class="rp-fi"><div class="l">종류</div><div class="v">CONTRULER 보고서</div></div>
+      <div class="rp-fi"><div class="l">기간</div>
+        <div class="seg" role="group" aria-label="보고서 기간">{% for p, name in [("7d", "최근 7일"), ("30d", "최근 30일")] %}<a href="/reports?range={{ p }}" class="{{ 'on' if period == p }}" aria-pressed="{{ 'true' if period == p else 'false' }}">{{ name }}</a>{% endfor %}</div></div>
+      <div class="rp-fi"><div class="l">문서 번호</div><div class="v auto">{{ d.no }} (자동)</div></div></div>
+    <fieldset class="rp-opts"><legend class="rp-fk">넣을 쪽</legend>
+      <label><input type="checkbox" checked disabled> 표지<small>항상</small></label>
+      {% for id, name in [("sum", "1. 요약"), ("risk", "2. 위험과 변화"), ("data", "3. 데이터와 보호 상태"), ("app", "부록. 산정 기준과 원본")] %}
+      <label><input type="checkbox" id="pg-{{ id }}" checked> {{ name }}</label>
+      {% endfor %}
+    </fieldset>
+    <button class="btn primary" type="button" onclick="window.print()">PDF 내려받기</button>
+    <a class="btn" href="/decisions.csv?range={{ period }}&amp;decision=stopped">CSV (멈춘 판정 목록)</a>
+    <div class="rp-ex-note">인쇄 창에서 대상을 'PDF로 저장'으로 고르면 A4 PDF가 됩니다. 파일 이름은 문서 번호예요.</div>
+    <div class="rp-fmt-wrap">
+      <div class="rp-fk">다른 형식으로 받기</div>
+      <div class="rp-fmt">{% for f, what, where, here, href in fmts %}
+        {%- set hint = {"/decisions.csv": "바로 내려받기", "/sessions": "Sessions에서 세션을 고른 뒤 JSON 내려받기",
+                        "/decisions": "Decisions에서 판정을 연 뒤 '자세히'", "/reports": "감사 근거 묶음 화면에서 ZIP 내려받기"}.get((href or "").split("?")[0], where) %}
+        {%- if href %}<a class="fm" href="{{ href }}">{% else %}<div class="fm">{% endif -%}
+        <span class="b {{ 'here' if here }}">{{ f }}</span><div><div class="t">{{ what }}{% if href %} →{% endif %}</div><div class="s">{{ hint }}</div></div>
+        {%- if href %}</a>{% else %}</div>{% endif %}{% endfor %}</div>
+    </div>
+  </aside>
+</div>
+{% endif %}
+{% endblock %}

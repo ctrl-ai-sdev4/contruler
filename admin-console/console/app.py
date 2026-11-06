@@ -7,13 +7,15 @@ Policy는 1차 보기 + 초안 올리기만. 적용·되돌리기는 2차.
 from __future__ import annotations
 
 import csv
+import hashlib
 import hmac
 import io
 import json
 import os
 import re
 import secrets
-from datetime import datetime
+import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
@@ -224,7 +226,12 @@ def decisions_csv(request: Request, range: str = "today", decision: str = "stopp
         cursor = page["next_cursor"]
         if not cursor or len(out) >= CSV_MAX_ROWS:
             break
-    rows = out[:CSV_MAX_ROWS]
+    return Response(csv_text(out[:CSV_MAX_ROWS]), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="decisions.csv"'})
+
+
+def csv_text(rows) -> str:
+    """판정 목록 CSV (Decisions 내보내기 · 감사 근거 stopped.csv 같은 칸). 엑셀이 한글을 읽게 BOM을 붙인다."""
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["decided_at_kst", "decision", "reason_code", "rule_id", "session_id", "trajectory_index",
@@ -235,8 +242,7 @@ def decisions_csv(request: Request, range: str = "today", decision: str = "stopp
                                   " ".join(r["target_ids"]), " ".join(r["destination_domains"]),
                                   labels.held(r["held_level"], r["held_unknown"]), r["explanation"] or "",
                                   r["decision_id"]]))
-    return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
-                    headers={"Content-Disposition": 'attachment; filename="decisions.csv"'})
+    return "﻿" + buf.getvalue()
 
 
 @app.get("/decisions/{decision_id}")
@@ -262,6 +268,62 @@ def sessions(request: Request, range: str = "today", flag: str = "needs_review",
     return render(request, "sessions.html", period=period, page=page, flag=flag, q=q or "", query=query,
                   detail=store.get_session(sid) if sid else None, active="sessions",
                   STEP=store.LIMIT, SESSION_MAX=store.SESSION_MAX)
+
+
+@app.get("/reports")
+def reports(request: Request, range: str = "7d", type: str = "report", end: str | None = None):
+    """CONTRULER 보고서(표지 + 4쪽) · 감사 근거 묶음(표지 + 제출 목록, 원본은 ZIP). PDF는 브라우저 인쇄."""
+    user = require_login(request)
+    if range not in store.REPORT_PERIODS or type not in ("report", "audit"):
+        raise HTTPException(400, "보고서 기간은 7일·30일만 고를 수 있습니다")
+    if type == "report":
+        return render(request, "reports.html", r=store.report(range), period=range, kind=type, account=user,
+                      active="reports")
+    end_at = _report_end(end) if end else datetime.now(timezone.utc).replace(microsecond=0)
+    b = store.audit_bundle(range, end_at)
+    files = [{"name": name, "count": count, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+             for name, count, data in audit_files(b)]
+    return render(request, "reports.html", a=b, files=files, end_ts=int(end_at.timestamp()), period=range,
+                  kind=type, account=user, active="reports")
+
+
+def _report_end(value: str) -> datetime:
+    """감사 근거 기간의 끝 (초). 화면을 연 시각을 주소에 고정해, 나중에 받은 ZIP이 화면 확인값과 같은 행으로 만들어지게 한다."""
+    now = datetime.now(timezone.utc)
+    if not value.isdigit() or not 0 < int(value) <= now.timestamp() + 60:
+        raise HTTPException(400, "기간 끝 시각이 올바르지 않습니다")
+    return datetime.fromtimestamp(int(value), timezone.utc)
+
+
+def audit_files(b: dict) -> list[tuple[str, int, bytes]]:
+    """감사 근거 묶음 파일 (이름, 건수, 내용). 같은 기간이면 같은 바이트가 나오게 키 순서를 고정한다."""
+    def dump(x) -> bytes:
+        return json.dumps(json_safe(x), ensure_ascii=False, sort_keys=True, indent=1).encode()
+    return [("decisions.jsonl", len(b["rows"]),
+             "".join(json.dumps(json_safe(r), ensure_ascii=False, sort_keys=True) + "\n" for r in b["rows"]).encode()),
+            ("policy_versions.json", len(b["versions"]), dump(b["versions"])),
+            ("rules.json", len(b["rules"]), dump(b["rules"])),
+            ("stopped.csv", len(b["stopped"]), csv_text(b["stopped"]).encode())]
+
+
+@app.get("/reports/audit.zip")
+def audit_zip(request: Request, range: str = "7d", end: str = ""):
+    require_login(request)
+    if range not in store.REPORT_PERIODS:
+        raise HTTPException(400, "보고서 기간은 7일·30일만 고를 수 있습니다")
+    end_at = _report_end(end)
+    b = store.audit_bundle(range, end_at)
+    files = [(name, data) for name, _, data in audit_files(b)]
+    sums = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in files).encode()
+    stamp = end_at.astimezone(store.KST).timetuple()[:6]   # 파일 시각 = 기간 끝 (같은 기간이면 ZIP도 같은 바이트)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in files + [("SHA256SUMS.txt", sums)]:
+            info = zipfile.ZipInfo(name, date_time=stamp)
+            info.compress_type, info.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
+            z.writestr(info, data)
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{b["no"]}.zip"'})
 
 
 @app.get("/sessions/{session_id}.json")

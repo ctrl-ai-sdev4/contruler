@@ -11,7 +11,7 @@
     <span>적용 정책 <b class="ov-ver">{{ s.active_version }}</b></span>
   {% else %}<span>판정 기록 없음</span>{% endif %}
   <span>{{ o.updated_at | kst("%H:%M") }} 갱신</span>
-  <button class="btn" type="button" onclick="window.print()">보고서 PDF</button>
+  <a class="btn" href="/reports?range={{ '30d' if period == '30d' else '7d' }}">보고서 PDF</a>
 </div>
 {% endblock %}
 {% block content %}

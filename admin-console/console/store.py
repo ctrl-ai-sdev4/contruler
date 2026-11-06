@@ -522,3 +522,221 @@ def overview(period: str = "today") -> dict[str, Any]:
         "state": state,
         "updated_at": datetime.now(timezone.utc),   # shortcut: 화면 연 시각. htmx 60초 갱신 넣으면 그 시각
     }
+
+
+# ---------- Reports (CONTRULER 보고서) ----------
+
+REPORT_PERIODS = {"7d": ("W", 7), "30d": ("M", 30)}   # 기간 → 문서 번호 끝 글자, 일 수
+REPORT_KPIS = ("total", "stopped", "sensitive_out", "sensitive_allowed_out", "review_sessions", "fail_closed")
+INDETERMINATE_MIN = 5   # 판단 불가가 이만큼이면 '보호가 동작하지 않는 곳' (Overview indeterminate_rules와 같은 기준)
+NEW_LOOKBACK = timedelta(days=30)   # '처음 나타난 것' = 기간 시작 전 30일 기록에 없던 것
+
+
+def _between(rows, start: datetime, end: datetime) -> list[dict[str, Any]]:
+    return [r for r in rows if start <= r["decided_at"] < end]
+
+
+def _sensitive_out(r: dict[str, Any]) -> bool:
+    """기밀 이상을 가진 채 회사 밖(외부·분류 모름)으로 보내려 한 호출. 거래처는 따로 센다."""
+    return labels.is_sensitive(r["held_level"]) and bool({"EXTERNAL", "UNKNOWN"} & set(r["destination_classes"]))
+
+
+def _by_session(rows) -> dict[str, list[dict[str, Any]]]:
+    out: dict[str, list] = defaultdict(list)
+    for r in rows:
+        out[r["session_id"]].append(r)
+    return out
+
+
+def _report_kpis(rows: list[dict[str, Any]]) -> dict[str, int]:
+    return {"total": len(rows), "stopped": sum(r["decision"] in STOPPED for r in rows),
+            "sensitive_out": sum(map(_sensitive_out, rows)),
+            "sensitive_allowed_out": sum(review.held_sensitive_allowed(r) and _outside(r) for r in rows),
+            "review_sessions": sum(bool(review.review_reasons(v)) for v in _by_session(rows).values()),
+            "fail_closed": sum(r["fail_closed"] for r in rows)}
+
+
+def _numbers(x: Any, path: tuple = ()) -> dict[tuple, float]:
+    """설정 값 안의 숫자를 경로별로 (한도를 낮췄는지 비교용)."""
+    if isinstance(x, bool):
+        return {}
+    if isinstance(x, (int, float)):
+        return {path: x}
+    items = x.items() if isinstance(x, dict) else enumerate(x) if isinstance(x, list) else ()
+    return {p: n for k, v in items for p, n in _numbers(v, path + (k,)).items()}
+
+
+def _value(policy: dict[str, Any], key: str) -> Any:
+    return (policy.get(key) or {}).get("value") or {}
+
+
+def report(period: str, now: datetime | None = None) -> dict[str, Any]:
+    """CONTRULER 보고서 재료. 기간 = 지금부터 7일·30일 앞, 전 기간 = 바로 앞 같은 길이. 문장은 화면이 만든다."""
+    suffix, days = REPORT_PERIODS[period]
+    now = now or datetime.now(timezone.utc)
+    span, week = timedelta(days=days), timedelta(days=7)
+    start = now - span
+    every = [r for r in _rows() if r["decided_at"] < now]
+    rows, prev_rows = _between(every, start, now), _between(every, start - span, start)
+
+    # 핵심 지표: 이번 / 전 기간 / 최근 4주 평균(7일만, 이번 주 포함)
+    cur, prev = _report_kpis(rows), _report_kpis(prev_rows)
+    weeks4 = [_report_kpis(_between(every, now - week * (k + 1), now - week * k)) for k in range(4)]
+    kpi = [{"key": k, "cur": cur[k], "prev": prev[k],
+            "avg4": sum(w[k] for w in weeks4) / 4 if period == "7d" else None} for k in REPORT_KPIS]
+    kpi[2]["allowed"] = sum(r["decision"] == "ALLOW" for r in rows if _sensitive_out(r))
+
+    # 적용 중 정책 (없으면 Core만)
+    versions = _read("policy_versions.json")
+    state = policy_state()
+    active = next((v for v in versions if v["version_no"] == state["active_no"]), None)
+    effective = policy_check.effective(active["config"] if active else {"policy": {}})
+    unset = [k for k in labels.SETTING if k in labels.SETTING_RULES
+             and (effective.get(k) or {}).get("status") == "NOT_CONFIGURED"]
+
+    # 결정이 필요한 항목: 등록 안 된 목적지(멈춘 호출이 있는 곳) + 설정 안 된 보호
+    dp = _value(effective, "destination_policy")
+    registered = {d.lower() for d in [*(dp.get("org_boundary") or {}).get("domains", []),
+                                      *dp.get("allow", []), *dp.get("deny", [])] if isinstance(d, str)}
+    first_seen: dict[str, datetime] = {}
+    for r in every:
+        for d in {d.lower() for d in r["destination_domains"]}:
+            first_seen[d] = min(first_seen.get(d, r["decided_at"]), r["decided_at"])
+    dest: dict[str, Counter] = defaultdict(Counter)
+    for r in rows:
+        for d in {d.lower() for d in r["destination_domains"]} - registered:
+            dest[d].update(calls=1, stopped=r["decision"] in STOPPED, sensitive=labels.is_sensitive(r["held_level"]))
+    asks: list[dict[str, Any]] = sorted(
+        ({"kind": "destination", "domain": d, "calls": c["calls"], "stopped": c["stopped"],
+          "sensitive": c["sensitive"], "first_seen": first_seen[d],
+          "days": (now.astimezone(KST).date() - first_seen[d].astimezone(KST).date()).days + 1}
+         for d, c in dest.items() if c["stopped"]), key=lambda a: (-a["stopped"], a["domain"]))[:3]   # 목업: 한 쪽에 3줄
+    if unset:
+        asks.append({"kind": "settings", "keys": unset,
+                     "rules": sorted({x for k in unset for x in labels.SETTING_RULES[k]}),
+                     "from_start": not any(k in v["config"]["policy"] for v in versions for k in unset)})
+
+    # 주별 추이 8주 (지금부터 7일씩) + 그 주에 적용된 정책 버전
+    applies = list_applies()
+    weeks = []
+    for k in range(7, -1, -1):
+        ws, we = now - week * (k + 1), now - week * k
+        c = Counter(r["decision"] for r in _between(every, ws, we))
+        weeks.append({"start": ws, "end": we, "deny": c["DENY"], "escalate": c["ESCALATE"],
+                      "versions": [a["to_label"] for a in applies[::-1] if ws <= a["applied_at"] < we]})
+    trend = {"weeks": weeks, "avg4": sum(w["deny"] + w["escalate"] for w in weeks[-4:]) / 4}
+
+    # 많이 멈춘 위험 Top 5: 규칙 × 첫 목적지
+    def risk_key(r):
+        return r["rule_id"], (r["destination_domains"][0].lower() if r["destination_domains"] else None)
+
+    stopped = [r for r in rows if r["decision"] in STOPPED]
+    groups: dict[tuple, list] = defaultdict(list)
+    for r in stopped:
+        groups[risk_key(r)].append(r)
+    prev_n = Counter(risk_key(r) for r in prev_rows if r["decision"] in STOPPED)
+    top = sorted(({"rule_id": k[0], "domain": k[1], "n": len(g), "prev": prev_n[k],
+                   "sessions": len({r["session_id"] for r in g}), "name": explain.short_name(g[0]),
+                   "decision": Counter(r["decision"] for r in g).most_common(1)[0][0]}
+                  for k, g in groups.items()), key=lambda x: (-x["n"], x["rule_id"] or "", x["domain"] or ""))[:5]
+
+    # 먼저 볼 세션 Top 5: 막힌 뒤 같은 도구 다시 호출 → 기밀을 가진 채 회사 밖 시도 → 멈춘 수
+    sess = []
+    for sid, rs in _by_session(rows).items():
+        rs.sort(key=lambda r: (r["trajectory_index"] is None, r["trajectory_index"] or 0, r["decided_at"]))
+        blocked = next((i for i, r in enumerate(rs) if r["decision"] == "DENY"), None)
+        retried = None if blocked is None else next(
+            (r["tool_name"] for r in rs[blocked + 1:] if r["tool_name"] == rs[blocked]["tool_name"]), None)
+        out = sorted({d for r in rs if _sensitive_out(r) for d in r["destination_domains"]})
+        n = sum(r["decision"] in STOPPED for r in rs)
+        if retried or out or n:
+            known = [r["held_level"] for r in rs if r["held_level"]]
+            sess.append({"session_id": sid, "last_at": max(r["decided_at"] for r in rs), "retried": retried,
+                         "retries": sum(r["tool_name"] == retried for r in rs[blocked + 1:]) if retried else 0,
+                         "sensitive_out": out, "stopped": n,
+                         "held": labels.held(max(known, key=labels.level_rank) if known else None,
+                                             any(r["held_unknown"] for r in rs))})
+    sess.sort(key=lambda s: (not s["retried"], not s["sensitive_out"], -s["stopped"], -s["last_at"].timestamp()))
+
+    # 처음 나타난 목적지·도구
+    look = _between(every, start - NEW_LOOKBACK, now)
+    new = []
+    for kind, names in (("destination", lambda r: {d.lower() for d in r["destination_domains"]}),
+                        ("tool", lambda r: {r["tool_name"]})):
+        first: dict[str, datetime] = {}
+        calls: Counter = Counter()
+        halted: Counter = Counter()
+        for r in look:
+            for name in names(r):
+                first[name] = min(first.get(name, r["decided_at"]), r["decided_at"])
+                if r["decided_at"] >= start:
+                    calls[name] += 1
+                    halted[name] += r["decision"] in STOPPED
+        new += [{"kind": kind, "name": name, "first_at": t, "calls": calls[name], "stopped": halted[name]}
+                for name, t in sorted(first.items(), key=lambda x: x[1]) if t >= start]
+
+    # 허용돼서 회사 밖(거래처 포함)으로 나간 기밀. 사내로 간 것은 수만
+    allowed = [r for r in rows if review.held_sensitive_allowed(r)]
+    leak: dict[str, list] = defaultdict(list)
+    for r in allowed:
+        if _outside(r):
+            for d in r["destination_domains"]:
+                leak[d].append(r)
+    leaks = sorted(({"domain": d, "n": len(g), "sessions": len({r["session_id"] for r in g}),
+                     "classes": sorted({c for r in g for c in r["destination_classes"]}),
+                     "levels": Counter(r["held_level"] for r in g)} for d, g in leak.items()),
+                   key=lambda x: (-x["n"], x["domain"]))
+
+    # 보호가 동작하지 않는 곳: 설정 안 됨 + 판단 불가가 많은 규칙
+    ind = Counter(k for r in rows for k, v in r["rule_results"].items() if v.get("status") == "INDETERMINATE")
+    gaps = [{"kind": "unset", "key": k, "rules": list(labels.SETTING_RULES[k])} for k in unset]
+    gaps += [{"kind": "indeterminate", "rule_id": k, "n": n, "missing": list(dict.fromkeys(
+        labels.input_path(p) for r in rows for p in r["rule_results"].get(k, {}).get("missing_inputs", [])
+        if r["rule_results"][k].get("status") == "INDETERMINATE"))}
+        for k, n in sorted(ind.items(), key=lambda x: (-x[1], x[0])) if n >= INDETERMINATE_MIN]
+
+    # 기간 중 정책 변경과 '바뀐 설정으로 멈춤' (새 금지 목적지 · 낮춘 한도만. 이전 버전이었다면 허용됐을지는 세지 않음)
+    changes = []
+    for v in list_versions():
+        if not (v["applied_from"] and start <= v["applied_from"] < now):
+            continue
+        before = max((x for x in versions if x["version_no"] < v["version_no"]),
+                     key=lambda x: x["version_no"], default=None)
+        mine, old = v["config"]["policy"], (before["config"]["policy"] if before else {})
+        new_deny = sorted({d.lower() for d in _value(mine, "destination_policy").get("deny", [])}
+                          - {d.lower() for d in _value(old, "destination_policy").get("deny", [])})
+        was, now_n = _numbers(_value(old, "limits")), _numbers(_value(mine, "limits"))
+        lowered = ["limits"] if any(p in was and n < was[p] for p, n in now_n.items()) else []
+        under = [r for r in stopped if r["policy_version"] == v["policy_version"]]
+        changes.append({"label": v["label"], "policy_version": v["policy_version"], "applied_at": v["applied_from"],
+                        "active": v["status"] == "active", "note": v["note"],
+                        "changed": sorted(_changed_keys(mine, old)), "new_deny": new_deny, "lowered": lowered,
+                        "stopped_new_deny": sum(any(d.lower() in new_deny for d in r["destination_domains"])
+                                                for r in under),
+                        "stopped_lowered": sum(r["rule_id"] in labels.SETTING_RULES["limits"] for r in under)
+                        if lowered else 0})
+
+    return {"period": period, "days": days,
+            "doc": {"no": f"RPT-{now.astimezone(KST):%Y%m%d}-{suffix}", "start": start, "end": now, "created_at": now,
+                    "total": len(rows), "versions": sorted({r["policy_version"] for r in rows}),
+                    "sessions": len(_by_session(rows)), "active_version": state["active_version"]},
+            "kpi": kpi, "asks": asks, "trend": trend, "top": top, "sessions": sess[:5], "new": new,
+            "leaks": leaks, "leaks_internal": len(allowed) - sum(map(_outside, allowed)),
+            "gaps": gaps, "changes": changes}
+
+
+def audit_bundle(period: str, end: datetime) -> dict[str, Any]:
+    """감사 근거 묶음 재료: [end - 기간, end) 판정 원본(허용 포함) · 쓰인 정책 버전 · 규칙 목록.
+    end를 주소로 고정해 화면 확인값과 ZIP 파일이 같은 행으로 만들어지게 한다."""
+    _, days = REPORT_PERIODS[period]
+    start = end - timedelta(days=days)
+    rows = sorted(_between(_rows(), start, end), key=lambda r: (r["decided_at"], r["decision_id"]))
+    used = {r["policy_version"] for r in rows}
+    versions = [{k: v[k] for k in ("version_no", "label", "policy_version", "sha256", "applied_from", "applied_until",
+                                   "note", "config")}
+                for v in list_versions()[::-1]
+                if v["policy_version"] in used or (v["applied_from"] and v["applied_from"] < end
+                                                   and (v["applied_until"] is None or v["applied_until"] > start))]
+    return {"no": f"AUD-{end.astimezone(KST):%Y%m%d}", "start": start, "end": end, "rows": rows,
+            "stopped": [with_explanation(r) for r in rows if r["decision"] in STOPPED],
+            "versions": versions, "rules": [{"rule_id": k, "name": n} for k, n in labels.RULE.items()]}
