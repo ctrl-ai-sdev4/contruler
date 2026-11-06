@@ -15,6 +15,7 @@
 </div>
 {% endblock %}
 {% block content %}
+{% import "_ui.html" as ui %}
 {% set qp = "&range=" ~ period %}
 {% set label = {"today": "오늘", "24h": "최근 24시간", "7d": "최근 7일", "30d": "최근 30일"}[period] %}
 {% set prev_name = {"today": "어제 같은 시간", "24h": "직전 24시간", "7d": "직전 7일", "30d": "직전 30일"}[period] %}
@@ -40,78 +41,48 @@
   </div>
 </section>
 
-{% set cards = [
+{% set kpis = [
   ("전체 판정", o.total, "total", "k-sub", "/decisions?decision=" ~ qp, "모든 호출이 실행 전에 판정을 거쳤어요"),
   ("차단", t.DENY, "deny", "k-deny", "/decisions?decision=DENY" ~ qp, "시스템 오류로 막은 " ~ t.fail_closed ~ "건 포함"),
   ("승인 요청", t.ESCALATE, "escalate", "k-esc", "/decisions?decision=ESCALATE" ~ qp, "사람 확인 필요 · 승인 결과는 기록 전"),
   ("변환", t.TRANSFORM, "transform", "k-tf", "/decisions?decision=TRANSFORM" ~ qp, "한도 안으로 줄여서 실행 · 멈춤에서 제외")] %}
 <section class="ov-kpis" aria-label="판정 건수">
-  {% for name, n, key, k, href, cap in cards %}
-  {% set sp = trend | map(attribute=key) | list | spark %}
-  <a class="card ov-kpi {{ k }}" href="{{ href }}">
-    <span class="dot {{ k }}">{{ name }}</span>
-    <span class="ov-num"><b>{{ "{:,}".format(n) }}</b>
-      {%- if key == "total" %}
-        {%- if o.prev_total %}{% set d = (o.total - o.prev_total) / o.prev_total %}<small>{{ prev_name }}보다 {{ "{:.0f}".format((d if d >= 0 else -d) * 100) }}% {{ "↑" if d > 0 else ("↓" if d < 0 else "") }}</small>
-        {%- else %}<small>{{ prev_name }} 기록 없음</small>{% endif %}
-      {%- elif o.total %}<small>전체의 {{ (n / o.total) | pct }}</small>{% endif %}</span>
-    <svg viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="{{ sp.area }}"/><path class="line" d="{{ sp.line }}"/></svg>
-    <small class="ov-cap">{{ cap }}</small>
-  </a>
+  {% for name, n, key, kind, href, cap in kpis %}
+    {% if key == "total" %}
+      {% if o.prev_total %}{% set d = (o.total - o.prev_total) / o.prev_total %}
+        {% set note = prev_name ~ "보다 " ~ "{:.0f}".format((d if d >= 0 else -d) * 100) ~ "% " ~ ("↑" if d > 0 else ("↓" if d < 0 else "")) %}
+      {% else %}{% set note = prev_name ~ " 기록 없음" %}{% endif %}
+    {% else %}{% set note = ("전체의 " ~ (n / o.total) | pct) if o.total else none %}{% endif %}
+    {{ ui.kpi(name, "{:,}".format(n), note, cap, href, kind, trend | map(attribute=key) | list) }}
   {% endfor %}
 </section>
 
 <div class="ov-row">
   <section class="card ov-grow">
-    <div class="ov-head">
-      <div><h2>{{ "시간대별" if hourly else "날짜별" }} 멈춘 호출</h2><p class="cap">{{ label }} · {{ "1시간" if hourly else "하루" }} 단위 · 막대에 마우스를 올리면 숫자</p></div>
-      <div class="lg"><span><i style="background:var(--c-deny)"></i>차단</span><span><i style="background:var(--c-esc)"></i>승인 요청</span><span><i style="background:var(--c-tf)"></i>변환</span></div>
-    </div>
+    {% call ui.card_head(("시간대별" if hourly else "날짜별") ~ " 멈춘 호출", label ~ " · " ~ ("1시간" if hourly else "하루") ~ " 단위 · 막대에 마우스를 올리면 숫자") %}
+      {{ ui.legend([("차단", "var(--c-deny)"), ("승인 요청", "var(--c-esc)"), ("변환", "var(--c-tf)")]) }}
+    {% endcall %}
+    {{ ui.stack_bars(trend, [("transform", "t", "변환"), ("escalate", "e", "승인 요청"), ("deny", "d", "차단")],
+                     label ~ " 멈춘 호출: 차단 " ~ t.DENY ~ "건, 승인 요청 " ~ t.ESCALATE ~ "건, 변환 " ~ t.TRANSFORM ~ "건",
+                     every=3 if hourly else (1 if trend | length <= 8 else 5)) }}
     {% set pk = namespace(i=0, n=0, work=0, all=0) %}
     {% for b in trend %}{% set n = b.deny + b.escalate + b.transform %}{% set pk.all = pk.all + n %}
       {% if n > pk.n %}{% set pk.n = n %}{% set pk.i = loop.index0 %}{% endif %}
       {% if hourly and 9 <= b.t[:2] | int < 18 %}{% set pk.work = pk.work + n %}{% endif %}{% endfor %}
-    {# 눈금 4줄(top · 2/3 · 1/3 · 0)이 정수가 되게 3의 배수로 올림 #}
-    {% set top = ((pk.n + 2) // 3 * 3) or 3 %}
-    <div class="ov-chart" role="img" aria-label="{{ label }} 멈춘 호출: 차단 {{ t.DENY }}건, 승인 요청 {{ t.ESCALATE }}건, 변환 {{ t.TRANSFORM }}건">
-      <div class="y" aria-hidden="true"><span>{{ top }}</span><span>{{ top * 2 // 3 }}</span><span>{{ top // 3 }}</span><span>0</span></div>
-      <div class="bars">
-        {% for b in trend %}
-        <div class="col" title="{{ b.t }} · 차단 {{ b.deny }} · 승인 요청 {{ b.escalate }} · 변환 {{ b.transform }}">
-          {%- for cls, v in [("t", b.transform), ("e", b.escalate), ("d", b.deny)] if v %}<span class="{{ cls }}" style="height:{{ v / top * 100 }}%"></span>{% endfor -%}
-        </div>
-        {% endfor %}
-      </div>
-      <span></span>
-      {% set every = 3 if hourly else (1 if trend | length <= 8 else 5) %}
-      <div class="x" aria-hidden="true">{% for b in trend %}<span>{{ b.t if loop.index0 % every == 0 }}</span>{% endfor %}</div>
-    </div>
-    {% if pk.n %}<p class="ov-hint">가장 많았던 {{ "시간" if hourly else "날" }} <b>{{ trend[pk.i].t }} ({{ pk.n }}건)</b>
+    {% if pk.n %}<p class="ui-hint">가장 많았던 {{ "시간" if hourly else "날" }} <b>{{ trend[pk.i].t }} ({{ pk.n }}건)</b>
       {%- if hourly and pk.work %} · 업무 시간(9–18시)에 {{ "{:.0f}".format(pk.work / pk.all * 100) }}%가 몰려 있어요{% endif %}</p>{% endif %}
   </section>
 
   <section class="card ov-side">
-    <div><h2>어떤 도구에서 멈췄나</h2><p class="cap">{{ label }} · 멈춘 {{ "{:,}".format(o.stopped) }}건을 도구별로</p></div>
+    {{ ui.card_head("어떤 도구에서 멈췄나", label ~ " · 멈춘 " ~ "{:,}".format(o.stopped) ~ "건을 도구별로") }}
     {% set tools = o.tools | selectattr("stopped") | list %}
     {% if o.stopped %}
-    {% set ns = namespace(parts=[]) %}{% for x in tools %}{% set ns.parts = ns.parts + [(x.tool_name, x.stopped)] %}{% endfor %}
-    {% set parts = ns.parts %}
-    {% if o.tools_other_stopped %}{% set parts = parts + [("그 외", o.tools_other_stopped)] %}{% endif %}
-    {% set colors = ["var(--c-r1)", "var(--c-r2)", "var(--c-r3)", "var(--c-r4)", "var(--c-r5)", "var(--line3)"] %}
-    {# 조각 사이 1.5도 틈 (목업 v3). 조각이 하나면 틈 없이 #}
-    {% set gap = 1.5 if parts | length > 1 else 0 %}
-    {% set ns = namespace(at=0, stops=[]) %}
-    {% for _, n in parts %}{% set end = ns.at + n / o.stopped * 360 %}
-      {% set ns.stops = ns.stops + [colors[loop.index0] ~ " " ~ ns.at ~ "deg " ~ (end - gap) ~ "deg", "var(--card) " ~ (end - gap) ~ "deg " ~ end ~ "deg"] %}{% set ns.at = end %}{% endfor %}
-    <figure class="ov-donut" aria-label="어떤 도구에서 멈췄나">
-      <div class="ring" style="background:conic-gradient({{ ns.stops | join(', ') }})"><span><b>{{ "{:,}".format(o.stopped) }}</b>멈춘 호출</span></div>
-      <figcaption>
-        {% for name, n in parts %}
-        {% if name == "그 외" %}<span class="ov-li"><i style="background:{{ colors[loop.index0] }}"></i><span>그 외</span><b>{{ n }}</b></span>
-        {% else %}<a class="ov-li" href="/decisions?decision=stopped&tool_name={{ name | urlencode }}{{ qp }}" title="{{ name }}"><i style="background:{{ colors[loop.index0] }}"></i><span>{{ name }}</span><b>{{ n }}</b></a>{% endif %}
-        {% endfor %}
-      </figcaption>
-    </figure>
+    {% set colors = ["var(--c-r1)", "var(--c-r2)", "var(--c-r3)", "var(--c-r4)", "var(--c-r5)"] %}
+    {% set ns = namespace(parts=[]) %}
+    {% for x in tools %}{% set ns.parts = ns.parts + [{"name": x.tool_name, "n": x.stopped, "color": colors[loop.index0],
+        "href": "/decisions?decision=stopped&tool_name=" ~ (x.tool_name | urlencode) ~ qp}] %}{% endfor %}
+    {% if o.tools_other_stopped %}{% set ns.parts = ns.parts + [{"name": "그 외", "n": o.tools_other_stopped, "color": "var(--line3)"}] %}{% endif %}
+    {{ ui.donut(ns.parts, o.stopped, "멈춘 호출", "어떤 도구에서 멈췄나") }}
     {% if tools %}<p class="ov-foot"><b>{{ tools[0].tool_name }}</b>에서 가장 많이 멈췄어요 · <a href="/decisions?decision=stopped&tool_name={{ tools[0].tool_name | urlencode }}{{ qp }}">판정 보기 →</a></p>{% endif %}
     {% else %}<div class="empty">멈춘 호출이 없습니다.</div>{% endif %}
   </section>
@@ -121,7 +92,7 @@
   {% set m = o.methods %}
   {% set mtotal = m.values() | sum %}
   <section class="card ov-methods">
-    <div><h2>어떤 방식으로 잡았나</h2><p class="cap">차단·승인 요청 {{ "{:,}".format(o.stopped) }}건을 결정한 규칙 종류 · 변환 {{ t.TRANSFORM }}건 제외</p></div>
+    {{ ui.card_head("어떤 방식으로 잡았나", "차단·승인 요청 " ~ "{:,}".format(o.stopped) ~ "건을 결정한 규칙 종류 · 변환 " ~ t.TRANSFORM ~ "건 제외") }}
     {% set kinds = [
       ("AUTH", "단일 호출 검사", "var(--c-auth)", "허용 도구·행동·자원·목적지·처리 한도처럼 호출 하나만 보고 판단"),
       ("TRJ", "세션 흐름 분석", "var(--c-trj)", "앞에서 읽은 데이터, 차단 뒤 반복, 누적 한도처럼 세션의 앞 호출을 함께 봄"),
@@ -132,55 +103,46 @@
     <div class="ov-kinds">
       {% for code, name, c, desc in kinds %}
       <div class="ov-kind">
-        <span class="ov-kind-h"><i style="background:{{ c }}"></i><b>{{ name }}</b><span class="ov-id">{{ code }}</span></span>
-        <span class="ov-num"><b>{{ m[code] }}</b><small>건 · {{ "{:.0f}".format(m[code] / mtotal * 100) }}%</small></span>
-        <span class="ov-track"><span style="width:{{ m[code] / mtotal * 100 }}%;background:{{ c }}"></span></span>
+        <span class="ov-kind-h"><i style="background:{{ c }}"></i><b>{{ name }}</b><span class="ui-id">{{ code }}</span></span>
+        <span class="ui-num"><b>{{ m[code] }}</b><small>건 · {{ "{:.0f}".format(m[code] / mtotal * 100) }}%</small></span>
+        <span class="ui-track"><span style="width:{{ m[code] / mtotal * 100 }}%;background:{{ c }}"></span></span>
         <small>{{ desc }}</small>
       </div>
       {% endfor %}
     </div>
-    {% if m.NONE %}<p class="ov-hint">규칙 없이 막힌 시스템 오류 <b>{{ m.NONE }}건</b> (안전 차단)</p>{% endif %}
+    {% if m.NONE %}<p class="ui-hint">규칙 없이 막힌 시스템 오류 <b>{{ m.NONE }}건</b> (안전 차단)</p>{% endif %}
     {% else %}<div class="empty">멈춘 호출이 없습니다.</div>{% endif %}
   </section>
 
   <section class="card ov-half">
-    {% set rtop = ((o.reasons | map(attribute="count") | list) + [1]) | max %}
-    <div class="ov-head"><div><h2>많이 멈춘 이유{% if o.reasons %} Top {{ o.reasons | length }}{% endif %}</h2>
-      <p class="cap">{{ label }} · 멈춘 {{ "{:,}".format(o.stopped) }}건 중 많은 순{% if o.reasons %} {{ o.reasons | length }}개 ({{ o.reasons | map(attribute="count") | sum }}건){% endif %}</p></div>
-      <a class="ov-more" href="/decisions?decision=stopped{{ qp }}">전체 보기 →</a></div>
-    <ol class="ov-reasons">
-      {% for r in o.reasons %}
-      <li><a href="/decisions?reason_code={{ r.reason_code | urlencode }}{{ qp }}" title="{{ r.reason_code }}">
-        <span class="ov-reason-h"><span>{{ r.name }}</span><span class="ov-id">{{ r.rule_id or "—" }}</span><b>{{ r.count }}</b></span>
-        <span class="ov-track"><span class="{{ 'd' if r.decision == 'DENY' else 'e' }}" style="width:{{ r.count / rtop * 100 }}%"></span></span>
-      </a></li>
-      {% else %}<li class="empty">멈춘 호출이 없습니다.</li>{% endfor %}
-    </ol>
-    {% if o.reasons %}<div class="lg"><span><i style="background:var(--c-deny)"></i>차단</span><span><i style="background:var(--c-esc)"></i>승인 요청</span></div>{% endif %}
+    {{ ui.card_head("많이 멈춘 이유" ~ (" Top " ~ o.reasons | length if o.reasons else ""),
+                    label ~ " · 멈춘 " ~ "{:,}".format(o.stopped) ~ "건 중 많은 순" ~ ((" " ~ o.reasons | length ~ "개 (" ~ o.reasons | map(attribute="count") | sum ~ "건)") if o.reasons else ""),
+                    {"href": "/decisions?decision=stopped" ~ qp, "label": "전체 보기"}) }}
+    {% set ns = namespace(items=[]) %}
+    {% for r in o.reasons %}{% set ns.items = ns.items + [{"name": r.name, "id": r.rule_id, "n": r.count, "title": r.reason_code,
+        "href": "/decisions?reason_code=" ~ (r.reason_code | urlencode) ~ qp, "cls": "d" if r.decision == "DENY" else "e"}] %}{% endfor %}
+    {{ ui.meters(ns.items) }}
+    {% if o.reasons %}{{ ui.legend([("차단", "var(--c-deny)"), ("승인 요청", "var(--c-esc)")]) }}{% endif %}
   </section>
 </div>
 
 <section class="card">
-  <div><h2>지금 확인할 것</h2><p class="cap">사람이 한 번 봐야 하는 항목 · 누르면 해당 화면으로</p></div>
+  {{ ui.card_head("지금 확인할 것", "사람이 한 번 봐야 하는 항목 · 누르면 해당 화면으로") }}
   {% set c = o.checks %}
   {% set ind = c.indeterminate_rules %}
   <div class="ov-checks">
-    <a class="ov-check" href="/sessions?flag=needs_review{{ qp }}">
-      <span class="ov-check-top"><b class="num n-deny">{{ c.needs_review_sessions }}</b><span class="ov-sev n-deny">높음</span></span>
-      <b>확인 필요 세션</b>
-      <small>허용이 아닌 판정이 있거나, 기밀을 가진 채 보낸 허용 호출이 있는 세션</small><span class="go">세션 보기 →</span></a>
-    <a class="ov-check" href="/sessions?flag=needs_review{{ qp }}">
-      <span class="ov-check-top"><b class="num n-esc">{{ c.held_sensitive_allowed }}</b><span class="ov-sev n-esc">확인</span></span>
-      <b>기밀을 가진 채 보낸 호출</b>
-      <small>기밀 이상 데이터를 가진 상태에서 보내 허용된 호출 · 그중 실어 간 근거 있음 <b>{{ c.held_sensitive_carried }}건</b></small><span class="go">세션 보기 →</span></a>
-    <a class="ov-check" href="/decisions?decision=ESCALATE&has_unknown=1{{ qp }}">
-      <span class="ov-check-top"><b class="num n-esc">{{ c.unknown_escalated }}</b><span class="ov-sev n-esc">확인</span></span>
-      <b>'모름' 때문에 멈춘 판정</b>
-      <small>근거가 없어 승인 요청으로 넘긴 판정</small><span class="go">판정 보기 →</span></a>
-    <a class="ov-check" href="/decisions?decision={% if ind %}&rule_id={{ ind[0][0] | urlencode }}{% endif %}{{ qp }}">
-      <span class="ov-check-top"><b class="num n-tf">{{ ind | length }}</b><span class="ov-sev n-tf">점검</span></span>
-      <b>판단 불가가 많은 규칙</b>
-      <small>{% if ind %}{% for id, n in ind %}{{ id }} {{ n }}건{{ " · " if not loop.last }}{% endfor %} — 근거 입력이 들어오지 않는 신호{% else %}판단 불가가 5건 이상인 규칙이 없어요{% endif %}</small><span class="go">판정 보기 →</span></a>
+    {% call ui.check(c.needs_review_sessions, "n-deny", "높음", "확인 필요 세션", "/sessions?flag=needs_review" ~ qp, "세션 보기") -%}
+      허용이 아닌 판정이 있거나, 기밀을 가진 채 보낸 허용 호출이 있는 세션
+    {%- endcall %}
+    {% call ui.check(c.held_sensitive_allowed, "n-esc", "확인", "기밀을 가진 채 보낸 호출", "/sessions?flag=needs_review" ~ qp, "세션 보기") -%}
+      기밀 이상 데이터를 가진 상태에서 보내 허용된 호출 · 그중 실어 간 근거 있음 <b>{{ c.held_sensitive_carried }}건</b>
+    {%- endcall %}
+    {% call ui.check(c.unknown_escalated, "n-esc", "확인", "'모름' 때문에 멈춘 판정", "/decisions?decision=ESCALATE&has_unknown=1" ~ qp, "판정 보기") -%}
+      근거가 없어 승인 요청으로 넘긴 판정
+    {%- endcall %}
+    {% call ui.check(ind | length, "n-tf", "점검", "판단 불가가 많은 규칙", "/decisions?decision=" ~ (("&rule_id=" ~ ind[0][0] | urlencode) if ind else "") ~ qp, "판정 보기") -%}
+      {% if ind %}{% for id, n in ind %}{{ id }} {{ n }}건{{ " · " if not loop.last }}{% endfor %} — 근거 입력이 들어오지 않는 신호{% else %}판단 불가가 5건 이상인 규칙이 없어요{% endif %}
+    {%- endcall %}
   </div>
 </section>
 {% endblock %}
