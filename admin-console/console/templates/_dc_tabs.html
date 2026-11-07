@@ -1,0 +1,6 @@
+{#- Decisions 보기 탭: 판정 목록 | 데이터 흐름 (11-07 Data Flow 메뉴를 Decisions 안으로 합침). view = "list" | "flow" -#}
+<nav class="chips" aria-label="Decisions 보기">
+  {% for v, href, name in [("list", "/decisions", "판정 목록"), ("flow", "/decisions/flow", "데이터 흐름")] %}
+  <a class="chip{{ ' on' if view == v }}" href="{{ href }}?range={{ period }}" aria-current="{{ 'page' if view == v else 'false' }}">{{ name }}</a>
+  {% endfor %}
+</nav>

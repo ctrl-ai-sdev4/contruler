@@ -112,6 +112,22 @@ def held_group(r: dict[str, Any]) -> str:
     return "normal" if r["held_level"] else "none"
 
 
+# 한 호출에 목적지가 여러 곳이면 가장 바깥 하나로 센다. 외부로 확인된 쪽을 모름보다 우선 (11-07 결정)
+OUTER_RANK = {"INTERNAL": 0, "TRUSTED_EXTERNAL": 1, "UNKNOWN": 2, "EXTERNAL": 3}
+FLOW_COLS = ("INTERNAL", "TRUSTED_EXTERNAL", "EXTERNAL", "UNKNOWN")   # 화면 열 순서
+HELD_GROUPS = ("sensitive", "normal", "unknown", "none")
+
+
+def outer_class(r: dict[str, Any]) -> str | None:
+    """목적지 분류 중 가장 바깥. 처음 보는 분류 값은 모름으로 친다."""
+    return max(r["destination_classes"], key=lambda c: OUTER_RANK.get(c, OUTER_RANK["UNKNOWN"]), default=None)
+
+
+def _dest_top_is(r: dict[str, Any], dest_top: str) -> bool:
+    top = outer_class(r)
+    return top in ("EXTERNAL", "UNKNOWN") if dest_top == "outside" else top == dest_top
+
+
 def _rule_result_is(r: dict[str, Any], check: str) -> bool:
     """check = '규칙:상태'. 결정한 규칙만이 아니라 함께 검사한 규칙 결과 전체에서 찾는다."""
     rule, _, status = check.partition(":")
@@ -121,7 +137,7 @@ def _rule_result_is(r: dict[str, Any], check: str) -> bool:
 def _match(r: dict[str, Any], decision: str | None, fail_closed: bool | None, reason_code: str | None,
            rule_id: str | None, tool_name: str | None, session_id: str | None, has_unknown: bool | None,
            q: str | None = None, dest_class: str | None = None, held: str | None = None,
-           check: str | None = None, domain: str | None = None) -> bool:
+           check: str | None = None, domain: str | None = None, dest_top: str | None = None) -> bool:
     if decision == "stopped" and r["decision"] not in STOPPED:
         return False
     if decision in DECISIONS and r["decision"] != decision:
@@ -136,6 +152,7 @@ def _match(r: dict[str, Any], decision: str | None, fail_closed: bool | None, re
             and (not dest_class or dest_class in r["destination_classes"])
             and (not held or held_group(r) == held)
             and (not check or _rule_result_is(r, check))
+            and (not dest_top or _dest_top_is(r, dest_top))
             # 검색칸(부분 일치)과 달리 정확히 같은 도메인만
             and (not domain or domain.lower() in (d.lower() for d in r["destination_domains"])))
 
@@ -156,13 +173,13 @@ def list_decisions(period: str = "today", decision: str | None = "stopped", fail
                    reason_code: str | None = None, rule_id: str | None = None, tool_name: str | None = None,
                    session_id: str | None = None, has_unknown: bool | None = None,
                    q: str | None = None, dest_class: str | None = None, held: str | None = None,
-                   check: str | None = None, domain: str | None = None, cursor: str | None = None, limit: int = LIMIT, n: int | None = None) -> dict[str, Any]:
+                   check: str | None = None, domain: str | None = None, dest_top: str | None = None, cursor: str | None = None, limit: int = LIMIT, n: int | None = None) -> dict[str, Any]:
     """n = 화면: 앞에서부터 n개 ('더 보기'는 n을 늘려 이어 붙임). n 없으면 cursor·limit 넘김 (CSV)."""
     rows = _in_period(period)
     check = check if check and ":" in check else None   # '규칙:상태' 모양이 아니면 조건 없음
     rest = dict(fail_closed=fail_closed, reason_code=reason_code, rule_id=rule_id, tool_name=tool_name,
                 session_id=session_id, has_unknown=has_unknown, q=q, dest_class=dest_class, held=held,
-                check=check, domain=domain)
+                check=check, domain=domain, dest_top=dest_top)
     base = [r for r in rows if _match(r, None, **rest)]   # 칩 건수는 decision 조건만 빼고 센다
     c = Counter(r["decision"] for r in base)
     counts = {"all": len(base), "stopped": sum(c[d] for d in STOPPED), **{d: c[d] for d in DECISIONS},
@@ -596,6 +613,54 @@ def overview(period: str = "today") -> dict[str, Any]:
     }
 
 
+# ---------- Decisions '데이터 흐름' 보기 (11-07 Codex 검토) ----------
+
+def _registry(effective: dict[str, Any]) -> dict[str, str]:
+    """지금 정책에 등록된 목적지 → org(사내) · allow(거래처) · deny(금지). 같은 도메인이 여러 곳이면 금지가 이긴다."""
+    dp = _value(effective, "destination_policy")
+    out: dict[str, str] = {}
+    for kind, names in (("org", (dp.get("org_boundary") or {}).get("domains", [])),
+                        ("allow", dp.get("allow", [])), ("deny", dp.get("deny", []))):
+        out.update({d.lower(): kind for d in names if isinstance(d, str)})
+    return out
+
+
+def _active_effective() -> dict[str, Any]:
+    state = policy_state()
+    active = next((v for v in _read("policy_versions.json") if v["version_no"] == state["active_no"]), None)
+    return policy_check.effective(active["config"] if active else {"policy": {}})
+
+
+def _decision_counts(rs) -> dict[str, int]:
+    c = Counter(r["decision"] for r in rs)
+    return {d: c[d] for d in ("ALLOW", "TRANSFORM", "ESCALATE", "DENY")}
+
+
+def data_flow(period: str) -> dict[str, Any]:
+    """목적지가 있는 호출만. 표 = 가진 데이터 묶음 × 가장 바깥 목적지 (호출마다 1번), 목적지 표 = 목적지마다."""
+    sends = [r for r in _in_period(period) if r["destination_classes"]]
+    grid = [{"held": h, "cells": [{"cls": c, "counts": _decision_counts(rs), "total": len(rs)}
+                                  for c in FLOW_COLS for rs in [[r for r in sends if held_group(r) == h and outer_class(r) == c]]]}
+            for h in HELD_GROUPS]
+    out = [r for r in sends if _sensitive_out(r)]
+    registry = _registry(_active_effective())
+    by_dest: dict[str, list] = defaultdict(list)
+    for r in sends:
+        if outer_class(r) != "INTERNAL":   # 사내로 분류된 호출의 목적지는 표에서 뺀다
+            for d in {d.lower() for d in r["destination_domains"]}:
+                by_dest[d].append(r)
+    dests = [{"domain": d, "was": outer_class(rs[0]), "now": registry.get(d),
+              "calls": len(rs), "allowed": sum(r["decision"] == "ALLOW" for r in rs),
+              "stopped": sum(r["decision"] in STOPPED for r in rs),
+              "sensitive_allowed": sum(r["decision"] == "ALLOW" and labels.is_sensitive(r["held_level"]) for r in rs),
+              "last": rs[0]["decided_at"]}   # _in_period는 최신순이라 rs[0] = 마지막 시도
+             for d, rs in by_dest.items()]
+    dests.sort(key=lambda x: (-x["sensitive_allowed"], -x["stopped"], -x["calls"], x["domain"]))
+    return {"grid": grid, "cols": FLOW_COLS, "total": len(sends),
+            "lead": {"total": len(out), **_decision_counts(out), "carried": sum(bool(r["carried_ids"]) for r in out)},
+            "destinations": dests[:20]}
+
+
 # ---------- Reports (CONTRULER 운영 보고서) ----------
 
 REPORT_PERIODS = {"7d": ("W", 7), "30d": ("M", 30)}   # 기간 → 문서 번호 끝 글자, 일 수
@@ -667,9 +732,7 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
              and (effective.get(k) or {}).get("status") == "NOT_CONFIGURED"]
 
     # 결정이 필요한 항목: 등록 안 된 목적지(멈춘 호출이 있는 곳) + 설정 안 된 보호
-    dp = _value(effective, "destination_policy")
-    registered = {d.lower() for d in [*(dp.get("org_boundary") or {}).get("domains", []),
-                                      *dp.get("allow", []), *dp.get("deny", [])] if isinstance(d, str)}
+    registered = set(_registry(effective))
     first_seen: dict[str, datetime] = {}
     for r in every:
         for d in {d.lower() for d in r["destination_domains"]}:

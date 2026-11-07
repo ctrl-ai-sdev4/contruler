@@ -189,14 +189,16 @@ HELD = ("sensitive", "normal", "unknown", "none")
 
 
 def _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
-                      q=None, dest_class=None, sensitive=None, held=None, check=None, domain=None) -> dict:
+                      q=None, dest_class=None, sensitive=None, held=None, check=None, domain=None,
+                      dest_top=None) -> dict:
     if flag_of(sensitive) and not held:   # 예전 주소 sensitive=1 (11-07 등급 드롭다운으로 합침)
         held = "sensitive"
     return dict(decision=decision or None, fail_closed=flag_of(fail_closed), reason_code=reason_code or None,
                 rule_id=rule_id or None, tool_name=tool_name or None, session_id=session_id or None,
                 has_unknown=flag_of(has_unknown), q=(q or "").strip()[:Q_MAX] or None,
                 dest_class=dest_class or None, held=held if held in HELD else None,
-                check=(check or "")[:Q_MAX] or None, domain=(domain or "").strip()[:Q_MAX] or None)
+                check=(check or "")[:Q_MAX] or None, domain=(domain or "").strip()[:Q_MAX] or None,
+                dest_top=dest_top if dest_top in (*store.FLOW_COLS, "outside") else None)
 
 
 @app.get("/decisions")
@@ -204,12 +206,12 @@ def decisions(request: Request, range: str = "today", decision: str = "stopped",
               reason_code: str | None = None, rule_id: str | None = None, tool_name: str | None = None,
               session_id: str | None = None, has_unknown: str | None = None, q: str | None = None,
               dest_class: str | None = None, sensitive: str | None = None,
-              held: str | None = None, check: str | None = None, domain: str | None = None, n: int = store.LIMIT,
+              held: str | None = None, check: str | None = None, domain: str | None = None, dest_top: str | None = None, n: int = store.LIMIT,
               selected: str | None = None):
     require_login(request)
     period = period_of(range)
     filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
-                                 q, dest_class, sensitive, held, check, domain)
+                                 q, dest_class, sensitive, held, check, domain, dest_top)
     page = store.list_decisions(period, n=n, **filters)
     page["items"] = review.group_repeats(page["items"])
     detail = store.get_decision(selected) if selected else None   # 줄을 눌렀을 때만 모달
@@ -217,6 +219,15 @@ def decisions(request: Request, range: str = "today", decision: str = "stopped",
     return render(request, "decisions.html", period=period, page=page, detail=detail, query=query,
                   patterns=store.patterns(selected, period) if detail else [], filters=filters, active="decisions",
                   STEP=store.LIMIT, LIST_MAX=store.LIST_MAX)
+
+
+@app.get("/decisions/flow")
+def decisions_flow(request: Request, range: str = "today"):
+    """Decisions 안 '데이터 흐름' 보기 (11-07 Data Flow 메뉴를 합침). /decisions/{decision_id}보다 먼저 등록."""
+    require_login(request)
+    period = period_of(range)
+    return render(request, "decisions_flow.html", period=period, flow=store.data_flow(period),
+                  query={"range": period}, active="decisions")
 
 
 def csv_cell(value) -> str:
@@ -230,10 +241,10 @@ def decisions_csv(request: Request, range: str = "today", decision: str = "stopp
                   reason_code: str | None = None, rule_id: str | None = None, tool_name: str | None = None,
                   session_id: str | None = None, has_unknown: str | None = None, q: str | None = None,
                   dest_class: str | None = None, sensitive: str | None = None,
-              held: str | None = None, check: str | None = None, domain: str | None = None):
+              held: str | None = None, check: str | None = None, domain: str | None = None, dest_top: str | None = None):
     require_login(request)
     filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
-                                 q, dest_class, sensitive, held, check, domain)
+                                 q, dest_class, sensitive, held, check, domain, dest_top)
     period = period_of(range)
     cursor, out = None, []
     while True:   # 최대 1만 행

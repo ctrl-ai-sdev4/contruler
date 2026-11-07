@@ -534,6 +534,27 @@ def test_decisions_table_columns_and_destination_cell(client, rows):
     assert 'class="dc ext"' in page   # 외부·모름 목적지는 빨강
 
 
+def test_decisions_flow_view_tabs_lead_and_links(client, rows):
+    # 11-07 Data Flow 메뉴를 Decisions 안 '데이터 흐름' 보기로 합침. 칸·요약·목적지를 누르면 같은 기준의 판정 목록
+    from factory import deny, row
+    assert client.get("/decisions/flow", follow_redirects=False).status_code == 303   # 로그인 필요
+    login(client)
+    conf = dict(held_level="CONFIDENTIAL", classes=["EXTERNAL"])
+    rows += [row(domains=["a.test"], carried_ids=["m-1"], **conf), deny(domains=["evil.test"], **conf)]
+    page = client.get("/decisions/flow?range=7d").text
+    flat = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page))
+    assert '<a class="chip on" href="/decisions/flow?range=7d" aria-current="page">데이터 흐름</a>' in page
+    assert '<a class="chip" href="/decisions?range=7d" aria-current="false">판정 목록</a>' in page
+    assert re.search(r"2건 ?중 1건 ?은 허용", flat) and "실린 것이 확인된 호출은 1건" in flat
+    assert "held=sensitive&amp;dest_top=EXTERNAL" in page and "dest_top=outside" in page and "domain=evil.test" in page
+    assert "호출마다 1번" in flat and "목적지마다" in flat
+    listing = client.get("/decisions?decision=&range=7d&held=sensitive&dest_top=EXTERNAL").text
+    assert '<input type="hidden" name="dest_top" value="EXTERNAL">' in listing
+    assert "가장 바깥 목적지 외부 ×" in re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", listing))
+    assert 'href="/decisions/flow?range=7d"' in listing   # 목록에서도 탭으로 돌아감
+    assert client.get("/decisions?dest_top=MARS").status_code == 200   # 모르는 값은 조건 없음
+
+
 def test_decision_detail_links_policy_version(client, rows):
     # 11-07 Codex 검토: 판정 근거에서 그때 정책 설정까지 바로 내려간다. 버전 기록에 없는 버전이면 글자만
     from factory import deny
