@@ -19,6 +19,9 @@
 </div>
 {% endblock %}
 {% block content %}
+{#- 미리보기에서만 보이는 판정 링크 (11-07 Codex 검토 R-3). 인쇄 PDF에서는 .rp-lk를 숨긴다 -#}
+{% set dl = "/decisions?range=" ~ period %}
+{% macro lk(href, text="판정 보기") %}<a class="rp-lk" href="{{ href }}">{{ text }} →</a>{% endmacro %}
 {% if kind == "audit" %}{% include "_audit.html" %}{% else %}
 {#- 보고서 = 판정 기록 값으로만 만든 문장과 표 (PRODUCT.md 원칙 1). 계산은 store.report, 여기서는 문장만 -#}
 {% set d = r.doc %}
@@ -81,7 +84,7 @@
       {% set by_change = r.changes | sum(attribute="stopped_new_deny") + r.changes | sum(attribute="stopped_lowered") %}
       {% set dests = r.asks | selectattr("kind", "equalto", "destination") | list %}
       <ul class="rp-concl">
-        <li>도구 호출 <b>{{ n(d.total) }}건</b>을 모두 실행 전에 판정했고, 정책에 따라 <b>{{ n(st.cur) }}건</b>을 멈췄습니다.
+        <li>도구 호출 <b>{{ n(d.total) }}건</b>을 모두 실행 전에 판정했고, 정책에 따라 <b>{{ n(st.cur) }}건</b>을 멈췄습니다.{{ lk(dl ~ "&decision=stopped") }}
           {%- if base %} {{ "4주 평균" if week else "전 기간" }}({{ n(base | round | int) }}건)보다
             {%- if st.cur > base %} <b>{{ ((st.cur - base) / base * 100) | round | int }}% 많습니다</b>{% elif st.cur < base %} <b>{{ ((base - st.cur) / base * 100) | round | int }}% 적습니다</b>{% else %} 같습니다{% endif %}.{% endif %}
           {%- if by_change %} 그중 <b>{{ n(by_change) }}건</b>은 기간 중 정책 변경으로 바뀐 설정에 걸려 멈췄습니다.{% endif %}</li>
@@ -89,7 +92,8 @@
           {%- if so.cur %}기밀 이상 데이터를 회사 밖으로 보내려던 <b>{{ n(so.cur) }}건</b> 중 {% if so.allowed %}<b>{{ n(so.allowed) }}건은 전송 시도가 허용됐습니다</b>{% if K.sensitive_allowed_out.cur <= so.allowed %} (4쪽){% endif %}{% else %}<b class="ok">허용된 건 없습니다</b>{% endif %}.
           {%- else %}기밀 이상 데이터를 회사 밖으로 보내려던 호출은 없었습니다.{% endif %}
           {%- set trusted = K.sensitive_allowed_out.cur - so.allowed %}{# 전송 시도가 허용된 기밀 중 거래처로 향한 몫 (외부·모름은 앞 문장에 이미 셈) #}
-          {%- if trusted > 0 %} 거래처로 분류된 목적지로 보내려 한 기밀 {{ n(trusted) }}건은 <b>전송 시도가 허용됐습니다</b> (4쪽).{% endif %}</li>
+          {%- if trusted > 0 %} 거래처로 분류된 목적지로 보내려 한 기밀 {{ n(trusted) }}건은 <b>전송 시도가 허용됐습니다</b> (4쪽).{% endif %}
+          {%- if so.cur %}{{ lk(dl ~ "&decision=&held=sensitive&dest_top=outside") }}{% endif %}</li>
         <li>{% if r.asks %}<b>결정이 필요한 항목 {{ r.asks | length }}건</b>{% if dests %} 중 가장 오래된 것은 <b>{{ dests | map(attribute="days") | max }}일째</b> 결정되지 않았습니다{% else %}이 있습니다{% endif %}.
           {%- else %}결정이 필요한 항목은 없습니다.{% endif %}</li>
       </ul>
@@ -112,11 +116,11 @@
         <table class="rp-t"><thead><tr><th>항목</th><th style="width:230px">선택지와 영향 (이번 기간)</th><th class="r" style="width:76px">대기</th></tr></thead><tbody>
           {% for a in r.asks %}
           {% if a.kind == "destination" %}
-          <tr><td><b>{{ a.domain }} 처리</b><span class="mut">정책에 등록 안 된 목적지{% if a.sensitive %} · 기밀 이상 포함 시도 있음{% endif %}</span></td>
+          <tr><td><b>{{ a.domain }} 처리</b>{{ lk(dl ~ "&decision=&domain=" ~ (a.domain | urlencode)) }}<span class="mut">정책에 등록 안 된 목적지{% if a.sensitive %} · 기밀 이상 포함 시도 있음{% endif %}</span></td>
             <td>거래처로 등록하거나 금지 목록에 넣기<span class="mut">호출 {{ n(a.calls) }}건 · 멈춤 {{ n(a.stopped) }}건 · 기밀 이상 {{ n(a.sensitive) }}건</span></td>
             <td class="r"><span class="{{ 'up' if a.days >= 7 }}">{{ a.days }}일째</span></td></tr>
           {% else %}
-          <tr><td><b>설정 안 된 보호 {{ a["keys"] | length }}개</b><span class="mut">{% for k in a["keys"] %}{{ L.SETTING[k] }}{{ " · " if not loop.last }}{% endfor %}</span></td>
+          <tr><td><b>설정 안 된 보호 {{ a["keys"] | length }}개</b>{{ lk("/policy?all=1#settings", "설정 보기") }}<span class="mut">{% for k in a["keys"] %}{{ L.SETTING[k] }}{{ " · " if not loop.last }}{% endfor %}</span></td>
             <td>설정할지, 쓰지 않을지 정하기<span class="mut">해당 규칙 {{ a.rules | join(" · ") }}</span></td>
             <td class="r">{{ "처음부터" if a.from_start else "—" }}</td></tr>
           {% endif %}
@@ -150,7 +154,7 @@
         {% if r.top %}
         <table class="rp-t"><thead><tr><th style="width:22px">#</th><th>무엇을 하려 했나</th><th style="width:150px">목적지</th><th class="r" style="width:56px">건수</th><th class="r" style="width:70px">전 기간</th><th class="r" style="width:50px">세션</th></tr></thead><tbody>
           {% for x in r.top %}
-          <tr><td>{{ loop.index }}</td><td>{{ x.name }}<span class="mut">{{ x.rule_id or "규칙 없음" }} · {{ DECISION_LABEL[x.decision] }}</span></td>
+          <tr><td>{{ loop.index }}</td><td>{{ x.name }}{{ lk(dl ~ "&decision=stopped" ~ (("&rule_id=" ~ (x.rule_id | urlencode)) if x.rule_id else "") ~ (("&domain=" ~ (x.domain | urlencode)) if x.domain else "")) }}<span class="mut">{{ x.rule_id or "규칙 없음" }} · {{ DECISION_LABEL[x.decision] }}</span></td>
             <td>{{ x.domain or "—" }}{% if not x.prev %}<span class="rp-new">새로</span>{% endif %}</td>
             <td class="r"><b>{{ n(x.n) }}</b></td><td class="r">{% if x.prev %}<span class="{{ 'up' if x.n > x.prev else 'dn' if x.n < x.prev }}">{{ "{:+,}".format(x.n - x.prev) }}</span>{% else %}—{% endif %}</td><td class="r">{{ x.sessions }}</td></tr>
           {% endfor %}
@@ -206,7 +210,7 @@
           <tr><td><b>{{ L.SETTING.get(x.key, x.key) }}</b><span class="mut rp-id">{{ x.key }}</span></td>
             <td><span class="rp-off">설정 안 됨</span><span class="mut">적용 중 정책에 이 설정이 없어 규칙이 동작하지 않음</span></td><td class="rp-id">{{ x.rules | join(", ") }}</td></tr>
           {% else %}
-          <tr><td><b>{{ L.RULE.get(x.rule_id, x.rule_id) }}</b></td>
+          <tr><td><b>{{ L.RULE.get(x.rule_id, x.rule_id) }}</b>{{ lk(dl ~ "&decision=&check=" ~ ((x.rule_id ~ ":INDETERMINATE") | urlencode)) }}</td>
             <td><span class="rp-off">판단 불가 {{ n(x.n) }}건</span><span class="mut">확인 못 한 입력: {{ x.missing | join(", ") or "기록 없음" }}</span></td><td class="rp-id">{{ x.rule_id }}</td></tr>
           {% endif %}
           {% endfor %}
@@ -264,7 +268,8 @@
                      ("JSON", "세션 하나의 호출 · 판정 전체", "Sessions 상세 · JSON 내려받기", false,
                       "/sessions?range=" ~ period ~ "&flag=all"),
                      ("JSON", "판정 하나의 규칙 결과 원본", "판정 상세 · 자세히 (원본)", false,
-                      "/decisions?range=" ~ period)] %}
+                      "/decisions?range=" ~ period),
+                     ("기록", "정책 버전 기록 (바뀐 설정 · 적용 시각)", "Policy · 버전 기록", false, "/policy")] %}
       <div><h3>원본으로 다시 확인하기</h3>
         <table class="rp-t"><thead><tr><th style="width:70px">형식</th><th>무엇</th><th style="width:240px">어디서</th></tr></thead><tbody>
           {% for f, what, where, _, _ in fmts %}<tr><td><b>{{ f }}</b></td><td>{{ what }}</td><td>{{ where }}</td></tr>{% endfor %}
@@ -288,12 +293,14 @@
     </fieldset>
     <button class="btn primary" type="button" onclick="window.print()">PDF 내려받기</button>
     <a class="btn" href="/decisions.csv?range={{ period }}&amp;decision=stopped">CSV (멈춘 판정 목록)</a>
+    <a class="btn" href="/reports/audit.zip?range={{ period }}">감사 근거 ZIP</a>
     <div class="rp-ex-note">인쇄 창에서 대상을 'PDF로 저장'으로 고르면 A4 PDF가 됩니다. 파일 이름은 문서 번호예요.</div>
     <div class="rp-fmt-wrap">
       <div class="rp-fk">다른 형식으로 받기</div>
       <div class="rp-fmt">{% for f, what, where, here, href in fmts %}
         {%- set hint = {"/decisions.csv": "바로 내려받기", "/sessions": "Sessions에서 세션을 고른 뒤 JSON 내려받기",
-                        "/decisions": "Decisions에서 판정을 연 뒤 '자세히'", "/reports": "감사 근거 묶음 화면에서 ZIP 내려받기"}.get((href or "").split("?")[0], where) %}
+                        "/decisions": "Decisions에서 판정을 연 뒤 '자세히'", "/reports": "감사 근거 묶음 화면에서 ZIP 내려받기",
+                        "/policy": "버전을 고르면 직전 버전과 비교"}.get((href or "").split("?")[0], where) %}
         {%- if href %}<a class="fm" href="{{ href }}">{% else %}<div class="fm">{% endif -%}
         <span class="b {{ 'here' if here }}">{{ f }}</span><div><div class="t">{{ what }}{% if href %} →{% endif %}</div><div class="s">{{ hint }}</div></div>
         {%- if href %}</a>{% else %}</div>{% endif %}{% endfor %}</div>

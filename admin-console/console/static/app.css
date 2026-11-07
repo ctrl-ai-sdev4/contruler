@@ -681,3 +681,7 @@ a.fl-cell:hover{border-color:var(--sub2);color:var(--ink)}
 .pc-dv+.pc-dv{background:var(--info-bg,var(--soft2))}
 .pc-dl{display:block;margin-bottom:2px;font-size:12px;font-weight:600;color:var(--sub)}
 @media (max-width:760px){.pc-diff{grid-template-columns:1fr}}
+
+/* Reports 미리보기 → 판정 링크 (11-07 R-3). 인쇄 PDF에는 안 나옴 */
+.rp-lk{margin-left:6px;font-size:12px;font-weight:600;white-space:nowrap;text-decoration:none}
+@media print{.rp-lk{display:none}}

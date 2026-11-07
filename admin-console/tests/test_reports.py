@@ -252,6 +252,32 @@ def test_reports_wording_states_policy_stops_and_send_attempts(client):
     assert "전송 시도가 허용된 기밀" in page and "회사 밖 전송 시도가 허용된 기밀 데이터" in page
 
 
+def test_reports_preview_links_numbers_to_decisions(client, rows):
+    # 11-07 Codex 검토(R-3): 윗선에 요약을 보여준 뒤 감사 질문이 나오면 같은 조건의 판정까지 바로. 인쇄 PDF에는 안 나옴
+    from factory import deny, escalate
+    login(client)
+    out = dict(held_level="CONFIDENTIAL", classes=["EXTERNAL"], domains=["new.test"])
+    ind = {"AUTH-HB-050": {"status": "MATCH"}, "TRJ-020": {"status": "INDETERMINATE"}}
+    rows += [deny(**out, rule_results=ind) for _ in range(5)] + [escalate(**out)]
+    page = client.get("/reports?range=7d").text
+    for href in ('/decisions?range=7d&amp;decision=stopped',
+                 '/decisions?range=7d&amp;decision=&amp;held=sensitive&amp;dest_top=outside',
+                 '/decisions?range=7d&amp;decision=&amp;domain=new.test',
+                 '/decisions?range=7d&amp;decision=stopped&amp;rule_id=AUTH-HB-050&amp;domain=new.test',
+                 '/decisions?range=7d&amp;decision=&amp;check=TRJ-020%3AINDETERMINATE'):
+        assert f'class="rp-lk" href="{href}"' in page, href
+    css = (store.FIXTURE.parent.parent / "console" / "static" / "app.css").read_text()
+    assert re.search(r"@media print\{[^}]*\.rp-lk[^}]*display:none", css)
+
+
+def test_reports_export_panel_offers_audit_zip_and_policy_history(client):
+    # R-4: 감사 근거 ZIP을 화면 이동 없이 바로, 정책 버전 기록도 같은 칸에서
+    login(client)
+    panel = client.get("/reports?range=30d").text.split('aria-label="내보내기"')[1]
+    assert '<a class="btn" href="/reports/audit.zip?range=30d">감사 근거 ZIP</a>' in panel
+    assert 'href="/policy"' in panel and "정책 버전 기록" in panel
+
+
 def test_reports_rejects_unknown_range_and_type(client):
     login(client)
     assert client.get("/reports?range=today").status_code == 400
