@@ -41,9 +41,10 @@ def latest_per_evaluation(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]
 
 
 def group_repeats(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """연속된 같은 세션·도구·사유는 한 줄로 묶고 repeat에 횟수를 둔다 (받은 페이지 안에서만)."""
+    """연속된 같은 세션·도구·사유는 한 줄로 묶고 repeat에 횟수를 둔다 (받은 페이지 안에서만).
+    날짜(day, 있으면)가 바뀌면 끊는다: 자정을 사이에 둔 두 판정이 날짜 구분 줄을 넘어 합쳐지지 않게."""
     out = []
-    for _, run in groupby(rows, key=lambda r: (r["session_id"], r["tool_name"], r["reason_code"])):
+    for _, run in groupby(rows, key=lambda r: (r["session_id"], r["tool_name"], r["reason_code"], r.get("day"))):
         run = list(run)
         out.append({**run[0], "repeat": len(run)})
     return out

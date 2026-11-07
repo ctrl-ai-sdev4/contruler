@@ -610,3 +610,30 @@ def test_session_more_appends_and_keeps_selection(client, rows):
     assert 'aria-label="세션 상세"' in page and "s055" in _text(page, 'aria-label="세션 상세"', "</header>")
     item = re.search(r'class="ss-item[^"]*" href="([^"]+)"', page).group(1)
     assert "n=100" in html.unescape(item)   # 붙은 목록에서 골라도 목록 길이 유지
+
+
+def test_decisions_more_appends_and_marks_first_new_row(client, rows):
+    from factory import deny
+    login(client)
+    rows[:] = [deny(session_id=f"s{i:03d}") for i in range(60)]
+    page = client.get("/decisions?range=today").text
+    assert page.count("<tr class=") + page.count("<tr data-href") == 50 and "50 / 60" in page
+    more = html.unescape(re.search(r'<a class="btn" href="([^"]+)">더 보기', page).group(1))
+    assert "n=100" in more and more.endswith("#dc-new")
+    page = client.get("/decisions" + more.split("#")[0]).text
+    assert page.count('data-href=') == 60 and 'id="dc-new"' in page and 'class="dc-mc"' not in page
+    row = re.search(r'<tr id="dc-new"[^>]*data-href="([^"]+)"', page).group(1)
+    assert "n=100" in html.unescape(row)   # 새 줄을 눌러 모달을 열어도 표 길이 유지
+
+
+def test_day_separators_on_decisions_and_sessions(client, rows):
+    # 7일처럼 여러 날이면 날짜가 바뀌는 곳에 구분 줄. 오늘만 볼 때는 없음 (11-07)
+    from factory import deny
+    login(client)
+    rows[:] = [deny(session_id="a"), deny(session_id="b"), deny(session_id="c", days_ago=2)]
+    dec = client.get("/decisions?range=7d").text
+    assert dec.count('class="dc-day"') == 2 and re.search(r"오늘 · \d+월 \d+일.*?2건", dec, re.S)
+    ses = client.get("/sessions?range=7d&flag=all").text
+    assert ses.count('class="ss-day"') == 2 and "세션 2개" in ses
+    assert 'class="dc-day"' not in client.get("/decisions?range=today").text
+    assert 'class="ss-day"' not in client.get("/sessions?range=today&flag=all").text

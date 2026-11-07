@@ -19,10 +19,10 @@
   <div class="f-row">
     <nav class="chips" aria-label="판정">
       {% for key, name, n in [("", "전체", c.all), ("stopped", "차단·승인 요청", c.stopped), ("DENY", "차단", c.DENY), ("ESCALATE", "승인 요청", c.ESCALATE), ("TRANSFORM", "변환", c.TRANSFORM), ("ALLOW", "허용", c.ALLOW)] %}
-      <a class="chip {{ 'on' if (filters.decision or '') == key }}" href="{{ qs(query, decision=key, cursor=None, selected=None) }}"{% if (filters.decision or '') == key %} aria-current="true"{% endif %}>{{ name }} <b>{{ "{:,}".format(n) }}</b></a>
+      <a class="chip {{ 'on' if (filters.decision or '') == key }}" href="{{ qs(query, decision=key, n=None, selected=None) }}"{% if (filters.decision or '') == key %} aria-current="true"{% endif %}>{{ name }} <b>{{ "{:,}".format(n) }}</b></a>
       {% endfor %}
     </nav>
-    {% if filters.session_id %}<a class="chip f-sess" href="{{ qs(query, session_id=None, cursor=None, selected=None) }}" title="세션 조건 빼기">세션 <b>{{ filters.session_id }}</b> ×</a>{% endif %}
+    {% if filters.session_id %}<a class="chip f-sess" href="{{ qs(query, session_id=None, n=None, selected=None) }}" title="세션 조건 빼기">세션 <b>{{ filters.session_id }}</b> ×</a>{% endif %}
     <label class="srch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
       <input type="search" name="q" value="{{ filters.q or '' }}" placeholder="세션 ID · 목적지 · 대상 ID" aria-label="세션 ID · 목적지 · 대상 ID 검색"></label>
   </div>
@@ -55,9 +55,14 @@
   <table>
     <thead><tr><th class="w-time">시간</th><th class="w-dec">판정</th><th>무엇을 하려 했나</th><th class="w-move">가진 데이터 → 목적지</th><th class="w-tool">도구</th><th class="w-sess">세션</th></tr></thead>
     <tbody>
+    {% set ns = namespace(marked=false) %}
     {% for r in page["items"] %}
     {% set href = qs(query, selected=r.decision_id) %}
-    <tr class="{{ 'sel' if detail and detail.decision_id == r.decision_id }}" data-href="{{ href }}">
+    {# 더 보기로 새로 붙은 첫 줄: 주소의 #dc-new가 이 줄로 내려 준다 #}
+    {% set new = page.n > STEP and r.i >= page.n - STEP and not ns.marked %}{% if new %}{% set ns.marked = true %}{% endif %}
+    {# 날짜 구분 줄: 여러 날을 볼 때 날짜가 바뀌는 곳에. 건수는 그날 조건에 맞는 전체 #}
+    {% if period != "today" and (loop.first or loop.previtem.day != r.day) %}<tr class="dc-day"><td colspan="6">{{ L.day(r.day, page.today) }}<span>{{ "{:,}".format(page.day_counts[r.day]) }}건</span></td></tr>{% endif %}
+    <tr {% if new %}id="dc-new" {% endif %}class="{{ 'sel' if detail and detail.decision_id == r.decision_id }}" data-href="{{ href }}">
       <td><a class="rowlink time" href="{{ href }}">{{ r.decided_at | kst }}</a></td>
       <td><span class="badge b-{{ r.decision }}">{{ DECISION_LABEL[r.decision] }}</span></td>
       <td><a class="rowlink rs" href="{{ href }}">{{ r.reason_name }}</a>
@@ -72,7 +77,7 @@
           <span class="arr" aria-hidden="true">→</span><span class="dst" title="{{ r.destination_domains | join(', ') }}">{{ dest }}</span>
           <span class="dc {{ 'ext' if 'EXTERNAL' in r.destination_classes or 'UNKNOWN' in r.destination_classes }}">{{ L.join(r.destination_classes, L.DEST_CLASS) }}</span>
         {%- else %}<span class="none">보내는 호출 아님</span>{% endif %}</span></td>
-      <td><a class="toollink" href="{{ qs(query, tool_name=r.tool_name, cursor=None, selected=None) }}" title="{{ r.tool_name }} · 이 도구만 보기">{{ r.tool_name }}</a></td>
+      <td><a class="toollink" href="{{ qs(query, tool_name=r.tool_name, n=None, selected=None) }}" title="{{ r.tool_name }} · 이 도구만 보기">{{ r.tool_name }}</a></td>
       <td><a class="ses" href="/sessions?flag=all&range={{ period }}&selected={{ r.session_id | urlencode }}" title="{{ r.session_id }}">{{ r.session_id }}</a>
         <span class="ses-n">#{{ r.trajectory_index | call_no }} 호출</span></td>
     </tr>
@@ -82,7 +87,8 @@
   </div>
   <div class="table-foot">
     <span class="muted">{{ "{:,}".format(page.total) }}건 · 같은 세션·도구·사유가 이어지면 한 줄(×N 반복)로 묶음</span>
-    {% if page.next_cursor %}<a class="btn" href="{{ qs(query, cursor=page.next_cursor) }}">더 보기</a>{% endif %}
+    {% if page.more and page.n < LIST_MAX %}<a class="btn" href="{{ qs(query, n=page.n + STEP) }}#dc-new">더 보기 <span class="dc-mc">{{ page.n }} / {{ "{:,}".format(page.total) }}</span></a>
+    {% elif page.more %}<span class="muted">최대 {{ "{:,}".format(LIST_MAX) }}건까지 보여요 · 조건으로 좁혀 주세요</span>{% endif %}
   </div>
   {% else %}<div class="empty">조건에 맞는 판정이 없습니다.</div>{% endif %}
 </section>

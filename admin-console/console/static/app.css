@@ -373,7 +373,12 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 .ss .c-ALLOW,.ss .c-DENY,.ss .c-ESCALATE,.ss .c-TRANSFORM{font-size:14px;white-space:nowrap}
 .ss .c-ALLOW::before,.ss .c-DENY::before,.ss .c-ESCALATE::before,.ss .c-TRANSFORM::before{width:7px;height:7px;margin-right:6px}
 .ss-more{padding:14px 18px;text-align:center}.ss-more .btn{width:100%;gap:8px}
-.ss-mc{font-size:13px;font-weight:500;color:var(--sub)}.ss-cap{margin:0;font-size:13px;color:var(--sub)}
+/* 날짜 구분 줄 (판정 표 · 세션 목록): 여러 날을 볼 때 날짜가 바뀌는 곳 */
+.v3 .dc-table tr.dc-day td{padding:9px 16px;background:var(--soft);border-bottom:1px solid var(--line);font-size:13.5px;font-weight:700;color:var(--ink2);cursor:default}
+.v3 .dc-table tbody tr.dc-day:hover td{background:var(--soft)}
+.dc-day span,.ss-day span{margin-left:8px;font-weight:500;color:var(--sub)}
+.ss-day{padding:9px 18px;background:var(--soft);border-bottom:1px solid var(--line);font-size:13.5px;font-weight:700;color:var(--ink2)}
+.ss-mc,.dc-mc{font-size:13px;font-weight:500;color:var(--sub)}.table-foot .btn{gap:8px}.ss-cap{margin:0;font-size:13px;color:var(--sub)}
 .lv.none{background:none;color:var(--sub);font-weight:500}
 /* 상세 */
 .ss-detail{display:flex;flex-direction:column;gap:20px;min-width:0}

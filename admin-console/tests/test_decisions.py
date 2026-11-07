@@ -130,3 +130,30 @@ def test_patterns_use_tool_without_destination_and_skip_missing_rule(rows):
              deny(tool_name="manage_drive_access")]
     p = store.patterns(d["decision_id"], "today")
     assert [(x["kind"], x["count"]) for x in p] == [("session", 1), ("tool", 2)]   # 규칙 없음 → 규칙 칸 빼기
+
+
+def test_list_shows_first_n_like_sessions(rows):
+    # 더 보기 = 이어 붙이기 (Sessions와 같은 방식, 11-07). CSV는 cursor 그대로
+    rows += [deny(session_id=f"s{i}") for i in range(7)]
+    page = store.list_decisions("today", n=3)
+    assert (len(page["items"]), page["total"], page["more"], page["n"]) == (3, 7, True, 3)
+    assert [r["i"] for r in page["items"]] == [0, 1, 2]   # 원래 순번: 묶음(×N) 뒤에도 새 줄 위치를 찾는다
+    assert store.list_decisions("today", n=10**6)["n"] == store.LIST_MAX
+    assert len(store.list_decisions("today", cursor="5")["items"]) == 2   # n 없이 cursor = CSV용
+
+
+def test_rows_carry_kst_day_and_day_counts(rows):
+    # 날짜 구분 줄: 그날 조건에 맞는 전체 건수 (불러온 줄 수가 아님). 날짜는 KST
+    rows += [deny(), deny(), deny(days_ago=2)]
+    page = store.list_decisions("7d", n=2)
+    today = store.since("today").astimezone(store.KST).date()
+    assert [r["day"] for r in page["items"]] == [today, today]
+    assert page["day_counts"] == {today: 2, today - timedelta(days=2): 1}
+
+
+def test_repeat_group_breaks_at_day_change(rows):
+    # 자정을 사이에 둔 같은 세션·도구·사유는 한 줄로 묶지 않는다
+    from console import review
+    rows += [deny(session_id="s"), deny(session_id="s", days_ago=1)]
+    grouped = review.group_repeats(store.list_decisions("7d", n=50)["items"])
+    assert [g["repeat"] for g in grouped] == [1, 1]

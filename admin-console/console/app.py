@@ -197,18 +197,19 @@ def _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, se
 def decisions(request: Request, range: str = "today", decision: str = "stopped", fail_closed: str | None = None,
               reason_code: str | None = None, rule_id: str | None = None, tool_name: str | None = None,
               session_id: str | None = None, has_unknown: str | None = None, q: str | None = None,
-              dest_class: str | None = None, sensitive: str | None = None, cursor: str | None = None,
+              dest_class: str | None = None, sensitive: str | None = None, n: int = store.LIMIT,
               selected: str | None = None):
     require_login(request)
     period = period_of(range)
     filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
                                  q, dest_class, sensitive)
-    page = store.list_decisions(period, cursor=cursor, **filters)
+    page = store.list_decisions(period, n=n, **filters)
     page["items"] = review.group_repeats(page["items"])
     detail = store.get_decision(selected) if selected else None   # 줄을 눌렀을 때만 모달
     query = {k: v for k, v in request.query_params.items() if k not in ("cursor", "selected")}
     return render(request, "decisions.html", period=period, page=page, detail=detail, query=query,
-                  patterns=store.patterns(selected, period) if detail else [], filters=filters, active="decisions")
+                  patterns=store.patterns(selected, period) if detail else [], filters=filters, active="decisions",
+                  STEP=store.LIMIT, LIST_MAX=store.LIST_MAX)
 
 
 def csv_cell(value) -> str:
@@ -274,7 +275,7 @@ def sessions(request: Request, range: str = "today", flag: str = "needs_review",
     query = {k: v for k, v in request.query_params.items() if k not in ("cursor", "selected")}
     return render(request, "sessions.html", period=period, page=page, flag=flag, q=q or "", query=query,
                   detail=store.get_session(sid) if sid else None, active="sessions",
-                  STEP=store.LIMIT, SESSION_MAX=store.SESSION_MAX)
+                  STEP=store.LIMIT, LIST_MAX=store.LIST_MAX)
 
 
 @app.get("/reports")

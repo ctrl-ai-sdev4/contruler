@@ -94,3 +94,12 @@ def test_every_pd_rule_has_korean_name():
            for m in re.findall(r'"((?:AUTH-HB|INV|TRJ|UNC-ES)-\d+)"', f.read_text())}
     assert len(ids) == 19 and set(labels.RULE) == ids
     assert labels.RULE["TRJ-010"] == "가진 데이터의 외부 전송"
+
+
+def test_day_label_names_today_and_yesterday():
+    from datetime import date
+    from console import labels
+    today = date(2026, 11, 7)
+    assert labels.day(today, today) == "오늘 · 11월 7일"
+    assert labels.day(date(2026, 11, 6), today) == "어제 · 11월 6일"
+    assert labels.day(date(2026, 11, 5), today) == "11월 5일 (목)"

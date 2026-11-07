@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date, timedelta
 
 from console.policy_check import CORE   # Core 파일 경로는 policy_check 한 곳에서만 정한다
 
@@ -125,3 +126,16 @@ def input_path(path: str) -> str:
 
 def join(values, table: dict[str, str] | None = None) -> str:
     return ", ".join(table.get(v, v) if table else v for v in values)
+
+
+WEEKDAY = "월화수목금토일"
+
+
+def day(d: date, today: date) -> str:
+    """날짜 구분 줄 이름: 오늘·어제는 이름을 붙이고, 그 밖은 요일."""
+    md = f"{d.month}월 {d.day}일"
+    if d == today:
+        return f"오늘 · {md}"
+    if d == today - timedelta(days=1):
+        return f"어제 · {md}"
+    return f"{md} ({WEEKDAY[d.weekday()]})"

@@ -28,6 +28,7 @@ SESSION_FLAGS = ("needs_review", "all")
 DECISIONS = ("ALLOW", "DENY", "ESCALATE", "TRANSFORM")
 STOPPED = ("DENY", "ESCALATE")   # 실행 전에 멈춘 판정. 변환은 줄여서 실행되므로 뺀다 (11-04, Figma 기준)
 LIMIT, MAX_LIMIT = 50, 200
+LIST_MAX = 1000   # 화면 목록(판정·세션) '더 보기'로 늘릴 수 있는 최대. 넘으면 검색으로 좁힌다
 
 
 def _parse(ts: str) -> datetime:
@@ -77,6 +78,11 @@ def _fixture_rows() -> tuple[dict[str, Any], ...]:
     for i, r in enumerate(sorted(rows, key=lambda r: r["decided_at"])):
         r["decided_at"] = r["decided_at"] + shift - timedelta(seconds=37 * (len(rows) - 1 - i))
     return tuple(review.latest_per_evaluation(rows))
+
+
+def _day(t: datetime):
+    """날짜 구분 줄의 날짜: 화면과 같은 KST 기준."""
+    return t.astimezone(KST).date()
 
 
 def since(period: str, now: datetime | None = None) -> datetime:
@@ -132,7 +138,8 @@ def list_decisions(period: str = "today", decision: str | None = "stopped", fail
                    reason_code: str | None = None, rule_id: str | None = None, tool_name: str | None = None,
                    session_id: str | None = None, has_unknown: bool | None = None,
                    q: str | None = None, dest_class: str | None = None, sensitive: bool | None = None,
-                   cursor: str | None = None, limit: int = LIMIT) -> dict[str, Any]:
+                   cursor: str | None = None, limit: int = LIMIT, n: int | None = None) -> dict[str, Any]:
+    """n = 화면: 앞에서부터 n개 ('더 보기'는 n을 늘려 이어 붙임). n 없으면 cursor·limit 넘김 (CSV)."""
     rows = _in_period(period)
     rest = dict(fail_closed=fail_closed, reason_code=reason_code, rule_id=rule_id, tool_name=tool_name,
                 session_id=session_id, has_unknown=has_unknown, q=q, dest_class=dest_class, sensitive=sensitive)
@@ -141,10 +148,18 @@ def list_decisions(period: str = "today", decision: str | None = "stopped", fail
     counts = {"all": len(base), "stopped": sum(c[d] for d in STOPPED), **{d: c[d] for d in DECISIONS},
               "fail_closed": sum(r["fail_closed"] for r in base)}
     matched = [r for r in rows if _match(r, decision, **rest)]
-    items, next_cursor = _page(matched, cursor, limit)
-    items = [{**with_explanation(r), "reason_name": explain.short_name(r), "unknown": review.unknown_escalated(r)}
-             for r in items]
-    return {"items": items, "next_cursor": next_cursor,
+    if n is None:
+        start = int(cursor) if cursor and cursor.isdigit() else 0
+        items, next_cursor = _page(matched, cursor, limit)
+    else:
+        start, n = 0, max(1, min(n, LIST_MAX))
+        items, next_cursor = matched[:n], None
+    # i = 원래 순번: ×N 묶음 뒤에도 '더 보기'로 새로 붙은 첫 줄을 찾는다
+    items = [{**with_explanation(r), "reason_name": explain.short_name(r), "unknown": review.unknown_escalated(r),
+              "i": start + k, "day": _day(r["decided_at"])} for k, r in enumerate(items)]
+    return {"items": items, "next_cursor": next_cursor, "n": n, "more": n is not None and len(matched) > n,
+            "day_counts": Counter(_day(r["decided_at"]) for r in matched),   # 날짜 구분 줄: 그날 조건에 맞는 전체 수
+            "today": _day(datetime.now(timezone.utc)),
             "counts": counts, "total": len(matched),
             "reason_codes": sorted({r["reason_code"] for r in rows if r["decision"] != "ALLOW"}),
             "rule_ids": sorted({r["rule_id"] for r in rows if r["rule_id"]}),
@@ -271,7 +286,6 @@ def _sessions(period: str) -> list[dict[str, Any]]:
     return sorted((_session(rows) for rows in by_id.values()), key=lambda s: s["ended_at"], reverse=True)
 
 
-SESSION_MAX = 1000   # 목록 한 번에 최대. 넘으면 검색으로 좁힌다
 
 
 def list_sessions(period: str = "today", flag: str = "needs_review", q: str | None = None,
@@ -281,8 +295,10 @@ def list_sessions(period: str = "today", flag: str = "needs_review", q: str | No
     counts = {"total": len(sessions), "needs_review": sum(bool(s["review_reasons"]) for s in sessions)}
     matched = [s for s in sessions
                if (flag != "needs_review" or s["review_reasons"]) and (not q or any(_found(r, q) for r in s["rows"]))]
-    n = max(1, min(n, SESSION_MAX))
-    return {"items": matched[:n], "n": n, "matched": len(matched), "more": len(matched) > n, "counts": counts}
+    n = max(1, min(n, LIST_MAX))
+    return {"items": [{**s, "day": _day(s["ended_at"])} for s in matched[:n]], "n": n, "matched": len(matched),
+            "more": len(matched) > n, "counts": counts, "day_counts": Counter(_day(s["ended_at"]) for s in matched),
+            "today": _day(datetime.now(timezone.utc))}
 
 
 def _outside(r: dict[str, Any]) -> bool:
@@ -531,8 +547,6 @@ def overview(period: str = "today") -> dict[str, Any]:
             Counter(r["tool_name"] for r in stopped if not r.get("actions") and not r.get("action_candidates")).items(),
             key=lambda x: (-x[1], x[0]))[:3]],
         "actions_unknown": sum(not r.get("actions") and not r.get("action_candidates") for r in stopped),
-        "reasons": [{"reason_code": k[0], "rule_id": k[1], "decision": k[2], "count": n,
-                     "name": explain.short_name(sample[k])} for k, n in reasons.most_common(6)],
         "reasons": [{"reason_code": k[0], "rule_id": k[1], "decision": k[2], "count": n,
                      "name": explain.short_name(sample[k])} for k, n in reasons.most_common(6)],
         "checks": {

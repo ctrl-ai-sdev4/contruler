@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from factory import deny, escalate, row
 
 from console import store
@@ -93,4 +95,12 @@ def test_list_shows_first_n_and_how_many_match(rows):
 def test_list_n_is_clamped(rows):
     rows += [row(session_id=f"s{i}") for i in range(3)]
     assert len(store.list_sessions("today", flag="all", n=0)["items"]) == 1   # 최소 1
-    assert store.list_sessions("today", flag="all", n=10**6)["n"] == store.SESSION_MAX
+    assert store.list_sessions("today", flag="all", n=10**6)["n"] == store.LIST_MAX
+
+
+def test_sessions_carry_day_of_end_and_day_counts(rows):
+    rows += [row(session_id="a"), row(session_id="b"), row(session_id="c", days_ago=3)]
+    page = store.list_sessions("7d", flag="all")
+    today = store.since("today").astimezone(store.KST).date()
+    assert [s["day"] for s in page["items"]][:2] == [today, today]
+    assert page["day_counts"] == {today: 2, today - timedelta(days=3): 1}
