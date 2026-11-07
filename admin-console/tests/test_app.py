@@ -448,6 +448,18 @@ def test_overview_empty_states_tell_why_and_last_decision(client, rows):
     assert "판정 기록이 아직 없어요" in flat()
 
 
+def test_overview_indeterminate_rule_links_to_rule_result_filter(client, rows):
+    # 11-07 Codex 검토: '결정한 규칙' 필터로 가면 그 규칙이 판단 불가였던 판정이 안 보인다 → 규칙 검사 결과 필터로
+    from factory import deny
+    login(client)
+    rows += [deny(rule_results={"AUTH-HB-050": {"status": "MATCH"}, "TRJ-020": {"status": "INDETERMINATE"}})
+             for _ in range(5)]
+    page = client.get("/").text
+    assert "check=TRJ-020%3AINDETERMINATE" in page and "rule_id=TRJ-020" not in page
+    listed = client.get("/decisions?decision=&check=TRJ-020:INDETERMINATE").text.split("<tbody>")[1]
+    assert listed.count("<tr") >= 1
+
+
 def test_overview_trend_bars_show_transform_too(client, rows):
     # 목업 v3: 시간대별 막대 = 차단·승인 요청·변환 (변환은 멈춤 숫자에는 안 넣지만 막대에는 보여줌)
     from factory import deny, row
@@ -486,15 +498,23 @@ def test_theme_toggle_and_inline_logo(client):
 def test_decisions_new_filters_apply_to_page_and_csv(client, rows):
     from factory import deny
     login(client)
-    rows += [deny(domains=["rival.test"], classes=["EXTERNAL"], held_level="CONFIDENTIAL", session_id="ses_aa"),
+    rows += [deny(domains=["rival.test"], classes=["EXTERNAL"], held_level="CONFIDENTIAL", session_id="ses_aa",
+                  rule_results={"AUTH-HB-050": {"status": "MATCH"}, "TRJ-020": {"status": "INDETERMINATE"}}),
              deny(domains=["in.test"], classes=["INTERNAL"], session_id="ses_bb")]
-    for qs_ in ("q=rival", "dest_class=EXTERNAL", "sensitive=1"):
+    # sensitive=1은 예전 주소 (11-07 등급 드롭다운으로 합침) — 계속 동작해야 한다
+    for qs_ in ("q=rival", "dest_class=EXTERNAL", "sensitive=1", "held=sensitive", "domain=RIVAL.test",
+                "check=TRJ-020:INDETERMINATE"):
         page = client.get(f"/decisions?{qs_}").text
         assert "ses_aa" in page and "ses_bb" not in page.split("<tbody>")[1], qs_
         csv_ = client.get(f"/decisions.csv?{qs_}").text.strip().splitlines()
         assert len(csv_) == 2 and "ses_aa" in csv_[1], qs_
     page = client.get("/decisions").text
-    assert '<select name="dest_class"' in page and 'name="sensitive"' in page and 'name="q"' in page
+    assert '<select name="dest_class"' in page and 'name="q"' in page
+    assert '<select name="held"' in page and 'name="sensitive"' not in page   # 체크는 드롭다운으로 합쳐 사라짐
+    assert '<input name="domain" list="domain-options"' in page and '<option value="rival.test">' in page
+    assert '<select name="check"' in page and '<option value="TRJ-020:INDETERMINATE">판단 불가 · TRJ-020' in page   # 칸이 좁아 잘려도 상태가 보이게 앞에
+    # DC-1: 이 드롭다운은 최종 결정을 낸 규칙만 거른다는 것을 이름에 적는다
+    assert 'aria-label="결정한 규칙"' in page and '<option value="">결정한 규칙 전체</option>' in page
 
 
 def test_decisions_has_no_trend_card(client):
@@ -512,6 +532,18 @@ def test_decisions_table_columns_and_destination_cell(client, rows):
     body = _text(page, "<tbody>", "</tbody>")
     assert "기밀 → rival.test 외부" in body and "없음 보내는 호출 아님" in body
     assert 'class="dc ext"' in page   # 외부·모름 목적지는 빨강
+
+
+def test_decision_detail_links_policy_version(client, rows):
+    # 11-07 Codex 검토: 판정 근거에서 그때 정책 설정까지 바로 내려간다. 버전 기록에 없는 버전이면 글자만
+    from factory import deny
+    login(client)
+    st = store.policy_state()
+    rows += [d := deny(version=st["active_version"]), g := deny(version="core-0.0.0+gone")]
+    page = client.get(f"/decisions?selected={d['decision_id']}").text
+    assert f'<a href="/policy?v={st["active_no"]}">{st["active_version"]}</a>' in page
+    page = client.get(f"/decisions?selected={g['decision_id']}").text
+    assert "core-0.0.0+gone" in page and 'href="/policy?v=' not in page
 
 
 def test_decision_modal_sections_in_order(client, rows):

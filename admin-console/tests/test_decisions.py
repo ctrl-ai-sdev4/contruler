@@ -98,10 +98,37 @@ def test_destination_class_filter_and_options(rows):
     assert page["dest_classes"] == ["EXTERNAL", "INTERNAL"]   # 기간 안 기록에 있는 분류만
 
 
-def test_sensitive_only_keeps_confidential_and_above(rows):
-    rows += [a := deny(held_level="CONFIDENTIAL"), deny(held_level="INTERNAL"), deny(),
-             deny(held_unknown=True)]   # 등급 모름은 '기밀 이상'으로 치지 않음
-    assert ids(store.list_decisions("today", sensitive=True)) == [a["decision_id"]]
+def test_held_filter_groups_by_level_before_the_call(rows):
+    # 11-07 '기밀 이상만' 체크를 등급 드롭다운으로 합침. 모르는 결과가 섞이면 낮은 등급으로 치지 않는다 (labels.held와 같은 기준)
+    rows += [a := deny(held_level="CONFIDENTIAL"), e := deny(held_level="CONFIDENTIAL", held_unknown=True),
+             b := deny(held_level="INTERNAL"), d := deny(held_level="INTERNAL", held_unknown=True),
+             f := deny(held_unknown=True), c := deny()]
+    got = lambda h: ids(store.list_decisions("today", held=h))
+    assert got("sensitive") == sorted([a["decision_id"], e["decision_id"]])
+    assert got("normal") == [b["decision_id"]]
+    assert got("unknown") == sorted([d["decision_id"], f["decision_id"]])
+    assert got("none") == [c["decision_id"]]
+
+
+def test_check_filter_matches_any_rule_result_not_only_deciding_rule(rows):
+    # 11-07 Codex 검토: '결정한 규칙' 필터로는 판단 불가였던 판정이 안 보인다 → 함께 검사한 규칙 결과로 거른다
+    ind, hit = {"status": "INDETERMINATE"}, {"status": "MATCH"}
+    rows += [a := deny(rule_results={"AUTH-HB-050": hit, "TRJ-020": ind}),
+             b := row("ESCALATE", rule_id="TRJ-020", status="INDETERMINATE"),
+             deny(rule_results={"AUTH-HB-050": hit, "TRJ-020": hit}), deny(rule_results={"TRJ-020": {"status": "NOT_MATCH"}})]
+    page = store.list_decisions("today", check="TRJ-020:INDETERMINATE")
+    assert ids(page) == sorted([a["decision_id"], b["decision_id"]])
+    assert page["checks"] == [("AUTH-HB-050", "MATCH"), ("TRJ-020", "INDETERMINATE"), ("TRJ-020", "MATCH")]   # 통과는 목록에 안 넣음
+    assert ids(store.list_decisions("today", check="TRJ-020")) == ids(store.list_decisions("today"))   # 모양이 틀리면 조건 없음
+
+
+def test_domain_filter_is_exact_and_ignores_case(rows):
+    # 검색칸(부분 일치)과 달리 relay.test가 mail-relay.test에 걸리지 않는다
+    rows += [a := deny(domains=["mail-relay.test"]), deny(domains=["relay.test"]),
+             c := deny(domains=["Mail-Relay.test", "x.test"])]
+    page = store.list_decisions("today", domain="MAIL-relay.test")
+    assert ids(page) == sorted([a["decision_id"], c["decision_id"]])
+    assert page["domains"] == ["mail-relay.test", "relay.test", "x.test"]
 
 
 def test_detail_counts_checked_rules(rows):

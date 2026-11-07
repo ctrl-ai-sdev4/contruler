@@ -103,9 +103,25 @@ def _found(r: dict[str, Any], q: str) -> bool:
     return any(q in v.lower() for v in [r["session_id"], *r["destination_domains"], *r["target_ids"]])
 
 
+def held_group(r: dict[str, Any]) -> str:
+    """호출 전 데이터 등급 묶음. 모르는 결과가 섞이면 낮은 등급으로 치지 않는다 (labels.held와 같은 기준)."""
+    if labels.is_sensitive(r["held_level"]):
+        return "sensitive"
+    if r["held_unknown"]:
+        return "unknown"
+    return "normal" if r["held_level"] else "none"
+
+
+def _rule_result_is(r: dict[str, Any], check: str) -> bool:
+    """check = '규칙:상태'. 결정한 규칙만이 아니라 함께 검사한 규칙 결과 전체에서 찾는다."""
+    rule, _, status = check.partition(":")
+    return (r["rule_results"].get(rule) or {}).get("status") == status
+
+
 def _match(r: dict[str, Any], decision: str | None, fail_closed: bool | None, reason_code: str | None,
            rule_id: str | None, tool_name: str | None, session_id: str | None, has_unknown: bool | None,
-           q: str | None = None, dest_class: str | None = None, sensitive: bool | None = None) -> bool:
+           q: str | None = None, dest_class: str | None = None, held: str | None = None,
+           check: str | None = None, domain: str | None = None) -> bool:
     if decision == "stopped" and r["decision"] not in STOPPED:
         return False
     if decision in DECISIONS and r["decision"] != decision:
@@ -118,8 +134,10 @@ def _match(r: dict[str, Any], decision: str | None, fail_closed: bool | None, re
             and (has_unknown is None or review.unknown_escalated(r) == has_unknown)
             and (not q or _found(r, q))
             and (not dest_class or dest_class in r["destination_classes"])
-            # 등급 모름(held_level 없음)은 '기밀 이상'으로 치지 않는다
-            and (not sensitive or labels.is_sensitive(r["held_level"])))
+            and (not held or held_group(r) == held)
+            and (not check or _rule_result_is(r, check))
+            # 검색칸(부분 일치)과 달리 정확히 같은 도메인만
+            and (not domain or domain.lower() in (d.lower() for d in r["destination_domains"])))
 
 
 def _page(rows: list, cursor: str | None, limit: int) -> tuple[list, str | None]:
@@ -137,12 +155,14 @@ def with_explanation(r: dict[str, Any]) -> dict[str, Any]:
 def list_decisions(period: str = "today", decision: str | None = "stopped", fail_closed: bool | None = None,
                    reason_code: str | None = None, rule_id: str | None = None, tool_name: str | None = None,
                    session_id: str | None = None, has_unknown: bool | None = None,
-                   q: str | None = None, dest_class: str | None = None, sensitive: bool | None = None,
-                   cursor: str | None = None, limit: int = LIMIT, n: int | None = None) -> dict[str, Any]:
+                   q: str | None = None, dest_class: str | None = None, held: str | None = None,
+                   check: str | None = None, domain: str | None = None, cursor: str | None = None, limit: int = LIMIT, n: int | None = None) -> dict[str, Any]:
     """n = 화면: 앞에서부터 n개 ('더 보기'는 n을 늘려 이어 붙임). n 없으면 cursor·limit 넘김 (CSV)."""
     rows = _in_period(period)
+    check = check if check and ":" in check else None   # '규칙:상태' 모양이 아니면 조건 없음
     rest = dict(fail_closed=fail_closed, reason_code=reason_code, rule_id=rule_id, tool_name=tool_name,
-                session_id=session_id, has_unknown=has_unknown, q=q, dest_class=dest_class, sensitive=sensitive)
+                session_id=session_id, has_unknown=has_unknown, q=q, dest_class=dest_class, held=held,
+                check=check, domain=domain)
     base = [r for r in rows if _match(r, None, **rest)]   # 칩 건수는 decision 조건만 빼고 센다
     c = Counter(r["decision"] for r in base)
     counts = {"all": len(base), "stopped": sum(c[d] for d in STOPPED), **{d: c[d] for d in DECISIONS},
@@ -164,7 +184,11 @@ def list_decisions(period: str = "today", decision: str | None = "stopped", fail
             "reason_codes": sorted({r["reason_code"] for r in rows if r["decision"] != "ALLOW"}),
             "rule_ids": sorted({r["rule_id"] for r in rows if r["rule_id"]}),
             "tool_names": sorted({r["tool_name"] for r in rows}),
-            "dest_classes": sorted({c for r in rows for c in r["destination_classes"]})}
+            "dest_classes": sorted({c for r in rows for c in r["destination_classes"]}),
+            "domains": sorted({d.lower() for r in rows for d in r["destination_domains"]}),
+            # 통과(NOT_MATCH)는 고를 일이 없어 빼고, 걸림·판단 불가만
+            "checks": sorted({(k, v.get("status")) for r in rows for k, v in r["rule_results"].items()
+                              if v.get("status") in ("MATCH", "INDETERMINATE")})}
 
 
 def decision_trend(period: str = "today") -> list[dict[str, Any]]:
@@ -228,7 +252,13 @@ def get_decision(decision_id: str) -> dict[str, Any] | None:
                          for i in v.get("decisive_inputs", [])],
             "missing": explain.missing_inputs(r),
             "checked": _checked(r),
-            "flows": _flows(r, [p for p in _rows() if p["session_id"] == r["session_id"]])}
+            "flows": _flows(r, [p for p in _rows() if p["session_id"] == r["session_id"]]),
+            "policy_version_no": version_no(r["policy_version"])}
+
+
+def version_no(policy_version: str) -> int | None:
+    """판정 기록의 버전 이름(core+enterprise) → 버전 기록 번호. 기록에 없으면 None (링크 없이 글자만)."""
+    return next((v["version_no"] for v in _read("policy_versions.json") if _policy_version(v) == policy_version), None)
 
 
 _CHECK_ORDER = {"MATCH": 0, "INDETERMINATE": 1}   # 그 외(NOT_MATCH 등) = 통과
