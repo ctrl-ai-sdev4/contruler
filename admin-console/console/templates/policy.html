@@ -20,6 +20,15 @@
 {% endblock %}
 {% block content %}
 {% set st = state %}
+{#- 설정 값 한 칸: 접힌 줄 = 최상위 키(메모 '_' 키 제외) 또는 값 한 줄, 펼치면 JSON -#}
+{% macro jt(v) -%}
+{% if v is none %}<span class="pc-none">—</span>
+{%- else %}{% set ks = [] %}{% if v is mapping %}{% for k in v if not k.startswith("_") %}{% set _ = ks.append(k) %}{% endfor %}{% endif %}
+<details class="pc-jt"><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+  {%- if ks %}<span class="pc-sum">{{ ks | join(" · ") }}</span><span class="pc-cnt">항목 {{ ks | length }}개</span>
+  {%- else %}<span class="pc-sum">{{ v | setting_json }}</span>{% endif %}</summary>
+  <pre>{{ v | setting_json(2) }}</pre></details>{% endif %}
+{%- endmacro %}
 {% set active_v = versions | selectattr("status", "equalto", "active") | first %}
 {% set ST = {"active": ("적용 중", "active"), "previous": ("이전", "prev"), "draft": ("초안", "draft")} %}
 <section class="card pc-act" aria-label="지금 적용 중">
@@ -85,10 +94,14 @@ document.querySelectorAll("tr[data-href]").forEach(tr => tr.addEventListener("cl
   <section class="card table-card pc-table" id="settings">
     <div class="pc-h">
       <div><h2>설정 항목</h2>
-        <p class="pc-s">{{ cur.label }}에서 {% if settings.previous %}직전 버전 대비{% else %}Core만 있을 때 대비{% endif %} 바뀐 설정 {{ settings.changed_count }}개{% if show_all %} · 바뀐 것 → 회사 설정 → Core → 설정 안 됨 순{% endif %}</p></div>
+        <p class="pc-s">{{ cur.label }}에서 {% if settings.previous %}직전 버전 대비{% else %}Core만 있을 때 대비{% endif %} 바뀐 설정 {{ settings.changed_count }}개{% if show_all %} · 바뀐 것 → 회사 설정 → Core → 설정 안 됨 순{% endif %}</p>
+        {#- 11-07 버전 비교: 누가 언제 왜 올렸고 언제 적용됐나 + 이 버전으로 내린 판정 (P-1 · P-2) #}
+        <p class="pc-meta">등록 {{ cur.created_at | kst("%m/%d %H:%M") }} · {{ cur.created_by }}{% if cur.note %} · 메모 “{{ cur.note }}”{% endif %} ·
+          {% if cur.applied_from %}적용 {{ cur.applied_from | kst("%m/%d %H:%M") }}{% else %}아직 적용 안 됨{% endif %}
+          {%- if cur.stats.total %} · <a href="/decisions?range=30d&amp;decision=&amp;policy_version={{ cur.policy_version | urlencode }}">이 버전으로 판정 {{ "{:,}".format(cur.stats.total) }}건 →</a>{% endif %}</p></div>
       <div class="pc-hr">
         <nav class="chips" aria-label="버전">{% for v in versions[:4] %}<a class="chip {{ 'on' if v.version_no == settings.version_no }}" href="{{ qs(query, v=v.version_no) }}#settings">{{ v.label }}</a>{% endfor %}</nav>
-        <a class="btn" href="{{ qs(query, v=settings.version_no, all='0' if show_all else None) }}#settings">{{ "바뀐 것만 보기" if show_all else "전체 %d개 보기" % settings.total }}</a>
+        <a class="btn" href="{{ qs(query, v=settings.version_no, all=None if show_all else '1') }}#settings">{{ "바뀐 것만 보기" if show_all else "전체 %d개 보기" % settings.total }}</a>
       </div>
     </div>
     {% if settings.rows %}
@@ -99,12 +112,16 @@ document.querySelectorAll("tr[data-href]").forEach(tr => tr.addEventListener("cl
       {% if loop.first or loop.previtem.group != r.group %}<tr class="pc-gh"><td colspan="4">{{ GROUPS[r.group] }}</td></tr>{% endif %}
       <tr>
         <td><div class="pc-sn"><b>{{ L.SETTING.get(r.key, r.key) }}</b>{% if r.changed %}<span class="pc-pill chg">바뀜</span>{% endif %}</div><span class="pc-mut">{{ r.key }}</span></td>
-        <td>{% if r.value is none %}<span class="pc-none">—</span>
-          {% else %}{% set j = r.value | setting_json %}
-          <details class="pc-jt"><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-            {%- if r["keys"] %}<span class="pc-sum">{{ r["keys"] | join(" · ") }}</span><span class="pc-cnt">항목 {{ r["keys"] | length }}개</span>
-            {%- else %}<span class="pc-sum">{{ j }}</span>{% endif %}</summary>
-            <pre>{{ r.value | setting_json(2) }}</pre></details>{% endif %}</td>
+        <td>{% if r.changed %}
+          {% set prev = versions | selectattr("version_no", "equalto", settings.previous) | first %}
+          <div class="pc-diff">
+            {% if r.before is none %}<p class="pc-dp">이 버전에서 <b>새로 설정함</b></p>
+            {%- elif r.changed_parts %}<p class="pc-dp">바뀐 항목: <b>{{ r.changed_parts | join(" · ") }}</b></p>
+            {%- elif r.changed_parts is none %}<p class="pc-dp">값 전체가 바뀜</p>{% endif %}
+            <div class="pc-dv"><span class="pc-dl">이전 · {{ prev.label if prev else "Core 기본값" }}</span>{{ jt(r.before) }}</div>
+            <div class="pc-dv"><span class="pc-dl">새 값 · {{ cur.label }}</span>{{ jt(r.value) }}</div>
+          </div>
+          {% else %}{{ jt(r.value) }}{% endif %}</td>
         <td>{{ r.source }}</td>
         <td><span class="pc-stt {{ '' if r.status == '적용' else 'off' }}">{{ r.status }}</span>{% if r.floor %}<span class="pc-mut">하한 고정</span>{% endif %}</td>
       </tr>

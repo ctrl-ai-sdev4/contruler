@@ -137,7 +137,8 @@ def _rule_result_is(r: dict[str, Any], check: str) -> bool:
 def _match(r: dict[str, Any], decision: str | None, fail_closed: bool | None, reason_code: str | None,
            rule_id: str | None, tool_name: str | None, session_id: str | None, has_unknown: bool | None,
            q: str | None = None, dest_class: str | None = None, held: str | None = None,
-           check: str | None = None, domain: str | None = None, dest_top: str | None = None) -> bool:
+           check: str | None = None, domain: str | None = None, dest_top: str | None = None,
+           policy_version: str | None = None) -> bool:
     if decision == "stopped" and r["decision"] not in STOPPED:
         return False
     if decision in DECISIONS and r["decision"] != decision:
@@ -153,6 +154,7 @@ def _match(r: dict[str, Any], decision: str | None, fail_closed: bool | None, re
             and (not held or held_group(r) == held)
             and (not check or _rule_result_is(r, check))
             and (not dest_top or _dest_top_is(r, dest_top))
+            and (not policy_version or r["policy_version"] == policy_version)
             # 검색칸(부분 일치)과 달리 정확히 같은 도메인만
             and (not domain or domain.lower() in (d.lower() for d in r["destination_domains"])))
 
@@ -173,13 +175,14 @@ def list_decisions(period: str = "today", decision: str | None = "stopped", fail
                    reason_code: str | None = None, rule_id: str | None = None, tool_name: str | None = None,
                    session_id: str | None = None, has_unknown: bool | None = None,
                    q: str | None = None, dest_class: str | None = None, held: str | None = None,
-                   check: str | None = None, domain: str | None = None, dest_top: str | None = None, cursor: str | None = None, limit: int = LIMIT, n: int | None = None) -> dict[str, Any]:
+                   check: str | None = None, domain: str | None = None, dest_top: str | None = None,
+                   policy_version: str | None = None, cursor: str | None = None, limit: int = LIMIT, n: int | None = None) -> dict[str, Any]:
     """n = 화면: 앞에서부터 n개 ('더 보기'는 n을 늘려 이어 붙임). n 없으면 cursor·limit 넘김 (CSV)."""
     rows = _in_period(period)
     check = check if check and ":" in check else None   # '규칙:상태' 모양이 아니면 조건 없음
     rest = dict(fail_closed=fail_closed, reason_code=reason_code, rule_id=rule_id, tool_name=tool_name,
                 session_id=session_id, has_unknown=has_unknown, q=q, dest_class=dest_class, held=held,
-                check=check, domain=domain, dest_top=dest_top)
+                check=check, domain=domain, dest_top=dest_top, policy_version=policy_version)
     base = [r for r in rows if _match(r, None, **rest)]   # 칩 건수는 decision 조건만 빼고 센다
     c = Counter(r["decision"] for r in base)
     counts = {"all": len(base), "stopped": sum(c[d] for d in STOPPED), **{d: c[d] for d in DECISIONS},
@@ -458,6 +461,13 @@ def _changed_keys(mine: dict[str, Any], before: dict[str, Any]) -> set[str]:
     return {k for k in _setting_keys() if _control(mine.get(k)) != _control(before.get(k))}
 
 
+def _changed_parts(before: Any, after: Any) -> list[str] | None:
+    """값이 둘 다 객체면 바뀐 최상위 키 ('_' 메모 키 제외). 아니면 None (값 전체가 바뀜)."""
+    if not (isinstance(before, dict) and isinstance(after, dict)):
+        return None
+    return sorted(k for k in before.keys() | after.keys() if not k.startswith("_") and before.get(k) != after.get(k))
+
+
 def version_settings(version_no: int, show_all: bool = False) -> dict[str, Any] | None:
     """버전의 설정 항목. 기본은 직전 버전(첫 버전은 Core만) 대비 바뀐 것만."""
     versions = sorted(_read("policy_versions.json"), key=lambda v: v["version_no"])
@@ -468,6 +478,8 @@ def version_settings(version_no: int, show_all: bool = False) -> dict[str, Any] 
     mine, before = me["config"]["policy"], (prev["config"]["policy"] if prev else {})
     core = policy_check.core()["policy"]
     merged = policy_check.effective(me["config"])
+    # 비교 기준 = 직전 버전의 적용 값 (첫 버전이면 Core만 있을 때). 11-07 버전 비교
+    merged_before = policy_check.effective(prev["config"] if prev else {"policy": {}})
     changed_keys = _changed_keys(mine, before)
     rows = []
     for key in _setting_keys():
@@ -477,6 +489,9 @@ def version_settings(version_no: int, show_all: bool = False) -> dict[str, Any] 
         rows.append({"key": key, "source": "회사" if key in mine else "Core", "status": status,
                      "floor": bool((core.get(key) or {}).get("floor")), "value": value,
                      "changed": key in changed_keys,
+                     "before": (merged_before.get(key) or {}).get("value") if key in changed_keys else None,
+                     "changed_parts": _changed_parts((merged_before.get(key) or {}).get("value"), value)
+                     if key in changed_keys else None,
                      "group": "changed" if key in changed_keys else "company" if key in mine
                      else "core" if status == STATUS_LABEL["AVAILABLE"] else "unset",
                      # 접힌 한 줄 요약: 최상위 키 이름 ('_' 메모 키 제외). 객체가 아니면 None

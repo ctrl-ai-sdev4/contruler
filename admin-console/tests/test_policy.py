@@ -99,6 +99,17 @@ def test_settings_show_only_changed_by_default(rows, policy):
     assert [(r["key"], r["source"], r["status"], r["changed"]) for r in s["rows"]] == [
         ("destination_policy", "회사", "적용", True)]
     assert "rival.test" in s["rows"][0]["value"]["deny"]   # 값은 Core와 합친 실제 적용 값
+    # 11-07 버전 비교(P-1): 바뀐 줄은 직전 버전의 적용 값과 바뀐 하위 키를 같이
+    assert "rival.test" not in s["rows"][0]["before"]["deny"] and s["rows"][0]["changed_parts"] == ["deny"]
+
+
+def test_first_version_compares_with_core_defaults(rows, policy):
+    # 첫 버전의 '이전 값' = Core만 있을 때의 적용 값
+    from console import policy_check
+    policy([version(1, "ent-1", **demo_policy())], [])
+    core = policy_check.effective({"policy": {}})
+    changed = [r for r in store.version_settings(1)["rows"] if r["changed"]]
+    assert changed and all(r["before"] == (core.get(r["key"]) or {}).get("value") for r in changed)
 
 
 def test_settings_all_lists_every_core_setting(rows, policy):

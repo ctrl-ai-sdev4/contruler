@@ -672,3 +672,12 @@ a.fl-cell:hover{border-color:var(--sub2);color:var(--ink)}
 .fl-pol.ok{background:var(--allow-bg,var(--soft2));color:var(--allow)}.fl-pol.bad{background:var(--deny-bg);color:var(--deny-ink)}.fl-pol.warn{background:var(--esc-bg);color:var(--esc-ink)}
 @media (max-width:900px){.v3 .card.fl-lead{grid-template-columns:1fr}}
 @media (max-width:480px){.fl-split{grid-template-columns:1fr}}
+
+/* Policy 버전 비교 (11-07 P-1) */
+.pc-meta{margin:4px 0 0;font-size:13px;color:var(--ink2)}
+.pc-diff{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px}
+.pc-dp{grid-column:1/-1;margin:0;font-size:13px;color:var(--ink2)}
+.pc-dv{min-width:0;padding:8px 10px;border-radius:8px;background:var(--soft)}
+.pc-dv+.pc-dv{background:var(--info-bg,var(--soft2))}
+.pc-dl{display:block;margin-bottom:2px;font-size:12px;font-weight:600;color:var(--sub)}
+@media (max-width:760px){.pc-diff{grid-template-columns:1fr}}

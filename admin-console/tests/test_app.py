@@ -655,17 +655,36 @@ def test_session_timeline_marks_stopped_calls(client):
     assert "가진 데이터 = 그 호출 때 이미 들고 있던 최고 등급" in detail
 
 
-def test_policy_settings_default_all_grouped(client):
-    # 적용안 목업: 기본은 전체, 묶음 머리 4개. '바뀐 것만 보기'는 all=0
+def test_policy_settings_default_changed_only_with_before_and_after(client):
+    # 11-07 결정: 기본은 바뀐 것만 (버전을 고르자마자 무엇이 바뀌었는지). 바뀐 줄은 이전 값 · 새 값을 나란히 (P-1)
     login(client)
     page = client.get("/policy").text
     card = _text(page, 'id="settings"', "</section>")
+    assert "이 버전에서 바뀜" in card and "Core 기본값" not in card and "전체 15개 보기" in card
+    assert 'href="?v=2&amp;all=1#settings"' in page
+    # fixture: sample-0.1.0에 없던 operation_policy를 demo-1에서 새로 설정 (하위 키 비교는 test_policy)
+    assert "이전 · sample-0.1.0" in card and "새 값 · demo-1" in card and "이 버전에서 새로 설정함" in card
+    # 카드 위 한 줄: 등록 · 메모 · 적용 + 이 버전으로 판정한 목록 (P-2)
+    assert "admin@sample.test" in card and "ARSF 시연 설정 (demo-1)" in card and "적용 10/28 10:30" in card
+    n = store.list_versions()[0]["stats"]["total"]
+    assert f"이 버전으로 판정 {n}건" in card
+    assert 'href="/decisions?range=30d&amp;decision=&amp;policy_version=core-0.1.0%2Bdemo-1"' in page
+    full = _text(client.get("/policy?v=2&all=1").text, 'id="settings"', "</section>")
     for g in ("이 버전에서 바뀜", "회사 설정", "Core 기본값", "설정 안 됨"):
-        assert g in card
-    assert "deny · allow · allow_enforced 항목 3개" in card   # 접힌 값 = 최상위 키
-    assert 'href="?v=2&amp;all=0#settings"' in page and "바뀐 것만 보기" in card
-    only = _text(client.get("/policy?v=2&all=0").text, 'id="settings"', "</section>")
-    assert "Core 기본값" not in only and "전체 15개 보기" in only
+        assert g in full
+    assert "deny · allow · allow_enforced 항목 3개" in full and "바뀐 것만 보기" in full   # 접힌 값 = 최상위 키
+
+
+def test_decisions_policy_version_filter_chip(client, rows):
+    from factory import deny
+    login(client)
+    rows += [deny(session_id="ses_v2", version="core-0.1.0+demo-1"), deny(session_id="ses_v1", version="core-0.1.0+sample-0.1.0")]
+    page = client.get("/decisions?decision=&policy_version=core-0.1.0%2Bdemo-1").text
+    assert "ses_v2" in page and "ses_v1" not in page.split("<tbody>")[1]
+    assert '<input type="hidden" name="policy_version" value="core-0.1.0+demo-1">' in page
+    assert "정책 버전 demo-1 ×" in re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page))
+    csv_ = client.get("/decisions.csv?decision=&policy_version=core-0.1.0%2Bdemo-1").text.strip().splitlines()
+    assert len(csv_) == 2 and "ses_v2" in csv_[1]
 
 
 def test_policy_version_rows_select_and_active_card(client):
