@@ -69,7 +69,7 @@
 {%- endmacro %}
 
 {#- 막대 목록: items = [{name, id, n, href, title, cls}], cls = 막대 색 클래스 (d 차단 · e 승인 요청). 가장 큰 값이 꽉 찬 막대 -#}
-{% macro meters(items, empty="멈춘 호출이 없습니다.") -%}
+{% macro meters(items, empty="이 기간에 멈춘 호출이 없어요", note=none) -%}
 {% set top = ((items | map(attribute="n") | list) + [1]) | max %}
 <ol class="ui-meters">
   {% for r in items %}
@@ -77,7 +77,7 @@
     <span class="ui-meter-h"><span>{{ r.name }}</span><span class="ui-id">{{ r.id or "—" }}</span><b>{{ r.n }}</b></span>
     <span class="ui-track"><span class="{{ r.cls }}" style="width:{{ r.n / top * 100 }}%"></span></span>
   </a></li>
-  {% else %}<li class="empty">{{ empty }}</li>{% endfor %}
+  {% else %}<li class="empty">{{ empty }}{% if note %}<small class="empty-note">{{ note }}</small>{% endif %}</li>{% endfor %}
 </ol>
 {%- endmacro %}
 

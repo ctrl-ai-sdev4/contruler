@@ -308,12 +308,14 @@ def test_session_json_filename_is_safe(client, rows):
 
 
 def test_held_sensitive_wording(client):
-    # "이동"은 실제로 옮겨진 것처럼 읽혀서, 기준 그대로(가진 채 보낸 호출) 말하고 근거 있는 건수를 같이 보여준다
+    # "이동"은 실제로 옮겨진 것처럼 읽혀서, 기준 그대로(가진 채 보내려 한 호출) 말하고 실린 자료가 확인된 건수를 같이 보여준다
+    # 11-07 Codex 검토: 판정 기록은 전송 시도까지만 안다 → "보낸"이 아니라 "보내려 한"
     login(client)
     text = lambda path: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get(path).text))
     home = text("/")
     carried = store.overview("today")["checks"]["held_sensitive_carried"]   # 건수는 fixture에 따라 바뀐다
-    assert "기밀을 가진 채 보낸 호출" in home and f"그중 실어 간 근거 있음 {carried}건" in home
+    assert "기밀을 가진 채 보내려 한 호출" in home and f"그중 실린 자료가 확인된 것 {carried}건" in home
+    assert "보내려 한 허용 호출이 있는 세션" in home and "보낸" not in home
     sessions = text("/sessions?flag=all&selected=s-gmail_normal")
     assert "기밀 가진 채 전송" in sessions
     assert all("허용된 채 이동" not in p and "기밀 허용 이동" not in p for p in (home, sessions))
@@ -414,6 +416,35 @@ def test_overview_lead_sentence_and_cards(client, rows):
     assert "기밀 이상 데이터를 가진 채 외부로 향한 호출 1건" in page
     assert "모두 실제 위협이라는 뜻은 아니에요" in page and "위험한" not in page
     assert "변환" in page and "어제 같은 시간 기록 없음" in page   # 앞 기간 판정이 없으면 비교하지 않음
+
+
+def test_overview_policy_badge_says_latest_decision_and_offers_audit_zip(client, rows):
+    # 11-07 Codex 검토: 최근 판정 한 건의 버전이 같다는 뜻이라 '반영됨'으로 넓히지 않는다. 감사 근거 ZIP은 첫 화면에서 바로
+    from factory import deny
+    login(client)
+    rows += [deny(version=store.policy_state()["active_version"])]
+    page = client.get("/?range=30d").text
+    last = rows[0]["decided_at"].astimezone(store.KST).strftime("%m-%d %H:%M")
+    assert "정책 반영됨" not in page and "최근 판정 버전 확인됨" in page
+    assert f'title="최근 판정 {last} 기준"' in page
+    assert 'href="/reports/audit.zip?range=30d"' in page and "감사 근거 ZIP" in page
+
+
+def test_overview_empty_states_tell_why_and_last_decision(client, rows):
+    # 11-07 Codex 검토: 조용한 기간과 기록이 끊긴 상황을 구분할 수 있게 빈 칸마다 마지막 판정 시각을 같이 보여준다
+    from factory import deny, row
+    login(client)
+    flat = lambda: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/").text))
+    rows += [deny(days_ago=2)]   # 오늘 판정 0건
+    last = rows[0]["decided_at"].astimezone(store.KST).strftime("%m-%d %H:%M")
+    page = flat()
+    assert "이 기간에 판정이 없어요" in page and f"마지막 판정 {last}" in page
+    assert "멈춘 호출이 없습니다" not in page
+    rows[:] = [row()]   # 판정은 있고 멈춘 호출 0건
+    page = flat()
+    assert page.count("이 기간에 멈춘 호출이 없어요") == 3 and "마지막 판정" in page   # 행동 도넛 · 잡은 방식 · 멈춘 이유
+    rows[:] = []   # 기록이 아예 없음
+    assert "판정 기록이 아직 없어요" in flat()
 
 
 def test_overview_trend_bars_show_transform_too(client, rows):
