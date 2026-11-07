@@ -211,16 +211,28 @@ STATUS_SCHEMA = {
             "required": ["catalogue_size", "metadata_hash", "verified_at"],
             "properties": {"catalogue_size": {"type": "integer"},
                            "metadata_hash": {"type": "string"},
-                           "verified_at": {"type": "string"},
+                           "verified_at": {"type": "string",
+                                           "description": "Same instant as accepted_at, under "
+                                                          "its pre-2026-10-30 name. NOT an "
+                                                          "independent verification time of "
+                                                          "the static content."},
+                           "accepted_at": {"type": "string",
+                                           "description": "When this evaluation's supply job "
+                                                          "accepted the server's catalogue for "
+                                                          "use (set per evaluation, also on a "
+                                                          "cache hit, which is marked reused)."},
                            "reused": {"type": "boolean"},
                            # Catalogue / Profile Schema 1.1 mode only.
                            "supply_mode": {"const": "catalogue-1.1"},
                            "profile_schema_version": {"const": "1.1"},
                            "catalogue_id": {"type": "string"},
                            "snapshot_id": {"type": "string"}},
-            "description": "Safe summary once the verified catalogue was held. "
+            "description": "Safe summary once the supplied catalogue was held. "
                            "In Catalogue 1.1 mode it also names the pinned "
-                           "catalogue_id / snapshot_id."},
+                           "catalogue_id / snapshot_id, and accepted_at (the "
+                           "moment ARSF accepted the server's catalogue for "
+                           "use; verified_at is the same instant under its "
+                           "older name -- ARSF does not verify static content)."},
         "evaluation": {
             "type": "object", "additionalProperties": False,
             "required": ["stage", "pei_fields", "pei_undetermined"],
@@ -267,9 +279,10 @@ PEI_SCHEMA = {
                            "catalogue_id": {"type": "string"},
                            "snapshot_id": {"type": "string"}},
             "description": "The ORIGINAL identifiers the Static Profile "
-                           "Server sent and ARSF verified; never re-derived. "
-                           "Catalogue 1.1 mode adds the catalogue and "
-                           "snapshot the profile belongs to."},
+                           "Server sent, carried as provenance; never "
+                           "re-derived or re-checked by ARSF. Catalogue 1.1 "
+                           "mode adds the catalogue and snapshot the profile "
+                           "belongs to."},
         "policy_evaluation_input": {
             "type": "object",
             "required": ["fields", "namespaces", "undetermined"],
@@ -314,12 +327,17 @@ READY_SCHEMA = {
         "status": {"enum": ["READY", "NOT_READY"]},
         "dependencies": {
             "type": "object", "additionalProperties": False,
-            "required": ["evaluation_store", "profile_supply"],
+            "required": ["evaluation_store", "profile_supply", "decision_source"],
             "properties": {
                 "evaluation_store": {"enum": ["READY", "SATURATED"]},
                 "profile_supply": {"enum": ["CONFIGURED", "UNCONFIGURED"],
                                    "description": "Diagnostic only; does not "
-                                                  "decide readiness."}}}},
+                                                  "decide readiness."},
+                "decision_source": {"enum": ["UNCONFIGURED", "READY", "NOT_READY"],
+                                    "description": "Diagnostic only; does not "
+                                                   "decide readiness. Without a "
+                                                   "READY source every control "
+                                                   "read is FAILED."}}}},
     "description": "Means exactly: can a NEW evaluation be received now.",
 }
 
@@ -391,8 +409,15 @@ STATUS_DOC = {
                           "session_id": "sess-example-1",
                           "call_id": "call-example-1", "status": "PEI_READY",
                           "received_at": "2026-01-01T00:00:00Z",
-                          "profile_supply": {"catalogue_size": 123,
+                          # Default catalogue-1.1 mode. accepted_at and
+                          # verified_at are the same instant (see schema).
+                          "profile_supply": {"supply_mode": "catalogue-1.1",
+                                             "profile_schema_version": "1.1",
+                                             "catalogue_id": "cat-" + _ZERO,
+                                             "snapshot_id": "snap-" + _ZERO,
                                              "metadata_hash": "sha256:" + _ZERO,
+                                             "catalogue_size": 123,
+                                             "accepted_at": "2026-01-01T00:00:01Z",
                                              "verified_at": "2026-01-01T00:00:01Z"},
                           "evaluation": {"stage": "PRE_EXECUTION",
                                          "pei_fields": 61,
@@ -494,7 +519,8 @@ D1_SCHEMA = {
                                    "profile_version": {"type": "string"},
                                    "profile_digest": {"type": "string"}},
                     "description": "The ORIGINAL identifiers the Static "
-                                   "Profile Server sent and ARSF verified."},
+                                   "Profile Server sent, carried as provenance "
+                                   "(not re-checked by ARSF)."},
                 "evidence_view": {
                     "type": "object",
                     "propertyNames": {"enum": [
@@ -604,17 +630,19 @@ HEALTH_DOC = {"summary": "Process liveness",
 
 READY_DOC = {
     "summary": "Can a NEW evaluation be received now?",
-    "description": "Saturation of the store decides it. `profile_supply` is a "
-                   "diagnostic and does not decide readiness.",
+    "description": "Saturation of the store decides it. `profile_supply` and "
+                   "`decision_source` are diagnostics and do not decide readiness.",
     "responses": {
         200: _json(READY_SCHEMA, "Ready to receive.", example={
             "status": "READY",
             "dependencies": {"evaluation_store": "READY",
-                             "profile_supply": "CONFIGURED"}}),
+                             "profile_supply": "CONFIGURED",
+                             "decision_source": "READY"}}),
         503: _json(READY_SCHEMA, "Saturated; replays still answer.", example={
             "status": "NOT_READY",
             "dependencies": {"evaluation_store": "SATURATED",
-                             "profile_supply": "CONFIGURED"}}),
+                             "profile_supply": "CONFIGURED",
+                             "decision_source": "UNCONFIGURED"}}),
     },
 }
 
@@ -629,7 +657,242 @@ SECURITY_SCHEMES = {
                        "separate from and required to differ from the PEI "
                        "token. Authenticates a configured caller; it does "
                        "NOT prove that a tool ran, and it is not the "
-                       "operational Adapter/Enforcement auth contract."}}
+                       "operational Adapter/Enforcement auth contract."},
+    "ControlReadBearerToken": {
+        "type": "http", "scheme": "bearer",
+        "description": "Internal development token (ARSF_CONTROL_AUTH_TOKEN) "
+                       "for the Adapter's control read. Required to differ "
+                       "from BOTH the PEI token and the result token: the "
+                       "control reader holds neither evidence nor the right "
+                       "to record execution facts. Not the operational "
+                       "Adapter auth contract."}}
+
+# ------------------------------------------------------- control result
+
+CONTROL_STATUSES = ["PENDING", "READY", "FAILED"]
+CONTROL_FAILURE_CODES = [
+    "DECISION_SOURCE_UNCONFIGURED", "DECISION_SOURCE_ERROR", "DECISION_TIMEOUT",
+    "DECISION_UNAVAILABLE", "DECISION_RESPONSE_INVALID",
+    "DECISION_CORRELATION_MISMATCH", "DECISION_LINK_ERROR",
+    "ENFORCEMENT_UNAVAILABLE", "ENFORCEMENT_ERROR", "ENFORCEMENT_RESULT_INVALID",
+    "ENFORCEMENT_CONFLICT",   # 2026-11-01: another module is loaded as ctrlai_enforcement
+    "D1_CONTEXT_INCOMPLETE",
+    # ARSF_DECISION_SOURCE=pd-inprocess (runtime_api/pd_inprocess.py)
+    "DECISION_SOURCE_NOT_READY", "DECISION_ENGINE_ERROR", "DECISION_INPUT_MUTATED",
+    "DECISION_SOURCE_CLOSED",
+    # Policy Decision's own error codes, passed through unchanged (stage decision)
+    "DECISION_SERVICE_UNAVAILABLE", "INVALID_EVALUATION_INPUT",
+    "EVALUATION_VERSION_MISMATCH", "EVALUATION_DIGEST_MISMATCH",
+    "UNSUPPORTED_POLICY_INPUT",   # (PD's DECISION_TIMEOUT has the same name as EV's, above)
+    # schema 1.0 (2026-11-02): a normal result that is not valid for this call / too large
+    "EV_CONTROL_RESULT_INVALID", "EV_CONTROL_RESULT_TOO_LARGE",
+    # ARSF_DECISION_SOURCE=pd-inprocess-enforce (2026-11-01; EV-internal codes of the
+    # decide_and_enforce boundary). Stage 4: when PD reports why it produced no
+    # Decision (enforce.DecisionUnavailable) the failure carries PD's own code above
+    # and its retryable; EV_PD_DECISION_UNAVAILABLE only when PD gave no code.
+    "EV_DECISION_SOURCE_NOT_READY", "EV_DECISION_SOURCE_CLOSED", "EV_PD_DECISION_UNAVAILABLE",
+    "EV_DECISION_INPUT_MUTATED", "EV_EN_LINK_ERROR", "EV_EN_UNSUPPORTED_DECISION",
+    "EV_PD_ENFORCE_RETURN_INVALID", "EV_EN_RESULT_INVALID", "EV_PD_RESULT_MISMATCH",
+    "EV_PD_ENFORCE_CONFLICT", "EV_PD_ENFORCE_IMPORT_ERROR", "EV_PD_ENFORCE_ERROR"]
+_CONTROL_TOOL_CALL = {
+    "type": "object", "additionalProperties": False,
+    "required": ["request_id", "session_id", "call_id"],
+    "properties": {"request_id": _NON_BLANK, "session_id": _NON_BLANK, "call_id": _NON_BLANK},
+    "description": "The three ids of the Adapter's ORIGINAL call (its PRE). Not "
+                   "the tool or its arguments."}
+_COUNT = {"type": "integer", "minimum": 0,
+          "description": "A JSON integer >= 0 (a float without fraction such as 50.0 "
+                         "is accepted and kept as sent; booleans are not)."}
+CONTROL_MESSAGE_SCHEMA = {
+    "title": "EscalateMessage",
+    "description": (
+        "ESCALATE only. PD's wording for the user, passed on unchanged (EV and "
+        "the Adapter never rewrite it). `risks` and `unchecked` must not both be "
+        "empty. Extra fields are kept as sent."),
+    "type": "object", "additionalProperties": True,
+    "required": ["title", "risks", "unchecked"],
+    "properties": {"title": {"type": "string", "minLength": 1},
+                   "risks": {"type": "array", "items": {"type": "string", "minLength": 1}},
+                   "unchecked": {"type": "array", "items": {"type": "string", "minLength": 1}}}}
+CONTROL_TRANSFORM_SCHEMA = {
+    "title": "TransformRequest",
+    "description": (
+        "TRANSFORM only. PD's revision data for the agent: which argument to "
+        "reduce (`target`, null when PD could not name one), the limit and the "
+        "current count (optional) and an instruction text. Nobody applies it to "
+        "the original arguments; the agent would have to send a NEW call. Extra "
+        "fields are kept as sent."),
+    "type": "object", "additionalProperties": True,
+    "required": ["operation", "target", "max", "instruction"],
+    "properties": {"operation": {"enum": ["TARGETS_REDUCE"]},
+                   "target": {"type": ["string", "null"]},
+                   "max": _COUNT,
+                   "current": {**_COUNT, "type": ["integer", "null"]},
+                   "instruction": {"type": "string", "minLength": 1}}}
+
+
+def _normal_result(decision: str, directive: str, extra: str | None, schema: dict | None) -> dict:
+    required = ["tool_call", "decision_id", "evaluation_id", "decision", "directive"]
+    properties = {"tool_call": _CONTROL_TOOL_CALL, "decision_id": _NON_BLANK,
+                  "evaluation_id": _EVAL_ID, "decision": {"const": decision},
+                  "directive": {"const": directive}}
+    if extra:
+        required.append(extra)
+        properties[extra] = schema
+    return {"title": f"{decision}Result", "type": "object", "additionalProperties": False,
+            "required": required, "properties": properties}
+
+
+CONTROL_RESULT_SCHEMA = {
+    "title": "ControlNormalResult",
+    "description": (
+        "Enforcement's NORMAL control result for this call (EN->Adapter contract "
+        "v0.2 as implemented by EN): five common fields + `message` (ESCALATE) "
+        "or `transform` (TRANSFORM), never both, no other key. "
+        "ALLOW/CONTINUE: continue the original call. DENY/BLOCK: do not run it. "
+        "ESCALATE/REQUEST_USER_DECISION: do not run it now; the user would "
+        "have to decide (no approval workflow exists yet). "
+        "TRANSFORM/REQUEST_REVISION: do not run it; the agent would have to "
+        "send a revised NEW call (no revision workflow exists yet). "
+        "`decision_id` / `evaluation_id` are trace ids, not an authorization."),
+    "oneOf": [_normal_result("ALLOW", "CONTINUE", None, None),
+              _normal_result("DENY", "BLOCK", None, None),
+              _normal_result("ESCALATE", "REQUEST_USER_DECISION", "message", CONTROL_MESSAGE_SCHEMA),
+              _normal_result("TRANSFORM", "REQUEST_REVISION", "transform", CONTROL_TRANSFORM_SCHEMA)]}
+CONTROL_FAILURE_SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "required": ["code", "retryable", "stage"],
+    "properties": {"code": {"type": "string"},
+                   "retryable": {"type": "boolean"},
+                   "stage": {"enum": ["evaluation", "decision", "enforcement"]}}}
+CONTROL_SCHEMA = {
+    "title": "ControlResult",
+    "description": (
+        "Control envelope, `control_schema_version` \"1.0\" (2026-11-02). "
+        "INCOMPATIBLE with the earlier 9-key body (request_id, evaluation_id, "
+        "session_id, call_id, control_status, decision, directive, block_reason, "
+        "failure), which is no longer served; a client must check the version "
+        "and refuse any other. Computed ONCE per evaluation (first read after "
+        "PEI_READY, under a per-evaluation lock; memory only, single process) "
+        "and then returned unchanged. PENDING: in flight, `result` and "
+        "`failure` null -- poll again. READY: `result` is the normal control "
+        "result, `failure` null. FAILED: `failure` says which stage failed "
+        "(evaluation, decision, enforcement), `result` null -- never an allow. "
+        "`evaluation_id` equals the path id and `result.evaluation_id`."),
+    "type": "object", "additionalProperties": False,
+    "required": ["control_schema_version", "evaluation_id", "control_status", "result", "failure"],
+    "properties": {
+        "control_schema_version": {"const": "1.0"},
+        "evaluation_id": _EVAL_ID,
+        "control_status": {"enum": CONTROL_STATUSES},
+        "result": {"oneOf": [{"type": "null"}, CONTROL_RESULT_SCHEMA]},
+        "failure": {"oneOf": [{"type": "null"}, CONTROL_FAILURE_SCHEMA]}},
+    "allOf": [
+        {"if": {"properties": {"control_status": {"const": "PENDING"}}},
+         "then": {"properties": {"result": {"type": "null"}, "failure": {"type": "null"}}}},
+        {"if": {"properties": {"control_status": {"const": "READY"}}},
+         "then": {"properties": {"result": {"type": "object"}, "failure": {"type": "null"}}}},
+        {"if": {"properties": {"control_status": {"const": "FAILED"}}},
+         "then": {"properties": {"result": {"type": "null"}, "failure": {"type": "object"}}}}]}
+
+_CONTROL_EID = "eval-00000000-0000-0000-0000-000000000000"
+_CONTROL_CALL = {"request_id": "req-example-1", "session_id": "sess-example-1",
+                 "call_id": "call-example-1"}
+
+
+def _ready(decision: str, directive: str, **extra) -> dict:
+    return {"control_schema_version": "1.0", "evaluation_id": _CONTROL_EID,
+            "control_status": "READY",
+            "result": {"tool_call": dict(_CONTROL_CALL), "decision_id": "dec-example-1",
+                       "evaluation_id": _CONTROL_EID, "decision": decision,
+                       "directive": directive, **extra},
+            "failure": None}
+
+
+def _not_ready(status: str, failure: dict | None = None) -> dict:
+    return {"control_schema_version": "1.0", "evaluation_id": _CONTROL_EID,
+            "control_status": status, "result": None, "failure": failure}
+
+
+CONTROL_EXAMPLES = {
+    "pending": _not_ready("PENDING"),
+    "allow": _ready("ALLOW", "CONTINUE"),
+    "deny": _ready("DENY", "BLOCK"),
+    "escalate": _ready("ESCALATE", "REQUEST_USER_DECISION", message={
+        "title": "Confirmation is needed before the agent continues.",
+        "risks": ["Information opened earlier could be sent to another place."],
+        "unchecked": ["Whether an earlier approval exists"]}),
+    "transform": _ready("TRANSFORM", "REQUEST_REVISION", transform={
+        "operation": "TARGETS_REDUCE", "target": "message_ids", "max": 50, "current": 150,
+        "instruction": "This request targets 150 items, but at most 50 are allowed per "
+                       "request. Reduce message_ids to 50 or fewer and send the request again."}),
+    "unconfigured": _not_ready("FAILED", {"code": "DECISION_SOURCE_UNCONFIGURED",
+                                          "retryable": False, "stage": "decision"}),
+    "pd_unavailable": _not_ready("FAILED", {"code": "DECISION_SERVICE_UNAVAILABLE",
+                                            "retryable": True, "stage": "decision"}),
+    "evaluation_failed": _not_ready("FAILED", {"code": "SESSION_BUSY", "retryable": True,
+                                               "stage": "evaluation"}),
+}
+CONTROL_DOC = {
+    "summary": "Final control result for one evaluation (Adapter, authenticated)",
+    "description": (
+        "For the Adapter: after the PRE was received (202) and the "
+        "evaluation reached PEI_READY, this read returns the control result "
+        "the Contruler side computed for it -- Decision source + the real "
+        "Enforcement module -- once per evaluation, and the same body on "
+        "every later read. PENDING while the evaluation is in flight.\n\n"
+        "**Body: `control_schema_version` \"1.0\" (2026-11-02).** This is an "
+        "INCOMPATIBLE change: the earlier 9-key body (decision / directive / "
+        "block_reason at the top level, ESCALATE and TRANSFORM answered as "
+        "BLOCK) is no longer served. A client that does not know version 1.0 "
+        "must refuse the body; the Adapter's guard_control mode was changed "
+        "with it and refuses any other version. READY carries Enforcement's "
+        "normal result in `result`: ALLOW/CONTINUE, DENY/BLOCK, "
+        "ESCALATE/REQUEST_USER_DECISION + `message`, TRANSFORM/REQUEST_REVISION "
+        "+ `transform`, each with `tool_call` (the original call's three ids), "
+        "`decision_id` and `evaluation_id`. ESCALATE and TRANSFORM are not "
+        "rewritten as DENY or BLOCK. Only ALLOW/CONTINUE means 'continue the "
+        "original call'; REQUEST_USER_DECISION and REQUEST_REVISION are "
+        "instructions -- no approval or revision workflow exists in this "
+        "system yet, so a client must not run the original call for them. "
+        "For ALLOW/DENY, whose Enforcement result has no trace ids today, the "
+        "two ids are the ones of the SAME call's Policy Decision result, after "
+        "the ids of both results were matched.\n\n"
+        "With NO Decision source configured (the default, ARSF_DECISION_SOURCE "
+        "unset) every result is FAILED (DECISION_SOURCE_UNCONFIGURED): "
+        "nothing is allowed by default. With ARSF_DECISION_SOURCE=pd-inprocess "
+        "or pd-inprocess-enforce the Decision comes from the real Policy "
+        "Decision service in this process. When PD produced no Decision the "
+        "failure carries PD's own error code (e.g. DECISION_SERVICE_UNAVAILABLE, "
+        "DECISION_TIMEOUT, INVALID_EVALUATION_INPUT) and retryable true only when "
+        "PD said true; other failures carry EV codes. PD's audit result "
+        "(reason, rules, policy version) is kept server-side and is not part of "
+        "this body. A normal result that would make the body larger than "
+        "16 KiB is FAILED (EV_CONTROL_RESULT_TOO_LARGE), never cut.\n\n"
+        "**Authentication required:** `Authorization: Bearer <token>` with "
+        "the server's `ARSF_CONTROL_AUTH_TOKEN` (distinct from the PEI and "
+        "result tokens). Without a configured token the endpoint is DISABLED "
+        "(503). Authentication is checked before the id is looked up. "
+        "Development guard only; not the operational Adapter auth "
+        "contract.\n\n"
+        "This result is a control INSTRUCTION, not an execution fact: the "
+        "result callback (`POST .../result`) still has to report what "
+        "happened, and no callback is produced by this stage."),
+    "openapi_extra": {"security": [{"ControlReadBearerToken": []}]},
+    "responses": {
+        200: _json(CONTROL_SCHEMA, "The control view (PENDING, READY or FAILED), schema 1.0.",
+                   examples=CONTROL_EXAMPLES),
+        401: _error_response("Missing or wrong bearer token.", {
+            "unauthorized": _err("UNAUTHORIZED",
+                                 "a valid bearer token is required for control access")}),
+        404: _error_response("Authenticated, but no evaluation with that id.", {
+            "not_found": _err("EVALUATION_NOT_FOUND", "no evaluation with that id")}),
+        503: _error_response("Endpoint disabled (no control token configured).", {
+            "disabled": _err("CONTROL_ENDPOINT_DISABLED",
+                             "the control endpoint is not enabled; configure an "
+                             "internal auth token to turn it on")}),
+    },
+}
 
 # ------------------------------------------------------------- P3 result
 

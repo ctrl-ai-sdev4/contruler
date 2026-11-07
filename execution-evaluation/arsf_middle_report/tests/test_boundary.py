@@ -324,7 +324,8 @@ def test_the_evaluation_cannot_see_its_own_call(run):
 def test_not_executed_does_not_advance_the_executed_facts(run):
     """The one shape the fixtures do not contain, driven directly."""
     import evaluation as E
-    ev = E.Evaluator(E.load_metadata(), server=run.server, boundary=E.Boundary())
+    from evaluation_dev import local_evaluator
+    ev = local_evaluator(E.load_metadata(), server=run.server, boundary=E.Boundary())
     ev.begin()
     ev.evaluate_call("search_gmail_messages",
                      {"query": "x", "page_size": 1,

@@ -14,7 +14,8 @@ from typing import Any
 
 
 def compute(pei: dict[str, Any]) -> str:
-    canonical = json.dumps(pei, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    # NaN·Infinity는 JSON이 아니다. 받으면 OPA에서 비교가 깨져 한도 DENY가 약해진다 (ValueError → 400)
+    canonical = json.dumps(pei, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
     return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 

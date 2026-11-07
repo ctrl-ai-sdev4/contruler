@@ -33,6 +33,7 @@ import pytest
 
 from evaluation import Evaluator
 from profiler.classifier import classify_tools
+from profiler.local_dev import local_catalogue
 from profiler.loader import default_config
 from runtime.state import CallRecord, RuntimeState
 
@@ -51,7 +52,7 @@ def classified(tools):
 
 
 def _evaluator(tools, classified):
-    ev = Evaluator(tools, server=SERVER_ID, classified=copy.deepcopy(classified))
+    ev = Evaluator(local_catalogue(classified, tools, server=SERVER_ID), server=SERVER_ID)
     ev.begin(data_source="SYNTHETIC")
     return ev
 

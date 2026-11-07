@@ -107,6 +107,8 @@ def build_allow_deny_result(*, original_call: Mapping[str, Any],
     success or completed blocking. This is not an external HTTP response.
     DecisionLinkError propagates unchanged. PD failures and valid decisions
     outside ALLOW/DENY raise distinct exceptions without creating a directive.
+    Explicit PD session_id/call_id must be valid and match the original;
+    omission remains accepted by this internal three-field contract.
     """
     linked = link_decision(original_call=original_call, pd_response=pd_response)
     if linked["kind"] == "pd_error":
@@ -114,7 +116,8 @@ def build_allow_deny_result(*, original_call: Mapping[str, Any],
     if linked["kind"] != "decision":
         raise RuntimeError("unexpected linked result kind")
 
-    decision = linked["pd_response"]["decision"]
+    response = linked["pd_response"]
+    decision = response["decision"]
     if decision == "ALLOW":
         directive = "CONTINUE"
     elif decision == "DENY":
@@ -124,8 +127,59 @@ def build_allow_deny_result(*, original_call: Mapping[str, Any],
     else:
         raise RuntimeError("unexpected linked Decision")
 
+    for field in ("session_id", "call_id"):
+        if field in response:
+            value = _identifier(response[field], f"pd_response.{field}")
+            if value != linked["tool_call"][field]:
+                raise DecisionLinkError(f"{field} mismatch")
+
     return {"tool_call": linked["tool_call"],
             "decision": decision, "directive": directive}
+
+
+def build_allow_deny_adapter_result(*, original_call: Mapping[str, Any],
+                                   pd_response: Mapping[str, Any]) -> dict[str, Any]:
+    """Build a five-field ALLOW/DENY control response without executing a Tool.
+
+    Snapshot original IDs and the PD response together, then reuse the internal
+    builder's linking, Decision and directive handling. Only this ALLOW/DENY
+    response builder requires PD session_id/call_id and decision_id/evaluation_id.
+    All IDs are preserved verbatim; no mapping, generation or cache lookup occurs.
+
+    Run the internal builder before the added required-ID checks so a linked PD
+    failure remains PDDecisionError, even without PD session/call or trace IDs.
+    Original IDs and matching PD request_id remain required by the linker.
+    Invalid IDs raise DecisionLinkError; valid ESCALATE/TRANSFORM retain
+    UnsupportedEnforcementDecision. No fallback ALLOW or DENY is generated.
+
+    Only supplied original/PD IDs can be compared here. There is no independent
+    Adapter record or D1 evaluation_id to verify. This function does not perform
+    HTTP transport, approval, resumption, policy evaluation or state commits.
+    """
+    if not isinstance(original_call, Mapping):
+        raise DecisionLinkError("original_call must be a mapping")
+    if not isinstance(pd_response, Mapping):
+        raise DecisionLinkError("pd_response must be a mapping")
+    try:
+        call_snapshot, response_snapshot = deepcopy((
+            {field: original_call.get(field) for field in _IDS},
+            dict(pd_response),
+        ))
+    except (TypeError, ValueError, RecursionError):
+        raise DecisionLinkError("ALLOW/DENY inputs cannot be copied") from None
+
+    internal = build_allow_deny_result(
+        original_call=call_snapshot, pd_response=response_snapshot)
+    # The internal builder checks provided values and equality; require them here.
+    for field in ("session_id", "call_id"):
+        _identifier(response_snapshot.get(field), f"pd_response.{field}")
+    decision_id = _identifier(response_snapshot.get("decision_id"),
+                              "pd_response.decision_id")
+    evaluation_id = _identifier(response_snapshot.get("evaluation_id"),
+                                "pd_response.evaluation_id")
+    return {"tool_call": internal["tool_call"],
+            "decision_id": decision_id, "evaluation_id": evaluation_id,
+            "decision": internal["decision"], "directive": internal["directive"]}
 
 
 def _validate_escalate_message(message: Any) -> None:
@@ -337,3 +391,64 @@ def build_transform_adapter_result(*, original_call: Mapping[str, Any],
             "decision_id": decision_id, "evaluation_id": evaluation_id,
             "decision": internal["decision"],
             "directive": "REQUEST_REVISION", "transform": internal["transform"]}
+
+
+def build_adapter_result(*, original_call: Mapping[str, Any],
+                         pd_response: Mapping[str, Any]) -> dict[str, Any]:
+    """Build one of the four Adapter control responses using existing builders.
+
+    Capture inputs once. Use that snapshot for linking, required normal-result
+    IDs, dispatch and the selected builder's payload validation. Normal results
+    require all three PD Call IDs to match the original, plus PD trace IDs.
+    Preserve valid IDs and message/transform verbatim without exposing audit data.
+
+    Unknown Decision strings raise UnsupportedEnforcementDecision; malformed
+    Decisions or IDs raise DecisionLinkError. Let the linker distinguish a PD
+    failure before checking normal-result session/call or trace IDs, then raise
+    PDDecisionError. Its original-ID/request_id checks still precede PD failure;
+    this function does not implement the PD layer's DecisionUnavailable contract.
+
+    evaluation_id is checked for validity only: no independent D1 evaluation ID
+    or Adapter record is supplied. No ID mapping, generation, cache, policy
+    evaluation, Tool execution, HTTP, approval/resumption, argument revision,
+    Runtime State commit or persistent audit storage is performed here.
+    """
+    if not isinstance(original_call, Mapping):
+        raise DecisionLinkError("original_call must be a mapping")
+    if not isinstance(pd_response, Mapping):
+        raise DecisionLinkError("pd_response must be a mapping")
+    try:
+        call_snapshot, response_snapshot = deepcopy((
+            {field: original_call.get(field) for field in _IDS},
+            dict(pd_response),
+        ))
+    except (TypeError, ValueError, RecursionError):
+        raise DecisionLinkError("Adapter inputs cannot be copied") from None
+
+    decision = response_snapshot.get("decision")
+    # The linker rejects unknown strings as malformed; distinguish them here
+    # without changing its contract for existing direct callers.
+    if type(decision) is str and decision not in _DECISIONS:
+        raise UnsupportedEnforcementDecision(decision)
+    linked = link_decision(original_call=call_snapshot, pd_response=response_snapshot)
+    if linked["kind"] == "pd_error":
+        raise PDDecisionError("PD could not produce a policy decision")
+    if linked["kind"] != "decision":
+        raise RuntimeError("unexpected linked result kind")
+
+    response = linked["pd_response"]
+    for field in ("session_id", "call_id"):
+        value = _identifier(response.get(field), f"pd_response.{field}")
+        if value != linked["tool_call"][field]:
+            raise DecisionLinkError(f"{field} mismatch")
+    for field in ("decision_id", "evaluation_id"):
+        _identifier(response.get(field), f"pd_response.{field}")
+
+    builders = {
+        "ALLOW": build_allow_deny_adapter_result,
+        "DENY": build_allow_deny_adapter_result,
+        "ESCALATE": build_escalate_adapter_result,
+        "TRANSFORM": build_transform_adapter_result,
+    }
+    return builders[response["decision"]](
+        original_call=linked["tool_call"], pd_response=response)

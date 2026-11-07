@@ -29,6 +29,7 @@ class FakeEntry:
     name: str
     toolset: str
     handler: object
+    is_async: bool = False
 
 
 class TrackingRLock:
@@ -114,6 +115,29 @@ class HermesRegistryTests(unittest.TestCase):
     def test_global_fallback_is_preserved(self):
         self.registry.overlays[SCOPE_A] = {}
         self.assertTrue(self.observe().matches_at_lookup)
+
+    def test_read_file_builtin_reference_scope_and_registration_checks(self):
+        module=ModuleType('tools.file_tools'); module.registry=self.registry
+        reference=FunctionType(forbidden_handler.__code__,vars(module),'_handle_read_file')
+        module._handle_read_file=reference
+        entry=FakeEntry('read_file','file',reference)
+        self.registry.global_entries['read_file']=entry
+        with patch.dict(sys.modules,{'tools.file_tools':module}):
+            result=bridge.observe_loaded_builtin_identity('read_file')
+            self.assertTrue(result.matches_at_lookup)
+            self.assertEqual(('read_file','file',SCOPE_A),(result.tool_name,result.toolset,result.scope))
+            self.registry.overlays[SCOPE_A]={'read_file':FakeEntry('read_file','file',forbidden_handler)}
+            self.assertFalse(bridge.observe_loaded_builtin_identity('read_file').matches_at_lookup)
+            self.registry.overlays.clear()
+            entry.is_async=True
+            self.assertFalse(bridge.observe_loaded_builtin_identity('read_file').matches_at_lookup)
+            entry.is_async=False; module.registry=object()
+            self.assertFalse(bridge.observe_loaded_builtin_identity('read_file').matches_at_lookup)
+
+    def test_builtin_candidates_do_not_trust_unknown_names_or_missing_modules(self):
+        for name in ('write_file','mcp__fixture__read_file','read_file'):
+            self.assertFalse(bridge.observe_loaded_builtin_identity(name).matches_at_lookup)
+        self.assertEqual([],self.registry.queries)
 
     def test_scoped_override_uses_other_handler(self):
         self.registry.overlays[SCOPE_A] = {"terminal": self.entry(forbidden_handler)}

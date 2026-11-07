@@ -194,6 +194,7 @@ python3 -I -S -B adapter/tests/test_pre_intake_handoff.py -v
 | **미구현 / 계약 검토 필요** — CTRLAI-57 | 실행 후 보고 실패·실행 여부 불명·Runtime State Commit 미확인 시 후속 실행 처리 개발·계약 검토 | 현재 로컬 POST 평가와 실행 전 Guard 실패 차단이 이 후속 처리의 구현을 뜻하지 않음. 재시도·보류·재개 조건은 별도 합의 필요 |
 | **추가 결정·확인 필요** — CTRLAI-58 | 원격 Guard 요청 주체 인증·통신 보호 조건 확정 및 적용 상태 확인 | policy는 loopback HTTP, pre_intake는 HTTPS 인증서·호스트명 검증도 지원. 요청 주체 인증 토큰·mTLS는 미구현이며 다른 모듈의 인증 계약이 Adapter에 적용됐다고 가정하지 않음 |
 | **현재 policy 미지원 / 추가 결정 필요** — CTRLAI-46~49 | ESCALATE/TRANSFORM 처리 범위·승인 대기·인자 변환 및 후속 평가 계약 검토 | 현재 `policy_transport.py::_parse_policy_response()`는 ALLOW/CONTINUE·DENY/BLOCK만 수용. ESCALATE/TRANSFORM은 응답 오류로 차단하며 전용 처리 경로는 미구현. 거부 사례는 `test_policy_transport.py::test_invalid_decisions_types_and_contradictory_pairs_are_rejected()`에 존재 |
+| **수신만 구현 / 워크플로 미구현** — guard_control의 ESCALATE·TRANSFORM (2026-11-02) | 사용자 승인 API·UI, 보류 원본 재개, Agent 수정 안내 전달·새 Call 연결 | guard_control은 ARSF 응답 1.0의 ESCALATE/REQUEST_USER_DECISION·TRANSFORM/REQUEST_REVISION을 정상 결과로 검증하고 `IntakeRecord`에 decision_id·message·transform을 보관하지만 원본은 실행하지 않음. 승인 요청·대기, 재개, 수정 안내 전달은 하지 않음. 상세는 CHANGELOG 2026-11-02 |
 | **문서 존재 / 환경 검증 미완료** — CTRLAI-59 | Adapter 설정·재현 안내를 다른 팀원 환경에서 확인 | README와 4.2절에 안내·명령이 존재하는 것과 실제 설치본·다른 PC에서 재현 검증을 마친 것은 구분. 이 문서로 Jira 작업 완료를 판정하지 않음 |
 | **구현된 한계 / 추가 결정 필요** — 실행 증거 | Handler 진입·외부 요청·외부 효과와 EV 입력 상태의 대응 검토 | POST의 status·결과·block 표지를 실행 성공/미실행 사실로 임의 승격하지 않음 |
 | **추가 결정 필요** — 테스트 Receiver 정리 | 의존 시험과 오류 주입 기능을 확인한 뒤 유지·대체·삭제 판단 | 5절의 HTTP·EN·Failure 회귀 보존 |

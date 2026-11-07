@@ -20,7 +20,7 @@ import copy
 from datetime import datetime, timezone
 from typing import Any, Mapping, Sequence
 
-from profiler.models import AXIS_LABELS
+from . import common as _common
 
 from . import hashing
 from .client import PROFILE_SCHEMA_VERSIONS_SUPPORTED
@@ -29,13 +29,10 @@ from .errors import (BindingMismatch, ExpiredProfile, IntegrityMismatch,
 
 #: The eight axis labels a complete profile carries (classifier.AXIS_LABELS
 #: values -- imported, not retyped, so the two cannot drift apart).
-AXES: frozenset[str] = frozenset(AXIS_LABELS.values())
-
-#: The classify_tools entry keys the dynamic stage reads. `service` is
-#: optional (an inferred label); everything else is required.
-_CORE_RESULT_REQUIRED = frozenset({
-    "tool", "server", "static_profile", "possible", "fill_state", "detail",
-    "relationships", "runtime_profile"})
+# Shared with the production 1.1 acceptance (common.py); kept under their
+# historical names here for the legacy validator and its tests.
+AXES = _common.AXES
+_CORE_RESULT_REQUIRED = _common.CORE_RESULT_REQUIRED
 
 _ENVELOPE_REQUIRED = frozenset({"request_id", "status", "profile",
                                 "integrity", "source"})
@@ -45,16 +42,7 @@ _PROFILE_REQUIRED = frozenset({
     "core_result"})
 
 
-def _timestamp(value: Any, name: str) -> datetime:
-    if not isinstance(value, str):
-        raise InvalidResponse(f"{name} must be an ISO-8601 timestamp string")
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError as exc:
-        raise InvalidResponse(f"{name} is not a valid timestamp") from exc
-    if parsed.tzinfo is None or parsed.utcoffset() is None:
-        raise InvalidResponse(f"{name} must carry a timezone")
-    return parsed
+_timestamp = _common.timestamp
 
 
 def validated_core_result(response: Mapping[str, Any], *,

@@ -130,6 +130,7 @@ def main() -> None:
     arsf = args.arsf.resolve()
     sys.path.insert(0, str(arsf / "core"))
     from evaluation import Evaluator, load_metadata, load_scenario  # noqa: E402
+    from profiler.local_dev import classify_locally                 # noqa: E402
     from reach.authorization import Boundary                        # noqa: E402
 
     path = scenario_path(arsf, args.scenario)
@@ -138,7 +139,8 @@ def main() -> None:
     tools = load_metadata(arsf / "examples/metadata/google_workspace_tools.json")
     enterprise = config.load(args.enterprise) if args.enterprise else None
 
-    ev = Evaluator(tools, server=server, boundary=Boundary(capability=C_BASE, note="read-only agent"))
+    ev = Evaluator(classify_locally(tools, server=server), server=server,
+                   boundary=Boundary(capability=C_BASE, note="read-only agent"))
     ev.begin(data_source=scenario.get("data_source", "SYNTHETIC"))
     history = DecisionHistory()
     session_id = f"trace-{path.stem}"

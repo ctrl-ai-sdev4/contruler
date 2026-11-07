@@ -1,13 +1,13 @@
 {
- "_comment": "기업 설정 예시. Core 위에 덮어쓴다 (adapter/config.py merge 규칙). 테스트용 값이다.",
+ "_comment": "기업 설정 예시. Core와 설정 유형별로 결합한다 (adapter/config.py merge 규칙). 테스트용 값이다. Enterprise는 Core floor를 지정하지 않는다.",
  "policy": {
   "enterprise_version": "sample-0.1.0",
   "tool_policy": {
-   "status": "AVAILABLE", "source": "enterprise", "version": "sample-0.1.0", "floor": true,
+   "status": "AVAILABLE", "source": "enterprise", "version": "sample-0.1.0",
    "value": {"deny": ["shell_server/*"], "allow": [], "allow_enforced": false}
   },
   "destination_policy": {
-   "status": "AVAILABLE", "source": "enterprise", "version": "sample-0.1.0", "floor": true,
+   "status": "AVAILABLE", "source": "enterprise", "version": "sample-0.1.0",
    "value": {
     "org_boundary": {"domains": ["example-corp.test"], "source": "CONFIGURED"},
     "unknown_classification": "EXTERNAL",

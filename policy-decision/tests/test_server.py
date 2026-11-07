@@ -62,6 +62,15 @@ def test_unreadable_enterprise_config_is_not_ready(tmp_path):
     assert svc.history.lookup("session-1")["records"] == []
 
 
+def test_misspelled_enterprise_key_is_not_ready(tmp_path):
+    ent = tmp_path / "ent.json"
+    ent.write_text(json.dumps({"policy": {"enterprise_version": "t", "destinaton_policy": {"status": "AVAILABLE"}}}))
+    client, _ = make(enterprise_path=ent)
+    r = client.get("/readyz")
+    assert r.status_code == 503 and r.json()["checks"]["enterprise_config"] == "LOAD_FAILED"
+    assert post(client, body()).status_code == 503
+
+
 def test_load_failed_setting_is_not_ready(tmp_path):
     ent = tmp_path / "ent.json"
     ent.write_text(json.dumps({"policy": {"enterprise_version": "t", "destination_policy": {"status": "LOAD_FAILED"}}}))

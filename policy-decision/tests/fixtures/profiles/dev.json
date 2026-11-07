@@ -4,11 +4,11 @@
  "policy": {
   "enterprise_version": "test-dev-0.1.0",
   "tool_policy": {
-   "status": "AVAILABLE", "source": "enterprise", "version": "test-dev-0.1.0", "floor": false,
+   "status": "AVAILABLE", "source": "enterprise", "version": "test-dev-0.1.0",
    "value": {"deny": [], "allow": [], "allow_enforced": false}
   },
   "destination_policy": {
-   "status": "AVAILABLE", "source": "enterprise", "version": "test-dev-0.1.0", "floor": false,
+   "status": "AVAILABLE", "source": "enterprise", "version": "test-dev-0.1.0",
    "value": {
     "org_boundary": {"domains": ["example-corp.test"], "source": "CONFIGURED"},
     "unknown_classification": "EXTERNAL",

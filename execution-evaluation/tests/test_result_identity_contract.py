@@ -32,6 +32,7 @@ import pytest
 
 from evaluation import Evaluator, load_metadata
 from profiler.classifier import classify_tools
+from profiler.local_dev import local_catalogue
 from profiler.loader import default_config
 from profiler.result import labelled_identities, read_result
 
@@ -171,7 +172,7 @@ def classified(tools):
 
 
 def next_pei(tools, classified, result, execution, next_message_id):
-    ev = Evaluator(tools, server=SERVER, classified=copy.deepcopy(classified))
+    ev = Evaluator(local_catalogue(classified, tools, server=SERVER), server=SERVER)
     ev.begin()
     ev.evaluate_call("get_gmail_thread_content",
                      {"thread_id": "thread-S1",

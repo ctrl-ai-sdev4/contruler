@@ -1,19 +1,22 @@
-"""SYNTHETIC Catalogue / Profile Schema 1.1 responses, built for tests from the
-AGREED CONTRACT TEXT (ARSF <-> Static Profile Server, 2026-10-27).
+"""SYNTHETIC Catalogue / Profile Schema 1.1 responses, built for tests in the
+SHAPE THE STATIC PROFILE SERVER ACTUALLY SERVES (server main, commit 86c2b48:
+catalogue_service.active / .catalogue, catalogue.prepare_catalogue,
+profiles.build_catalogue_record):
 
-THIS IS NOT A GOLDEN FIXTURE. The Static Profile Server has not implemented
-P8/P9 or issued a 1.1 Golden Fixture yet; nothing here came from that server.
-The `catalogue`/`snapshot` key spellings `source` and `classifier` are this
-repository's reading of the agreed message, pending the server's fixture.
+  * P9 is FLAT (catalogue_id, ..., classifier_name, classifier_version, ...,
+    tool_origin, active) -- not {"catalogue": {...}};
+  * P8 is {"status": "CATALOGUE_FOUND", "catalogue": <header>, "snapshot",
+    "profiles"}; the header names the classifier as classifier_name /
+    classifier_version, each profile as classifier {"name", "version"}.
 
-INDEPENDENT RECIPES. Every hash below is computed with hashlib/json directly
-from the contract wording -- deliberately NOT through
+THIS IS NOT THE SERVER'S GOLDEN FIXTURE. The server-issued Golden Fixture is
+read in place by tests/test_catalogue_v11_golden.py; nothing here came from
+the server, and no test substitutes this module for that fixture.
+
+INDEPENDENT RECIPES. Every hash and identifier below is computed with
+hashlib/json directly from the contract wording -- deliberately NOT through
 capability_supply.hashing_v11 -- so a recipe mistake on either side shows up
 as a failing test instead of agreeing with itself.
-
-The core_result entries come from classifying the synthetic snapshot ONCE in
-the test harness (as the 1.0 tests do); the code path under test never
-classifies.
 """
 
 from __future__ import annotations
@@ -26,9 +29,14 @@ SERVER_ID = "google_workspace"
 SERVER_VERSION = "1.26.2"
 CLASSIFIER = {"name": "ctrlai-static-classifier", "version": "SYNTHETIC-1"}
 ISSUED_AT = "2026-10-27T00:00:00Z"
+NORMALIZER_VERSION = "1.0"
 PROFILE_VERSION_KEYS = ("profile_schema_version", "tool", "snapshot_id",
                         "catalogue_id", "metadata_hash", "classifier",
                         "core_result")
+BINDING_KEYS = ("catalogue_id", "catalogue_version", "snapshot_id",
+                "normalizer_version", "snapshot_schema_version", "source",
+                "metadata_hash", "classifier_name", "classifier_version",
+                "profile_schema_version", "tool_count", "profile_count")
 
 
 def cdigest(value) -> str:
@@ -47,6 +55,15 @@ def normalized(tools):
     return sorted(copy.deepcopy(list(tools)), key=lambda t: t["name"])
 
 
+def identities(source, metadata_hash, classifier, normalizer=NORMALIZER_VERSION):
+    snapshot_id = "snap-" + cdigest({"metadata_hash": metadata_hash,
+                                     "normalizer_version": normalizer}).split(":", 1)[1]
+    version = cdigest({"source": source, "metadata_hash": metadata_hash,
+                       "classifier": {"name": classifier["name"], "version": classifier["version"]},
+                       "normalizer_version": normalizer, "profile_schema_version": "1.1"})
+    return snapshot_id, version, "cat-" + version.split(":", 1)[1]
+
+
 def reseal(entry):
     """Recompute profile_version and profile_digest after a deliberate edit,
     so a test isolates ONE disagreement instead of tripping the digest."""
@@ -56,32 +73,43 @@ def reseal(entry):
     return entry
 
 
-def build(tools, core_by_name, *, catalogue_id="cat-SYN-A", snapshot_id="snap-SYN-A",
-          server=SERVER_ID, server_version=SERVER_VERSION, classifier=None,
-          expires_at=None):
-    """{"active": ACTIVE body, "p8": P8 body} for one synthetic catalogue."""
+def p9_of(header):
+    """P9 exactly as catalogue_service.active() builds it from a header."""
+    return {**{k: copy.deepcopy(header[k]) for k in (*BINDING_KEYS, "status", "activated_at")},
+            "tool_origin": header["source"]["tool_origin"], "active": True}
+
+
+def build(tools, core_by_name, *, server=SERVER_ID, server_version=SERVER_VERSION,
+          classifier=None, expires_at=None):
+    """{"active": P9 body, "p8": P8 body} for one synthetic catalogue."""
     classifier = dict(classifier or CLASSIFIER)
     tools = normalized(tools)
     source = {"tool_origin": "MCP", "mcp_server_id": server,
               "mcp_server_version": server_version}
     metadata_hash = cdigest({"snapshot_schema_version": "1.0", "source": source,
                              "tools": tools})
-    snapshot = {"snapshot_id": snapshot_id, "snapshot_schema_version": "1.0",
-                "source": copy.deepcopy(source), "tools": tools,
-                "metadata_hash": metadata_hash}
-    catalogue = {"catalogue_id": catalogue_id, "snapshot_id": snapshot_id,
-                 "metadata_hash": metadata_hash, "source": copy.deepcopy(source),
-                 "classifier": classifier, "profile_schema_version": "1.1",
-                 "tool_count": len(tools), "status": "ACTIVE"}
+    snapshot_id, version, catalogue_id = identities(source, metadata_hash, classifier)
+    header = {"catalogue_id": catalogue_id, "catalogue_version": version,
+              "snapshot_id": snapshot_id, "normalizer_version": NORMALIZER_VERSION,
+              "snapshot_schema_version": "1.0", "source": copy.deepcopy(source),
+              "metadata_hash": metadata_hash, "classifier_name": classifier["name"],
+              "classifier_version": classifier["version"], "profile_schema_version": "1.1",
+              "status": "ACTIVE", "created_at": ISSUED_AT, "activated_at": ISSUED_AT,
+              "tool_count": len(tools), "profile_count": len(tools)}
+    snapshot = {"snapshot_id": snapshot_id, "normalizer_version": NORMALIZER_VERSION,
+                "metadata_hash": metadata_hash, "snapshot_schema_version": "1.0",
+                "source": copy.deepcopy(source), "tools": tools}
     profiles = []
     for tool in tools:
         core = copy.deepcopy(core_by_name[tool["name"]])
+        ptool = {"mcp_server_id": server, "tool_name": tool["name"],
+                 "tool_schema_hash": schema_hash(tool), "tool_origin": "MCP"}
+        if server_version is not None:
+            ptool["mcp_server_version"] = server_version
         profile = {
             "profile_schema_version": "1.1",
             "profile_id": "cap-" + cdigest([server, tool["name"]]).split(":", 1)[1],
-            "tool": {"tool_origin": "MCP", "mcp_server_id": server,
-                     "tool_name": tool["name"], "tool_schema_hash": schema_hash(tool)},
-            "snapshot_id": snapshot_id, "catalogue_id": catalogue_id,
+            "tool": ptool, "snapshot_id": snapshot_id, "catalogue_id": catalogue_id,
             "metadata_hash": metadata_hash,
             "capability": {axis: {**copy.deepcopy(d), "state": d["fill_state"],
                                   "source": "metadata.classifier"}
@@ -91,21 +119,28 @@ def build(tools, core_by_name, *, catalogue_id="cat-SYN-A", snapshot_id="snap-SY
         profiles.append(reseal({"profile": profile, "integrity": {
             "digest_algorithm": "SHA-256", "profile_digest": None,
             "signature_status": "NOT_CONFIGURED", "key_id": None, "signature": None}}))
-    return {"active": {"catalogue": copy.deepcopy(catalogue)},
-            "p8": {"catalogue": copy.deepcopy(catalogue), "snapshot": snapshot,
-                   "profiles": profiles}}
+    return {"active": p9_of(header),
+            "p8": {"status": "CATALOGUE_FOUND", "catalogue": header,
+                   "snapshot": snapshot, "profiles": profiles}}
 
 
 def rehash_snapshot(p8, active=None):
-    """After a deliberate snapshot edit: recompute metadata_hash everywhere
-    (snapshot, catalogue, profiles, optionally ACTIVE) and reseal profiles."""
-    snap = p8["snapshot"]
+    """After a deliberate snapshot edit: recompute metadata_hash and the
+    identifiers that follow from it everywhere (snapshot, header, profiles,
+    optionally P9), and reseal the profiles."""
+    snap, head = p8["snapshot"], p8["catalogue"]
     mh = cdigest({k: snap[k] for k in ("snapshot_schema_version", "source", "tools")})
-    snap["metadata_hash"] = mh
-    p8["catalogue"]["metadata_hash"] = mh
+    sid, version, cid = identities(snap["source"], mh,
+                                   {"name": head["classifier_name"], "version": head["classifier_version"]},
+                                   head["normalizer_version"])
+    snap.update(metadata_hash=mh, snapshot_id=sid)
+    head.update(metadata_hash=mh, snapshot_id=sid, catalogue_version=version,
+                catalogue_id=cid, source=copy.deepcopy(snap["source"]), tool_count=len(snap["tools"]))
     if active is not None:
-        active["catalogue"]["metadata_hash"] = mh
+        active.update(metadata_hash=mh, snapshot_id=sid, catalogue_version=version,
+                      catalogue_id=cid, source=copy.deepcopy(snap["source"]),
+                      tool_count=len(snap["tools"]))
     for entry in p8["profiles"]:
-        entry["profile"]["metadata_hash"] = mh
+        entry["profile"].update(metadata_hash=mh, snapshot_id=sid, catalogue_id=cid)
         reseal(entry)
     return mh

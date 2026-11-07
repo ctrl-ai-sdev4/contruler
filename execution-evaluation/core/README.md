@@ -21,13 +21,13 @@ Reach, PEI 필드) 자체의 설명은 저장소 루트 [`README.md`](../README.
 
 | 폴더 | 담당 역할 | 현재 사용 방식·주의점 |
 | --- | --- | --- |
-| [`capability_supply/`](capability_supply/) | Static Profile Server가 만든 정적 프로필을 **받아 와서 검증**한다(1.0 단건 resolve, 1.1 Catalogue P9·P8). 해시·바인딩·만료를 ARSF가 직접 다시 계산한다. | Runtime API의 프로필 공급(P1)이 사용한다. 검증에 실패하면 거부하며 로컬 분류로 대신하지 않는다. 프로필을 **만들지는 않는다**. |
-| [`profiler/`](profiler/) | Tool metadata를 **분류해 정적 프로필을 만드는** 분류기, 그리고 실행 전 인자 관측·실행 결과 읽기·호출 간 관계 계산을 담는다. | Runtime API 경로는 정적 분류를 돌리지 않고 서버에서 검증된 프로필을 쓴다. 로컬 분류는 테스트·예제·보고서 도구처럼 `Evaluator`를 프로필 없이 직접 쓰는 경로에서 돈다. 인자 관측([`runtime.py`](profiler/runtime.py))·결과 읽기([`result.py`](profiler/result.py))·관계([`flow.py`](profiler/flow.py))는 Runtime API 평가에도 쓰인다. [`verify.py`](profiler/verify.py)는 실험용이며 평가 경로가 import하지 않는다. |
+| [`capability_supply/`](capability_supply/) | Static Profile Server(SPS)가 만든 정적 프로필과 도구 Snapshot을 **받아 와서 사용 가능한지 수용**한다(기본 1.1 Catalogue P9·P8; 레거시 1.0 단건 resolve). 통신·형식·대응·완전성·만료만 확인하고, 해시·버전·digest·분류 내용은 **재계산하지 않는다**(SPS를 신뢰). | Runtime API의 프로필 공급(P1)이 사용한다. 수용에 실패하면 거부하며 로컬 분류로 대신하지 않는다. 프로필을 **만들지도, 재검증하지도 않는다**. |
+| [`profiler/`](profiler/) | 실행 전 인자 관측([`runtime.py`](profiler/runtime.py))·실행 결과 읽기([`result.py`](profiler/result.py))·관계([`flow.py`](profiler/flow.py))·동적 Bel/Pl 결합([`classify.py`](profiler/classify.py)) 같은 **동적 계산** 모듈과, 개발·시험·중간보고 전용 **정적 분류기**([`classifier.py`](profiler/classifier.py), [`derivation.py`](profiler/derivation.py), [`local_dev.py`](profiler/local_dev.py))를 함께 담는다. | Runtime API 경로는 정적 분류기를 import하지 않고 SPS가 공급한 프로필과 Snapshot으로 동적 계산만 한다(격리 검증: [`../docs/DYNAMIC_ONLY_RESPONSIBILITY_SPLIT.md`](../docs/DYNAMIC_ONLY_RESPONSIBILITY_SPLIT.md)). 로컬 분류는 `evaluation_dev.local_evaluator`로만 돈다. [`verify.py`](profiler/verify.py)·[`impact.py`](profiler/impact.py)·[`scope_enricher.py`](profiler/scope_enricher.py)는 정적 전용이며 평가 경로가 import하지 않는다. |
 | [`runtime/`](runtime/) | 세션 상태 `S(t)`를 보관하고 현재 Tool 입력과 `S(t)`로 증거 필드(PEI)를 조립한다. 실행 결과가 오면 `S(t+1)`로 갱신한다. | [`state.py`](runtime/state.py)가 `S(t)`와 증거 조립, [`session.py`](runtime/session.py)가 결과 반영을 맡는다(반영 범위는 표 아래). [`pei_d1.py`](runtime/pei_d1.py)는 PEI를 D1 형식으로 바꾸기만 한다. `Session.decide()`는 판정 경계라 예외를 낸다. |
 | [`evidence/`](evidence/) | 모든 증거 값의 공통 형식(`Field`: 값·증거 상태·출처)을 정한다. | 관측·추론·가정·모름을 값과 함께 구분해 PEI에 싣는 데 쓴다. 이 폴더는 아무것도 판단하지 않는다. |
 | [`invariant/`](invariant/) | 보안 불변식을 평가한다. 현재 정의된 것은 SEC-INV-04 하나다(나머지는 이름만 있다). | PRE마다 PEI의 `invariant.*`로 실린다. `VIOLATED`도 차단 결정이 아니라 증거다. 선언은 [`../config/policy/invariants.json`](../config/policy/invariants.json)에 있다. |
 | [`reach/`](reach/) | 아직 호출하지 않은 Tool이 상태에 더할 범위(`c_current`, `c_projected`, `would_add`)와, 호출자가 준 허용 범위 `C_base` 대비 위치를 계산한다. | PRE마다 PEI의 `reach`로 실린다. 위험 점수나 판정이 아닌 서술이다. [`selection.py`](reach/selection.py)·[`visibility.py`](reach/visibility.py)는 현재 평가 경로가 import하지 않는다. |
-| [`runtime_api/`](runtime_api/) | Adapter 같은 외부 구성요소가 부르는 **HTTP 경계**(개발 서버)다. PRE 접수(`202`), 프로필 공급, 세션별 평가, `/pei`·`/d1` 조회, `/result` callback을 제공한다. | 1~8절이 이 폴더의 사용법이다. 어떤 응답도 Decision이나 실행 허가가 아니고, Decision Engine으로 아무것도 보내지 않는다. 저장소는 메모리뿐이다. |
+| [`runtime_api/`](runtime_api/) | Adapter 같은 외부 구성요소가 부르는 **HTTP 경계**(개발 서버)다. PRE 접수(`202`), 프로필 공급, 세션별 평가, `/pei`·`/d1` 조회, `/result` callback을 제공한다. | 1~8절이 이 폴더의 사용법이다. `/control`(8.7절)을 제외한 어떤 응답도 Decision이나 실행 허가가 아니다. PD HTTP로는 아무것도 보내지 않으며, `ARSF_DECISION_SOURCE=pd-inprocess`·`pd-inprocess-enforce`이면 같은 프로세스에 적재한 PD 서비스를 함수로 호출한다(8.8·8.9절). 저장소는 메모리뿐이다. |
 | [`decision_submit/`](decision_submit/) | `/d1`에서 받은 D1 본문을 Decision Engine HTTP API(`POST /v1/decisions/evaluate`)에 한 번 제출하고 접수 응답을 확인하는 **별도 검증 클라이언트**다. | Runtime API에 연결되어 있지 않다. 사람이 `python -B -m decision_submit`로 직접 실행할 때만 보낸다. 접수(`ACCEPTED`)는 Decision이 아니다. |
 | [`policy/`](policy/) | **경계 표시**다. 정책 판단 코드는 이 저장소에 없고, [`decision.py`](policy/decision.py)는 호출되면 예외를 낸다. | `runtime/session.py`의 import를 원본과 같게 유지하려고 남긴 자리다. CTRL+AI Decision Engine(`guard` 저장소 `policy-decision/`, 다른 팀 담당)과 무관하다. |
 | [`enforcement/`](enforcement/) | 실행 상태 **어휘**만 둔다. `EXECUTED`/`NOT_EXECUTED`/`EXECUTION_UNKNOWN`과 실행 전 통제 상태 이름이다. | ARSF는 이 상수로 callback의 실행 여부를 기록한다. 실제 실행·차단은 하지 않으며, 판정→상태 매핑 함수(`intended()`)는 현재 호출자가 없다. 실제 집행 모듈은 `guard` 저장소 `enforcement/`(다른 팀 담당)이다. |
@@ -44,7 +44,7 @@ Reach, PEI 필드) 자체의 설명은 저장소 루트 [`README.md`](../README.
 저장소 안의 설정·예제 경로를 한곳에서 정한다.
 
 ```
-PRE      runtime_api(접수 202) → capability_supply(프로필 검증) → evaluation.py
+PRE      runtime_api(접수 202) → capability_supply(SPS 프로필·Snapshot 수신·수용) → evaluation.py
          → runtime·profiler·invariant·reach가 S(t)+현재 입력으로 증거 생성 → PEI 저장 → /d1(runtime/pei_d1.py)
 결과     runtime_api /result → Evaluator.absorb_result() → runtime이 S(t+1) 갱신
 별도     decision_submit(사람이 실행) → Decision Engine HTTP      ※ 판단·집행은 이 흐름에 없다
@@ -66,9 +66,10 @@ PRE      runtime_api(접수 202) → capability_supply(프로필 검증) → eva
 
 | 상대 | 방향 | 현재 상태 |
 | --- | --- | --- |
-| Hermes Adapter | Adapter → ARSF | `pre_intake` 모드는 실제 Hermes Hook에서 PRE를 전송하고 202의 식별자와 evaluation_id를 보관한다. 실제 MCP 단일 호출의 PEI/D1 생성까지 확인했다. Hook은 항상 실행을 차단하며 최종 정책 판단을 기다리는 구현은 아니다. 기존 `policy` 모드는 여전히 HTTP 200 + 결정 응답만 받는다. |
+| Hermes Adapter | Adapter → ARSF | `pre_intake` 모드는 실제 Hermes Hook에서 PRE를 전송하고 202의 식별자와 evaluation_id를 보관한 뒤 항상 차단한다(실제 MCP 단일 호출의 PEI/D1 생성까지 확인). **`guard_control` 모드(2026-10-30)**는 같은 접수 뒤 `GET …/{id}/control`을 전체 deadline 안에서 조회해 READY + ALLOW/CONTINUE + ID 4개 일치일 때만 계속을 반환한다(8.7절). 기존 `policy` 모드는 여전히 HTTP 200 + 결정 응답만 받는다. |
 | Static Profile Server | ARSF → SP Server | **ARSF 쪽 조회·검증 구현됨.** `profile_server_url`을 설정하면 실제 HTTP로 조회·검증한다. 1.0은 검증된 catalogue를 유효기간 동안 재사용하고, 1.1은 새 평가마다 ACTIVE(P9)를 조회한다(8.2절). |
-| Decision Engine | D1 조회 → 검증용 클라이언트 → DE | Runtime API는 아무것도 보내지 않는다. [`decision_submit`](decision_submit/)을 **사람이 명시적으로 실행**할 때만 D1이 전송된다. |
+| Decision Engine | D1 조회 → 검증용 클라이언트 → DE | Runtime API는 PD HTTP로 아무것도 보내지 않는다. [`decision_submit`](decision_submit/)을 **사람이 명시적으로 실행**할 때만 D1이 전송된다(ACK만 돌아옴). 통제 결과(8.7절)의 Decision은 `runtime_api/control.py`의 **Decision 공급자**에서 온다. 기본값은 미설정(모든 통제 결과 FAILED). **`ARSF_DECISION_SOURCE=pd-inprocess`(2026-10-30)**이면 `policy-decision/service.py`의 `DecisionService.decide_for_enforcement(d1)`를 같은 프로세스에서 호출한다(실제 OPA 평가, 8.8절). **`pd-inprocess-enforce`(2026-11-01)**이면 `DecisionService.decide_and_enforce(d1)`가 PD 안에서 EN까지 실행하고 EV는 EN을 다시 부르지 않는다(8.9절). |
+| Enforcement (directive) | Contruler 내부: D1 → Decision 공급자 → `enforcement/ctrlai_enforcement.py` | 통제 결과 계산 시 **실제 Enforcement 모듈**(형제 폴더, `ARSF_ENFORCEMENT_PATH`로 위치 지정 가능)을 읽기 전용으로 import해 `build_allow_deny_result`를 호출한다. ESCALATE/TRANSFORM은 원래 Decision 보존 + BLOCK. |
 | Enforcement / 실행 결과 생산자 | 실행 확인 구성요소 → ARSF | callback endpoint는 구현됨. **이 callback을 자동으로 보내는 구성요소는 아직 없다.** 계약: [`../docs/RESULT_CALLBACK_CONTRACT.md`](../docs/RESULT_CALLBACK_CONTRACT.md) |
 
 ---
@@ -79,10 +80,10 @@ PRE      runtime_api(접수 202) → capability_supply(프로필 검증) → eva
 Adapter ──POST /v1/runtime/evaluations──▶ ARSF        202 접수 (실행 허가 아님)
                                             │ RECEIVED → RESOLVING_PROFILE
 ARSF ──Profile 공급 (모드별, 상대 서버 소유 API)──▶ Static Profile Server
-     ├ 기본 resolve-1.0  : POST /v1/capability-profiles/resolve
-     │                     (ARSF가 보유한 metadata 스냅샷의 tool마다 1회)
-     └ 선택 catalogue-1.1: GET …/catalogues/active (P9) → GET …/catalogues/{catalogue_id} (P8)
-     (어느 모드든 전체 검증 성공 시에만 진행, 로컬 정적 분류로 대신하지 않음)
+     ├ 기본 catalogue-1.1: GET …/catalogues/active (P9) → GET …/catalogues/{catalogue_id} (P8)
+     │                     (SPS의 Snapshot + 전체 Profile을 그대로 수용; 정적 내용 재검증 없음)
+     └ 레거시 resolve-1.0: POST /v1/capability-profiles/resolve (명시 선택 시에만; 로컬 metadata 스냅샷 필요)
+     (어느 모드든 전체 수용 성공 시에만 진행, 로컬 정적 분류로 대신하지 않음)
                                             │ PROFILE_READY → EVALUATING
                          세션의 S(t)로 PRE 평가 → PEI 저장
                                             │ PEI_READY
@@ -98,47 +99,61 @@ ARSF ──Profile 공급 (모드별, 상대 서버 소유 API)──▶ Static 
   (`127.0.0.1:8200`)에는 없다.
 - 같은 세션에서 결과 callback이 오기 전에 다음 PRE가 오면 `SESSION_BUSY`로 거부된다.
   callback이 적용된 뒤의 PRE는 같은 세션의 `S(t+1)`로 평가된다.
-- Profile 공급 모드는 `ARSF_PROFILE_SUPPLY_MODE`로 고른다(4절). 1.1이 실패해도 1.0으로 자동 전환하지 않는다.
-  - **기본 `resolve-1.0`:** ARSF가 보유한 metadata 스냅샷이 기준이다. 첫 PoC의 스냅샷은 `google_workspace`
-    하나(123개 tool, `examples/metadata/`)이며, 스냅샷이 없는 MCP 서버는 접수 직후 `METADATA_UNAVAILABLE`로
-    `FAILED`가 된다.
-  - **선택 `catalogue-1.1`:** Static Profile Server의 ACTIVE Catalogue(P9)와 전체 Snapshot·Profile(P8)을 받아
-    검증하며 로컬 metadata 파일에 묶이지 않는다. 그 MCP의 Catalogue가 없으면 `CATALOGUE_UNAVAILABLE`, 서버 장애는
-    `PROFILE_SERVER_UNAVAILABLE`, 검증 불일치는 `CATALOGUE_BINDING_MISMATCH` 등 1.1 실패 코드로 `FAILED`가 된다(8.1절).
-  - 두 모드 모두 검증된 Profile로 PRE 평가와 PEI/D1을 만든다. `origin: built_in`은 두 모드 모두
+- Profile 공급 모드는 `ARSF_PROFILE_SUPPLY_MODE`로 고른다(3절). 1.1이 실패해도 1.0으로 자동 전환하지 않는다.
+  - **기본 `catalogue-1.1` (2026-10-30부터 기본값):** Static Profile Server의 ACTIVE Catalogue(P9)와 전체
+    Snapshot·Profile(P8)을 받아 그대로 사용한다. 로컬 metadata 파일을 전혀 쓰지 않는다. 그 MCP의 Catalogue가 없으면
+    `CATALOGUE_UNAVAILABLE`, 서버 장애는 `PROFILE_SERVER_UNAVAILABLE`, 요청과 응답의 대응 불일치는
+    `CATALOGUE_BINDING_MISMATCH`/`PROFILE_BINDING_MISMATCH` 등으로 `FAILED`가 된다(8.1절).
+  - **레거시 `resolve-1.0` (명시 선택 시에만):** ARSF가 보유한 metadata 스냅샷(`examples/metadata/`)이 기준이며
+    스냅샷이 없는 MCP 서버는 `METADATA_UNAVAILABLE`로 `FAILED`가 된다. 운영 경로가 아니고 시작 시 경고를 남긴다(8.2.2절).
+  - 두 모드 모두 SPS가 공급한 Profile로 PRE 평가와 PEI/D1을 만든다. `origin: built_in`은 두 모드 모두
     `UNSUPPORTED_TOOL_ORIGIN`으로 접수 직후 `FAILED`가 된다.
 
 ---
 
 
-### 2.1 정적 프로필 생성과 수신 검증의 책임
+### 2.1 책임 분리: SPS는 정적 처리, ARSF는 동적 평가 (2026-10-30 확정)
 
-- SPS는 metadata를 분류해 Static Profile을 발행하고 저장한다. ARSF Runtime API는 공급 모드 1.0/1.1 모두 SPS의 HTTP 응답에서 프로필을 받는다.
-- 권장 신규 연결 경로는 `ARSF_PROFILE_SUPPLY_MODE=catalogue-1.1`을 명시하는 방식이다. 현재 코드의 기본값은 여전히 `resolve-1.0`이며 이 문서 변경으로 바뀌지 않는다.
-- 1.0의 로컬 JSON은 비교용 metadata Snapshot이지 로컬에서 발행한 Profile이 아니다. 1.1은 그 로컬 파일도 사용하지 않고 SPS의 Snapshot과 Profile을 함께 검증한다.
-- `capability_supply`의 검증기는 운영 경로에도 필요하다. 해시·버전·식별자·전체 개수·만료를 검증하는 것은 정적 Capability를 새로 분류하는 작업이 아니다.
-- 서버에서 검증한 Catalogue의 메모리 캐시는 같은 서버 발행 프로필의 재사용이다. 로컬 fixture나 분류 결과를 대체 공급원으로 사용하는 경로와 구분한다.
-- **운영 Core는 로컬 분류를 하지 않는다(2026-10-29 분리 완료).** `evaluation.Evaluator`·`runtime.gateway.Gateway`는
-  `profiles=`로 `runtime.profiles.ProfileSet`(공급 계층이 서버 응답을 검증해 만든 집합, 출처 `SPS_CATALOGUE_1_1` 또는
-  `SPS_RESOLVE_1_0`)을 **반드시** 받는다. `None`·bare list·빈 집합·metadata와 1:1로 맞지 않는 집합은 `ProfilesRequired`로
-  거부되며, 그 자리에서 `classify_tools()`를 부르는 폴백은 없다. `runtime/`, `runtime_api/`, `capability_supply/`는
-  정적 분류기 `profiler.classifier`를 import하지 않는다(공용 identity·belief 처리는 `profiler.identity`·
-  `profiler.profile_forms`·`profiler.models`로 분리). Runtime API의 저장소(`store.complete_profile_supply`)는
-  ProfileSet만 받고 `LOCAL_DEV` 집합은 거부한다. HTTP 요청·Tool 인자·설정 파일로 프로필 본문·fixture 경로·로컬 모드를
-  지정할 수 있는 옵션은 없다.
+| | Static Profile Server (SPS) | ARSF (이 저장소) |
+| --- | --- | --- |
+| Tool metadata 수집·정규화·관리 | **담당** | 하지 않음. SPS의 정규화 Snapshot(`snapshot.tools`)을 공급받아 그대로 읽는다 |
+| Static Profile 생성(8축 분류) | **담당** | 하지 않음(운영 경로에 분류기 없음) |
+| Static Profile의 정적 내용·metadata 정합성 검증(해시·버전·digest·분류기 버전) | **담당** | 하지 않음. 서버 발행 값은 출처 추적용으로 그대로 보존 |
+| Profile 저장·버전·공급(P9/P8) | **담당** | 수신 측: 통신 오류·형식·요청↔응답 대응·누락/중복·지원 버전·만료·응답 크기만 확인 |
+| 현재 호출 인자의 동적 관측·계산, `S(t)` 유지, callback 반영, 다음 호출 평가, PEI/D1 생성, 프로필 캐시 | 하지 않음 | **담당** |
+
+- **신뢰 모델.** ARSF는 설정된 SPS(`profile_server_url`)의 응답을 신뢰한다. 서명·digest 검증은 하지 않으므로
+  "ARSF가 응답 진위를 보장한다"는 뜻이 아니다. TLS 인증서 검증을 끄거나 Tool 인자로 다른 서버를 고르게 하지 않는다.
+- **운영 Core 입력은 `runtime.supplied.SuppliedCatalogue` 하나.** `evaluation.Evaluator(catalogue, server=...)`와
+  `runtime.gateway.Gateway`는 SPS가 공급한 **프로필(core_result) + 도구 Snapshot(`snapshot.tools`)**을 함께 담은
+  `SuppliedCatalogue`(출처 `SPS_CATALOGUE_1_1`; 레거시 `SPS_RESOLVE_1_0`)를 **반드시** 받는다. `None`·bare list·빈 집합·
+  프로필과 Snapshot이 1:1로 맞지 않는 집합·비유한 수치는 `CatalogueRequired`로 거부되며, 로컬 분류 폴백은 없다.
+  `runtime/`, `runtime_api/`, `capability_supply/`는 `profiler.classifier`를 import하지 않고, 저장소의 `examples/`
+  metadata·scenarios·`arsf_middle_report/`·정적 전용 규칙 파일(`action.rules`, `side_effect.rules`, `derivation`)을 읽지 않는다.
+  Runtime API의 저장소(`store.complete_profile_supply`)는 `SuppliedCatalogue`만 받고 `LOCAL_DEV`는 거부한다. HTTP 요청·
+  Tool 인자·설정 파일로 프로필 본문·fixture 경로·로컬 모드를 지정할 수 있는 옵션은 없다.
+- **동적 관측이 Snapshot을 읽는 이유.** 인자 해석(어느 파라미터가 목적지인지, 값이 설정/열거형인지, 도구가 전송한다고 말하는지,
+  corpus 전체가 공유하는 파라미터 억제)은 도구의 `description`·`inputSchema`(파라미터 설명·타입·enum)·`title`·`annotations`를
+  읽는다(`title`은 호출별 관측에서 비워져 영향이 없고, `outputSchema`·`meta`·`_required_google_scopes`는 동적 경로가 읽지 않는다).
+  이것은 현재 호출 인자의 **동적 의미 해석**이며 정적 분류가 아니다. 필요한 필드는 SPS P8의 `snapshot.tools`에
+  전부 있으므로(실서버 응답과 Golden Fixture로 확인) 새 SPS 필드는 필요 없다. 필드별 필수·선택·누락 시 동작과 의존성 전수 조사: 
+  [`../docs/DYNAMIC_ONLY_RESPONSIBILITY_SPLIT.md`](../docs/DYNAMIC_ONLY_RESPONSIBILITY_SPLIT.md).
+- **프로필 캐시와 세션 상태의 구분.** 수용된 Catalogue는 공급 계층이 `catalogue_id` 단위로 캐시하고(TTL·`expires_at`·ACTIVE
+  매 평가 조회·세션의 catalogue pin은 **프로필 사용 수명 정책**으로 그대로 유지), 세션은 그 사본 위에 `S(t)`를 Evaluator 안에
+  유지한다. 동적 관측이 프로필을 고쳐 쓰거나 세션 상태를 프로필에 반영하는 경로는 없다.
+- **출처 추적 값.** `/pei`의 `profile_ref`와 D1의 `static_profile_ref`(`profile_id`·`profile_version`·`profile_digest`,
+  1.1에서는 `catalogue_id`·`snapshot_id`·`profile_schema_version`)와 `profile_supply.metadata_hash`는 SPS가 보낸 값
+  그대로이며 ARSF가 재계산·대조하지 않는다. 값이 없으면 `PROFILE_RESPONSE_INVALID`로 거부하고 추측하지 않는다.
 - **로컬 정적 분류는 명시적 개발 진입점에만 있다.** 서버 없이 Core를 돌리는 예제(`examples/run_evaluation.py`),
   중간보고(`arsf_middle_report`), 시험은 `evaluation_dev.local_evaluator(tools, server=...)`
-  (내부적으로 `profiler.local_dev.classify_locally` → `ProfileSet(source=LOCAL_DEV)`)를 쓴다. 이름과
+  (내부적으로 `profiler.local_dev.classify_locally` → `SuppliedCatalogue(source=LOCAL_DEV)`)를 쓴다.
   `evaluator.gateway.classification_source == "LOCAL_DEV"`가 "이 프로필은 이 머신에서 분류됐다"를 드러낸다.
-  `ProfileSet`은 코드 경계이지 암호학적 증명이 아니다. 서버 응답의 진위는 `capability_supply`의 검증 범위(해시·바인딩·개수·만료)까지만 보장된다.
 - 운영 Evaluator의 기본 설정은 `profiler.loader.runtime_config()`로, 동적 관측이 읽는 taxonomy·schema·규칙 파일
-  (`_defaults`, `data`, `resource`, `egress`, `annotation`)만 로딩한다. 정적 분류 전용 규칙 파일
-  (`action.rules.json`, `side_effect.rules.json`, `derivation.json`)은 운영 경로에서 읽지 않는다. 공유 taxonomy·invariant·schema는 그대로 공유 자산이다.
-- 옛 호출 방식에서의 이행: `Evaluator(tools, server=s)`(암묵적 로컬 분류) → 서버가 없는 개발·중간보고 코드는
-  `local_evaluator(tools, server=s)`; 검증된 entries를 쥔 코드는 `Evaluator(tools, server=s,
-  profiles=verified_profile_set(entries, source=SPS_CATALOGUE_1_1 | SPS_RESOLVE_1_0))`;
-  `Evaluator(..., classified=entries)`는 더 이상 받지 않는다(TypeError). 변경 전/후 인터페이스와 이행 표:
-  [`../docs/SPS_PROFILE_REQUIRED_INTERFACE_CHANGE.md`](../docs/SPS_PROFILE_REQUIRED_INTERFACE_CHANGE.md)
+  (`_defaults`, `data`, `resource`, `egress`, `annotation`)만 로딩한다. 공유 taxonomy·invariant·schema는 그대로 공유 자산이다.
+- 이행: `Evaluator(tools, profiles=ProfileSet)`(2026-10-29 형식) → `Evaluator(SuppliedCatalogue)`;
+  `verified_profile_set` → `supplied_catalogue(entries, tools, source=...)`; `ProfilesRequired` → `CatalogueRequired`;
+  `capability_supply.catalogue_v11.verify_*` → `accept_*`. 전/후 표: [`../docs/DYNAMIC_ONLY_RESPONSIBILITY_SPLIT.md`](../docs/DYNAMIC_ONLY_RESPONSIBILITY_SPLIT.md)
+  (2026-10-29의 1차 변경 기록은 [`../docs/SPS_PROFILE_REQUIRED_INTERFACE_CHANGE.md`](../docs/SPS_PROFILE_REQUIRED_INTERFACE_CHANGE.md)).
 
 **실제 연결 확인 범위(2026-10-29):** Hermes v0.22.2의 설치된 Adapter에서 MCP 호출 한 건을 전송하고, 로컬 ARSF/SPS와 기존 AWS PostgreSQL을 통해 PEI/D1 및 D1 스키마 적합성을 확인했다. 계측상 로컬 분류·Legacy resolve는 0회이고 Evaluator 입력은 서버 core_result와 일치했다. 시험 조건은 `pre_intake`와 `tools.tool_search.enabled: "off"`이며 Tool 실행은 차단했다. DE 판단·결과 callback·연속 호출 loop는 이 확인 범위에 포함하지 않는다.
 
@@ -200,9 +215,10 @@ cd C:\guard\execution-evaluation\core
 설정 파일 밖의 기존 환경 변수(`ARSF_SUPPLY_MAX_JOBS`, `ARSF_CATALOGUE_TTL_SECONDS`,
 `ARSF_CBASE_JSON`/`ARSF_CBASE_PATH`, `ARSF_MAX_SESSIONS`, `ARSF_MAX_SESSION_CALLS`)도 그대로 쓰인다.
 내용 재등장 증거는 `ARSF_CONTENT_EVIDENCE`(환경 변수만, 기본 꺼짐)로 켠다 — 8.3절 참고.
-Profile 공급 방식은 `ARSF_PROFILE_SUPPLY_MODE`(환경 변수만)로 고른다. 비우거나 `resolve-1.0`이면
-기존 1.0 단건 resolve 경로(기본값, 실제 서버 검증 완료)이고, `catalogue-1.1`이면 Catalogue/Profile
-Schema 1.1 소비 경로다(8.2.1절). 실제 Hermes → 로컬 ARSF → 로컬 SPS·기존 AWS DB → PEI/D1 단일 호출을 확인했다. ARSF/SPS의 AWS 배포 및 전체 실행 loop 완료를 뜻하지 않는다. 다른 값은 종료 코드 2.
+Profile 공급 방식은 `ARSF_PROFILE_SUPPLY_MODE`(환경 변수만)로 고른다. **비우면 `catalogue-1.1`**(2026-10-30부터
+기본값; 그 전 기본값은 `resolve-1.0`이었다 — 호환성 변경)이고, `resolve-1.0`을 명시하면 레거시 1.0 단건 resolve 경로다
+(8.2.2절, 로컬 metadata 스냅샷 필요, 시작 시 경고 로그). 실제 Hermes → 로컬 ARSF → 로컬 SPS·기존 AWS DB → PEI/D1 단일 호출을
+1.1로 확인했다. ARSF/SPS의 AWS 배포 및 전체 실행 loop 완료를 뜻하지 않는다. 다른 값은 종료 코드 2.
 `--print-config`의 `profile_supply.mode`에 표시된다. 1.1 실패 시 1.0으로 자동 전환하지 않는다.
 
 **Static Profile Server 없이 vs 실제 PRE 평가**
@@ -215,7 +231,7 @@ Schema 1.1 소비 경로다(8.2.1절). 실제 Hermes → 로컬 ARSF → 로컬 
 
 ---
 
-## 4. API 사용 안내 (ARSF가 실제 제공하는 7개 작업)
+## 4. API 사용 안내 (ARSF가 실제 제공하는 8개 작업)
 
 경로의 `{id}`는 접수 응답의 `evaluation_id`(예: `eval-…`)다. 예시는 모두 합성값이다.
 전체 스키마·예시는 문서 화면(5절)의 Swagger와 `/openapi.json`을 본다.
@@ -224,11 +240,12 @@ Schema 1.1 소비 경로다(8.2.1절). 실제 Hermes → 로컬 ARSF → 로컬 
 | --- | --- | --- | --- | --- |
 | Adapter | `POST /v1/runtime/evaluations` | PRE 요청 접수 | 없음 | `202` 접수 확인(본문 `status`는 그 시점 상태, `FAILED`일 수도 있음). `400` 형식 오류, `409 IDEMPOTENCY_CONFLICT`(같은 `session_id`+`call_id`, 다른 본문), `413` 256 KiB 초과, `503 STATE_STORE_UNAVAILABLE` |
 | Adapter·운영 | `GET /v1/runtime/evaluations/{id}` | 상태·안전한 진단 | 없음 | `200` 상태(인수·PEI 없음), `404` |
+| Adapter (guard_control) | `GET /v1/runtime/evaluations/{id}/control` | **최종 통제 결과**(EN 정상 결과) | 통제 토큰 | `200` `{control_schema_version: "1.0", evaluation_id, control_status: PENDING\|READY\|FAILED, result, failure}`(2026-11-02, 이전 9키와 비호환), `401`, `404`, `503`(토큰 미설정). 8.7·8.10절 |
 | 운영·내부 검증 | `GET /v1/runtime/evaluations/{id}/pei` | PEI 원본 조회 | 읽기 토큰 | `200` PEI, `401`, `404`, `409 PEI_NOT_READY`(재시도), `409 EVALUATION_FAILED`, `503`(토큰 미설정) |
 | Decision 전달 준비 | `GET /v1/runtime/evaluations/{id}/d1` | D1 v1.1 요청 본문 그 자체 | 읽기 토큰 | `200` `{request_id, policy_evaluation_input}`, `409 D1_CONTEXT_INCOMPLETE` 외 `/pei`와 같음 |
 | 실행 확인 구성요소 | `POST /v1/runtime/evaluations/{id}/result` | 실행 결과 callback | 결과 토큰 | `200 RESULT_RECORDED`(같은 본문 재전송도 같은 응답), `400` 형식 오류, `409 IDENTITY_MISMATCH`/`PEI_NOT_READY`/`EVALUATION_FAILED`/`STATE_CONFLICT`, `401`, `404`, `413`, `503` |
 | 운영 | `GET /healthz` | 프로세스 생존 | 없음 | `200 {"status":"UP"}` |
-| 운영 | `GET /readyz` | 새 PRE를 지금 받을 수 있는지 | 없음 | `200 READY` / `503 NOT_READY`(저장소 포화) |
+| 운영 | `GET /readyz` | 새 PRE를 지금 받을 수 있는지 | 없음 | `200 READY` / `503 NOT_READY`(저장소 포화). `dependencies.profile_supply`·`decision_source`(`UNCONFIGURED`/`READY`/`NOT_READY`)는 진단값이며 준비 여부를 바꾸지 않는다 |
 
 **PRE 요청 (최상위 6개 필드, 정확히 일치)**
 
@@ -327,7 +344,7 @@ $env:ARSF_DECISION_API_TOKEN = "<Decision 서비스 토큰, 다른 값>"
 | `/docs/DE` | Swagger: `/d1` + Decision Engine 전달 경계 설명 |
 | `/docs/Enforcement` | Swagger: 결과 callback |
 | `/docs/Internal` | Swagger: `/pei`, `/healthz`, `/readyz` |
-| `/openapi.json` | 전체 OpenAPI(7개 작업, 그대로 유지) |
+| `/openapi.json` | 전체 OpenAPI(8개 작업, 그대로 유지) |
 
 - 문서를 나눈 것은 **접근 제한이 아니다.** 각 API의 인증은 바뀌지 않았다.
 - Swagger 화면의 JS·CSS는 CDN(`cdn.jsdelivr.net`)에서 받는다. 인터넷이 막히면 Swagger 페이지가
@@ -343,8 +360,14 @@ $env:ARSF_DECISION_API_TOKEN = "<Decision 서비스 토큰, 다른 값>"
 | --- | --- | --- |
 | `ARSF_PEI_AUTH_TOKEN` | `/pei`, `/d1` 읽기 | 두 endpoint가 `503`(꺼짐) |
 | `ARSF_RESULT_AUTH_TOKEN` | `/result` 쓰기 | `/result`가 `503`(꺼짐) |
+| `ARSF_CONTROL_AUTH_TOKEN` | `/control` 읽기(Adapter) | `/control`이 `503`(꺼짐) |
+| `ARSF_ENFORCEMENT_PATH` | 통제 결과 계산에 쓰는 Enforcement 모듈 파일 경로 | 형제 폴더 `../enforcement/ctrlai_enforcement.py`; 없으면 통제 결과 FAILED(`ENFORCEMENT_UNAVAILABLE`) |
+| `ARSF_DECISION_SOURCE` | 통제 결과의 Decision 공급자: `unconfigured` \| `pd-inprocess`(PD 결과 → EV가 EN 호출, 8.8절) \| `pd-inprocess-enforce`(PD `decide_and_enforce` → EN은 PD 안에서, 8.9절) | `unconfigured` — 모든 통제 결과 FAILED(`DECISION_SOURCE_UNCONFIGURED`). 그 밖의 값(`synthetic` 포함)은 시작 오류. 모드 사이 자동 전환 없음 |
+| `ARSF_PD_ROOT` | `pd-inprocess`가 적재할 Policy Decision 폴더 | 형제 폴더 `../policy-decision`(저장소 배치 기준, 개인 경로 기본값 없음). `service.py`·`engine.py`가 없으면 시작 오류 |
+| `DECISION_*` (PD 소유) | `DECISION_OPA_BIN`, `DECISION_CORE_PATH`, `DECISION_ENTERPRISE_PATH`, `DECISION_OPA_TIMEOUT`, `DECISION_OPA_CONCURRENCY`, `DECISION_OPA_QUEUE_WAIT` — PD의 `Settings.from_env()`가 **프로세스 환경**에서 직접 읽는다 | PD 기본값(`opa`는 PATH에서, Core `data/core-0.1.0.json`, Enterprise 없음, OPA timeout 2 s, 동시 4, 대기 1 s). 이 서버가 값을 바꾸거나 채우지 않는다 |
 
-- 두 토큰은 **용도가 다르고 값도 달라야 한다**(같으면 서버가 시작하지 않는다). 요청 헤더는
+- 세 토큰은 **용도가 다르고 값도 서로 달라야 한다**(같으면 서버가 시작하지 않는다). Adapter는 통제 토큰만 보유하며
+  PEI 읽기·결과 쓰기 권한을 갖지 않는다. 요청 헤더는
   `Authorization: Bearer <토큰>`. 토큰은 ID 조회보다 먼저 확인되므로 틀린 토큰으로는 평가
   존재 여부도 알 수 없다.
 - **토큰이 없는 작업:** PRE 접수, 상태 조회, `/healthz`, `/readyz`, (켜져 있으면) 문서 화면.
@@ -397,9 +420,9 @@ RECEIVED → RESOLVING_PROFILE → PROFILE_READY → EVALUATING → PEI_READY �
 | 단계 | `FAILED` 코드 |
 | --- | --- |
 | 접수 직후 | `UNSUPPORTED_TOOL_ORIGIN`(built_in, 두 모드), `METADATA_UNAVAILABLE`(1.0 모드: ARSF가 스냅샷을 보유하지 않은 MCP), `TOOL_NOT_IN_METADATA`(1.0 모드: 보유 스냅샷에 없는 tool — Profile Server 조회 0회), `PROFILE_SUPPLY_UNCONFIGURED`, `SUPPLY_OVERLOADED`(동시 공급 작업 한도, retryable) |
-| profile 공급 | `PROFILE_SERVER_UNAVAILABLE`(장애·시간 초과·5xx, retryable), `PROFILE_RESPONSE_INVALID`, `PROFILE_BINDING_MISMATCH`, `PROFILE_INTEGRITY_MISMATCH`, `PROFILE_EXPIRED`, `PROFILE_CATALOGUE_INCOMPLETE`, `PROFILE_SUPPLY_ERROR` |
+| profile 공급 | `PROFILE_SERVER_UNAVAILABLE`(장애·시간 초과·5xx, retryable), `PROFILE_RESPONSE_INVALID`(형식·타입·지원 버전·비유한 수치·필수 출처 값 누락), `PROFILE_BINDING_MISMATCH`(요청한 origin/server/tool·catalogue/snapshot과의 대응 불일치), `PROFILE_EXPIRED`, `PROFILE_CATALOGUE_INCOMPLETE`, `PROFILE_SUPPLY_ERROR`. `PROFILE_INTEGRITY_MISMATCH`는 코드 목록에 남아 있으나 **1.1 모드에서는 더 이상 발생하지 않는다**(ARSF가 digest·버전을 재계산하지 않음; 레거시 1.0만 사용) |
 | PRE 평가 | `PROFILE_EXPIRED`(평가 직전 재확인, retryable), `SESSION_BUSY`(retryable), `SESSION_CAPACITY`(retryable), `SESSION_CONTEXT_MISMATCH`, `SESSION_CATALOGUE_CHANGED`(1.1), `SESSION_TRAJECTORY_LIMIT`, `EVALUATION_ERROR` |
-| profile 공급 (1.1 모드 추가) | `CATALOGUE_UNAVAILABLE`, `CATALOGUE_BINDING_MISMATCH`. 1.1에서 `TOOL_NOT_IN_METADATA`는 검증된 서버 Snapshot 기준이며 조회 후 판정 |
+| profile 공급 (1.1 모드 추가) | `CATALOGUE_UNAVAILABLE`, `CATALOGUE_BINDING_MISMATCH`(P9가 고정한 catalogue_id/snapshot_id/source/개수와 P8 응답의 불일치, 같은 id의 내용 변경). 1.1에서 `TOOL_NOT_IN_METADATA`는 서버 Snapshot 기준이며 조회 후 판정 |
 
 - `retryable`은 "**새** 요청이면 성공할 수 있다"는 뜻이다. 같은 `(session_id, call_id)`의 같은
   본문 재전송은 처음 기록(FAILED 포함)을 그대로 돌려주며 다시 처리하지 않는다.
@@ -407,41 +430,50 @@ RECEIVED → RESOLVING_PROFILE → PROFILE_READY → EVALUATING → PEI_READY �
 
 ### 8.2 Static Profile 공급 (P1)
 
-아래는 기본 `resolve-1.0` 모드의 동작이다. `catalogue-1.1` 모드에서 달라지는 점은 8.2.1에 있다.
+아래는 기본 `catalogue-1.1` 모드의 동작이다. 레거시 `resolve-1.0`은 8.2.2에 있다.
 
-- 새로 생성된 MCP 기록마다 공급 작업을 **한 번** 시작한다. 보유한 metadata 스냅샷의 모든 tool을
-  Static Profile Server에 하나씩 조회하고(재시도 없음), 스키마 바인딩·전체 metadata 해시·
-  `profile_id`/`profile_version`/`profile_digest` 재계산·만료를 검증한다. **완전한 catalogue가
-  검증될 때만** `PROFILE_READY`이며, 로컬 정적 분류로 대신하거나 일부만 쓰지 않는다.
-- 동시 공급 작업은 `ARSF_SUPPLY_MAX_JOBS`(기본 4)개. 넘치면 기다리지 않고 `SUPPLY_OVERLOADED`.
-- 검증된 catalogue는 `(서버 주소, mcp_server_id, metadata_hash)` 키로 최대 8개까지 공유 캐시된다.
-  유효기간은 `ARSF_CATALOGUE_TTL_SECONDS`(기본 300초)와 프로필의 가장 이른 `expires_at` 중
-  빠른 쪽. `0`이면 재사용하지 않는다. NaN·무한대는 시작 시 거부된다.
-- Profile Server가 보낸 **원본** `profile_id`/`profile_version`/`profile_digest`를 보관해 `/pei`의
-  `profile_ref`와 D1의 `static_profile_ref`로 그대로 돌려준다.
-- 요청·응답 형식과 검증 항목의 자세한 표는 서버를 켜고 `/docs/SPServer`에서 본다.
+#### 8.2.1 Catalogue / Profile Schema 1.1 모드 (기본값)
 
-#### 8.2.1 Catalogue / Profile Schema 1.1 모드 (`ARSF_PROFILE_SUPPLY_MODE=catalogue-1.1`)
-
-- 새 평가마다 `GET /v1/capability-profiles/catalogues/active?tool_origin=MCP&mcp_server_id=…`로
+- 새 평가마다 `GET /v1/capability-profiles/catalogues/active?tool_origin=MCP&mcp_server_id=…`(P9)로
   `catalogue_id`를 고정하고, 그 id로만 `GET …/catalogues/{catalogue_id}`(P8)를 조회한다.
-- 정규화 Snapshot의 `metadata_hash`, 모든 Profile의 `tool_schema_hash`·`profile_id`·`profile_version`·
-  `profile_digest`·바인딩·만료를 ARSF가 다시 계산·검증한다. 하나라도 틀리면 Catalogue 전체를 거부한다.
-- Evaluator 입력은 **검증된 `snapshot.tools`**이다. 저장소의 로컬 metadata JSON은 쓰지 않는다.
-- 검증된 Catalogue는 `catalogue_id` 단위로 캐시한다(`ARSF_CATALOGUE_TTL_SECONDS`). ACTIVE 조회는 캐시하지 않는다.
+- **수용 범위(ARSF가 확인하는 것):** 통신 오류·시간 초과·HTTP 상태·응답 크기 상한(64 MiB), JSON 형식(중복 키·NaN 거부),
+  필수 필드·타입, `profile_schema_version == 1.1`·지원 snapshot schema, P9가 고정한 `catalogue_id`·`snapshot_id`·`source`·
+  `tool_count`·`profile_count`와 P8 헤더의 대응, Snapshot의 `snapshot_id`·`source` 대응, 요청한 origin/server와의 대응,
+  Snapshot 도구마다 프로필 하나(누락·중복·초과 거부), 각 프로필이 이 catalogue/snapshot과 자기 도구 identity를 가리키는지,
+  `core_result`의 8축·필수 키·비유한 수치, `expires_at`(만료).
+- **수용 범위 밖(SPS 책임, ARSF는 하지 않음):** `metadata_hash`·`snapshot_id`·`catalogue_version/id`·`tool_schema_hash`·
+  `profile_id`·`profile_version`·`profile_digest`의 재계산, 분류기 버전 비교, `capability`와 `core_result`의 대조, 분류 결과의
+  타당성 판단. 서명도 검증하지 않는다(`signature_status`는 출처 값으로 보존).
+- Evaluator 입력은 **SPS가 공급한 `snapshot.tools`와 프로필**(`SuppliedCatalogue`)이다. 저장소의 로컬 metadata JSON은 쓰지 않는다.
+- 수용된 Catalogue는 `catalogue_id` 단위로 캐시한다(`ARSF_CATALOGUE_TTL_SECONDS`, 가장 이른 `expires_at`을 넘지 않음). ACTIVE 조회는
+  캐시하지 않는다. 같은 `catalogue_id`가 다른 snapshot/source/개수로 응답되면 `CATALOGUE_BINDING_MISMATCH`(catalogue pin 정책).
 - 세션은 처음 만든 `catalogue_id`에 묶인다. ACTIVE가 바뀐 뒤 같은 세션의 호출은
   `SESSION_CATALOGUE_CHANGED`로 거부되고(재생성·혼합 없음), 새 세션이 새 Catalogue로 시작한다.
-- `/pei`의 `profile_ref`에 `catalogue_id`·`snapshot_id`·`profile_schema_version`이 추가된다(1.1만). D1은 그대로다.
-- 서버 계약: P9는 평면 응답이고, Catalogue 헤더는 `classifier_name`·`classifier_version`, Profile은 `classifier{name,version}`을 쓴다(정확 비교).
-- 1.1 전용 실패 코드: `CATALOGUE_UNAVAILABLE`(P9 428·P8 404/410/409), `CATALOGUE_BINDING_MISMATCH`
-  (ACTIVE·P8·Snapshot 불일치, 재계산 `metadata_hash` 불일치, 같은 id의 내용 변경).
-- 서명이 없는 상태의 Digest 일치는 내부 일관성일 뿐 발행 주체 인증이 아니다. 서명된 Profile은 거부한다.
-- 자세한 계약·가정·미해결 사항: [`../docs/CATALOGUE_V11_CONSUMER.md`](../docs/CATALOGUE_V11_CONSUMER.md)
+- `/pei`의 `profile_ref`(1.1: `catalogue_id`·`snapshot_id`·`profile_schema_version` 포함)와 D1의 `static_profile_ref`,
+  `profile_supply.metadata_hash`는 서버가 보낸 값 그대로다. `profile_supply.accepted_at`은 이 평가의 공급 처리가 서버 Catalogue를
+  사용 대상으로 받아들인 시각이다(새 P8 조회든 캐시 재사용이든 평가마다 새로 찍히며, 캐시 재사용은 `reused: true`). `verified_at`은
+  같은 시각의 옛 이름(기존 HTTP 소비자 호환용)이지만 의미는 바뀌었다 — 2026-10-30 전의 "해시·digest 재계산 통과 시각"이 아니라 수용
+  시각일 뿐이며, 정적 내용의 독립 검증 시각을 뜻하지 않는다.
+- 자세한 계약·수용 규칙·미해결 사항: [`../docs/CATALOGUE_V11_CONSUMER.md`](../docs/CATALOGUE_V11_CONSUMER.md)
+
+#### 8.2.2 레거시 `resolve-1.0` 모드 (`ARSF_PROFILE_SUPPLY_MODE=resolve-1.0` 명시 시에만)
+
+- 보유한 metadata 스냅샷(`examples/metadata/`, `DEFAULT_METADATA_SNAPSHOTS`)의 모든 tool을
+  Static Profile Server에 하나씩 조회하고(재시도 없음), 1.0 계약의 스키마 바인딩·전체 metadata 해시·
+  `profile_id`/`profile_version`/`profile_digest` 재계산·만료를 확인한다. **완전한 catalogue일 때만**
+  `PROFILE_READY`이며, 로컬 정적 분류로 대신하거나 일부만 쓰지 않는다.
+- 이 모드는 로컬 metadata 파일과 1.0 계약의 해시 대조에 의존하므로 운영 경로가 아니다. 선택 시 시작 로그에 LEGACY 경고가
+  남고, 자동으로 선택되는 일은 없다. 지원 종료 시에는 조용히 1.1로 바꾸지 않고 설정 오류로 안내할 예정이다(후속 결정).
+- 동시 공급 작업은 `ARSF_SUPPLY_MAX_JOBS`(기본 4)개. 넘치면 기다리지 않고 `SUPPLY_OVERLOADED`.
+- 검증된 catalogue는 `(서버 주소, mcp_server_id, metadata_hash)` 키로 최대 8개까지 공유 캐시된다.
+  유효기간은 `ARSF_CATALOGUE_TTL_SECONDS`(기본 300초)와 프로필의 가장 이른 `expires_at` 중 빠른 쪽. `0`이면 재사용하지 않는다.
+- Profile Server가 보낸 **원본** `profile_id`/`profile_version`/`profile_digest`를 보관해 `/pei`의
+  `profile_ref`와 D1의 `static_profile_ref`로 그대로 돌려준다.
 
 ### 8.3 PRE 평가와 세션 (P2)
 
-- `PROFILE_READY` 기록은 검증된 catalogue(`runtime.profiles.ProfileSet`)로 `Evaluator(..., profiles=...)`를 만들어
-  `evaluate_call()`을 실행하고, `policy_evaluation_input`을 **변형 없이** 저장한다
+- `PROFILE_READY` 기록은 공급된 catalogue(`runtime.supplied.SuppliedCatalogue`: 프로필 + Snapshot)로
+  `Evaluator(catalogue, server=...)`를 만들어 `evaluate_call()`을 실행하고, `policy_evaluation_input`을 **변형 없이** 저장한다
   (`PEI_READY`). 로컬 `classify_tools()`는 호출되지 않으며, 호출할 코드 경로 자체가 없다(2.1절).
 - 세션마다 `S(t)`를 가진 Evaluator 하나, 미해결 호출 하나. 결과 callback 전의 같은 세션 다음 호출은
   `SESSION_BUSY`. callback 뒤의 호출은 같은 Evaluator의 `S(t+1)`로 평가된다. MCP 서버·metadata
@@ -516,7 +548,331 @@ RECEIVED → RESOLVING_PROFILE → PROFILE_READY → EVALUATING → PEI_READY �
 
 PEI(기록당 약 16 KB)는 `PEI_READY`·`RESULT_RECORDED` 기록에 계속 보관되며 저장 본문 예산
 (256 MiB, 요청 본문만 계산)에 포함되지 않는다. 세션 Evaluator는 catalogue 사본과 trajectory 전체를
-가지며 세션 수·호출 수 상한으로만 제한된다.
+가지며 세션 수·호출 수 상한으로만 제한된다. 통제 결과(8.7절)는 평가당 작은 레코드 하나로 같은 수명이다.
+`pd-inprocess`이면 PD `DecisionService` 하나가 서버 수명 동안 메모리에 있다: 세션별 Decision 기록(최대 10,000
+세션, 세션 안 기록 수 상한 없음), 재시도 캐시·결과 저장(각 최대 10,000건, 오래된 것부터 버림) — PD 코드의 상한이며
+이 서버가 바꾸지 않는다. 통제 레코드의 `pd` 사본은 ID·decision·decision_id·reason·policy 정도이며 PD의 `detail`
+(전체 Rule 결과)은 보관하지 않는다.
+
+### 8.7 최종 통제 결과 (`/control`, 2026-10-30, `runtime_api/control.py`)
+
+Guard loop 2단계에서 추가된 **Contruler 측 연결 계층**이다. 평가 상태·PEI·D1·`/result`는 바꾸지 않았고,
+평가와 **별도의** 통제 레코드(`PENDING → READY | FAILED`)를 평가 옆에 둔다.
+
+- **계산 시점·중복 방지.** `PEI_READY`(또는 `RESULT_RECORDED`) 평가에 대한 **첫 `/control` 읽기**가 평가별
+  잠금 아래에서 D1 → Decision 공급자 → 실제 Enforcement 모듈을 **한 번** 실행해 보관하고, 동시·반복 읽기는 같은
+  결과를 돌려준다(공급자 호출 1회). PEI/D1이 준비되기 전에는 `PENDING`이며 Decision을 요청하지 않는다. FAILED
+  평가(`SESSION_BUSY` 등)는 `FAILED`(`failure.stage: evaluation`, 평가의 실패 코드)이며 ALLOW가 만들어지지 않는다.
+  보장 범위는 **메모리·단일 프로세스**다(재시작 뒤에는 평가 자체가 404).
+- **Decision 공급자.** `control.DecisionSource` 인터페이스(`decide(d1) -> DecisionResult 형태`). 시작 시
+  `ARSF_DECISION_SOURCE`로 고른다(`control_from_environment`): 기본 `unconfigured`는 모든 결과가
+  `FAILED/DECISION_SOURCE_UNCONFIGURED`다 — **기본 허용은 없다.** `pd-inprocess`는 실제 PD 서비스(8.8절).
+  `SyntheticDecisionSource`는 테스트 코드에서만 생성할 수 있고 설정으로 선택할 수 없으며, 실제 공급자가 실패해도
+  합성 공급자로 넘어가지 않는다. 공급자 응답의 `evaluation_id/session_id/call_id`가 평가와 다르면
+  `DECISION_CORRELATION_MISMATCH`.
+- **Enforcement.** 형제 폴더의 실제 모듈을 바이트코드를 남기지 않고 import해 `build_allow_deny_result(original_call,
+  pd_response)`를 호출한다(2026-11-02부터 ESCALATE·TRANSFORM은 EN의 `build_escalate_adapter_result`·
+  `build_transform_adapter_result`, 8.10절). ALLOW→CONTINUE, DENY→BLOCK, **ESCALATE→REQUEST_USER_DECISION + message,
+  TRANSFORM→REQUEST_REVISION + transform**(DENY·BLOCK으로 바꾸지 않음),
+  PD 오류(`decision: null` + `error`) → `FAILED`(PD 오류 코드), `request_id` 불일치 → `DECISION_LINK_ERROR`,
+  모듈 부재 → `ENFORCEMENT_UNAVAILABLE`, 다른 파일의 `ctrlai_enforcement`가 이미 적재됨 → `ENFORCEMENT_CONFLICT`(2026-11-01),
+  예외 → `ENFORCEMENT_ERROR`.
+- **응답.** 2026-11-02부터 `{control_schema_version: "1.0", evaluation_id, control_status, result, failure}`
+  (8.10절, `Cache-Control: no-store`). 2026-10-30~11-01의 9키 본문은 더 이상 제공하지 않는다. 계속을 뜻하는 것은
+  `READY` + `result`의 ALLOW/CONTINUE뿐이며, 소비자는 `tool_call` 세 ID와 `evaluation_id`가 자신의 PRE와 같을 때만
+  믿어야 한다. 인증은 `ARSF_CONTROL_AUTH_TOKEN`(6절), 토큰 확인 뒤 404.
+- **PEI/D1과의 차이.** PEI/D1은 증거(통제 읽기 전후로 바이트 동일), 통제 결과는 지시다. 지시는 실행 사실이 아니다:
+  `/result` callback은 이 단계에 없으므로 허용된 호출도 **pending**으로 남고 같은 세션의 다음 PRE는 `SESSION_BUSY`다.
+- **다음 단계에 필요한 계약.** PD 결과 공급 방식, Adapter의 실행 결과 callback 생산(차단 시 `NOT_EXECUTED`, 실행 시
+  근거 수준), 세션별 다음 PRE 직렬화 — `C:\googleWorkSpace\guard_loop_stage1_contract_20261030\GUARD_LOOP_CONTRACT_DRAFT.md`.
+
+### 8.8 실제 PD 연결 (`ARSF_DECISION_SOURCE=pd-inprocess`, 2026-10-30, `runtime_api/pd_inprocess.py`)
+
+EV가 만든 D1을 **같은 프로세스의 실제 Policy Decision 서비스**(`policy-decision/service.py`
+`DecisionService.decide_for_enforcement(d1)`, OPA 평가)에 넘기고, 돌아온 DecisionResult를 8.7절의 기존 Enforcement
+경로로 넘긴다. PD·EN 코드는 수정하지 않았다. 정책 판단은 PD가 하며 EV 계산·이 연결 계층에는 정책이 없다.
+
+**준비물.** OPA 실행 파일(PD 기준 1.21.x~1.22.0에서 확인; `opa check policy` 통과), PD 폴더(형제 폴더 또는
+`ARSF_PD_ROOT`), Enforcement 모듈(8.7절). Policy는 PD의 Core 묶음 + (선택) Enterprise 설정(`DECISION_ENTERPRISE_PATH`).
+
+```bash
+# WSL/Linux 예 (execution-evaluation/core에서). 토큰은 6절, 설정 파일은 3절과 같다.
+export ARSF_DECISION_SOURCE=pd-inprocess
+export DECISION_OPA_BIN="$HOME/.local/opt/opa/v1.22.0/opa"          # PD 설정: 없으면 PATH의 opa
+export DECISION_ENTERPRISE_PATH=../../policy-decision/data/enterprise.demo-1.json   # 선택 (시연용 프로필)
+python3 -B -m runtime_api --print-config     # control.decision_source.status 가 READY 인지 확인
+python3 -B -m runtime_api
+```
+
+```powershell
+# Windows PowerShell 예
+$env:ARSF_DECISION_SOURCE = "pd-inprocess"
+$env:DECISION_OPA_BIN = "C:\tools\opa\opa.exe"       # 예시 경로
+..\.venv\Scripts\python.exe -B -m runtime_api --print-config
+```
+
+**PD 코드 적재.** PD는 패키지가 아니고 모듈끼리 최상위 이름(`engine`, `opa_client`, `service`, `adapter`,
+`audit`, `resolver`)으로 import한다. `sys.path`·작업 폴더를 바꾸지 않고, 이 여섯 이름만 PD 폴더에서 찾는
+finder를 import 동안에만 `sys.meta_path` 앞에 두었다가 제거한다. 이미 다른 위치에서 같은 이름이 import돼 있으면
+`PD_IMPORT_CONFLICT`로 시작을 거부하고 `sys.modules`를 지우거나 바꾸지 않는다. 적재 후 모든 모듈 파일이 PD 폴더
+안인지 확인하며, 바이트코드는 쓰지 않는다. 그래서 `C:\guard`에서 시작해 `adapter`(Hermes Adapter 폴더)가
+namespace로 보이는 경우에도 PD의 `adapter`가 적재된다. 여섯 이름은 프로세스 수명 동안 PD 모듈을 가리킨다(이
+서버의 다른 모듈은 이 이름을 쓰지 않는다).
+
+**서비스 수명.** 서버 인스턴스당 `DecisionService` **하나**(시작 시 생성, Policy 로드·OPA 점검)를 유지해 PD의
+세션 Decision 기록과 같은 evaluation 재시도 캐시가 이어진다. 앱(테스트 포함)마다 별도 인스턴스다.
+
+| 상황 | 결과 |
+| --- | --- |
+| PD 폴더 없음 / PD 이름 충돌 / PD import 실패 / `DECISION_*` 숫자 오류 / 서비스 생성 중 예외 | **시작 오류(exit 2)**: `PD_ROOT_INVALID`, `PD_IMPORT_CONFLICT`, `PD_IMPORT_FAILED`, `PD_SETTINGS_INVALID`, `PD_INIT_FAILED` |
+| 시작 시 PD가 NOT_READY(OPA 실행 불가, Core/Enterprise 로드 실패, Policy 설정 선정 오류) | 서버는 시작하고 `/readyz` `decision_source: NOT_READY`, `--print-config`에 checks 표시. **모든 통제 결과 FAILED `DECISION_SOURCE_NOT_READY`**, PD 호출 0(초기화 실패) |
+| 실행 중 PD 오류 결과(OPA 실패 `DECISION_SERVICE_UNAVAILABLE`, OPA 시간 초과 `DECISION_TIMEOUT`, 입력 거부 `INVALID_EVALUATION_INPUT` 등) | 통제 FAILED, `stage: decision`, **PD의 오류 코드·retryable 그대로**(평가 실패). DENY·ALLOW로 바꾸지 않는다 |
+| PD가 예외를 던짐 / PD가 받은 D1을 변경 | FAILED `DECISION_ENGINE_ERROR` / `DECISION_INPUT_MUTATED` |
+| ALLOW / DENY | READY + CONTINUE / BLOCK |
+| ESCALATE / TRANSFORM | READY + EN 정상 결과(REQUEST_USER_DECISION + message / REQUEST_REVISION + transform, 8.10절). 승인·수정 워크플로는 없다. EN이 message·transform을 거부하면 FAILED `DECISION_LINK_ERROR` |
+
+- **입력.** `/d1`과 같은 D1 본문을 복사해 그대로 넘긴다(`request_id`, `policy_evaluation_input`). ctx·정책 설정·승인을
+  넣지 않는다(PD가 ctx를 직접 만든다: approvals/authorization `NOT_PROVIDED`). 호출 뒤 D1이 바뀌지 않았는지 확인한다.
+- **ID.** Adapter PRE의 `request_id/session_id/call_id` → 202 `evaluation_id` → D1(같은 4개) → PD DecisionResult(같은
+  4개 + `decision_id`) → EN `original_call`(request/session/call) → `/control`(4개). 불일치는 고치지 않고 FAILED.
+  `decision_id`는 통제 레코드와 로그에 보존되고, 2026-11-02부터 `/control`의 `result.decision_id`로도 나간다(8.10절).
+  EV D1에는 `integrity`가 없어
+  PD의 `evaluation_digest`는 `null`이다.
+- **로그.** 계산 시 `pd-inprocess: evaluation <id> -> <decision> decision_id=… policy=… reason=… rules=[…]` 한 줄
+  (PEI 값·Tool 결과·토큰 없음). PD 자체 로거(`ctrlai.decision`)도 한 줄을 남긴다.
+- **동시성·시간.** `/control` 계산은 threadpool에서 동기 실행되어 ASGI loop를 막지 않는다. 평가별 잠금 → PD 세션
+  잠금 순서만 있고 PD는 되부르지 않으므로 교착이 없다(세션이 다르면 독립). PD 최악 소요 ≈
+  `DECISION_OPA_QUEUE_WAIT`(1 s) + `DECISION_OPA_TIMEOUT`(2 s)이고 OPA 시간 초과 시 PD가 OPA 프로세스를 종료한다.
+  통제 계산의 판정 시한은 5 s(`ControlCoordinator.decision_timeout`)이며, 이보다 늦게 온 Decision은 적용하지 않고
+  `DECISION_TIMEOUT`(FAILED)으로 확정한다 — 호출 자체는 끝까지 기다리므로 스레드를 버리지 않고, 늦은 결과로 Tool을
+  다시 실행하는 경로가 없다(PD 세션 기록에는 그 Decision이 남는다). PD 최악 소요가 5 s 이상이 되게 설정하면 시작 시
+  경고한다. Adapter 쪽: 전체 deadline 10 s, 조회 socket timeout = min(`ctrlai_arsf_timeout_seconds`, 남은 시간) — PD
+  최악 소요(약 3 s)보다 커야 첫 조회가 끊기지 않는다(끊겨도 재조회는 같은 결과를 받는다).
+- **임시 파일.** PD는 시작 때 결합 Policy 데이터를 시스템 임시 폴더(`TMPDIR`)에 쓴다. 이 서버는 정상 종료(Ctrl+C·
+  `--print-config` 뒤)와 프로세스 종료(atexit) 때 PD의 공개 `DecisionService.close()`를 한 번 불러 그 서비스의 파일만
+  지우게 한다(2026-11-01 4단계부터; 이전에는 EV가 PD 내부 경로를 읽어 직접 지웠다). PD 폴더에는 아무것도 쓰지 않는다.
+- **하지 않는 것.** 결과 callback 생산, 세션 직렬화·다음 PRE, 사용자 승인, TRANSFORM 재요청, 반복 루프. 허용된 호출도
+  callback 전까지 pending이므로 같은 세션의 다음 PRE는 `SESSION_BUSY`다.
+
+### 8.9 PD→EN 통합 공급 `pd-inprocess-enforce` (전환 1~4단계, 2026-11-01, `runtime_api/pd_enforce.py`)
+
+PD의 `DecisionService.decide_and_enforce(d1)`(PD 안에서 EN까지 실행)를 쓰는 EV 쪽 경계다.
+`ARSF_DECISION_SOURCE=pd-inprocess-enforce`로 서버를 시작하면 `/control`이 이 경로를 쓴다(3단계).
+4단계에서 최신 PD(1bc012c)의 반환·예외·로딩·종료 계약에 맞췄다.
+`pd-inprocess`(8.8절: PD DecisionResult → EV가 EN 호출)는 비교·호환을 위해 그대로 남아 있다.
+미설정은 여전히 모든 통제 FAILED다. 새 모드가 실패해도 다른 모드나 합성 공급자로 넘어가지 않는다.
+
+```text
+/control 첫 조회 → ControlCoordinator(평가별 잠금, 한 번만) → D1
+  → PDEnforcementBoundary.enforce(D1 사본) → DecisionService.decide_and_enforce(D1)   (1회)
+       PD 안: decide_for_enforcement() 1회 → enforce.py → EN builder 1회
+       반환 {pd_result, en_result}  |  실패 enforce.DecisionUnavailable / EN 예외
+  → EnforcedResult(en_result, pd_result, requested, provenance; 모두 깊은 복사)
+  → EN 수용 검사(check_en_result) → PD–EN 대응 검사(check_pd_correspondence)
+  → 통제 레코드: en(EN 결과, 통제용) / pd(PD 결과 요약, 감사용)
+  → 통제 응답 1.0의 `result` (8.10절; EV는 PD를 다시 부르지 않고 EN builder도 부르지 않음)
+```
+
+**시작·준비·종료**
+
+- 시작 순서: `__main__._build` → `control_from_environment()` → 설정 확인 →
+  `PDInProcessDecisionSource`(DecisionService **하나**, Policy 로드·OPA 점검) → `PDEnforcementBoundary`(아래 로딩)
+  → HTTP 서비스 시작.
+- 적재·설정 오류는 시작 오류(exit 2)다. 그때 이미 만든 PD 소스는 닫는다(PD 데이터 파일 0개).
+- PD NOT_READY이면 서버는 시작하되 모든 통제가 FAILED `EV_DECISION_SOURCE_NOT_READY`다.
+- `/readyz`의 `decision_source`는 PD 준비 **그리고** 검증한 `enforce`/EN이 그대로일 때만 `READY`다.
+- `--print-config`는 모드·준비 상태·PD 루트·`enforce`/EN 파일을 보여 준다(로컬 출력, HTTP에는 없음).
+- 종료: `PDInProcessDecisionSource.close()`가 PD의 **공개** `DecisionService.close()`를 한 번 부른다(아래 종료).
+
+**반환 계약(PD 1bc012c)**
+
+| 항목 | 내용 |
+| --- | --- |
+| 바깥 형식 | 정확히 `{"pd_result", "en_result"}`, 둘 다 객체. 다른 키, 누락, 예전 형식(EN 결과만 반환)은 FAILED `EV_PD_ENFORCE_RETURN_INVALID` |
+| `en_result` | 통제에 쓰는 EN 결과. 그대로 보관(`ControlRecord.en.result`) |
+| `pd_result` | 이번 호출의 PD DecisionResult. **감사용**이다. 다시 판단하지 않고, directive를 만들지 않고, PEI·D1·`/control`·상태 조회·OpenAPI 예시·Adapter에 넣지 않는다 |
+| `requested` | EV가 D1에 넣은 ID(호출 문맥). 반환값이 아니다 |
+| 반환 추적 ID | EN 결과에 있는 `decision_id`·`evaluation_id`만. ALLOW/DENY의 EN 결과에는 없다(`None`). PD 결과의 ID(`pd_ids`)는 따로 둔다 |
+| 복사 | 경계에 들어올 때와 꺼낼 때 모두 깊은 복사. 반환 뒤 PD·EN이 원본을 바꿔도 EV 기록은 바뀌지 않는다 |
+
+**ID 대응(`check_pd_correspondence`, 불일치는 고치지 않고 FAILED `EV_PD_RESULT_MISMATCH`)**
+
+- PD 결과의 `request_id`·`evaluation_id`·`session_id`·`call_id` = 이 평가(PRE·202·D1)의 값
+- PD 결과에 `decision_id`(텍스트)가 있고 `error`가 없음, PD `decision` = EN `decision`
+- EN `tool_call`의 세 ID = PRE의 값(기존 `check_en_result`, 불일치는 `EV_EN_RESULT_INVALID`)
+- EN `decision_id`·`evaluation_id`(ESCALATE·TRANSFORM)가 있으면 PD 결과의 값과 같음
+- 하지 않는 것: `(session_id, call_id)`로 최근 결과 조회, 이전 ALLOW 정보 사용, `decision_id` 생성,
+  `evaluation_id`를 `decision_id`로 사용, 한쪽 값으로 다른 쪽 덮어쓰기
+- ALLOW/DENY: PD 결과에는 `decision_id`가 있지만 EN 결과에는 없다. 내부 `pd`에만 두고
+  `returned_decision_id`는 `None`이다(EN이 돌려준 ID와 구분).
+
+**PD 감사 기록(`ControlRecord.pd`)**
+
+- 기존 `PD_RECORD_KEYS` 부분집합(ID 4개, decision, decision_id, evaluation_digest, reason, reason_code,
+  policy_version, matched_rule_ids, policy, decided_at, error)을 깊은 복사로 둔다.
+- 크기: JSON 16 KiB(`MAX_PD_RECORD_BYTES`) 초과면 최소 키(ID, decision, decision_id, reason_code,
+  policy_version, error)만 남기고 `truncated: true`. 감사 크기는 통제 결과에 영향이 없다.
+- 수명: 통제 레코드와 같다(평가 저장소의 메모리, 프로세스 종료 시 사라짐). **영속 Audit 저장소가 아니다.**
+- `ControlRecord`는 `__slots__`이고 외부 출력은 `view()`(통제 응답 1.0)뿐이다. `pd`·`en`을 자동 직렬화하는 경로가 없다.
+- 로그에는 ID·코드만 남긴다(`pd decision_id` 포함). PD 오류 메시지·정책 내용·D1은 로그에 쓰지 않는다.
+- PD 실패 결과의 `error.message`(내부 예외 문자열일 수 있음)는 이 메모리 기록에만 있다.
+
+**실패(`EnforcementBoundaryError`, 원래 예외는 `__cause__`)**
+
+| 원인(실제 클래스 동일성으로 판별) | 내부 코드 | `/control` failure |
+| --- | --- | --- |
+| `enforce.DecisionUnavailable`(PD가 Decision을 못 만듦; **PDDecisionError보다 먼저** 판별) | `EV_PD_DECISION_UNAVAILABLE` | `code` = PD 원래 코드(없으면 `EV_PD_DECISION_UNAVAILABLE`), `retryable` = PD 값이 `true`일 때만 `true`, `stage: decision` |
+| EN `PDDecisionError`(그 밖) | `EV_PD_DECISION_UNAVAILABLE` | 같은 EV 코드, `false`, `decision` |
+| EN `DecisionLinkError` / `UnsupportedEnforcementDecision` | `EV_EN_LINK_ERROR` / `EV_EN_UNSUPPORTED_DECISION` | EV 코드, `false`, `enforcement` |
+| import 실패 / 그 밖 예외 | `EV_PD_ENFORCE_IMPORT_ERROR` / `EV_PD_ENFORCE_ERROR` | EV 코드, `false`, `enforcement` |
+| 준비 안 됨 / 닫힘 / D1 변경 | `EV_DECISION_SOURCE_NOT_READY` / `EV_DECISION_SOURCE_CLOSED` / `EV_DECISION_INPUT_MUTATED` | EV 코드, `false`, `decision` |
+| `enforce`·EN 바인딩 변경(호출 전후) | `EV_PD_ENFORCE_CONFLICT` | EV 코드, `false`, `enforcement` |
+| 바깥 형식 오류 / EN 수용 불합격 / PD–EN 불일치 | `EV_PD_ENFORCE_RETURN_INVALID` / `EV_EN_RESULT_INVALID` / `EV_PD_RESULT_MISMATCH` | EV 코드, `false`, `enforcement` |
+
+- 판별은 검증한 모듈의 실제 클래스(`isinstance`)로 한다. 이름이 같은 다른 모듈·다른 클래스 객체는
+  PD·EN 예외로 보지 않는다(`EV_PD_ENFORCE_ERROR`).
+- DecisionUnavailable에서 보존하는 값: PD `code`, `retryable`(True / False / None 구분), `request_id`·`evaluation_id`·
+  `decision_id`, 내부 `pd_result`, stage, 원래 예외. 내부 기록 `en.failure` =
+  `{code, origin, pd_error_code, pd_retryable, pd_ids}`, `pd` = PD 실패 결과 요약.
+- **retryable 매핑.** 외부 `failure.retryable`은 boolean이어야 한다. PD가 `true`면 `true`, `false`와 **미제공(None)**은
+  모두 `false`(보수적)다. `false`가 "PD가 false라고 했다"는 뜻은 아니며, 어느 쪽인지는 내부 `pd_retryable`에 남는다.
+- **코드.** PD가 코드를 주지 않으면 EV 코드(`EV_PD_DECISION_UNAVAILABLE`)를 쓰고 PD 코드라고 주장하지 않는다.
+  PD의 `DECISION_TIMEOUT`(OPA 시간 초과)은 EV 자체의 판정 시한 초과와 외부 코드가 같다. 구분은 내부 기록
+  (`en.failure.origin`·`pd_error_code`)으로 한다.
+- 외부로 내보내지 않는 것: `error.message`, traceback, 파일 경로, 정책 내용. 실패를 DENY·ALLOW로 바꾸지 않는다.
+- **retryable과 확정 결과(제한).** FAILED도 그 평가의 확정 통제 결과다. 같은 평가를 다시 조회하거나 같은 바이트 PRE를
+  재전송해도 PD를 다시 부르지 않고 같은 FAILED를 돌려준다. `retryable: true`는 호출자가 새 평가로 다시 시도할 수 있다는
+  뜻이다. 다만 callback이 없으면 같은 세션의 다음 PRE는 `SESSION_BUSY`다(후속 단계).
+- 늦은 결과(5 s 초과)는 ALLOW라도 `DECISION_TIMEOUT` FAILED. 실패 뒤 이전 결과를 재사용하지 않는다.
+
+**로딩(`pd_inprocess.load_pd_enforce`, 4단계 갱신)**
+
+PD 1bc012c의 `enforce.py`는 `sys.path`를 바꾸지 않는다. EN을 **자기 파일 경로**(`EN_PATH = <PD>/../enforcement/
+ctrlai_enforcement.py`)로 `importlib`을 써서 직접 적재하고, 이미 다른 파일의 `ctrlai_enforcement`가 있으면
+`ImportError`로 거부한다. 그래서 EV는 EN을 미리 적재하지 않고 `sys.path`를 되돌리지도 않는다(3단계까지의 처리 제거).
+EV가 계속 확인하는 것은 다음과 같다.
+
+| 확인 | 실패 시 |
+| --- | --- |
+| PD 루트·`enforce.py`·EN 파일 존재 | `PD_ROOT_INVALID` / `PD_ENFORCE_MISSING` / `PD_EN_MISSING` |
+| EV 설정 EN(`ARSF_ENFORCEMENT_PATH`) = PD가 쓸 EN(실제 경로 비교) | `PD_EN_PATH_MISMATCH`(설정 오류) |
+| `sys.modules`의 `enforce`·`ctrlai_enforcement`가 다른 파일이 아님(지우거나 바꾸지 않음) | `PD_ENFORCE_CONFLICT` / `PD_EN_CONFLICT` |
+| `enforce` import: PD finder만, 바이트코드 끔, finder는 성공·실패 모두 제거 | `PD_ENFORCE_IMPORT_FAILED` |
+| `enforce.EN_PATH`·`enforce._en`이 그 EN 파일·모듈 | `PD_ENFORCE_CONTRACT_UNSUPPORTED`(예전 `enforce.py` 포함) |
+| `build_allow_deny_result`, `BUILDERS`(정확히 ESCALATE·TRANSFORM → EN의 해당 builder), `PDDecisionError`, `DecisionUnavailable`(EN PDDecisionError 하위, `enforce` 모듈 정의)이 EN의 **그 객체** | `PD_ENFORCE_BINDING_MISMATCH` |
+| `enforce.DecisionService` = PD `service.DecisionService`, `decide_and_enforce`·`close` 존재 | `PD_ENFORCE_BINDING_MISMATCH` / `PD_ENTRY_POINT_MISSING` |
+
+- 호출 전후에 같은 객체인지 다시 본다. 달라졌으면 `EV_PD_ENFORCE_CONFLICT`이고 결과는 버린다.
+- import 중 `sys.path`가 바뀌면 진단(`sys_path_changed_by_enforce_import`)과 경고에 남긴다. 되돌리지 않는다.
+- 작업 폴더를 바꾸지 않고, PD·EN 폴더에 바이트코드를 쓰지 않으며, 모듈을 강제로 지우거나 교체하지 않는다.
+- 역할 구분: PD 로더는 "EN을 어느 파일에서 가져오는가"를 정한다. EV 검사는 "그 결과가 EV가 설정한 EN이고
+  PD가 그 EN 객체로 연결돼 있는가"를 시작 전에 확인한다.
+- `pd-inprocess` 모드의 EN 적재(`control.load_enforcement`)는 그대로다.
+- 진단: `core`에서 `python -B -m runtime_api.pd_enforce`(적재만, Decision 없음, 설정 오류 exit 2).
+
+**종료(PD 공개 `close()`)**
+
+- EV는 PD의 `_policy_path`를 읽지 않고 PD 파일을 직접 지우지 않는다. `PDInProcessDecisionSource.close()`는 닫힘 표시 뒤
+  `DecisionService.close()`를 **한 번** 부른다. 두 번째 이후 호출과 atexit 훅은 아무것도 하지 않는다.
+- PD `close()`는 그 서비스가 쓴 데이터 파일만 지운다. 다른 서비스 인스턴스의 파일은 남는다.
+- 정상 종료(`serve` 뒤, `--print-config` 뒤), 시작 실패(경계 생성 실패), 프로세스 종료(atexit)에서 닫는다.
+- 닫힌 뒤 통제 요청은 PD를 부르지 않고 FAILED `EV_DECISION_SOURCE_CLOSED`다.
+- `close()`는 진행 중인 PD 호출을 기다리거나 중단하지 않는다. OPA가 데이터 파일을 읽기 전에 지워지면 그 평가는
+  PD의 `DECISION_SERVICE_UNAVAILABLE`(retryable)로 실패한다. Policy 없이 Decision이 되지는 않는다.
+- PD `close()`가 예외를 내면 예외 종류만 경고로 남기고 종료를 계속한다.
+
+**응답(2026-11-02부터 통제 응답 1.0, 8.10절)**
+
+- READY의 `result`는 EN 결과다. ESCALATE·TRANSFORM은 EN의 6필드 결과 그대로, ALLOW·DENY는 EN의 3필드에 같은
+  호출의 PD 결과에서 가져온 `decision_id`·`evaluation_id`를 더한 사본이다.
+- 3·4단계의 호환 처리(ESCALATE·TRANSFORM → BLOCK + `…_WORKFLOW_NOT_SUPPORTED_YET`)는 없앴다.
+- 승인 요청이나 수정 요청을 실제로 전달하는 기능은 없다. Adapter는 정상 결과로 받아 기록하고 원본을 실행하지 않는다.
+- EN 원본 결과는 통제 레코드 `en.result`에, 외부로 나간 결과는 `ControlRecord.result`에 따로 보관한다.
+- **EN 수용 검사(`check_en_result`).** 결과 타입 `EnforcedResult`, Decision별 정확한 키 집합(ALLOW/DENY 3키,
+  ESCALATE/TRANSFORM 6키), Decision–directive 쌍, `tool_call` 세 ID, 반환 `evaluation_id`(있을 때), `decision_id` 텍스트,
+  `message`·`transform` 필수 구조, JSON 직렬화 가능 + 64 KiB 이하. 어긋나면 FAILED `EV_EN_RESULT_INVALID`(보정 없음).
+- **동시성.** 기존 평가별 잠금·확정 결과 재사용·threadpool 경계 그대로다. 동시·반복 조회와 같은 바이트 재전송은
+  `decide_and_enforce` 1회다.
+- **분리 이유.** `DecisionSource.decide()`는 PD 결과를 약속하고 호출자가 EN을 돌린다. EN 결과를 같은 메서드로 돌려주면
+  EN이 두 번 실행된다. 그래서 `PDEnforcementBoundary.enforce(d1)` → `EnforcedResult` / `EnforcementBoundaryError`를
+  따로 쓴다. `DecisionSource`가 아니다.
+- **지원하는 시작 방식.** `core`에서 `python -m runtime_api…`(기본 형제 폴더), 또는 `PYTHONPATH=<EV>/core`와
+  `ARSF_PD_ROOT`·`ARSF_ENFORCEMENT_PATH`를 지정. PD·EN을 찾기 위한 `PYTHONPATH`·cwd는 필요 없다.
+- **아직 하지 않은 것(후속 단계).** Adapter의 승인·수정 워크플로, 결과 callback 생산, PRE↔POST 연결, 세션 직렬화.
+  (새 `/control` 응답 계약은 2026-11-02에 8.10절로 반영했다.)
+
+### 8.10 통제 응답 1.0 (`control_schema_version` "1.0", 전환 5단계, 2026-11-02)
+
+`/control` 본문을 EN의 정상 결과 4종을 그대로 전달하는 형식으로 바꿨다. **이전 9키 본문과 호환되지 않는다.**
+서버와 Adapter `guard_control` 파서를 함께 바꿨다. 같은 경로이고, 버전 필드로 구분한다.
+
+```json
+{"control_schema_version": "1.0", "evaluation_id": "eval-…", "control_status": "READY",
+ "result": {"tool_call": {"request_id": "req-…", "session_id": "sess-…", "call_id": "call-…"},
+            "decision_id": "dec-…", "evaluation_id": "eval-…", "decision": "ALLOW", "directive": "CONTINUE"},
+ "failure": null}
+```
+
+| `control_status` | `result` | `failure` |
+| --- | --- | --- |
+| PENDING | null | null |
+| READY | 정상 결과(아래) | null |
+| FAILED | null | `{code, retryable(boolean), stage: evaluation\|decision\|enforcement}` |
+
+| decision | directive | 조건부 키 | 의미 |
+| --- | --- | --- | --- |
+| ALLOW | CONTINUE | 없음 | 원본 실행 경로를 계속 |
+| DENY | BLOCK | 없음 | 원본 실행 금지 |
+| ESCALATE | REQUEST_USER_DECISION | `message` | 원본을 지금 실행하지 않음. 사용자 판단 필요(승인 워크플로는 아직 없음) |
+| TRANSFORM | REQUEST_REVISION | `transform` | 원본 실행 금지. 수정된 새 호출 필요(수정 워크플로는 아직 없음) |
+
+- **키 정책.** 바깥 5키와 `result`의 최상위 키는 정확히 정해져 있다(공통 5키 + 조건부 1키, `message`와 `transform`은
+  동시에 오지 않음). `tool_call`은 3키다. `message`·`transform` 안의 추가 필드는 EN과 같이 그대로 보존한다.
+- **검증(`check_control_result`, EN 원본은 `check_en_result`).**
+  - Decision–directive 쌍
+  - `tool_call` = 이 PRE의 세 ID
+  - `evaluation_id` = 이 평가 = 바깥 `evaluation_id`
+  - `decision_id`는 공백이 아닌 문자열
+  - message: `title`은 비어 있지 않은 문자열, `risks`·`unchecked`는 비어 있지 않은 문자열의 배열이며 둘 다 비면 거부
+  - transform: `operation`은 TARGETS_REDUCE, `target` 키는 필수이고 문자열 또는 null, `max`는 0 이상 정수(소수부 없는
+    유한 실수 허용, bool 거부), `current`는 없음·null·0 이상 정수, `instruction`은 비어 있지 않은 문자열
+  - NaN·Infinity·직렬화 불가 값 거부
+  - 어긋나면 FAILED(`EV_EN_RESULT_INVALID`, `EV_PD_RESULT_MISMATCH`, `EV_CONTROL_RESULT_INVALID`, pd-inprocess 모드는
+    `ENFORCEMENT_RESULT_INVALID`·`DECISION_CORRELATION_MISMATCH`)이고 보정하지 않는다.
+- **ALLOW/DENY 추적 ID(한정된 호환 처리).** 현재 EN의 ALLOW/DENY 결과는 3필드라 `decision_id`·`evaluation_id`가 없다.
+  - **같은 호출**의 PD 결과에서 두 값만 가져와 외부 응답용 사본에 넣는다. PD 결과의 ID 4개가 이 평가와 같고,
+    `decision_id`가 있고, `error`가 없고, Decision이 EN과 같을 때만 그렇게 한다.
+  - EN 원본(`ControlRecord.en.result`)은 바꾸지 않는다. 보완한 키는 `en.supplemented_from_pd_result`에 남긴다.
+  - 이전 결과 조회, ID 생성·추정·대체는 하지 않는다. PD 결과의 판단·Rule·정책 정보로 directive를 만들지 않는다.
+  - 필요한 ID가 없거나 다르면 FAILED다.
+  - EN이 공통 응답 함수를 제공하면 이 처리를 없앤다.
+- **ESCALATE·TRANSFORM의 ID.** EN 결과의 `decision_id`·`evaluation_id`를 쓴다. PD 결과의 값과 같은지 확인한다.
+- **크기.** 본문(JSON, 응답과 같은 직렬화)이 16 KiB를 넘으면 FAILED `EV_CONTROL_RESULT_TOO_LARGE`다. 잘라서 보내지 않는다.
+  16 KiB는 Adapter의 응답 읽기 상한과 같다. EN 원본은 64 KiB까지 내부 기록에 남는다.
+- **두 모드 공통.**
+  - `pd-inprocess-enforce`(8.9절)는 PD 안에서 만든 EN 결과를 쓴다.
+  - `pd-inprocess`(8.8절)는 EV가 Decision에 맞는 EN 함수를 부른다. PD `enforce.py`와 같은 대응이다
+    (ESCALATE → `build_escalate_adapter_result`, TRANSFORM → `build_transform_adapter_result`, 그 밖 →
+    `build_allow_deny_result`). EV는 함수만 고르고 결과는 EN이 만든다.
+  - `unconfigured`는 항상 FAILED다.
+- **노출하지 않는 것.** PD 감사 정보(reason, reason_code, matched_rule_ids, policy, policy_version, decided_at, detail),
+  PD 오류 메시지, `pd_result` 전체. `decision_id`·`evaluation_id`는 추적 ID이며 실행 권한 증명이 아니다.
+- **버전 호환.**
+
+  | 서버 | Adapter | 결과 |
+  | --- | --- | --- |
+  | 새(1.0) | 새 | 정상 |
+  | 새(1.0) | 이전(9키 파서) | 키 불일치 → 모든 호출 차단(`structure`). 잘못된 허가 없음 |
+  | 이전(9키) | 새 | 버전 없음 → 모든 호출 차단(`unsupported_version`) |
+  | 알 수 없는 버전 | 새 | 차단(`unsupported_version`) |
+
+  - 이전 형식 fallback은 넣지 않았다. 알려진 `/control` 클라이언트가 이 저장소의 Adapter `guard_control`뿐이기 때문이다.
+  - 서버와 Adapter를 **함께 배포**한다. 되돌릴 때도 둘을 함께 되돌린다.
+  - 외부 계약 변경은 OpenAPI 설명·스키마의 `control_schema_version`에 밝혀 두었다.
+- **하지 않는 것(후속).** 사용자 승인 API·UI, 승인 뒤 보류 원본 재개, Agent에 수정 안내 전달·새 호출 연결,
+  결과 callback 생산, 세션 직렬화·pending 해소. FAILED(`retryable: true` 포함)도 그 평가의 확정 결과이며 다시
+  계산하지 않는다.
+
 
 ---
 
@@ -529,12 +885,16 @@ PEI(기록당 약 16 KB)는 `PEI_READY`·`RESULT_RECORDED` 기록에 계속 보�
 | [`runtime_api/__main__.py`](runtime_api/__main__.py), [`settings.py`](runtime_api/settings.py) | 시작·설정 |
 | [`runtime_api/app.py`](runtime_api/app.py), [`validation.py`](runtime_api/validation.py) | 라우트, 원시 JSON 검증 |
 | [`runtime_api/store.py`](runtime_api/store.py) | 메모리 평가 저장소·상태 전이 |
-| [`runtime_api/supply.py`](runtime_api/supply.py), [`capability_supply/`](capability_supply/) | Static Profile 조회·검증 |
-| [`runtime_api/catalogue_supply.py`](runtime_api/catalogue_supply.py), [`capability_supply/catalogue_v11.py`](capability_supply/catalogue_v11.py) | Catalogue 1.1 모드(opt-in) 조회·검증 |
+| [`runtime_api/catalogue_supply.py`](runtime_api/catalogue_supply.py), [`capability_supply/catalogue_v11.py`](capability_supply/catalogue_v11.py) | Catalogue 1.1 모드(기본) 조회·수용 → `SuppliedCatalogue` |
+| [`runtime/supplied.py`](runtime/supplied.py) | `SuppliedCatalogue`: 운영 Core의 유일한 정적 입력(프로필 + Snapshot + 출처 추적 값) |
+| [`runtime_api/supply.py`](runtime_api/supply.py), [`capability_supply/`](capability_supply/) `client/validate/catalogue` | 레거시 resolve-1.0 조회·1.0 계약 검증(명시 선택 시에만) |
 | [`runtime_api/engine.py`](runtime_api/engine.py) | PRE 평가, 세션, 결과 반영 |
 | [`evaluation.py`](evaluation.py) | `Evaluator`: `evaluate_call()`(PRE), `absorb_result()`(결과 반영) |
 | [`runtime/state.py`](runtime/state.py), [`runtime/session.py`](runtime/session.py) | `S(t)` 보관·증거 필드 조립, `S(t+1)` 반영 |
 | [`runtime_api/d1.py`](runtime_api/d1.py) | D1 v1.1 본문 조립 |
+| [`runtime_api/control.py`](runtime_api/control.py) | 통제 결과: D1 → Decision 공급자 → Enforcement (8.7절) |
+| [`runtime_api/pd_inprocess.py`](runtime_api/pd_inprocess.py) | 실제 PD 공급자(`pd-inprocess`)와 PD 모듈 적재 (8.8절) |
+| [`runtime_api/pd_enforce.py`](runtime_api/pd_enforce.py) | PD→EN 통합 호출 경계 `decide_and_enforce`, 로컬 점검 `python -B -m runtime_api.pd_enforce` (8.9절, `pd-inprocess-enforce` 모드) |
 | [`runtime/pei_d1.py`](runtime/pei_d1.py) | PEI `fields[]` → D1 `evidence_view` 변환 (`d1.py`가 사용) |
 | [`runtime_api/openapi_docs.py`](runtime_api/openapi_docs.py), [`docs_views.py`](runtime_api/docs_views.py) | OpenAPI 설명, 문서 화면 |
 | [`decision_submit/`](decision_submit/) | D1 → Decision HTTP 제출 검증 클라이언트 |
@@ -543,8 +903,8 @@ PEI(기록당 약 16 KB)는 `PEI_READY`·`RESULT_RECORDED` 기록에 계속 보�
 **배포 제한 (현재):** 이 서버는 **소스 폴더에서 `python -m`으로 실행하는 개발용**이다.
 
 - 설치형 wheel: `pyproject.toml`의 패키지 목록에 `decision_submit`이 없고, `httpx`가 실행 의존성이
-  아니다(테스트 extra에만 있음). `config/`·`examples/` 데이터가 패키지에 들어가지 않는데 코드는 소스
-  폴더 기준 경로로 찾으므로, wheel 설치본에서는 Core 분류와 profile 공급이 동작하지 않고 기본 설정
-  파일도 찾지 못한다(`--config`는 동작).
+  아니다(테스트 extra에만 있음). `config/` 데이터(taxonomy·동적 규칙·schema·invariants)가 패키지에 들어가지 않는데 코드는
+  소스 폴더 기준 경로로 찾으므로, wheel 설치본에서는 동적 평가 설정을 찾지 못한다(`--config`는 동작). 운영(1.1) 경로는
+  `examples/`·`arsf_middle_report/`·정적 전용 규칙 파일을 더 이상 필요로 하지 않는다(격리 사본 검증으로 확인).
 - AWS 등 운영 배포: 영속·공유 저장소, 운영 인증(mTLS 등)과 TLS, PRE 접수 인증, 다중 worker 지원이
   없다. Adapter의 PRE 접수 연동은 확인했지만, 최종 DE 판단·Enforcement 지시 전달·실행 결과 callback의 자동 연결은 아직 없다.

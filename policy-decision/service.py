@@ -7,8 +7,8 @@ HTTP(server.py)든 같은 프로세스의 함수 호출이든 이 계층을 거�
   - 같은 세션의 요청은 하나씩 처리한다. 조회 → 평가 → 기록이 끊기면 서로의 기록을 못 본다 (7.2).
   - 같은 evaluation_id의 재시도는 다시 평가하지 않는다. 세션 기록이 두 번 남지 않게 한다 (7.3).
 
-Guard 내부(1차)는 연결 계층(호출자)이 decide_for_enforcement()로 DecisionResult를 받아 EN에 넘긴다.
-PD는 호출자가 누구인지(Orchestrator 등) 모른다. 호출자가 지킬 것은 계약 9.2.
+Guard 내부(1차)는 연결 계층(호출자)이 decide_and_enforce()로 PD 결과와 EN 결과를 함께 받는다 (enforce.py).
+DecisionResult만 필요하면 decide_for_enforcement(). 호출자가 지킬 것은 계약 9.2.
 HTTP D1(server.py)은 PD 단독 테스트용이며 접수 확인만 돌려준다. Decision은 EV에 주지 않는다
 (팀 합의: Decision은 EN에만).
 """
@@ -29,7 +29,7 @@ from typing import Any
 import engine
 import opa_client
 from adapter import config, digest
-from adapter.pei import SUPPORTED_SCHEMA_VERSIONS
+from adapter.pei import SUPPORTED_SCHEMA_VERSIONS, InvalidEvaluationInput, parse_request
 from audit.history import DecisionHistory
 from resolver import response
 
@@ -126,9 +126,15 @@ class DecisionService:
         self.policy_version: str | None = None
         self.checks: dict[str, str] = {}
         # 시작 때 한 번 결합해 쓴 OPA data 파일. 요청마다 다시 결합하거나 쓰지 않는다
-        # shortcut: 프로세스가 끝나도 파일이 남는다, OPA 서버 모드(OQ-13)로 갈 때 없앤다
+        # close()를 부르지 않으면 프로세스가 끝나도 파일이 남는다. OPA 서버 모드(OQ-13)로 갈 때 없앤다
         self._policy_path: Path | None = None
         self._load()
+
+    def close(self) -> None:
+        """이 서비스가 만든 OPA data 파일을 지운다. 이후 평가는 DECISION_SERVICE_UNAVAILABLE. 여러 번 불러도 된다."""
+        path, self._policy_path = self._policy_path, None
+        if path is not None:
+            path.unlink(missing_ok=True)
 
     # ---------- 시작 시 Policy 로드와 준비 상태 (계약 1.2) ----------
 
@@ -159,8 +165,14 @@ class DecisionService:
         except opa_client.EvaluationUnavailable as e:
             log.error("OPA 점검 실패: %s", e)
             checks["opa"] = "UNAVAILABLE"
+        merged = None
         if checks["core_bundle"] == "OK" and checks["enterprise_config"] != "LOAD_FAILED":
-            merged = config.merge(self.core, self.enterprise)
+            try:
+                merged = config.merge(self.core, self.enterprise)
+            except (ValueError, KeyError, TypeError) as e:     # 값 모양이 틀려 결합 중 깨진 경우 포함
+                log.error("Enterprise 설정 형식 오류: %s", e)
+                self.enterprise, checks["enterprise_config"] = None, "LOAD_FAILED"
+        if merged is not None:
             p = merged["policy"]
             self.policy_version = response.policy_version(p.get("bundle_version"), p.get("enterprise_version"))
             self._policy_path = opa_client.write_data(merged)
@@ -205,15 +217,24 @@ class DecisionService:
         if extra:
             # ctx 등 판단 문맥은 서버가 만든다. 받은 척하지 않고 거부한다 (계약 3.1, 4절)
             return self._error("INVALID_EVALUATION_INPUT", f"허용되지 않는 최상위 키: {extra}", ids)
+        # 재시도 캐시도 검증을 우회하지 않는다. 같은 PEI에 잘못된 request_id나
+        # integrity를 붙인 요청에는 이전 정상 Decision을 반환하지 않는다.
+        # 준비 상태보다 먼저 본다. 고쳐야 할 요청에 재시도 가능한 503을 주지 않는다.
+        try:
+            parse_request(body, allow_legacy=False)
+            # 같은 evaluation_id 재시도 판별용. 요청의 evaluation_digest와 같은 규칙 (adapter/digest.py)
+            pei_hash = digest.compute(body["policy_evaluation_input"])
+        except InvalidEvaluationInput as e:
+            return self._error(e.code, str(e), ids)
+        except (TypeError, ValueError) as e:
+            # parse_request는 JSON 값인지 보지 않는다. 같은 프로세스 호출은 datetime 등을 넣을 수 있다
+            return self._error("INVALID_EVALUATION_INPUT", f"policy_evaluation_input이 JSON 값이 아님: {e}", ids)
         if not self._ready(self.checks) or self._policy_path is None:
             return self._error("DECISION_SERVICE_UNAVAILABLE", "Decision Engine 준비 안 됨 (/readyz)", ids)
 
         session_id, evaluation_id = ids["session_id"], ids["evaluation_id"]
-        if session_id is None or evaluation_id is None:
-            return self._decide(body, ids)                  # 필수 키 누락: engine이 400으로 거부
         with self._session_lock(session_id):
-            # 같은 evaluation_id 재시도 판별용. 요청의 evaluation_digest와 같은 규칙 (adapter/digest.py)
-            key, pei_hash = (session_id, evaluation_id), digest.compute(body["policy_evaluation_input"])
+            key = (session_id, evaluation_id)
             with self._guard:
                 cached = self._evaluations.get(key)
             if cached is not None:
@@ -227,7 +248,7 @@ class DecisionService:
             return outcome
 
     def result_for(self, session_id: str, call_id: str) -> dict[str, Any] | None:
-        """저장한 DecisionResult. decide_for_enforcement()의 재시도 분기와 테스트에서 쓴다."""
+        """(session_id, call_id)의 마지막 DecisionResult. 시험 확인용. 판단 경로에서는 쓰지 않는다 (재시도는 evaluation_id 캐시)."""
         with self._guard:
             r = self._results.get((session_id, call_id))
         return copy.deepcopy(r) if r is not None else None
@@ -247,10 +268,11 @@ class DecisionService:
                 "decision": None, "error": outcome.body["error"]}
 
     def decide_and_enforce(self, body: Any) -> dict[str, Any]:
-        """PD → EN 같은 프로세스 연결 (enforce.py). 반환: {tool_call, decision, directive}.
+        """PD → EN 같은 프로세스 연결 (enforce.py). 반환: {pd_result, en_result}.
 
-        ESCALATE·TRANSFORM·PD error·ID 불일치는 EN 예외 그대로 나간다 (호출자는 실행하지 않는다).
-        decide_for_enforcement()는 그대로 DecisionResult를 돌려준다. EN은 여기서만 import한다.
+        en_result는 Adapter 응답용 EN 결과, pd_result는 감사·기록용 이번 DecisionResult (밖으로 내보내지 않음).
+        PD error는 enforce.DecisionUnavailable, ID 불일치는 EN DecisionLinkError로 나간다 (호출자는 실행하지 않는다).
+        EN은 여기서만 import한다.
         """
         from enforce import decide_and_enforce
         return decide_and_enforce(self, body)
@@ -258,6 +280,10 @@ class DecisionService:
     # ---------- 내부 ----------
 
     def _decide(self, body: dict[str, Any], ids: dict[str, Any]) -> Outcome:
+        # 한 번만 읽는다. None을 engine에 넘기면 engine이 Core만으로 결합해 Enterprise 통제가 빠진다 (close() 경합)
+        policy_path = self._policy_path
+        if policy_path is None:
+            return self._error("DECISION_SERVICE_UNAVAILABLE", "Decision Engine 종료됨 (close)", ids)
         if not self._opa_slots.acquire(timeout=self.settings.opa_queue_wait):
             return self._error("DECISION_SERVICE_UNAVAILABLE", "동시 평가 한도 초과", ids)
         try:
@@ -267,7 +293,7 @@ class DecisionService:
                 "authorization": copy.deepcopy(AUTHORIZATION_NOT_PROVIDED),
             }
             # decision_history는 engine.decide가 history.lookup()으로 넣는다 (history를 항상 넘김)
-            r = engine.decide(body, ctx=ctx, history=self.history, policy_data=self._policy_path,
+            r = engine.decide(body, ctx=ctx, history=self.history, policy_data=policy_path,
                               allow_legacy=False, verify_digest=False,
                               opa_timeout=self.settings.opa_timeout, opa_bin=self.settings.opa_bin)
         finally:

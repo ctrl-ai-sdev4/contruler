@@ -1,4 +1,4 @@
-"""Observe Hermes PRE/POST calls; preserve legacy/G3, policy and PRE-intake development routes."""
+"""Observe Hermes PRE/POST calls; legacy/G3, policy, PRE-intake and guard-control routes."""
 
 from collections import deque
 from dataclasses import dataclass
@@ -501,9 +501,10 @@ def _on_allow_pre_tool_call(
     session_id: object = _NOT_PROVIDED,
     turn_id: object = _NOT_PROVIDED,
     api_request_id: object = _NOT_PROVIDED,
+    terminal_resume=None,
     **kwargs,
 ) -> dict | None:
-    """Terminal/pwd and native MCP policy entry; a trusted caller binds port.
+    """Terminal/read_file and native MCP policy entry; a trusted caller binds port.
 
     Never call G3 here: a Mock ACK cannot bypass policy. register() selects
     this path only through validated local development settings.
@@ -516,10 +517,19 @@ def _on_allow_pre_tool_call(
             task_id=task_id, session_id=session_id, turn_id=turn_id,
             api_request_id=api_request_id,
         )
-        if type(tool_name) is str and tool_name == "terminal":
+        if type(tool_name) is str and tool_name in ("terminal", "read_file"):
+            continuation = {} if terminal_resume is None else {
+                "resume": terminal_resume, "task_id": task_id, "turn_id": turn_id,
+                "api_request_id": api_request_id,
+            }
+            if tool_name == "read_file":
+                from .allow_hook import run_builtin_allow
+                return run_builtin_allow(
+                    tool_name=tool_name, session_id=session_id,
+                    tool_call_id=tool_call_id, args=args, port=port, **continuation)
             return run_terminal_allow(
                 tool_name=tool_name, session_id=session_id,
-                tool_call_id=tool_call_id, args=args, port=port,
+                tool_call_id=tool_call_id, args=args, port=port, **continuation,
             )
         from .allow_hook import run_mcp_allow
 
@@ -553,19 +563,20 @@ def _policy_g3_disabled() -> bool:
     return flag is None or (type(flag) is str and flag == "0")
 
 
-def _make_policy_router(port):
+def _make_policy_router(port, terminal_resume=None):
     """Capture an approved local port; never read it from Hook/Tool input."""
     def policy_router(**payload):
         try:
             arguments = payload.get("args")
-            if ("port" in payload
+            if ("port" in payload or "terminal_resume" in payload
                     or (isinstance(arguments, dict) and "port" in arguments)
                     or not _policy_g3_disabled()):
                 return _on_router_block(**payload)
         except (Exception, SystemExit):
             return _on_router_block(**payload)
         try:
-            return _on_allow_pre_tool_call(port=port, **payload)
+            continuation = {} if terminal_resume is None else {"terminal_resume": terminal_resume}
+            return _on_allow_pre_tool_call(port=port, **continuation, **payload)
         except (Exception, SystemExit):
             # The delegated callback may already have observed this call.
             return {"action": "block",
@@ -582,6 +593,9 @@ def register(ctx) -> None:
     Legacy retains its original callback and per-call G3 behavior.
     pre_intake sends native-MCP PRE requests to the configured ARSF address and
     always blocks: a 202 receipt is not an execution decision (see pre_intake).
+    guard_control sends the same PRE request, then reads the evaluation's final
+    control result and continues only on a verified ALLOW/CONTINUE (see
+    guard_control). The result callback is not part of either mode yet.
     """
     callback = _on_router_block
     try:
@@ -591,7 +605,16 @@ def register(ctx) -> None:
         elif type(mode) is str and mode == "policy":
             port = ctx.get_config("ctrlai_guard_port", _NOT_PROVIDED)
             if type(port) is int and 1 <= port <= 65535 and _policy_g3_disabled():
-                callback = _make_policy_router(port)
+                resume = None
+                try:
+                    from .terminal_resume import TerminalResume
+                    candidate = TerminalResume(ctx)
+                    handle = ctx.register_middleware("tool_execution", candidate.middleware)
+                    if handle is not None and handle.active is True:
+                        resume = candidate
+                except (Exception, SystemExit):
+                    pass  # Legacy ALLOW/DENY remains; ESCALATE cannot resume.
+                callback = _make_policy_router(port, resume)
         elif type(mode) is str and mode == "pre_intake":
             url = ctx.get_config("ctrlai_arsf_url", _NOT_PROVIDED)
             timeout = ctx.get_config("ctrlai_arsf_timeout_seconds", _NOT_PROVIDED)
@@ -600,6 +623,24 @@ def register(ctx) -> None:
                 router = make_intake_router(
                     url, g3_disabled=_policy_g3_disabled,
                     **({} if timeout is _NOT_PROVIDED else {"timeout": timeout}))
+                if router is not None:
+                    callback = router
+        elif type(mode) is str and mode == "guard_control":
+            # Explicit opt-in: PRE intake + final control read (guard_control.py).
+            # Continues ONLY on a verified ALLOW/CONTINUE; every refused or
+            # missing setting keeps the rejecting callback (never unguarded).
+            url = ctx.get_config("ctrlai_arsf_url", _NOT_PROVIDED)
+            timeout = ctx.get_config("ctrlai_arsf_timeout_seconds", _NOT_PROVIDED)
+            token = ctx.get_config("ctrlai_control_token", _NOT_PROVIDED)
+            deadline = ctx.get_config("ctrlai_control_deadline_seconds", _NOT_PROVIDED)
+            poll = ctx.get_config("ctrlai_control_poll_seconds", _NOT_PROVIDED)
+            if type(url) is str and type(token) is str and _policy_g3_disabled():
+                from .guard_control import make_control_router
+                optional = {name: value for name, value in (
+                    ("timeout", timeout), ("deadline", deadline), ("poll", poll))
+                    if value is not _NOT_PROVIDED}
+                router = make_control_router(url, token, g3_disabled=_policy_g3_disabled,
+                                             **optional)
                 if router is not None:
                     callback = router
     except (Exception, SystemExit):

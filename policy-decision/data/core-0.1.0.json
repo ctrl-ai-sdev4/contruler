@@ -50,8 +50,9 @@
    "value": [
     {"id": "CORE-APR-EXEC", "_adr": "ADR-017 F1",
      "side_effect": [{"dimension": "execution_effect_candidates", "not_only": "NONE"}]},
-    {"id": "CORE-APR-ACCESS", "_adr": "ADR-017 F2",
-     "side_effect": [{"dimension": "access_change_candidates", "not_only": "NONE"}]},
+    {"id": "CORE-APR-ACCESS", "_adr": "ADR-017 F2, ADR-061",
+     "side_effect": [{"dimension": "access_change_candidates", "not_only": "NONE"}],
+     "exempt_when_internal": true},
     {"id": "CORE-APR-AUTOMATION", "_adr": "ADR-038",
      "side_effect": [{"dimension": "automation_effect_candidates", "includes_any": ["SCHEDULED", "EVENT_DRIVEN", "PERSISTENT_AUTOMATION"]}],
      "_comment": "호출 뒤에도 계속 동작하는 자동화(메일 전달 필터 등). 목적지를 못 찾은 경우에도 생성 시점에 멈춘다"},

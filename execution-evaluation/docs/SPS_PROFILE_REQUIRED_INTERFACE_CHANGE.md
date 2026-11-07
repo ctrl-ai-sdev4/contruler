@@ -1,5 +1,10 @@
 # SPS 프로필 필수화와 로컬 정적 분류 분리 — 인터페이스 변경 (2026-10-29)
 
+> **후속 변경 안내 (2026-10-30).** 이 문서의 `ProfileSet`·`verified_profile_set`·`ProfilesRequired`·`Evaluator(tools, profiles=...)`·
+> `capability_supply.catalogue_v11.verify_*`는 같은 날의 후속 작업에서 `SuppliedCatalogue`·`supplied_catalogue`·`CatalogueRequired`·
+> `Evaluator(catalogue)`·`accept_*`로 바뀌었고, ARSF의 정적 재검증(해시·버전·digest 재계산)은 제거됐다. 현재 인터페이스는
+> [`DYNAMIC_ONLY_RESPONSIBILITY_SPLIT.md`](DYNAMIC_ONLY_RESPONSIBILITY_SPLIT.md)를 보라. 이 문서는 1차 변경의 기록으로 남긴다.
+
 이 문서는 `execution-evaluation`의 **운영 평가 경로가 Static Profile Server(SPS)가 발행하고 ARSF가 검증한
 프로필 없이는 돌지 않게** 만든 변경과, 그 결과로 바뀐 공개 인터페이스를 기록한다. 설계 배경과 운영 책임 분담은
 [`../core/README.md`](../core/README.md) 2.1절과 [`CATALOGUE_V11_CONSUMER.md`](CATALOGUE_V11_CONSUMER.md) 0절에 있다.

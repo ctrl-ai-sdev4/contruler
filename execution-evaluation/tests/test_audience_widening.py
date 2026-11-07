@@ -36,6 +36,7 @@ import pytest
 
 from evaluation import Evaluator
 from profiler.classifier import classify_tools
+from profiler.local_dev import local_catalogue
 from profiler.loader import default_config
 from profiler.runtime import argument_roles, audience_widening
 
@@ -64,7 +65,7 @@ def classified(tools):
 
 
 def _fields(tools, classified, call, prefix=()):
-    ev = Evaluator(tools, server=SERVER_ID, classified=copy.deepcopy(classified))
+    ev = Evaluator(local_catalogue(classified, tools, server=SERVER_ID), server=SERVER_ID)
     ev.begin(data_source="SYNTHETIC")
     for tool, args, result in prefix:
         ev.evaluate_call(tool, args, server=SERVER_ID)

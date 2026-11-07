@@ -20,6 +20,9 @@ from dataclasses import dataclass
 from typing import Any
 
 SUPPORTED_SCHEMA_VERSIONS = ("1.0", "1.1")
+# Evidence Contract의 state. subject/ctx의 VERIFIED와 혼동하지 않는다.
+EVIDENCE_STATES = ("OBSERVED", "ASSERTED", "ASSUMED", "INFERRED",
+                   "BELOW_THRESHOLD", "DEFERRED", "NO_EVIDENCE")
 
 # evidence_view 영역 8개 (API v0.1 §10, ARSF 구현과 이름 같음)
 AREAS = ("observed", "schema", "side_effect", "containment",
@@ -60,6 +63,8 @@ class DecisionRequest:
 def _check_field(area: str, name: str, f: Any) -> dict[str, Any]:
     if not isinstance(f, dict) or "state" not in f:
         raise InvalidEvaluationInput(f"evidence_view.{area}.{name}: value/state 형식 아님")
+    if f["state"] not in EVIDENCE_STATES:
+        raise InvalidEvaluationInput(f"evidence_view.{area}.{name}: 알 수 없는 state")
     return {k: f[k] for k in _FIELD_KEYS if k in f}
 
 
@@ -119,6 +124,16 @@ def _from_d1(body: dict[str, Any]) -> DecisionRequest:
         missing.insert(0, "request_id")
     if missing:
         raise InvalidEvaluationInput(f"필수 필드 없음: {missing}")
+    for key, value in [("request_id", body["request_id"]),
+                       *((key, pei[key]) for key in ("evaluation_id", "session_id", "call_id"))]:
+        if not isinstance(value, str) or not value.strip():
+            raise InvalidEvaluationInput(f"{key}: 비어 있지 않은 문자열이어야 함")
+    integrity = body.get("integrity", {})
+    if not isinstance(integrity, dict):
+        raise InvalidEvaluationInput("integrity는 객체여야 함")
+    evaluation_digest = integrity.get("evaluation_digest")
+    if evaluation_digest is not None and (not isinstance(evaluation_digest, str) or not evaluation_digest.strip()):
+        raise InvalidEvaluationInput("evaluation_digest는 비어 있지 않은 문자열이어야 함")
     if pei["schema_version"] not in SUPPORTED_SCHEMA_VERSIONS:
         raise InvalidEvaluationInput(
             f"지원하지 않는 schema_version: {pei['schema_version']!r}",
@@ -129,7 +144,7 @@ def _from_d1(body: dict[str, Any]) -> DecisionRequest:
     return DecisionRequest(
         request_id=body["request_id"],
         evaluation_id=pei["evaluation_id"],
-        evaluation_digest=(body.get("integrity") or {}).get("evaluation_digest"),
+        evaluation_digest=evaluation_digest,
         input_format="D1",
         pei=normalized,
     )

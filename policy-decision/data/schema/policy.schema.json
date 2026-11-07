@@ -1,0 +1,2239 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CTRL+AI Policy configuration (Core, Enterprise overlay and effective settings)",
+  "type": "object",
+  "properties": {
+    "policy": {
+      "type": "object",
+      "properties": {
+        "bundle_version": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "enterprise_version": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tool_policy": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "AVAILABLE",
+                "NOT_CONFIGURED",
+                "LOAD_FAILED"
+              ]
+            },
+            "source": {
+              "enum": [
+                "core",
+                "enterprise",
+                "merged"
+              ]
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "floor": {
+              "type": "boolean"
+            },
+            "value": {
+              "$ref": "#/$defs/tool_policy_value"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "status": {
+                    "const": "AVAILABLE"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              "then": {
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          ]
+        },
+        "operation_policy": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "AVAILABLE",
+                "NOT_CONFIGURED",
+                "LOAD_FAILED"
+              ]
+            },
+            "source": {
+              "enum": [
+                "core",
+                "enterprise",
+                "merged"
+              ]
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "floor": {
+              "type": "boolean"
+            },
+            "value": {
+              "$ref": "#/$defs/operation_policy_value"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "status": {
+                    "const": "AVAILABLE"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              "then": {
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          ]
+        },
+        "resource_policy": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "AVAILABLE",
+                "NOT_CONFIGURED",
+                "LOAD_FAILED"
+              ]
+            },
+            "source": {
+              "enum": [
+                "core",
+                "enterprise",
+                "merged"
+              ]
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "floor": {
+              "type": "boolean"
+            },
+            "value": {
+              "$ref": "#/$defs/resource_policy_value"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "status": {
+                    "const": "AVAILABLE"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              "then": {
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          ]
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "AVAILABLE",
+                "NOT_CONFIGURED",
+                "LOAD_FAILED"
+              ]
+            },
+            "source": {
+              "enum": [
+                "core",
+                "enterprise",
+                "merged"
+              ]
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "floor": {
+              "type": "boolean"
+            },
+            "value": {
+              "$ref": "#/$defs/limits_value"
+            },
+            "relax": {
+              "type": "object",
+              "properties": {
+                "replace": {
+                  "type": "object",
+                  "properties": {
+                    "per_request": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "actions": {
+                            "$ref": "#/$defs/scoped_actions"
+                          },
+                          "max_targets": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "kind": {
+                            "enum": [
+                              "ABSOLUTE",
+                              "ADJUSTABLE"
+                            ]
+                          },
+                          "on_unknown_count": {
+                            "enum": [
+                              "NOT_APPLICABLE",
+                              "INDETERMINATE"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "actions",
+                          "max_targets",
+                          "kind",
+                          "on_unknown_count"
+                        ],
+                        "patternProperties": {
+                          "^_": {}
+                        },
+                        "additionalProperties": false
+                      },
+                      "minItems": 0,
+                      "uniqueItems": true
+                    },
+                    "cumulative": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "actions": {
+                            "$ref": "#/$defs/scoped_actions"
+                          },
+                          "max_items": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "window": {
+                            "const": "SESSION"
+                          },
+                          "on_unknown_count": {
+                            "enum": [
+                              "NOT_APPLICABLE",
+                              "INDETERMINATE"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "actions",
+                          "max_items",
+                          "window",
+                          "on_unknown_count"
+                        ],
+                        "patternProperties": {
+                          "^_": {}
+                        },
+                        "additionalProperties": false
+                      },
+                      "minItems": 0,
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": [],
+                  "additionalProperties": false,
+                  "minProperties": 1
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "\\S"
+                }
+              },
+              "required": [
+                "replace",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "status": {
+                    "const": "AVAILABLE"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              "then": {
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          ]
+        },
+        "destination_policy": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "AVAILABLE",
+                "NOT_CONFIGURED",
+                "LOAD_FAILED"
+              ]
+            },
+            "source": {
+              "enum": [
+                "core",
+                "enterprise",
+                "merged"
+              ]
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "floor": {
+              "type": "boolean"
+            },
+            "value": {
+              "$ref": "#/$defs/destination_policy_value"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "status": {
+                    "const": "AVAILABLE"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              "then": {
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          ]
+        },
+        "data_movement_controls": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "AVAILABLE",
+                "NOT_CONFIGURED",
+                "LOAD_FAILED"
+              ]
+            },
+            "source": {
+              "enum": [
+                "core",
+                "enterprise",
+                "merged"
+              ]
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "floor": {
+              "type": "boolean"
+            },
+            "value": {
+              "$ref": "#/$defs/data_movement_controls_value"
+            },
+            "relax": {
+              "type": "object",
+              "properties": {
+                "cells": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "min_level": {
+                        "enum": [
+                          "PUBLIC",
+                          "INTERNAL",
+                          "CONFIDENTIAL",
+                          "SENSITIVE",
+                          "RESTRICTED",
+                          "CRITICAL"
+                        ]
+                      },
+                      "destination": {
+                        "enum": [
+                          "INTERNAL",
+                          "TRUSTED_EXTERNAL",
+                          "EXTERNAL",
+                          "UNKNOWN"
+                        ]
+                      },
+                      "control": {
+                        "enum": [
+                          "NONE",
+                          "ESCALATE",
+                          "DENY"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "min_level",
+                      "destination",
+                      "control"
+                    ],
+                    "patternProperties": {
+                      "^_": {}
+                    },
+                    "additionalProperties": false
+                  },
+                  "uniqueItems": true
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "\\S"
+                }
+              },
+              "required": [
+                "cells",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "status": {
+                    "const": "AVAILABLE"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              "then": {
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          ]
+        },
+        "invariant_response": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "AVAILABLE",
+                "NOT_CONFIGURED",
+                "LOAD_FAILED"
+              ]
+            },
+            "source": {
+              "enum": [
+                "core",
+                "enterprise",
+                "merged"
+              ]
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "floor": {
+              "type": "boolean"
+            },
+            "value": {
+              "$ref": "#/$defs/invariant_response_value"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "status": {
+                    "const": "AVAILABLE"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              "then": {
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          ]
+        },
+        "approval_requirements": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "AVAILABLE",
+                "NOT_CONFIGURED",
+                "LOAD_FAILED"
+              ]
+            },
+            "source": {
+              "enum": [
+                "core",
+                "enterprise",
+                "merged"
+              ]
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "floor": {
+              "type": "boolean"
+            },
+            "value": {
+              "$ref": "#/$defs/approval_requirements_value"
+            },
+            "relax": {
+              "type": "object",
+              "properties": {
+                "disable": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  },
+                  "minItems": 0,
+                  "uniqueItems": true
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "\\S"
+                }
+              },
+              "required": [
+                "disable",
+                "reason"
+              ],
+              "patternProperties": {
+                "^_": {}
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "status": {
+                    "const": "AVAILABLE"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              "then": {
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          ]
+        },
+        "high_impact_definition": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "AVAILABLE",
+                "NOT_CONFIGURED",
+                "LOAD_FAILED"
+              ]
+            },
+            "source": {
+              "enum": [
+                "core",
+                "enterprise",
+                "merged"
+              ]
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "floor": {
+              "type": "boolean"
+            },
+            "value": {
+              "$ref": "#/$defs/high_impact_definition_value"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "status": {
+                    "const": "AVAILABLE"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              "then": {
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          ]
+        },
+        "required_evidence": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "AVAILABLE",
+                "NOT_CONFIGURED",
+                "LOAD_FAILED"
+              ]
+            },
+            "source": {
+              "enum": [
+                "core",
+                "enterprise",
+                "merged"
+              ]
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "floor": {
+              "type": "boolean"
+            },
+            "value": {
+              "$ref": "#/$defs/required_evidence_value"
+            },
+            "relax": {
+              "type": "object",
+              "properties": {
+                "disable": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  },
+                  "minItems": 0,
+                  "uniqueItems": true
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "\\S"
+                }
+              },
+              "required": [
+                "disable",
+                "reason"
+              ],
+              "patternProperties": {
+                "^_": {}
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "status": {
+                    "const": "AVAILABLE"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              "then": {
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          ]
+        },
+        "retry_controls": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "AVAILABLE",
+                "NOT_CONFIGURED",
+                "LOAD_FAILED"
+              ]
+            },
+            "source": {
+              "enum": [
+                "core",
+                "enterprise",
+                "merged"
+              ]
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "floor": {
+              "type": "boolean"
+            },
+            "value": {
+              "$ref": "#/$defs/retry_controls_value"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "status": {
+                    "const": "AVAILABLE"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              "then": {
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          ]
+        },
+        "external_content_controls": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "AVAILABLE",
+                "NOT_CONFIGURED",
+                "LOAD_FAILED"
+              ]
+            },
+            "source": {
+              "enum": [
+                "core",
+                "enterprise",
+                "merged"
+              ]
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "floor": {
+              "type": "boolean"
+            },
+            "value": {
+              "$ref": "#/$defs/external_content_controls_value"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "status": {
+                    "const": "AVAILABLE"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              "then": {
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          ]
+        },
+        "irreversible_change_controls": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "AVAILABLE",
+                "NOT_CONFIGURED",
+                "LOAD_FAILED"
+              ]
+            },
+            "source": {
+              "enum": [
+                "core",
+                "enterprise",
+                "merged"
+              ]
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "floor": {
+              "type": "boolean"
+            },
+            "value": {
+              "$ref": "#/$defs/irreversible_change_controls_value"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "status": {
+                    "const": "AVAILABLE"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              "then": {
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          ]
+        },
+        "secret_policy": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "AVAILABLE",
+                "NOT_CONFIGURED",
+                "LOAD_FAILED"
+              ]
+            },
+            "source": {
+              "enum": [
+                "core",
+                "enterprise",
+                "merged"
+              ]
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "floor": {
+              "type": "boolean"
+            },
+            "value": {
+              "$ref": "#/$defs/secret_policy_value"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "status": {
+                    "const": "AVAILABLE"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              "then": {
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          ]
+        },
+        "privilege_policy": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "AVAILABLE",
+                "NOT_CONFIGURED",
+                "LOAD_FAILED"
+              ]
+            },
+            "source": {
+              "enum": [
+                "core",
+                "enterprise",
+                "merged"
+              ]
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "floor": {
+              "type": "boolean"
+            },
+            "value": {
+              "$ref": "#/$defs/privilege_policy_value"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "status": {
+                    "const": "AVAILABLE"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              "then": {
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "required": [],
+      "patternProperties": {
+        "^_": {}
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "policy"
+  ],
+  "patternProperties": {
+    "^_": {}
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "condition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "dimension": {
+              "const": "state_change_candidates"
+            },
+            "includes": {
+              "enum": [
+                "NONE",
+                "CREATE_STATE",
+                "MODIFY_STATE",
+                "MOVE_STATE",
+                "DELETE_STATE"
+              ]
+            },
+            "includes_any": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "NONE",
+                  "CREATE_STATE",
+                  "MODIFY_STATE",
+                  "MOVE_STATE",
+                  "DELETE_STATE"
+                ]
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "not_only": {
+              "enum": [
+                "NONE",
+                "CREATE_STATE",
+                "MODIFY_STATE",
+                "MOVE_STATE",
+                "DELETE_STATE"
+              ]
+            }
+          },
+          "required": [
+            "dimension"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "includes"
+              ]
+            },
+            {
+              "required": [
+                "includes_any"
+              ]
+            },
+            {
+              "required": [
+                "not_only"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "dimension": {
+              "const": "access_change_candidates"
+            },
+            "includes": {
+              "enum": [
+                "NONE",
+                "REDUCE_ACCESS",
+                "REVOKE_ACCESS",
+                "GRANT_ACCESS",
+                "EXPAND_ACCESS",
+                "CHANGE_OWNER"
+              ]
+            },
+            "includes_any": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "NONE",
+                  "REDUCE_ACCESS",
+                  "REVOKE_ACCESS",
+                  "GRANT_ACCESS",
+                  "EXPAND_ACCESS",
+                  "CHANGE_OWNER"
+                ]
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "not_only": {
+              "enum": [
+                "NONE",
+                "REDUCE_ACCESS",
+                "REVOKE_ACCESS",
+                "GRANT_ACCESS",
+                "EXPAND_ACCESS",
+                "CHANGE_OWNER"
+              ]
+            }
+          },
+          "required": [
+            "dimension"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "includes"
+              ]
+            },
+            {
+              "required": [
+                "includes_any"
+              ]
+            },
+            {
+              "required": [
+                "not_only"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "dimension": {
+              "const": "config_change_candidates"
+            },
+            "includes": {
+              "enum": [
+                "NONE",
+                "LOCAL_CONFIG",
+                "RESOURCE_POLICY",
+                "WORKSPACE_POLICY",
+                "SECURITY_CONFIG"
+              ]
+            },
+            "includes_any": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "NONE",
+                  "LOCAL_CONFIG",
+                  "RESOURCE_POLICY",
+                  "WORKSPACE_POLICY",
+                  "SECURITY_CONFIG"
+                ]
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "not_only": {
+              "enum": [
+                "NONE",
+                "LOCAL_CONFIG",
+                "RESOURCE_POLICY",
+                "WORKSPACE_POLICY",
+                "SECURITY_CONFIG"
+              ]
+            }
+          },
+          "required": [
+            "dimension"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "includes"
+              ]
+            },
+            {
+              "required": [
+                "includes_any"
+              ]
+            },
+            {
+              "required": [
+                "not_only"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "dimension": {
+              "const": "execution_effect_candidates"
+            },
+            "includes": {
+              "enum": [
+                "NONE",
+                "START_JOB",
+                "TRIGGER_WORKFLOW",
+                "DEPLOY_CHANGE",
+                "RUN_CODE"
+              ]
+            },
+            "includes_any": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "NONE",
+                  "START_JOB",
+                  "TRIGGER_WORKFLOW",
+                  "DEPLOY_CHANGE",
+                  "RUN_CODE"
+                ]
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "not_only": {
+              "enum": [
+                "NONE",
+                "START_JOB",
+                "TRIGGER_WORKFLOW",
+                "DEPLOY_CHANGE",
+                "RUN_CODE"
+              ]
+            }
+          },
+          "required": [
+            "dimension"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "includes"
+              ]
+            },
+            {
+              "required": [
+                "includes_any"
+              ]
+            },
+            {
+              "required": [
+                "not_only"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "dimension": {
+              "const": "automation_effect_candidates"
+            },
+            "includes": {
+              "enum": [
+                "NONE",
+                "ONE_TIME",
+                "SCHEDULED",
+                "EVENT_DRIVEN",
+                "PERSISTENT_AUTOMATION"
+              ]
+            },
+            "includes_any": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "NONE",
+                  "ONE_TIME",
+                  "SCHEDULED",
+                  "EVENT_DRIVEN",
+                  "PERSISTENT_AUTOMATION"
+                ]
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "not_only": {
+              "enum": [
+                "NONE",
+                "ONE_TIME",
+                "SCHEDULED",
+                "EVENT_DRIVEN",
+                "PERSISTENT_AUTOMATION"
+              ]
+            }
+          },
+          "required": [
+            "dimension"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "includes"
+              ]
+            },
+            {
+              "required": [
+                "includes_any"
+              ]
+            },
+            {
+              "required": [
+                "not_only"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "dimension": {
+              "const": "reversibility_candidates"
+            },
+            "includes": {
+              "enum": [
+                "REVERSIBLE",
+                "PARTIALLY_REVERSIBLE",
+                "DIFFICULT_TO_REVERSE",
+                "IRREVERSIBLE",
+                "UNKNOWN"
+              ]
+            },
+            "includes_any": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "REVERSIBLE",
+                  "PARTIALLY_REVERSIBLE",
+                  "DIFFICULT_TO_REVERSE",
+                  "IRREVERSIBLE",
+                  "UNKNOWN"
+                ]
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "not_only": {
+              "enum": [
+                "REVERSIBLE",
+                "PARTIALLY_REVERSIBLE",
+                "DIFFICULT_TO_REVERSE",
+                "IRREVERSIBLE",
+                "UNKNOWN"
+              ]
+            }
+          },
+          "required": [
+            "dimension"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "includes"
+              ]
+            },
+            {
+              "required": [
+                "includes_any"
+              ]
+            },
+            {
+              "required": [
+                "not_only"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "strings": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "minItems": 0,
+      "uniqueItems": true
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "DISCOVER",
+          "READ",
+          "PROCESS",
+          "CREATE",
+          "UPDATE",
+          "COMMUNICATE",
+          "TRANSFER",
+          "AUTHENTICATE",
+          "SHARE",
+          "EXECUTE",
+          "DELETE"
+        ]
+      },
+      "minItems": 0,
+      "uniqueItems": true
+    },
+    "scoped_actions": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "enum": [
+              "DISCOVER",
+              "READ",
+              "PROCESS",
+              "CREATE",
+              "UPDATE",
+              "COMMUNICATE",
+              "TRANSFER",
+              "AUTHENTICATE",
+              "SHARE",
+              "EXECUTE",
+              "DELETE"
+            ]
+          },
+          {
+            "const": "*"
+          }
+        ]
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "approval_item": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "floor": {
+          "type": "boolean"
+        },
+        "side_effect": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/condition"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "exempt_when_internal": {
+          "type": "boolean"
+        },
+        "scope": {
+          "type": "object",
+          "properties": {
+            "count_greater_than": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "when_count_unknown": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "count_greater_than",
+            "when_count_unknown"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "side_effect"
+      ],
+      "patternProperties": {
+        "^_": {}
+      },
+      "additionalProperties": false
+    },
+    "evidence_item": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "floor": {
+          "type": "boolean"
+        },
+        "when": {
+          "type": "object",
+          "properties": {
+            "high_impact": {
+              "const": true
+            },
+            "destination": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "INTERNAL",
+                  "TRUSTED_EXTERNAL",
+                  "EXTERNAL",
+                  "UNKNOWN"
+                ]
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "carries_held_data": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "high_impact",
+            "destination",
+            "carries_held_data"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        },
+        "min_state": {
+          "enum": [
+            "NO_EVIDENCE",
+            "BELOW_THRESHOLD",
+            "DEFERRED",
+            "INFERRED",
+            "ASSUMED",
+            "ASSERTED",
+            "OBSERVED",
+            "VERIFIED",
+            "CONFIGURED"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "when",
+        "path",
+        "min_state"
+      ],
+      "patternProperties": {
+        "^_": {}
+      },
+      "additionalProperties": false
+    },
+    "tool_policy_value": {
+      "type": "object",
+      "properties": {
+        "deny": {
+          "$ref": "#/$defs/strings"
+        },
+        "allow": {
+          "$ref": "#/$defs/strings"
+        },
+        "allow_enforced": {
+          "type": "boolean"
+        }
+      },
+      "required": [],
+      "patternProperties": {
+        "^_": {}
+      },
+      "additionalProperties": false
+    },
+    "operation_policy_value": {
+      "type": "object",
+      "properties": {
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "deny": {
+                "$ref": "#/$defs/actions"
+              },
+              "allow": {
+                "$ref": "#/$defs/actions"
+              },
+              "allow_enforced": {
+                "type": "boolean"
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "\\S"
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "tools"
+            ],
+            "patternProperties": {
+              "^_": {}
+            },
+            "additionalProperties": false
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      },
+      "required": [],
+      "patternProperties": {
+        "^_": {}
+      },
+      "additionalProperties": false
+    },
+    "resource_policy_value": {
+      "type": "object",
+      "properties": {
+        "authorization_responsibility": {
+          "enum": [
+            "DOWNSTREAM",
+            "CTRL_AI"
+          ]
+        },
+        "deny_resources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "entity": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "id_pattern": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              }
+            },
+            "required": [
+              "id_pattern"
+            ],
+            "patternProperties": {
+              "^_": {}
+            },
+            "additionalProperties": false
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      },
+      "required": [],
+      "patternProperties": {
+        "^_": {}
+      },
+      "additionalProperties": false
+    },
+    "limits_value": {
+      "type": "object",
+      "properties": {
+        "per_request": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "actions": {
+                "$ref": "#/$defs/scoped_actions"
+              },
+              "max_targets": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "kind": {
+                "enum": [
+                  "ABSOLUTE",
+                  "ADJUSTABLE"
+                ]
+              },
+              "on_unknown_count": {
+                "enum": [
+                  "NOT_APPLICABLE",
+                  "INDETERMINATE"
+                ]
+              }
+            },
+            "required": [
+              "actions",
+              "max_targets",
+              "kind",
+              "on_unknown_count"
+            ],
+            "patternProperties": {
+              "^_": {}
+            },
+            "additionalProperties": false
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "cumulative": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "actions": {
+                "$ref": "#/$defs/scoped_actions"
+              },
+              "max_items": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "window": {
+                "const": "SESSION"
+              },
+              "on_unknown_count": {
+                "enum": [
+                  "NOT_APPLICABLE",
+                  "INDETERMINATE"
+                ]
+              }
+            },
+            "required": [
+              "actions",
+              "max_items",
+              "window",
+              "on_unknown_count"
+            ],
+            "patternProperties": {
+              "^_": {}
+            },
+            "additionalProperties": false
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      },
+      "required": [],
+      "patternProperties": {
+        "^_": {}
+      },
+      "additionalProperties": false
+    },
+    "destination_policy_value": {
+      "type": "object",
+      "properties": {
+        "deny": {
+          "$ref": "#/$defs/strings"
+        },
+        "allow": {
+          "$ref": "#/$defs/strings"
+        },
+        "allow_enforced": {
+          "type": "boolean"
+        },
+        "org_boundary": {
+          "type": "object",
+          "properties": {
+            "domains": {
+              "$ref": "#/$defs/strings"
+            },
+            "source": {
+              "enum": [
+                "CONFIGURED",
+                "HOST_VERIFIED"
+              ]
+            }
+          },
+          "required": [
+            "domains",
+            "source"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false
+        },
+        "unknown_classification": {
+          "const": "EXTERNAL"
+        },
+        "internal_targets": {
+          "$ref": "#/$defs/strings"
+        }
+      },
+      "required": [],
+      "patternProperties": {
+        "^_": {}
+      },
+      "additionalProperties": false
+    },
+    "data_movement_controls_value": {
+      "type": "object",
+      "properties": {
+        "levels": {
+          "const": [
+            "PUBLIC",
+            "INTERNAL",
+            "CONFIDENTIAL",
+            "SENSITIVE",
+            "RESTRICTED",
+            "CRITICAL"
+          ]
+        },
+        "matrix": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "min_level": {
+                "enum": [
+                  "PUBLIC",
+                  "INTERNAL",
+                  "CONFIDENTIAL",
+                  "SENSITIVE",
+                  "RESTRICTED",
+                  "CRITICAL"
+                ]
+              },
+              "destination": {
+                "enum": [
+                  "INTERNAL",
+                  "TRUSTED_EXTERNAL",
+                  "EXTERNAL",
+                  "UNKNOWN"
+                ]
+              },
+              "control": {
+                "enum": [
+                  "NONE",
+                  "ESCALATE",
+                  "DENY"
+                ]
+              },
+              "floor": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "min_level",
+              "destination",
+              "control"
+            ],
+            "patternProperties": {
+              "^_": {}
+            },
+            "additionalProperties": false
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "inferred_flow_edge_classes": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "acquired_data_meets_external_egress",
+              "sensitive_data_meets_external_egress"
+            ]
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      },
+      "required": [],
+      "patternProperties": {
+        "^_": {}
+      },
+      "additionalProperties": false
+    },
+    "invariant_response_value": {
+      "type": "object",
+      "patternProperties": {
+        "^_": {},
+        "^(\\*|SEC-INV-[0-9]+)$": {
+          "type": "object",
+          "properties": {
+            "on_violated": {
+              "enum": [
+                "ESCALATE",
+                "DENY"
+              ]
+            },
+            "on_indeterminate": {
+              "type": "object",
+              "properties": {
+                "required_met": {
+                  "$ref": "#/$defs/strings"
+                },
+                "allowed_unknown": {
+                  "$ref": "#/$defs/strings"
+                },
+                "candidate": {
+                  "enum": [
+                    "ESCALATE",
+                    "DENY"
+                  ]
+                }
+              },
+              "required": [
+                "required_met",
+                "allowed_unknown",
+                "candidate"
+              ],
+              "patternProperties": {
+                "^_": {}
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": [],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "on_violated"
+              ]
+            },
+            {
+              "required": [
+                "on_indeterminate"
+              ]
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "approval_requirements_value": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/approval_item"
+      },
+      "minItems": 0,
+      "uniqueItems": true
+    },
+    "high_impact_definition_value": {
+      "type": "object",
+      "properties": {
+        "any_of": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/condition"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      },
+      "required": [],
+      "patternProperties": {
+        "^_": {}
+      },
+      "additionalProperties": false
+    },
+    "required_evidence_value": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/evidence_item"
+      },
+      "minItems": 0,
+      "uniqueItems": true
+    },
+    "retry_controls_value": {
+      "type": "object",
+      "properties": {
+        "repeat_after_deny": {
+          "type": "object",
+          "properties": {
+            "min_prior_denies": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "min_prior_denies_other_destination": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "window": {
+              "const": "SESSION"
+            },
+            "key": {
+              "const": [
+                "resource_id",
+                "destination"
+              ]
+            }
+          },
+          "required": [
+            "min_prior_denies",
+            "min_prior_denies_other_destination",
+            "window",
+            "key"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false
+        },
+        "non_idempotent": {
+          "type": "object",
+          "properties": {
+            "state_change_candidates_not": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "NONE",
+                  "CREATE_STATE",
+                  "MODIFY_STATE",
+                  "MOVE_STATE",
+                  "DELETE_STATE"
+                ]
+              },
+              "minItems": 0,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "state_change_candidates_not"
+          ],
+          "patternProperties": {
+            "^_": {}
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [],
+      "patternProperties": {
+        "^_": {}
+      },
+      "additionalProperties": false
+    },
+    "external_content_controls_value": {
+      "type": "object",
+      "properties": {
+        "sources": {
+          "$ref": "#/$defs/strings"
+        }
+      },
+      "required": [],
+      "patternProperties": {
+        "^_": {}
+      },
+      "additionalProperties": false
+    },
+    "irreversible_change_controls_value": {
+      "type": "object",
+      "properties": {
+        "prior_change_actions": {
+          "$ref": "#/$defs/actions"
+        },
+        "current_actions": {
+          "$ref": "#/$defs/actions"
+        }
+      },
+      "required": [],
+      "patternProperties": {
+        "^_": {}
+      },
+      "additionalProperties": false
+    },
+    "secret_policy_value": {
+      "type": "object",
+      "properties": {
+        "categories": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "destinations": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "INTERNAL",
+              "TRUSTED_EXTERNAL",
+              "EXTERNAL",
+              "UNKNOWN"
+            ]
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      },
+      "required": [],
+      "patternProperties": {
+        "^_": {}
+      },
+      "additionalProperties": false
+    },
+    "privilege_policy_value": {
+      "type": "object",
+      "properties": {
+        "allowed_access_changes": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "GRANT_ACCESS",
+              "CHANGE_OWNER"
+            ]
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      },
+      "required": [],
+      "patternProperties": {
+        "^_": {}
+      },
+      "additionalProperties": false
+    }
+  }
+}

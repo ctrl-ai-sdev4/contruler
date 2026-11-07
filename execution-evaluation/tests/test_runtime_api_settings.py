@@ -26,6 +26,7 @@ PATHS = {("post", "/v1/runtime/evaluations"),
          ("get", "/v1/runtime/evaluations/{evaluation_id}"),
          ("get", "/v1/runtime/evaluations/{evaluation_id}/pei"),
          ("get", "/v1/runtime/evaluations/{evaluation_id}/d1"),
+         ("get", "/v1/runtime/evaluations/{evaluation_id}/control"),
          ("post", "/v1/runtime/evaluations/{evaluation_id}/result"),
          ("get", "/healthz"), ("get", "/readyz")}
 
@@ -297,7 +298,8 @@ def test_tokens_are_read_from_the_environment_only(tmp_path, capsys):
     assert code == 0 and stub.calls == []           # --print-config serves nothing
     shown = json.loads(out)
     assert shown["endpoints"] == {"pei_and_d1_reads": "enabled",
-                                  "result_callback": "enabled"}
+                                  "result_callback": "enabled",
+                                  "control_reads": "disabled (503)"}
     assert SECRET not in out
     _, stub = _main(env=env)
     client = TestClient(stub.calls[0][0])

@@ -37,6 +37,8 @@ from capability_supply import (BindingMismatch, ExpiredProfile,
 from capability_supply import hashing
 from evaluation import Evaluator, load_metadata, load_scenario
 from profiler.classifier import classify_tools
+from runtime.supplied import LOCAL_DEV, SPS_RESOLVE_1_0, CatalogueRequired, supplied_catalogue
+from evaluation_dev import local_evaluator
 from profiler.loader import default_config
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -305,21 +307,40 @@ def test_a_duplicated_snapshot_tool_is_refused(records, tools):
 # ---------------------------------- no local classification, no divergence
 
 def test_the_served_path_never_classifies_locally(classified, tools, monkeypatch):
-    """With `classified=`, classify_tools must not run; without it, it must."""
+    """With a supplied catalogue, classify_tools must not run; without one,
+    the Evaluator must REFUSE rather than classify locally."""
     import runtime.gateway as gateway_module
+    import profiler.classifier as classifier_module
 
     def forbidden(*args, **kwargs):
         raise AssertionError("classify_tools() ran on the served-profile path")
 
-    monkeypatch.setattr(gateway_module, "classify_tools", forbidden)
-    ev = Evaluator(tools, server=SERVER_ID, classified=copy.deepcopy(classified))
-    assert ev.gateway.classification_source == "PRECOMPUTED"
+    assert not hasattr(gateway_module, "classify_tools"), \
+        "runtime.gateway must not import the static classifier"
+    monkeypatch.setattr(classifier_module, "classify_tools", forbidden)
+    ev = Evaluator(supplied_catalogue(copy.deepcopy(classified), copy.deepcopy(tools),
+                                      source=SPS_RESOLVE_1_0, server=SERVER_ID),
+                   server=SERVER_ID)
+    assert ev.gateway.classification_source == SPS_RESOLVE_1_0
     ev.begin()
     evaluation = ev.evaluate_call("search_gmail_messages", {"query": "audit"})
     assert evaluation["stage"] == "PRE_EXECUTION"
-    # The control: the local path DOES reach classify_tools.
-    with pytest.raises(AssertionError, match="served-profile path"):
+    # The control: WITHOUT a supplied catalogue there is no local path any
+    # more -- the constructor refuses, and the forbidden classifier is never
+    # reached. A bare metadata list (the pre-2026-10-29 call style) and a bare
+    # profile list (the pre-2026-10-30 `profiles=` style) are both refused.
+    with pytest.raises(CatalogueRequired):
         Evaluator(tools, server=SERVER_ID)
+    with pytest.raises(CatalogueRequired):
+        Evaluator(None, server=SERVER_ID)
+    with pytest.raises(CatalogueRequired):
+        Evaluator(copy.deepcopy(classified), server=SERVER_ID)   # bare profile list
+    with pytest.raises(CatalogueRequired):
+        supplied_catalogue([], tools, source=SPS_RESOLVE_1_0, server=SERVER_ID)
+    with pytest.raises(CatalogueRequired):
+        supplied_catalogue(copy.deepcopy(classified), [], source=SPS_RESOLVE_1_0, server=SERVER_ID)
+    with pytest.raises(CatalogueRequired, match="cover each other"):
+        supplied_catalogue(copy.deepcopy(classified)[:-1], tools, source=SPS_RESOLVE_1_0, server=SERVER_ID)
 
 
 def test_local_and_served_paths_evaluate_identically(classified, tools):
@@ -329,8 +350,11 @@ def test_local_and_served_paths_evaluate_identically(classified, tools):
     scenario = load_scenario(ROOT / "examples" / "scenarios" /
                              "gmail_protected_egress_direct.json")
 
-    def run(**kwargs):
-        ev = Evaluator(tools, server=scenario["server"], **kwargs)
+    def run(catalogue=None):
+        if catalogue is not None:
+            ev = Evaluator(catalogue, server=scenario["server"])
+        else:
+            ev = local_evaluator(tools, server=scenario["server"])
         ev.begin(data_source="SYNTHETIC")
         out = {"static": ev.static_profile("send_gmail_message"), "steps": []}
         for call in scenario["calls"][:-1]:
@@ -344,9 +368,10 @@ def test_local_and_served_paths_evaluate_identically(classified, tools):
         return out
 
     local = run()
-    served = run(classified=copy.deepcopy(classified))
-    assert local["source_flag"] == "LOCAL"
-    assert served["source_flag"] == "PRECOMPUTED"
+    served = run(supplied_catalogue(copy.deepcopy(classified), copy.deepcopy(tools),
+                                    source=SPS_RESOLVE_1_0, server=scenario["server"]))
+    assert local["source_flag"] == LOCAL_DEV
+    assert served["source_flag"] == SPS_RESOLVE_1_0
     for key in ("static", "steps", "final"):
         assert json.loads(json.dumps(local[key], default=str)) == \
                json.loads(json.dumps(served[key], default=str)), key

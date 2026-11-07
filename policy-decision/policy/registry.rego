@@ -13,6 +13,8 @@ rules := {
 	"AUTH-HB-030": {"family": "AUTH", "pkg": ["auth", "hb_030"], "settings": ["resource_policy"]},
 	"AUTH-HB-040": {"family": "AUTH", "pkg": ["auth", "hb_040"], "settings": ["limits"]},
 	"AUTH-HB-050": {"family": "AUTH", "pkg": ["auth", "hb_050"], "settings": ["destination_policy"]},
+	# 변형 060a, 기업 선택형: Core는 privilege_policy NOT_CONFIGURED라 비선정 (ADR-060)
+	"AUTH-HB-060": {"family": "AUTH", "pkg": ["auth", "hb_060"], "settings": ["privilege_policy"]},
 	"AUTH-HB-080": {
 		"family": "AUTH", "pkg": ["auth", "hb_080"],
 		"settings": ["approval_requirements"], "optional": ["destination_policy"],

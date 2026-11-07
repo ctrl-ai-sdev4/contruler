@@ -54,6 +54,7 @@ class PolicyRouterTests(unittest.TestCase):
         self.observer = self.enterContext(patch.object(
             adapter, "adapter_entry", wraps=adapter.adapter_entry))
         self.terminal = self.enterContext(patch.object(allow, "run_terminal_allow", return_value=None))
+        self.builtin = self.enterContext(patch.object(allow, "run_builtin_allow", return_value=None))
         self.mcp = self.enterContext(patch.object(allow, "run_mcp_allow", return_value=None))
         self.g3 = self.enterContext(patch.object(trial, "run_terminal_trial", return_value=None))
         self.sender = self.enterContext(patch.object(
@@ -116,6 +117,17 @@ class PolicyRouterTests(unittest.TestCase):
         self.terminal.assert_not_called()
         self.mcp.assert_not_called()
         self.g3.assert_not_called()
+
+    def test_read_file_routes_as_builtin_without_terminal_or_mcp_fallback(self):
+        _, callback = self.policy_route()
+        inputs = {**fixture(), "tool_name": "read_file", "args": {"path": "/synthetic/input.txt"}}
+        self.assertIsNone(callback(**inputs))
+        self.builtin.assert_called_once_with(
+            tool_name="read_file", session_id=inputs["session_id"],
+            tool_call_id=inputs["tool_call_id"], args=inputs["args"], port=12345)
+        self.terminal.assert_not_called()
+        self.mcp.assert_not_called()
+        self.observer.assert_called_once_with(**inputs)
 
     def test_existing_sentinel_distinguishes_missing_mode_from_explicit_none(self):
         context, legacy = self.register_route()

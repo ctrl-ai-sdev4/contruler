@@ -1,18 +1,18 @@
 {
  "_status": "DEMO",
- "_comment": "1차 연동 시연용 기업 설정 (운영 기준값 아님). Core 위에 덮어쓴다. 목표: gmail 시나리오에서 ALLOW / DENY / ESCALATE가 한 번씩 나오게 함. 조직 경계(사내 초안·발송 ALLOW), shell 도구 금지, 메일·라벨 삭제 금지, 목적지 evil.test 금지. 한도(limits)는 넣지 않음: TRANSFORM까지 나오면 시연 결과가 복잡해지기 때문. 기대 결과는 tests/test_demo_integration.py.",
+ "_comment": "1차 연동 시연용 기업 설정 (운영 기준값 아님). Core와 설정 유형별로 결합한다. 목표: gmail 시나리오에서 ALLOW / DENY / ESCALATE가 한 번씩 나오게 함. 조직 경계(사내 초안·발송 ALLOW), shell 도구 금지, 메일·라벨 삭제 금지, 목적지 evil.test 금지. 한도(limits)는 넣지 않음: TRANSFORM까지 나오면 시연 결과가 복잡해지기 때문. 기대 결과는 tests/test_demo_integration.py.",
  "policy": {
   "enterprise_version": "demo-1",
   "tool_policy": {
-   "status": "AVAILABLE", "source": "enterprise", "version": "demo-1", "floor": true,
+   "status": "AVAILABLE", "source": "enterprise", "version": "demo-1",
    "value": {"deny": ["shell_server/*"], "allow": [], "allow_enforced": false}
   },
   "operation_policy": {
-   "status": "AVAILABLE", "source": "enterprise", "version": "demo-1", "floor": true,
+   "status": "AVAILABLE", "source": "enterprise", "version": "demo-1",
    "value": {"rules": [{"tools": ["google_workspace/*"], "deny": ["DELETE"]}]}
   },
   "destination_policy": {
-   "status": "AVAILABLE", "source": "enterprise", "version": "demo-1", "floor": true,
+   "status": "AVAILABLE", "source": "enterprise", "version": "demo-1",
    "value": {
     "org_boundary": {"domains": ["example-corp.test"], "source": "CONFIGURED"},
     "unknown_classification": "EXTERNAL",

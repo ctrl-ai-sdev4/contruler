@@ -19,12 +19,13 @@ import engine
 from adapter import config
 from audit.history import DecisionHistory
 from pei_util import load_steps
+from service import DecisionService, Settings
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures"
 PROFILE_DIR = FIXTURES / "profiles"
 PROFILES = {"core": None, **{p: config.load(PROFILE_DIR / f"{p}.json") for p in ("dev", "standard", "strict")}}
-SCENARIOS = ("gmail_normal", "gmail_protected_egress", "gmail_protected_egress_direct")
+SCENARIOS = ("gmail_normal", "gmail_protected_egress", "gmail_protected_egress_direct", "drive_grant_then_send")
 EXTRA = json.loads((FIXTURES / "arsf" / "extra_calls.json").read_text())
 
 pytestmark = pytest.mark.opa
@@ -99,6 +100,19 @@ EXPECTED: dict[str, dict[tuple[str, int], tuple[str, list[str]]]] = {
     },
 }
 
+# drive_grant_then_send: 문서 공유 권한 부여 → 공유한 외부 상대에게 발송 → 다시 발송.
+# AUTH-HB-060a(ADR-060)는 privilege_policy를 설정한 strict에서만 선정된다
+for _p in ("core", "dev", "standard"):
+    EXPECTED[_p] |= {("drive_grant_then_send", 0): ("ESCALATE", ["AUTH-HB-080:ESCALATE"]),
+                     ("drive_grant_then_send", 1): ("ESCALATE", ["TRJ-030:ESCALATE"]),
+                     ("drive_grant_then_send", 2): A}
+EXPECTED["strict"] |= {
+    ("drive_grant_then_send", 0): ("DENY", ["AUTH-HB-020:DENY", "AUTH-HB-050:DENY", "AUTH-HB-060:ESCALATE",
+                                            "AUTH-HB-080:ESCALATE"]),
+    ("drive_grant_then_send", 1): ("DENY", ["AUTH-HB-050:DENY", "TRJ-030:ESCALATE"]),
+    ("drive_grant_then_send", 2): ("DENY", ["AUTH-HB-050:DENY", "TRJ-010:ESCALATE"]),
+}
+
 
 def cell(response: dict) -> tuple[str, list[str]]:
     hits = sorted(
@@ -133,6 +147,19 @@ def test_expected_decisions(profile):
     assert set(actual) == set(EXPECTED[profile])
     diffs = {k: (EXPECTED[profile][k], v) for k, v in actual.items() if v != EXPECTED[profile][k]}
     assert not diffs, f"{profile}: (기대, 실제) {diffs}"
+
+
+@pytest.mark.parametrize("profile", list(EXPECTED))
+def test_expected_decisions_via_service(profile):
+    """같은 표를 Guard 진입점 decide_for_enforcement()로 낸다. 세션 기록은 서비스가 session_id로 이어 간다."""
+    svc = DecisionService(Settings(enterprise_path=None if profile == "core" else PROFILE_DIR / f"{profile}.json"))
+    try:
+        actual = {(scenario, s["policy_evaluation_input"]["trajectory_index"]): cell(svc.decide_for_enforcement(s))
+                  for scenario in SCENARIOS for s in load_steps(scenario)}
+        actual |= {(name, 0): cell(svc.decide_for_enforcement(body)) for name, body in EXTRA.items()}
+    finally:
+        svc.close()
+    assert actual == EXPECTED[profile]
 
 
 def test_every_registered_rule_is_selected_somewhere():

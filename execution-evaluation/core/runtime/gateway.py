@@ -15,8 +15,9 @@ the order the live gate would: the arguments of call N are decided while only th
 results of calls before N exist. That ordering is the one thing a replay can get
 wrong invisibly, so it is the structure of this module rather than a convention.
 
-The static layer is never run here. Profiles arrive verified, at construction,
-as a `ProfileSet` (the connect-time step); the loop only reads them.
+The static layer is never run here. Profiles and the tool snapshot arrive
+together, as the Static Profile Server supplied them (`SuppliedCatalogue`, the
+connect-time step); the loop only reads them.
 """
 
 from __future__ import annotations
@@ -33,47 +34,56 @@ from profiler.runtime import observe
 from invariant.evaluator import load as load_invariants
 from enforcement.interface import EXECUTED, NOT_ATTEMPTED
 
-from .profiles import ProfileSet, ProfilesRequired
+from .supplied import CatalogueRequired, SuppliedCatalogue
 from .session import Session
 from .trace import Trace
 
 
 class Gateway:
-    """One MCP server's tools, their verified profiles, replayed over trajectories."""
+    """One MCP server's supplied catalogue (profiles + tool snapshot), replayed
+    over trajectories."""
 
-    def __init__(self, tools: Sequence[dict], config, policy: dict, *,
-                 profiles: ProfileSet | None = None,
+    def __init__(self, catalogue: SuppliedCatalogue, config, policy: dict, *,
                  mode: str = "SHADOW", server: str | None = None,
                  content_evidence: bool = False) -> None:
-        """`profiles` is the ONE seam static profiles arrive by, and it is REQUIRED.
+        """`catalogue` is the ONE seam static input arrives by, and it is REQUIRED.
 
-        It is a `runtime.profiles.ProfileSet`: entries in exactly the shape the
-        Static Profile Server serves (the `classify_tools` shape), already
-        verified by the supply layer and labelled with where they came from.
-        NOTHING ELSE CHANGES: the raw tools/list is still the argument, the
-        suppression is still computed here from it, the metadata index is still
-        built here, and both profile forms are still indexed by `by_identity`.
+        It is a `runtime.supplied.SuppliedCatalogue`: the Static Profile
+        Server's profiles (the `classify_tools` shape) together with the tool
+        snapshot they were made for, as the supply layer accepted them and
+        labelled with where they came from. The corpus suppression and the
+        metadata index are computed here FROM THE SNAPSHOT THE SERVER SERVED,
+        and both profile forms are indexed by `by_identity`. Nothing here
+        classifies, re-derives or re-checks a profile: the catalogue is trusted
+        as supplied (`runtime/supplied.py` says what little is checked).
 
-        What this Gateway deliberately does NOT know: how the set was earned --
-        that it came from a repository, that it was signed, what a catalogue
-        digest is, or that HTTP exists. `runtime_api/catalogue_supply.py` and
-        `runtime_api/supply.py` are the components that earn one, and
-        `profiler/local_dev.py` is the development path that builds one by
+        What this Gateway deliberately does NOT know: how the catalogue was
+        obtained -- that HTTP exists, what a catalogue id is, how it is cached.
+        `runtime_api/catalogue_supply.py` is the component that obtains one,
+        and `profiler/local_dev.py` is the development path that builds one by
         classifying locally, labelled `LOCAL_DEV`.
 
-        What this Gateway REFUSES: no set (`None`), a bare list, an empty set,
-        and a set that does not cover the metadata exactly. There is no local
-        classification fallback here any more: a missing profile is a failed
-        evaluation, never a locally classified one. The static classifier
-        (`profiler.classifier`) is not imported by this module.
+        What this Gateway REFUSES: no catalogue (`None`), a bare list, an empty
+        set. There is no local classification fallback: a missing profile is a
+        failed evaluation, never a locally classified one. The static
+        classifier (`profiler.classifier`) is not imported by this module.
         """
-        if not isinstance(profiles, ProfileSet):
-            raise ProfilesRequired(
-                "Gateway requires a runtime.profiles.ProfileSet of verified static "
-                f"profiles, got {type(profiles).__name__}; the production supply "
-                "layer builds one, and development code uses "
+        if not isinstance(catalogue, SuppliedCatalogue):
+            raise CatalogueRequired(
+                "Gateway requires a runtime.supplied.SuppliedCatalogue, got "
+                f"{type(catalogue).__name__}; the Runtime API supply layer builds one "
+                "from the Static Profile Server, and development code uses "
                 "evaluation_dev.local_evaluator / profiler.local_dev.classify_locally")
-        self.tools = list(tools)
+        if server is None:
+            server = catalogue.server
+        elif catalogue.server is not None and catalogue.server != server:
+            raise CatalogueRequired(
+                f"this catalogue was supplied for server {catalogue.server!r}, "
+                f"not {server!r}")
+        self.catalogue = catalogue
+        #: The tool snapshot as the server served it: what the dynamic
+        #: observation reads (inputSchema, descriptions, annotations, scopes).
+        self.tools = list(catalogue.tools)
         self.config = config
         self.policy = policy
         self.mode = mode
@@ -87,17 +97,13 @@ class Gateway:
         # read off the file and is never inferred.
         self.server = server
         self.suppression = corpus_suppression(self.tools)
-        #: Where this catalogue's profiles came from (`SPS_CATALOGUE_1_1`,
+        #: Where this catalogue came from (`SPS_CATALOGUE_1_1`,
         #: `SPS_RESOLVE_1_0` or `LOCAL_DEV`). Recorded because a measurement
         #: that cannot say which path produced it is not a measurement;
-        #: nothing reads it to decide anything. There is no "LOCAL" value any
-        #: more: this object never classifies.
-        self.classification_source = profiles.source
-        # The set must cover the metadata exactly, by identity: a tool with no
-        # profile cannot be evaluated, and a profile with no tool cannot be
-        # observed. Refused here, before any index is built.
-        profiles.require_coverage(self.tools, server)
-        classified = profiles.entries
+        #: nothing reads it to decide anything. There is no "LOCAL" value:
+        #: this object never classifies.
+        self.classification_source = catalogue.source
+        classified = catalogue.entries
         # Both forms. The readable one carries fill_state and `possible`, which
         # containment and reach need; the belief one carries the per-axis beliefs
         # the relation features discount themselves by. Converting one into the
@@ -108,15 +114,13 @@ class Gateway:
         # 227-tool union arrived here as 219 profiles and eight tools were
         # answered with another server's classification, silently.
         # `by_identity` is the canonical index and it REFUSES a real duplicate
-        # rather than dropping one.
+        # rather than dropping one (the SuppliedCatalogue already did, and
+        # already checked that tools and profiles cover each other).
         self.profiles = by_identity(classified)
         self.beliefs = by_identity(with_belief(classified))
-        # The raw `tools/list` entry for each identity. Qualified the same way
-        # `classify_tools` qualifies them (classifier.py:290), so the metadata
-        # index and the profile index agree on what every tool's server is --
-        # raw google_workspace metadata carries no `_server` and third-party
-        # metadata does, and only this normalisation makes one Gateway able to
-        # hold both.
+        # The snapshot entry for each identity, qualified the same way the
+        # profiles are (`server` on the entry / `_server` on the tool), so the
+        # metadata index and the profile index agree on every tool's server.
         self._metadata_by_identity = by_identity(
             [{**t, "_server": t.get("_server", server)} for t in self.tools])
 

@@ -45,16 +45,60 @@ class AllowDenyResultTests(unittest.TestCase):
             build_allow_deny_result(original_call=original_call(), pd_response=pd_response("DENY")),
         )
 
-    def test_both_results_keep_original_ids_over_pd_metadata(self):
+    def test_both_results_accept_matching_pd_session_and_call_ids(self):
         for decision in ("ALLOW", "DENY"):
             with self.subTest(decision=decision):
                 response = pd_response(decision)
-                response.update(session_id="other-session", call_id="other-call")
+                response.update(session_id=" session-1 ", call_id=" 호출-1 ")
                 result = build_allow_deny_result(original_call=original_call(), pd_response=response)
                 self.assertEqual(
                     {"request_id": " req-004 ", "session_id": " session-1 ", "call_id": " 호출-1 "},
                     result["tool_call"],
                 )
+
+    def test_explicit_pd_session_id_mismatch_is_rejected(self):
+        for decision in ("ALLOW", "DENY"):
+            with self.subTest(decision=decision):
+                response = {**pd_response(decision), "session_id": "other-session"}
+                with self.assertRaisesRegex(DecisionLinkError, "session_id mismatch"):
+                    build_allow_deny_result(original_call=original_call(), pd_response=response)
+
+    def test_explicit_pd_call_id_mismatch_is_rejected(self):
+        for decision in ("ALLOW", "DENY"):
+            with self.subTest(decision=decision):
+                response = {**pd_response(decision), "call_id": "other-call"}
+                with self.assertRaisesRegex(DecisionLinkError, "call_id mismatch"):
+                    build_allow_deny_result(original_call=original_call(), pd_response=response)
+
+    def test_invalid_explicit_pd_session_and_call_ids_are_rejected(self):
+        for decision in ("ALLOW", "DENY"):
+            for field in ("session_id", "call_id"):
+                for value in (None, 1, True, [], {}, "", " \t\n", "\ud800"):
+                    with self.subTest(decision=decision, field=field, value=repr(value)):
+                        response = {**pd_response(decision), field: value}
+                        with self.assertRaises(DecisionLinkError):
+                            build_allow_deny_result(
+                                original_call=original_call(), pd_response=response)
+
+    def test_optional_pd_ids_and_trace_ids_can_still_be_omitted(self):
+        call = original_call()
+        for decision, directive in (("ALLOW", "CONTINUE"), ("DENY", "BLOCK")):
+            for fields in ((), ("session_id",), ("call_id",), ("session_id", "call_id")):
+                with self.subTest(decision=decision, fields=fields):
+                    response = pd_response(decision)
+                    response.update({field: call[field] for field in fields})
+                    self.assertEqual(
+                        {"tool_call": {field: call[field] for field in
+                                       ("request_id", "session_id", "call_id")},
+                         "decision": decision, "directive": directive},
+                        build_allow_deny_result(original_call=call, pd_response=response),
+                    )
+
+    def test_pd_failure_precedes_optional_session_and_call_validation(self):
+        response = {**pd_response(None), "session_id": None, "call_id": "other-call",
+                    "error": {"code": "SYNTHETIC_FAILURE"}}
+        with self.assertRaises(PDDecisionError):
+            build_allow_deny_result(original_call=original_call(), pd_response=response)
 
     def test_two_calls_in_reverse_order_do_not_mix(self):
         second = build_allow_deny_result(

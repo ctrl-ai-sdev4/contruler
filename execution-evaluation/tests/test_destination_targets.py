@@ -35,6 +35,7 @@ import profiler.classifier
 import runtime.gateway
 from evaluation import Evaluator
 from profiler.classifier import classify_tools
+from profiler.local_dev import local_catalogue
 from profiler.loader import default_config
 from profiler.runtime import _sends_to_entity, _rt, argument_roles, destination_arguments
 
@@ -53,7 +54,7 @@ def classified(tools):
 
 
 def _fields(tools, classified, tool, arguments):
-    ev = Evaluator(tools, server=SERVER_ID, classified=copy.deepcopy(classified))
+    ev = Evaluator(local_catalogue(classified, tools, server=SERVER_ID), server=SERVER_ID)
     ev.begin(data_source="SYNTHETIC")
     evaluation = ev.evaluate_call(tool, arguments, server=SERVER_ID)
     return {f["field"]: f for f in evaluation["policy_evaluation_input"]["fields"]}
@@ -217,7 +218,7 @@ def test_a_protected_forward_to_an_identifier_is_not_cleared(tools, classified,
     Names and the NO_EVIDENCE meaning of invariant.* are unchanged."""
     from test_runtime_api_p3 import SCENARIO
     search, read, send = SCENARIO["calls"]
-    ev = Evaluator(tools, server=SERVER_ID, classified=copy.deepcopy(classified))
+    ev = Evaluator(local_catalogue(classified, tools, server=SERVER_ID), server=SERVER_ID)
     ev.begin(data_source="SYNTHETIC")
     for call in (search, read):
         ev.evaluate_call(call["tool"], call["arguments"], server=SERVER_ID)
@@ -250,7 +251,7 @@ def test_runtime_api_reads_the_same_without_local_classification(server, monkeyp
         raise AssertionError("local classify_tools ran on the Runtime API path")
 
     monkeypatch.setattr(profiler.classifier, "classify_tools", forbidden)
-    monkeypatch.setattr(runtime.gateway, "classify_tools", forbidden)
+    assert not hasattr(runtime.gateway, "classify_tools"), "runtime.gateway must not import the static classifier"
     calls = [("send_message", {"space_id": SPACE, "message_text": "x", **ME}),
              ("get_messages", {"space_id": SPACE, **ME}),
              _gmail(to="colleague@example-corp.test", cc="ops-team")]
