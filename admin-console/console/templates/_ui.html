@@ -34,31 +34,37 @@
 {% set top = ((ns.top + 2) // 3 * 3) or 3 %}
 <div class="ui-bars" role="img" aria-label="{{ aria }}">
   <div class="y" aria-hidden="true"><span>{{ top }}</span><span>{{ top * 2 // 3 }}</span><span>{{ top // 3 }}</span><span>0</span></div>
-  <div class="bars">
+  <div class="bars" data-tipbox>
     {% for b in buckets %}
-    <div class="col" title="{{ b.t }}{% for key, _, name in series | reverse %} · {{ name }} {{ b[key] }}{% endfor %}">
+    <div class="col" tabindex="0" data-tip="{{ b.t }}" data-hint="{% for key, _, name in series | reverse %}{{ name }} {{ b[key] }}{{ '|' if not loop.last }}{% endfor %}">
       {%- for key, cls, _ in series if b[key] %}<span class="{{ cls }}" style="height:{{ b[key] / top * 100 }}%"></span>{% endfor -%}
     </div>
     {% endfor %}
+    <div class="ui-tip" role="tooltip" hidden></div>
   </div>
   <span></span>
   <div class="x" aria-hidden="true">{% for b in buckets %}<span>{{ b.t if loop.index0 % every == 0 }}</span>{% endfor %}</div>
 </div>
 {%- endmacro %}
 
-{#- 도넛: parts = [{name, n, color, href(없으면 링크 없음)}], total = 가운데 숫자. 조각 사이 1.5도 틈 -#}
-{% macro donut(parts, total, center, aria) -%}
-{% set gap = 1.5 if parts | length > 1 else 0 %}
-{% set ns = namespace(at=0, stops=[]) %}
-{% for p in parts %}{% set end = ns.at + p.n / total * 360 %}
-  {% set ns.stops = ns.stops + [p.color ~ " " ~ ns.at ~ "deg " ~ (end - gap) ~ "deg", "var(--card) " ~ (end - gap) ~ "deg " ~ end ~ "deg"] %}{% set ns.at = end %}{% endfor %}
-<figure class="ui-donut" aria-label="{{ aria }}">
-  <div class="ring" style="background:conic-gradient({{ ns.stops | join(', ') }})"><span><b>{{ "{:,}".format(total) }}</b>{{ center }}</span></div>
+{#- 도넛: parts = [{name, n, color, href(없으면 링크 없음), code(영문 코드, 있으면 이름 옆), hint(올렸을 때 덧붙일 줄들, "|"로 구분)}],
+    total = 가운데 숫자, unit = 건수 단위. 조각 사이 틈. 조각이나 범례 줄에 마우스·키보드 포커스를 올리면 .ui-tip 카드가 바로 뜬다 (static/tip.js) -#}
+{% macro donut(parts, total, center, aria, unit="건") -%}
+{% set gap = 0.8 if parts | length > 1 else 0 %}
+{% set ns = namespace(at=0) %}
+<figure class="ui-donut" data-tipbox aria-label="{{ aria }}">
+  <div class="ring"><svg viewBox="0 0 42 42" aria-hidden="true">
+    <circle class="track" cx="21" cy="21" r="15.915" pathLength="100"/>
+    {% for p in parts %}{% set len = p.n / total * 100 %}
+    <circle data-i="{{ loop.index0 }}" data-tip="{{ p.name }}{% if p.code %} ({{ p.code }}){% endif %} · {{ p.n }}{{ unit }} ({{ "{:.0f}".format(p.n / total * 100) }}%)"{% if p.hint %} data-hint="{{ p.hint }}"{% endif %} tabindex="0" cx="21" cy="21" r="15.915" pathLength="100" stroke="{{ p.color }}" stroke-dasharray="{{ [len - gap, 0.01] | max }} {{ 100 - [len - gap, 0.01] | max }}" stroke-dashoffset="{{ 25 - ns.at }}"/>
+    {% set ns.at = ns.at + len %}{% endfor %}
+  </svg><span><b>{{ "{:,}".format(total) }}</b>{{ center }}</span></div>
   <figcaption>
     {% for p in parts %}
-    {% if p.href %}<a class="ui-donut-li" href="{{ p.href }}" title="{{ p.name }}">{% else %}<span class="ui-donut-li">{% endif %}<i style="background:{{ p.color }}"></i><span>{{ p.name }}</span><b>{{ p.n }}</b>{% if p.href %}</a>{% else %}</span>{% endif %}
+    {% if p.href %}<a class="ui-donut-li" data-i="{{ loop.index0 }}" href="{{ p.href }}" title="{{ p.name }}">{% else %}<span class="ui-donut-li" data-i="{{ loop.index0 }}">{% endif %}<i style="background:{{ p.color }}"></i><span>{{ p.name }}{% if p.code %} <em>{{ p.code }}</em>{% endif %}</span><b>{{ p.n }}</b>{% if p.href %}</a>{% else %}</span>{% endif %}
     {% endfor %}
   </figcaption>
+  <div class="ui-tip" role="tooltip" hidden></div>
 </figure>
 {%- endmacro %}
 

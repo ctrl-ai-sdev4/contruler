@@ -75,16 +75,28 @@
   </section>
 
   <section class="card ov-side">
-    {{ ui.card_head("어떤 도구에서 멈췄나", label ~ " · 멈춘 " ~ "{:,}".format(o.stopped) ~ "건을 도구별로") }}
-    {% set tools = o.tools | selectattr("stopped") | list %}
+    {% set unknown = o.actions_unknown %}
+    {% set acts = o.actions | sum(attribute="n") + o.actions_other + o.actions_candidates + unknown %}
+    {{ ui.card_head("어떤 행동에서 멈췄나", label ~ " · 멈춘 " ~ "{:,}".format(o.stopped) ~ "건을 행동별로") }}
     {% if o.stopped %}
     {% set colors = ["var(--c-r1)", "var(--c-r2)", "var(--c-r3)", "var(--c-r4)", "var(--c-r5)"] %}
     {% set ns = namespace(parts=[]) %}
-    {% for x in tools %}{% set ns.parts = ns.parts + [{"name": x.tool_name, "n": x.stopped, "color": colors[loop.index0],
-        "href": "/decisions?decision=stopped&tool_name=" ~ (x.tool_name | urlencode) ~ qp}] %}{% endfor %}
-    {% if o.tools_other_stopped %}{% set ns.parts = ns.parts + [{"name": "그 외", "n": o.tools_other_stopped, "color": "var(--line3)"}] %}{% endif %}
-    {{ ui.donut(ns.parts, o.stopped, "멈춘 호출", "어떤 도구에서 멈췄나") }}
-    {% if tools %}<p class="ov-foot"><b>{{ tools[0].tool_name }}</b>에서 가장 많이 멈췄어요 · <a href="/decisions?decision=stopped&tool_name={{ tools[0].tool_name | urlencode }}{{ qp }}">판정 보기 →</a></p>{% endif %}
+    {% for x in o.actions %}{% set ns.parts = ns.parts + [{"name": L.ACTION.get(x.action, x.action), "code": x.action, "n": x.n, "color": colors[loop.index0]}] %}{% endfor %}
+    {% if o.actions_other %}{% set ns.parts = ns.parts + [{"name": "그 외", "n": o.actions_other, "color": "var(--line3)"}] %}{% endif %}
+    {% if o.actions_candidates %}
+      {% set hint = [] %}{% for c in o.candidate_sets %}{% set _ = hint.append(L.join(c.actions, L.ACTION) ~ " 중 하나 (" ~ c.n ~ ")") %}{% endfor %}
+      {% set ns.parts = ns.parts + [{"name": "후보만 있음", "n": o.actions_candidates, "color": "var(--sub2)", "hint": (["도구가 할 수 있는 행동은 알지만, 이번 호출에서 실제로 한 행동은 관측되지 않았어요"] + hint) | join("|")}] %}
+    {% endif %}
+    {% if unknown %}
+      {% set tl = [] %}{% for x in o.unknown_tools %}{% set _ = tl.append(x.tool_name ~ " " ~ x.n) %}{% endfor %}
+      {% set ns.parts = ns.parts + [{"name": "확인 못 함", "n": unknown, "color": "var(--ink2)", "hint": ["이 호출은 도구 분류와 실제 행동이 모두 입력에 없었어요", "행동 규칙 AUTH-HB-020은 행동을 모르면 판단 불가로 처리해요", "도구: " ~ tl | join(", ")] | join("|")}] %}
+    {% endif %}
+    {{ ui.donut(ns.parts, acts, "행동 횟수", "어떤 행동에서 멈췄나", "회") }}
+    <p class="ui-donut-note">한 호출에 행동이 여럿이면 각각 셉니다.{% if o.actions_candidates or unknown %}<br>{% endif %}
+      {% if o.actions_candidates %}<b>후보만 있음</b> = 도구가 할 수 있는 행동은 알지만 실제로 한 행동은 관측되지 않음{% endif %}
+      {% if o.actions_candidates and unknown %} · {% endif %}
+      {% if unknown %}<b>확인 못 함</b> = 도구 분류와 실제 행동이 모두 입력에 없음 (행동 규칙은 이때 판단 불가로 처리){% endif %}</p>
+    {% if o.actions %}<p class="ov-foot"><b>{{ L.ACTION.get(o.actions[0].action, o.actions[0].action) }}</b>에서 가장 많이 멈췄어요</p>{% endif %}
     {% else %}<div class="empty">멈춘 호출이 없습니다.</div>{% endif %}
   </section>
 </div>

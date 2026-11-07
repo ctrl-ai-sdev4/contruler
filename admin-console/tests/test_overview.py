@@ -138,3 +138,32 @@ def test_held_sensitive_sent_counts_carried_evidence_separately(rows):
 
 def test_updated_at_is_render_time(rows):
     assert store.overview("today")["updated_at"].tzinfo is not None
+
+
+def test_stopped_actions_count_each_action_candidates_and_unknown(rows):
+    # 한 호출에 행동이 여럿이면 각각 1씩 센다. 확정 못 했지만 후보가 있으면 따로, 아무것도 없으면 모름. 허용은 제외
+    rows += [deny(actions=["READ"]), deny(actions=["READ", "TRANSFER"]),
+             escalate(actions=[], action_candidates=["DISCOVER", "READ"]),
+             escalate(actions=[], action_candidates=["DISCOVER", "READ"]),
+             escalate(actions=[], action_candidates=["DELETE", "UPDATE"]),
+             escalate(actions=[], action_candidates=[]), escalate(), row(actions=["DELETE"])]
+    o = store.overview("today")
+    assert o["actions"] == [{"action": "READ", "n": 2}, {"action": "TRANSFER", "n": 1}]
+    assert o["actions_candidates"] == 3 and o["actions_unknown"] == 2 and o["actions_other"] == 0
+    assert o["unknown_tools"] == [{"tool_name": "send_gmail_message", "n": 2}]
+    assert o["candidate_sets"] == [{"actions": ["DISCOVER", "READ"], "n": 2}, {"actions": ["DELETE", "UPDATE"], "n": 1}]
+
+
+def test_every_action_category_has_a_label():
+    # ARSF 행동 범주(policy/rules/auth/hb_020.rego 머리말) 11개. 늘면 여기서 먼저 걸린다
+    from console import labels
+    assert set(labels.ACTION) == {"DISCOVER", "READ", "PROCESS", "CREATE", "UPDATE", "COMMUNICATE",
+                                  "TRANSFER", "AUTHENTICATE", "SHARE", "EXECUTE", "DELETE"}
+
+
+def test_stopped_actions_keep_top5_and_rest(rows):
+    for n, a in enumerate(["READ", "SHARE", "UPDATE", "DELETE", "CREATE", "EXECUTE", "PROCESS"]):
+        rows += [deny(actions=[a]) for _ in range(7 - n)]
+    o = store.overview("today")
+    assert [a["action"] for a in o["actions"]] == ["READ", "SHARE", "UPDATE", "DELETE", "CREATE"]
+    assert o["actions_other"] == 2 + 1

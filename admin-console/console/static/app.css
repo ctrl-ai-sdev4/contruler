@@ -175,18 +175,28 @@ pre{font-family:var(--font-mono);white-space:pre-wrap;word-break:break-all;font-
 .ui-bars{display:grid;grid-template-columns:28px minmax(0,1fr);gap:8px}
 .ui-bars .y{display:flex;flex-direction:column;justify-content:space-between;height:190px;font-size:11.5px;color:var(--sub);text-align:right}
 .ui-bars .bars{height:190px;display:flex;align-items:flex-end;gap:5px;border-bottom:1px solid var(--line3);background:linear-gradient(var(--soft2) 1px,transparent 1px) 0 0/100% 63.3px}
-.ui-bars .col{flex:1 1 0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:2px}
+.ui-bars .bars{position:relative}.ui-bars .col{outline:none;flex:1 1 0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:2px}
 .ui-bars .col span{display:block;width:100%;max-width:36px;align-self:center}   /* 7일처럼 칸이 적으면 막대가 넓어져서 폭 상한 */.ui-bars .col span:first-child{border-radius:4px 4px 0 0}
 .ui-bars .t{background:var(--c-tf)}.ui-bars .e{background:var(--c-esc)}.ui-bars .d{background:var(--c-deny)}
-.ui-bars .col:hover span{filter:brightness(.92)}
+.ui-bars .col:hover span,.ui-bars .col:focus-visible span{filter:brightness(.9)}
 .ui-bars .x{display:flex;gap:5px;font-size:11.5px;color:var(--sub)}.ui-bars .x span{flex:1 1 0;white-space:nowrap;text-align:center}
 .ui-donut{flex:1 1 auto;display:flex;flex-wrap:wrap;align-items:center;gap:22px;margin:0}
-.ui-donut .ring{width:150px;height:150px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none}
-.ui-donut .ring span{width:104px;height:104px;border-radius:50%;background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;color:var(--sub)}
+.ui-donut .ring{position:relative;width:150px;height:150px;flex:none}
+.ui-donut .ring svg{width:100%;height:100%;display:block}
+.ui-donut .ring circle{fill:none;stroke-width:5.5}.ui-donut .ring .track{stroke:var(--line)}
+.ui-donut{position:relative}
+.ui-donut .ring circle[data-i]{transition:stroke-width .12s,opacity .12s;outline:none}
+.ui-donut .ring circle.on{stroke-width:7}.ui-donut .ring circle.dim{opacity:.35}
+.ui-donut-li{border-radius:6px}
+.ui-donut-note{margin:12px 0 0;padding:10px 12px;border-radius:10px;background:var(--soft);font-size:12.5px;line-height:1.55;color:var(--ink2)}.ui-donut-note b{color:var(--ink-strong)}
+.ui-tip{position:absolute;z-index:5;pointer-events:none;max-width:260px;padding:9px 12px;border-radius:10px;background:var(--pri);color:var(--on-pri);font-size:12.5px;line-height:1.5;box-shadow:0 6px 18px rgba(10,31,68,.22)}
+.ui-tip[hidden]{display:none}.ui-tip b{display:block;font-size:13px}.ui-tip div{opacity:.85}
+.ui-donut .ring span{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;color:var(--sub);pointer-events:none}
 .ui-donut .ring b{font-size:24px;font-weight:700;color:var(--ink-strong)}
 .ui-donut figcaption{flex:1 1 130px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .ui-donut-li{display:grid;grid-template-columns:9px minmax(0,1fr) auto;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--ink);text-decoration:none}
 .ui-donut-li>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ui-donut-li b{font-weight:700}a.ui-donut-li:hover>span{color:var(--link)}
+.ui-donut-li em{font-style:normal;font-size:11.5px;font-weight:500;color:var(--sub)}
 .ui-donut-li i{width:9px;height:9px;border-radius:3px}
 .ui-track{display:block;height:6px;border-radius:3px;background:var(--line)}.ui-track>span{display:block;height:100%;border-radius:3px}
 .ui-track .d{background:var(--c-deny)}.ui-track .e{background:var(--c-esc)}
@@ -617,3 +627,6 @@ a.fm{color:inherit;text-decoration:none;border-radius:6px}a.fm:hover .t{color:va
 .rp-files{margin:0;padding:0;list-style:none}
 .rp-files li{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid var(--line2);font-size:13.5px}
 .rp-files li:first-child{border-top:0}.rp-files small{color:var(--sub);font-size:13px}
+
+/* 한글이 단어 중간에서 끊기지 않게 (긴 영문·ID는 넘치지 않게 따로 끊음) */
+main{word-break:keep-all;overflow-wrap:break-word}

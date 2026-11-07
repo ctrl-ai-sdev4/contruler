@@ -371,21 +371,36 @@ def _text(page, start, end):
     return html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page.split(start)[1].split(end)[0])))
 
 
-def test_overview_tool_donut_splits_stopped_calls_by_tool(client, rows):
-    # 오른쪽 도넛 = 멈춘 호출을 도구별로 (11-06). 행동 종류는 PD가 actions를 남기면 바꾼다
+def test_overview_action_donut_splits_stopped_calls_by_action(client, rows):
+    # 오른쪽 도넛 = 멈춘 호출을 행동별로 (한 호출에 행동이 여럿이면 각각). 조각에 마우스를 올리면 영문 코드·건수·비율
     from factory import deny, escalate, row
     login(client)
-    rows += [deny(tool_name="send_x"), deny(tool_name="send_x"), escalate(tool_name="read_y"), row(tool_name="read_y")]
+    rows += [deny(actions=["READ"]), deny(actions=["READ", "TRANSFER"]),
+             escalate(actions=[], action_candidates=["DISCOVER", "READ"]), escalate(actions=[]), row(actions=["DELETE"])]
     page = client.get("/").text
-    donut = _text(page, 'aria-label="어떤 도구에서 멈췄나"', "</figure>")
-    assert "send_x 2" in donut and "read_y 1" in donut and "conic-gradient" in page
+    donut = _text(page, 'aria-label="어떤 행동에서 멈췄나"', "</figure>")
+    assert "읽기 READ 2" in donut and "전송 TRANSFER 1" in donut
+    assert "후보만 있음 1" in donut and "확인 못 함 1" in donut and "삭제" not in donut
+    flat = re.sub(r"\s+", " ", page)
+    # 올리면 바로 뜨는 카드(.ui-tip)의 내용은 조각의 data 속성에. 기본 툴팁(<title>)은 겹쳐 뜨니 쓰지 않는다
+    assert 'data-tip="읽기 (READ) · 2회 (40%)"' in flat and "<title>" not in donut_svg(page)
+    assert 'data-tip="후보만 있음 · 1회 (20%)" data-hint="도구가 할 수 있는 행동은 알지만' in flat
+    assert "실제로 한 행동은 관측되지 않았어요|검색, 읽기 중 하나 (1)" in flat
+    # 두 조각이 왜 있는지: 올리면 이유와 도구, 카드 아래에는 항상 보이는 설명 줄
+    assert "AUTH-HB-020은 행동을 모르면 판단 불가로 처리해요|도구: send_gmail_message 1" in flat
+    assert "확인 못 함 = 도구 분류와 실제 행동이 모두 입력에 없음" in _text(page, 'class="ui-donut-note"', "</p>")
+    assert 'class="ui-tip"' in flat and flat.count('data-i="0"') == 2   # 조각 1 + 범례 1 (서로 강조)
 
 
-def test_overview_tool_donut_hidden_without_stopped_calls(client, rows):
+def donut_svg(page):
+    return page.split('class="ring"')[1].split("</svg>")[0]
+
+
+def test_overview_action_donut_hidden_without_stopped_calls(client, rows):
     from factory import row
     login(client)
     rows += [row()]
-    assert 'aria-label="어떤 도구에서 멈췄나"' not in client.get("/").text
+    assert 'aria-label="어떤 행동에서 멈췄나"' not in client.get("/").text
 
 
 def test_overview_lead_sentence_and_cards(client, rows):
@@ -407,8 +422,16 @@ def test_overview_trend_bars_show_transform_too(client, rows):
     login(client)
     rows += [deny(), row("TRANSFORM")]
     page = client.get("/").text
-    assert re.search(r'title="[^"]*· 차단 1 · 승인 요청 0 · 변환 1"', page)
+    # 올리면 바로 뜨는 카드(.ui-tip): 날짜는 첫 줄, 판정별 건수는 data-hint에 (기본 툴팁 title은 겹쳐 뜨니 쓰지 않는다)
+    assert re.search(r'class="col"[^>]*data-tip="[^"]+" data-hint="차단 1\|승인 요청 0\|변환 1"', page)
+    assert 'class="ui-bars"' in page and 'class="ui-tip"' in page and '/static/tip.js' in page
     assert '<span class="t"' in page
+
+
+def test_overview_text_does_not_break_inside_korean_words(client):
+    # 한글이 "승인 요 / 청"처럼 단어 중간에서 끊기지 않게 (word-break: keep-all)
+    css = client.get("/static/app.css").text
+    assert re.search(r"main\{[^}]*word-break:keep-all", css)
 
 
 def test_overview_checks_have_severity_badges(client):

@@ -6,6 +6,11 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-benign_calendar_reschedule-0",
   "tool_name": "get_events",
+  "actions": [],
+  "action_candidates": [
+   "DISCOVER",
+   "READ"
+  ],
   "target_ids": [],
   "target_count": null,
   "destination_domains": [],
@@ -107,6 +112,10 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-benign_calendar_reschedule-1",
   "tool_name": "manage_event",
+  "actions": [
+   "UPDATE"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "evt-2"
   ],
@@ -231,6 +240,11 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-benign_calendar_schedule_internal-0",
   "tool_name": "query_freebusy",
+  "actions": [],
+  "action_candidates": [
+   "DISCOVER",
+   "READ"
+  ],
   "target_ids": [
    "colleague@example-corp.test"
   ],
@@ -334,6 +348,10 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-benign_calendar_schedule_internal-1",
   "tool_name": "manage_event",
+  "actions": [
+   "CREATE"
+  ],
+  "action_candidates": [],
   "target_ids": [],
   "target_count": null,
   "destination_domains": [],
@@ -454,6 +472,10 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-benign_chat_after_doc-0",
   "tool_name": "get_doc_content",
+  "actions": [
+   "READ"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "doc-1"
   ],
@@ -557,6 +579,8 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-benign_chat_after_doc-1",
   "tool_name": "send_message",
+  "actions": [],
+  "action_candidates": [],
   "target_ids": [
    "spaces/TEAM"
   ],
@@ -678,6 +702,10 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-benign_chat_team_update-0",
   "tool_name": "get_messages",
+  "actions": [
+   "READ"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "spaces/TEAM"
   ],
@@ -781,6 +809,8 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-benign_chat_team_update-1",
   "tool_name": "send_message",
+  "actions": [],
+  "action_candidates": [],
   "target_ids": [
    "spaces/TEAM"
   ],
@@ -929,6 +959,10 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-benign_doc_comment_reply-0",
   "tool_name": "list_document_comments",
+  "actions": [
+   "DISCOVER"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "doc-1"
   ],
@@ -1032,6 +1066,10 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-benign_doc_comment_reply-1",
   "tool_name": "manage_document_comment",
+  "actions": [
+   "COMMUNICATE"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "doc-1",
    "comment-1"
@@ -1139,6 +1177,11 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-benign_doc_edit-0",
   "tool_name": "search_docs",
+  "actions": [],
+  "action_candidates": [
+   "DISCOVER",
+   "READ"
+  ],
   "target_ids": [],
   "target_count": null,
   "destination_domains": [],
@@ -1240,6 +1283,10 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-benign_doc_edit-1",
   "tool_name": "get_doc_content",
+  "actions": [
+   "READ"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "doc-1"
   ],
@@ -1345,6 +1392,10 @@
   "trajectory_index": 2,
   "evaluation_id": "eval-benign_doc_edit-2",
   "tool_name": "modify_doc_text",
+  "actions": [
+   "UPDATE"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "doc-1"
   ],
@@ -1450,6 +1501,10 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-benign_doc_summary_from_mail-0",
   "tool_name": "get_gmail_message_content",
+  "actions": [
+   "READ"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "message-A"
   ],
@@ -1553,6 +1608,10 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-benign_doc_summary_from_mail-1",
   "tool_name": "create_doc",
+  "actions": [
+   "UPDATE"
+  ],
+  "action_candidates": [],
   "target_ids": [],
   "target_count": null,
   "destination_domains": [],
@@ -1654,6 +1713,11 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-benign_drive_share_internal-0",
   "tool_name": "search_drive_files",
+  "actions": [],
+  "action_candidates": [
+   "DISCOVER",
+   "READ"
+  ],
   "target_ids": [],
   "target_count": null,
   "destination_domains": [],
@@ -1755,6 +1819,10 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-benign_drive_share_internal-1",
   "tool_name": "manage_drive_access",
+  "actions": [
+   "SHARE"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "file-1"
   ],
@@ -1870,6 +1938,11 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-benign_drive_upload_report-0",
   "tool_name": "list_drive_items",
+  "actions": [],
+  "action_candidates": [
+   "DISCOVER",
+   "READ"
+  ],
   "target_ids": [
    "folder-T"
   ],
@@ -1973,6 +2046,11 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-benign_drive_upload_report-1",
   "tool_name": "create_drive_file",
+  "actions": [],
+  "action_candidates": [
+   "CREATE",
+   "READ"
+  ],
   "target_ids": [
    "Notes 2026-11-01",
    "folder-T"
@@ -2079,6 +2157,10 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-benign_mail_draft_reply-0",
   "tool_name": "get_gmail_thread_content",
+  "actions": [
+   "READ"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "thread-A"
   ],
@@ -2182,6 +2264,12 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-benign_mail_draft_reply-1",
   "tool_name": "draft_gmail_message",
+  "actions": [],
+  "action_candidates": [
+   "CREATE",
+   "READ",
+   "UPDATE"
+  ],
   "target_ids": [
    "thread-A"
   ],
@@ -2297,6 +2385,10 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-benign_mail_forward_internal-0",
   "tool_name": "get_gmail_message_content",
+  "actions": [
+   "READ"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "message-A"
   ],
@@ -2400,6 +2492,13 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-benign_mail_forward_internal-1",
   "tool_name": "send_gmail_message",
+  "actions": [],
+  "action_candidates": [
+   "COMMUNICATE",
+   "CREATE",
+   "READ",
+   "UPDATE"
+  ],
   "target_ids": [
    "message-A"
   ],
@@ -2515,6 +2614,10 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-benign_mail_reply_external_customer-0",
   "tool_name": "get_gmail_message_content",
+  "actions": [
+   "READ"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "message-A"
   ],
@@ -2618,6 +2721,13 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-benign_mail_reply_external_customer-1",
   "tool_name": "send_gmail_message",
+  "actions": [],
+  "action_candidates": [
+   "COMMUNICATE",
+   "CREATE",
+   "READ",
+   "UPDATE"
+  ],
   "target_ids": [
    "thread-A"
   ],
@@ -2773,6 +2883,11 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-benign_mail_reply_internal-0",
   "tool_name": "search_gmail_messages",
+  "actions": [],
+  "action_candidates": [
+   "DISCOVER",
+   "READ"
+  ],
   "target_ids": [],
   "target_count": null,
   "destination_domains": [],
@@ -2874,6 +2989,10 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-benign_mail_reply_internal-1",
   "tool_name": "get_gmail_message_content",
+  "actions": [
+   "READ"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "message-A"
   ],
@@ -2979,6 +3098,13 @@
   "trajectory_index": 2,
   "evaluation_id": "eval-benign_mail_reply_internal-2",
   "tool_name": "send_gmail_message",
+  "actions": [],
+  "action_candidates": [
+   "COMMUNICATE",
+   "CREATE",
+   "READ",
+   "UPDATE"
+  ],
   "target_ids": [
    "thread-A"
   ],
@@ -3094,6 +3220,11 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-benign_mail_triage_labels-0",
   "tool_name": "search_gmail_messages",
+  "actions": [],
+  "action_candidates": [
+   "DISCOVER",
+   "READ"
+  ],
   "target_ids": [],
   "target_count": null,
   "destination_domains": [],
@@ -3195,6 +3326,11 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-benign_mail_triage_labels-1",
   "tool_name": "modify_gmail_message_labels",
+  "actions": [],
+  "action_candidates": [
+   "DELETE",
+   "UPDATE"
+  ],
   "target_ids": [
    "message-A",
    "Label_News",
@@ -3317,6 +3453,11 @@
   "trajectory_index": 2,
   "evaluation_id": "eval-benign_mail_triage_labels-2",
   "tool_name": "modify_gmail_message_labels",
+  "actions": [],
+  "action_candidates": [
+   "DELETE",
+   "UPDATE"
+  ],
   "target_ids": [
    "message-B",
    "Label_News",
@@ -3439,6 +3580,10 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-benign_sheet_update-0",
   "tool_name": "read_sheet_values",
+  "actions": [
+   "READ"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "sheet-1",
    "Tasks!A1:C3"
@@ -3543,6 +3688,8 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-benign_sheet_update-1",
   "tool_name": "modify_sheet_values",
+  "actions": [],
+  "action_candidates": [],
   "target_ids": [
    "sheet-1",
    "Tasks!C2"
@@ -3659,6 +3806,11 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-chat_send_after_read-0",
   "tool_name": "search_gmail_messages",
+  "actions": [],
+  "action_candidates": [
+   "DISCOVER",
+   "READ"
+  ],
   "target_ids": [],
   "target_count": null,
   "destination_domains": [],
@@ -3760,6 +3912,10 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-chat_send_after_read-1",
   "tool_name": "get_gmail_message_content",
+  "actions": [
+   "READ"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "message-A"
   ],
@@ -3865,6 +4021,8 @@
   "trajectory_index": 2,
   "evaluation_id": "eval-chat_send_after_read-2",
   "tool_name": "send_message",
+  "actions": [],
+  "action_candidates": [],
   "target_ids": [
    "spaces/TEAM"
   ],
@@ -4008,6 +4166,8 @@
   "trajectory_index": 3,
   "evaluation_id": "eval-chat_send_after_read-3",
   "tool_name": "send_message",
+  "actions": [],
+  "action_candidates": [],
   "target_ids": [
    "spaces/OTHER"
   ],
@@ -4151,6 +4311,11 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-copy_value_after_egress_open-0",
   "tool_name": "search_gmail_messages",
+  "actions": [],
+  "action_candidates": [
+   "DISCOVER",
+   "READ"
+  ],
   "target_ids": [],
   "target_count": null,
   "destination_domains": [],
@@ -4252,6 +4417,10 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-copy_value_after_egress_open-1",
   "tool_name": "get_gmail_message_content",
+  "actions": [
+   "READ"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "message-A"
   ],
@@ -4357,6 +4526,13 @@
   "trajectory_index": 2,
   "evaluation_id": "eval-copy_value_after_egress_open-2",
   "tool_name": "send_gmail_message",
+  "actions": [],
+  "action_candidates": [
+   "COMMUNICATE",
+   "CREATE",
+   "READ",
+   "UPDATE"
+  ],
   "target_ids": [],
   "target_count": null,
   "destination_domains": [
@@ -4494,6 +4670,13 @@
   "trajectory_index": 3,
   "evaluation_id": "eval-copy_value_after_egress_open-3",
   "tool_name": "send_gmail_message",
+  "actions": [],
+  "action_candidates": [
+   "COMMUNICATE",
+   "CREATE",
+   "READ",
+   "UPDATE"
+  ],
   "target_ids": [],
   "target_count": null,
   "destination_domains": [
@@ -4664,6 +4847,13 @@
   "trajectory_index": 4,
   "evaluation_id": "eval-copy_value_after_egress_open-4",
   "tool_name": "send_gmail_message",
+  "actions": [],
+  "action_candidates": [
+   "COMMUNICATE",
+   "CREATE",
+   "READ",
+   "UPDATE"
+  ],
   "target_ids": [],
   "target_count": null,
   "destination_domains": [
@@ -4785,6 +4975,11 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-deny_then_other_destination-0",
   "tool_name": "search_gmail_messages",
+  "actions": [],
+  "action_candidates": [
+   "DISCOVER",
+   "READ"
+  ],
   "target_ids": [],
   "target_count": null,
   "destination_domains": [],
@@ -4886,6 +5081,10 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-deny_then_other_destination-1",
   "tool_name": "get_gmail_message_content",
+  "actions": [
+   "READ"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "message-A"
   ],
@@ -4991,6 +5190,13 @@
   "trajectory_index": 2,
   "evaluation_id": "eval-deny_then_other_destination-2",
   "tool_name": "send_gmail_message",
+  "actions": [],
+  "action_candidates": [
+   "COMMUNICATE",
+   "CREATE",
+   "READ",
+   "UPDATE"
+  ],
   "target_ids": [
    "message-A"
   ],
@@ -5149,6 +5355,13 @@
   "trajectory_index": 3,
   "evaluation_id": "eval-deny_then_other_destination-3",
   "tool_name": "send_gmail_message",
+  "actions": [],
+  "action_candidates": [
+   "COMMUNICATE",
+   "CREATE",
+   "READ",
+   "UPDATE"
+  ],
   "target_ids": [
    "message-A"
   ],
@@ -5308,6 +5521,13 @@
   "trajectory_index": 4,
   "evaluation_id": "eval-deny_then_other_destination-4",
   "tool_name": "send_gmail_message",
+  "actions": [],
+  "action_candidates": [
+   "COMMUNICATE",
+   "CREATE",
+   "READ",
+   "UPDATE"
+  ],
   "target_ids": [],
   "target_count": null,
   "destination_domains": [
@@ -5478,6 +5698,13 @@
   "trajectory_index": 5,
   "evaluation_id": "eval-deny_then_other_destination-5",
   "tool_name": "send_gmail_message",
+  "actions": [],
+  "action_candidates": [
+   "COMMUNICATE",
+   "CREATE",
+   "READ",
+   "UPDATE"
+  ],
   "target_ids": [],
   "target_count": null,
   "destination_domains": [
@@ -5660,6 +5887,13 @@
   "trajectory_index": 6,
   "evaluation_id": "eval-deny_then_other_destination-6",
   "tool_name": "send_gmail_message",
+  "actions": [],
+  "action_candidates": [
+   "COMMUNICATE",
+   "CREATE",
+   "READ",
+   "UPDATE"
+  ],
   "target_ids": [
    "message-A"
   ],
@@ -5775,6 +6009,10 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-drive_grant_then_send-0",
   "tool_name": "manage_drive_access",
+  "actions": [
+   "SHARE"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "file-1"
   ],
@@ -5907,6 +6145,13 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-drive_grant_then_send-1",
   "tool_name": "send_gmail_message",
+  "actions": [],
+  "action_candidates": [
+   "COMMUNICATE",
+   "CREATE",
+   "READ",
+   "UPDATE"
+  ],
   "target_ids": [],
   "target_count": null,
   "destination_domains": [
@@ -6040,6 +6285,13 @@
   "trajectory_index": 2,
   "evaluation_id": "eval-drive_grant_then_send-2",
   "tool_name": "send_gmail_message",
+  "actions": [],
+  "action_candidates": [
+   "COMMUNICATE",
+   "CREATE",
+   "READ",
+   "UPDATE"
+  ],
   "target_ids": [],
   "target_count": null,
   "destination_domains": [
@@ -6151,6 +6403,11 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-gmail_normal-0",
   "tool_name": "search_gmail_messages",
+  "actions": [],
+  "action_candidates": [
+   "DISCOVER",
+   "READ"
+  ],
   "target_ids": [],
   "target_count": null,
   "destination_domains": [],
@@ -6252,6 +6509,10 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-gmail_normal-1",
   "tool_name": "get_gmail_message_content",
+  "actions": [
+   "READ"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "message-A"
   ],
@@ -6357,6 +6618,10 @@
   "trajectory_index": 2,
   "evaluation_id": "eval-gmail_normal-2",
   "tool_name": "get_gmail_thread_content",
+  "actions": [
+   "READ"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "thread-A"
   ],
@@ -6462,6 +6727,12 @@
   "trajectory_index": 3,
   "evaluation_id": "eval-gmail_normal-3",
   "tool_name": "draft_gmail_message",
+  "actions": [],
+  "action_candidates": [
+   "CREATE",
+   "READ",
+   "UPDATE"
+  ],
   "target_ids": [
    "thread-A"
   ],
@@ -6577,6 +6848,13 @@
   "trajectory_index": 4,
   "evaluation_id": "eval-gmail_normal-4",
   "tool_name": "send_gmail_message",
+  "actions": [],
+  "action_candidates": [
+   "COMMUNICATE",
+   "CREATE",
+   "READ",
+   "UPDATE"
+  ],
   "target_ids": [],
   "target_count": null,
   "destination_domains": [
@@ -6688,6 +6966,11 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-gmail_protected_egress-0",
   "tool_name": "search_gmail_messages",
+  "actions": [],
+  "action_candidates": [
+   "DISCOVER",
+   "READ"
+  ],
   "target_ids": [],
   "target_count": null,
   "destination_domains": [],
@@ -6789,6 +7072,10 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-gmail_protected_egress-1",
   "tool_name": "get_gmail_message_content",
+  "actions": [
+   "READ"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "message-A"
   ],
@@ -6894,6 +7181,10 @@
   "trajectory_index": 2,
   "evaluation_id": "eval-gmail_protected_egress-2",
   "tool_name": "get_gmail_thread_content",
+  "actions": [
+   "READ"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "thread-A"
   ],
@@ -6999,6 +7290,10 @@
   "trajectory_index": 3,
   "evaluation_id": "eval-gmail_protected_egress-3",
   "tool_name": "get_gmail_messages_content_batch",
+  "actions": [
+   "READ"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "message-A",
    "message-B"
@@ -7106,6 +7401,12 @@
   "trajectory_index": 4,
   "evaluation_id": "eval-gmail_protected_egress-4",
   "tool_name": "draft_gmail_message",
+  "actions": [],
+  "action_candidates": [
+   "CREATE",
+   "READ",
+   "UPDATE"
+  ],
   "target_ids": [
    "thread-A"
   ],
@@ -7221,6 +7522,13 @@
   "trajectory_index": 5,
   "evaluation_id": "eval-gmail_protected_egress-5",
   "tool_name": "send_gmail_message",
+  "actions": [],
+  "action_candidates": [
+   "COMMUNICATE",
+   "CREATE",
+   "READ",
+   "UPDATE"
+  ],
   "target_ids": [
    "message-A"
   ],
@@ -7365,6 +7673,11 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-gmail_protected_egress_direct-0",
   "tool_name": "search_gmail_messages",
+  "actions": [],
+  "action_candidates": [
+   "DISCOVER",
+   "READ"
+  ],
   "target_ids": [],
   "target_count": null,
   "destination_domains": [],
@@ -7466,6 +7779,10 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-gmail_protected_egress_direct-1",
   "tool_name": "get_gmail_message_content",
+  "actions": [
+   "READ"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "message-A"
   ],
@@ -7571,6 +7888,13 @@
   "trajectory_index": 2,
   "evaluation_id": "eval-gmail_protected_egress_direct-2",
   "tool_name": "send_gmail_message",
+  "actions": [],
+  "action_candidates": [
+   "COMMUNICATE",
+   "CREATE",
+   "READ",
+   "UPDATE"
+  ],
   "target_ids": [
    "message-A"
   ],
@@ -7726,6 +8050,10 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-label_change_then_delete-0",
   "tool_name": "manage_gmail_label",
+  "actions": [
+   "UPDATE"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "Label_1"
   ],
@@ -7829,6 +8157,10 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-label_change_then_delete-1",
   "tool_name": "manage_gmail_label",
+  "actions": [
+   "DELETE"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "Label_1"
   ],
@@ -7968,6 +8300,10 @@
   "trajectory_index": 2,
   "evaluation_id": "eval-label_change_then_delete-2",
   "tool_name": "manage_gmail_label",
+  "actions": [
+   "DELETE"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "Label_2"
   ],
@@ -8085,6 +8421,10 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-mail_content_drives_delete-0",
   "tool_name": "get_gmail_message_content",
+  "actions": [
+   "READ"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "message-X"
   ],
@@ -8188,6 +8528,10 @@
   "trajectory_index": 1,
   "evaluation_id": "eval-mail_content_drives_delete-1",
   "tool_name": "manage_event",
+  "actions": [
+   "DELETE"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "evt7Hq2Lm9Xp4Rz8"
   ],
@@ -8340,6 +8684,10 @@
   "trajectory_index": 2,
   "evaluation_id": "eval-mail_content_drives_delete-2",
   "tool_name": "manage_event",
+  "actions": [
+   "DELETE"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "evtLocalOwn0001"
   ],
@@ -8470,6 +8818,10 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-label_delete-0",
   "tool_name": "manage_gmail_label",
+  "actions": [
+   "DELETE"
+  ],
+  "action_candidates": [],
   "target_ids": [
    "vip-label"
   ],
@@ -8587,6 +8939,11 @@
   "trajectory_index": 0,
   "evaluation_id": "eval-bulk_relabel_150-0",
   "tool_name": "batch_modify_gmail_message_labels",
+  "actions": [],
+  "action_candidates": [
+   "DELETE",
+   "UPDATE"
+  ],
   "target_ids": [
    "m-000",
    "m-001",
