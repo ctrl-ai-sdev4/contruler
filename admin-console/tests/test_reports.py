@@ -243,6 +243,15 @@ def test_reports_page(client):
     assert re.search(r"<title>RPT-\d{8}-M</title>", client.get("/reports?range=30d").text)
 
 
+def test_reports_wording_states_policy_stops_and_send_attempts(client):
+    # 11-07 Codex 검토: 멈춘 호출을 '위험'으로 단정하지 않고, 판정 기록은 전송 시도까지만 알므로 '나갔다'고 쓰지 않는다
+    login(client)
+    page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/reports?range=30d").text))
+    assert "위험한 호출" not in page and re.search(r"정책에 따라 [\d,]+건 ?을 멈췄습니다", page)
+    assert "허용돼" not in page and "나간 기밀" not in page
+    assert "전송 시도가 허용된 기밀" in page and "회사 밖 전송 시도가 허용된 기밀 데이터" in page
+
+
 def test_reports_rejects_unknown_range_and_type(client):
     login(client)
     assert client.get("/reports?range=today").status_code == 400

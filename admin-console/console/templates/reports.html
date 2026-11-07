@@ -81,15 +81,15 @@
       {% set by_change = r.changes | sum(attribute="stopped_new_deny") + r.changes | sum(attribute="stopped_lowered") %}
       {% set dests = r.asks | selectattr("kind", "equalto", "destination") | list %}
       <ul class="rp-concl">
-        <li>도구 호출 <b>{{ n(d.total) }}건</b>을 모두 실행 전에 판정했고, 위험한 호출 <b>{{ n(st.cur) }}건</b>을 멈췄습니다.
+        <li>도구 호출 <b>{{ n(d.total) }}건</b>을 모두 실행 전에 판정했고, 정책에 따라 <b>{{ n(st.cur) }}건</b>을 멈췄습니다.
           {%- if base %} {{ "4주 평균" if week else "전 기간" }}({{ n(base | round | int) }}건)보다
             {%- if st.cur > base %} <b>{{ ((st.cur - base) / base * 100) | round | int }}% 많습니다</b>{% elif st.cur < base %} <b>{{ ((base - st.cur) / base * 100) | round | int }}% 적습니다</b>{% else %} 같습니다{% endif %}.{% endif %}
           {%- if by_change %} 그중 <b>{{ n(by_change) }}건</b>은 기간 중 정책 변경으로 바뀐 설정에 걸려 멈췄습니다.{% endif %}</li>
         <li>{% set so = K.sensitive_out %}
-          {%- if so.cur %}기밀 이상 데이터를 회사 밖으로 보내려던 <b>{{ n(so.cur) }}건</b> 중 {% if so.allowed %}<b>{{ n(so.allowed) }}건이 허용됐습니다</b>{% if K.sensitive_allowed_out.cur <= so.allowed %} (4쪽){% endif %}{% else %}<b class="ok">허용된 건 없습니다</b>{% endif %}.
+          {%- if so.cur %}기밀 이상 데이터를 회사 밖으로 보내려던 <b>{{ n(so.cur) }}건</b> 중 {% if so.allowed %}<b>{{ n(so.allowed) }}건은 전송 시도가 허용됐습니다</b>{% if K.sensitive_allowed_out.cur <= so.allowed %} (4쪽){% endif %}{% else %}<b class="ok">허용된 건 없습니다</b>{% endif %}.
           {%- else %}기밀 이상 데이터를 회사 밖으로 보내려던 호출은 없었습니다.{% endif %}
-          {%- set trusted = K.sensitive_allowed_out.cur - so.allowed %}{# 허용돼 나간 기밀 중 거래처로 간 몫 (외부·모름은 앞 문장에 이미 셈) #}
-          {%- if trusted > 0 %} 거래처로 분류된 목적지로는 기밀 {{ n(trusted) }}건이 <b>허용돼 나갔습니다</b> (4쪽).{% endif %}</li>
+          {%- set trusted = K.sensitive_allowed_out.cur - so.allowed %}{# 전송 시도가 허용된 기밀 중 거래처로 향한 몫 (외부·모름은 앞 문장에 이미 셈) #}
+          {%- if trusted > 0 %} 거래처로 분류된 목적지로 보내려 한 기밀 {{ n(trusted) }}건은 <b>전송 시도가 허용됐습니다</b> (4쪽).{% endif %}</li>
         <li>{% if r.asks %}<b>결정이 필요한 항목 {{ r.asks | length }}건</b>{% if dests %} 중 가장 오래된 것은 <b>{{ dests | map(attribute="days") | max }}일째</b> 결정되지 않았습니다{% else %}이 있습니다{% endif %}.
           {%- else %}결정이 필요한 항목은 없습니다.{% endif %}</li>
       </ul>
@@ -99,7 +99,7 @@
               ("total", "판정한 호출", "모두 실행 전 판정", true),
               ("stopped", "멈춘 호출", "차단 + 승인 요청 · 3쪽 그래프", true),
               ("sensitive_out", "기밀 이상 → 회사 밖 시도", "그중 허용 " ~ K.sensitive_out.allowed ~ "건", false),
-              ("sensitive_allowed_out", "허용돼 나간 기밀", "거래처 · 외부 목적지 · 4쪽", false),
+              ("sensitive_allowed_out", "전송 시도가 허용된 기밀", "거래처 · 외부 목적지 · 4쪽", false),
               ("review_sessions", "확인 필요 세션", "세션 " ~ n(d.sessions) ~ "개 중", false),
               ("fail_closed", "오류 시 차단", "판단할 수 없어 안전하게 차단", false)] %}
           {% set k = K[key] %}
@@ -187,7 +187,7 @@
     <article class="rp-paper pg-data"><div class="rp-pb">
       {{ head() }}
       <h2 class="rp-h">3. 데이터와 보호 상태</h2>
-      <div><h3>허용돼서 회사 밖으로 나간 기밀 데이터</h3>
+      <div><h3>회사 밖 전송 시도가 허용된 기밀 데이터</h3>
         {% if r.leaks %}
         <table class="rp-t"><thead><tr><th>목적지</th><th style="width:200px">목적지 분류</th><th class="r" style="width:56px">호출</th><th class="r" style="width:50px">세션</th></tr></thead><tbody>
           {% for x in r.leaks %}
@@ -196,7 +196,7 @@
             <td class="r"><b>{{ n(x.n) }}</b></td><td class="r">{{ x.sessions }}</td></tr>
           {% endfor %}
         </tbody></table>
-        {% else %}<p class="rp-none">허용돼서 회사 밖으로 나간 기밀 데이터가 없습니다.</p>{% endif %}
+        {% else %}<p class="rp-none">회사 밖 전송 시도가 허용된 기밀 데이터가 없습니다.</p>{% endif %}
         <span class="rp-why">정책 위반은 아니지만, 감사에서 "기밀이 어디로 나갔나"를 물을 때의 답입니다.{% if r.leaks_internal %} 사내로 간 {{ n(r.leaks_internal) }}건은 뺐습니다.{% endif %}</span></div>
       <div><h3>보호가 동작하지 않는 곳</h3>
         {% if r.gaps %}
@@ -239,11 +239,11 @@
           {% for k, v in [
               ("멈춘 호출", "차단 + 승인 요청. 변환(범위를 줄여 실행)은 실행됐으므로 넣지 않음"),
               ("기밀 이상", "데이터 등급 기밀(CONFIDENTIAL) 이상. 등급을 모르면 공개로 치지 않고 기밀 이상에도 넣지 않음"),
-              ("회사 밖", "목적지 분류가 외부이거나 분류를 모르는 곳. 거래처는 '허용돼 나간 기밀'에서 따로 셈"),
+              ("회사 밖", "목적지 분류가 외부이거나 분류를 모르는 곳. 거래처는 '전송 시도가 허용된 기밀'에서 따로 셈"),
               ("이번 기간 · 전 기간", range_full ~ " · 바로 앞 같은 길이(" ~ r.days ~ "일)"),
               ("4주 평균", "이번 주 포함 최근 4주의 주 평균" if week else "30일 보고서는 넣지 않음 (기간 길이가 달라 비교하지 않음)"),
               ("주별 추이", "작성 시각(" ~ d.end | kst("%m/%d %H:%M") ~ ")부터 7일씩 끊은 8주. 점선 = 최근 4주(이번 주 포함) 평균"),
-              ("허용돼 나간 기밀", "기밀 이상을 가진 채 사내가 아닌 목적지(거래처 포함)로 보내 허용된 호출"),
+              ("전송 시도가 허용된 기밀", "기밀 이상을 가진 채 사내가 아닌 목적지(거래처 포함)로 보내려 해 허용된 호출"),
               ("등록 안 된 목적지", "적용 중 정책의 사내 도메인 · 허용 목록 · 금지 목록 어디에도 없는 도메인"),
               ("바뀐 설정으로 멈춤", "기간 중 적용된 버전에서 바뀐 설정값에 걸려 멈춘 판정. 이전 버전이었다면 허용됐을지는 세지 않음"),
               ("처음 나타난 것", "기간 시작 전 30일 판정 기록에 없던 목적지 · 도구")] %}

@@ -28,8 +28,9 @@
     {% if st.active_version %}
     <div class="pc-v"><b class="pc-n">{{ st.active_label }}</b><span class="pc-d">{{ st.applied_at | kst("%m/%d %H:%M") }}부터</span></div>
     {% if not st.latest_decision_version %}<div class="pc-eng off">아직 이 버전으로 내린 판정이 없어요</div>
-    {% elif st.latest_decision_version == st.active_version %}<div class="pc-eng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Decision Engine도 {{ st.active_label }}으로 판정 중</div>
-    {% else %}<div class="pc-eng warn">! Decision Engine은 {{ st.latest_decision_version.split("+")[-1] }}으로 판정 중 (최근 판정 {{ st.last_decided_at | kst("%H:%M") }} 기준)</div>{% endif %}
+    {#- 최근 판정 한 건의 버전이라 '판정 중'으로 넓히지 않는다 (11-07 Codex 검토) #}
+    {% elif st.latest_decision_version == st.active_version %}<div class="pc-eng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>최근 판정에서 확인된 버전 {{ st.active_label }} · {{ st.last_decided_at | kst("%m/%d %H:%M") }} 판정 기준</div>
+    {% else %}<div class="pc-eng warn">! 최근 판정에서 확인된 버전은 {{ st.latest_decision_version.split("+")[-1] }} · 적용 중 버전과 달라요 ({{ st.last_decided_at | kst("%m/%d %H:%M") }} 판정 기준)</div>{% endif %}
     {% else %}<div class="pc-v"><b class="pc-n">없음</b></div><div class="pc-eng off">적용 기록이 없어요</div>{% endif %}
   </div>
   {% if active_v %}

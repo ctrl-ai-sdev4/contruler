@@ -209,7 +209,8 @@ def test_policy_page_shows_active_version_and_history(client):
     login(client)
     page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/policy").text))
     assert "지금 적용 중" in page and "demo-1" in page and "버전 기록" in page and "적용 기록" in page
-    assert "Decision Engine도 demo-1으로 판정 중" in page   # 최근 판정 버전과 일치
+    # 11-07 Codex 검토: 최근 판정 한 건의 관측이라 '판정 중'으로 넓히지 않는다
+    assert "최근 판정에서 확인된 버전 demo-1" in page and "판정 기준" in page and "판정 중" not in page
 
 
 def test_settings_show_korean_name_and_key(client):
@@ -326,7 +327,7 @@ def test_sessions_list_explains_needs_review(client):
     login(client)
     listing = client.get("/sessions").text.split('aria-label="세션 상세"')[0]
     text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", listing))
-    assert "허용이 아닌 판정(차단·승인 요청·변환·시스템 오류)" in text and "기밀을 가진 채 보낸 허용 호출" in text
+    assert "허용이 아닌 판정(차단·승인 요청·변환·시스템 오류)" in text and "기밀을 가진 채 보내려 한 허용 호출" in text
 
 
 def test_read_call_shows_handled_data_in_basic_info(client):
@@ -548,7 +549,7 @@ def test_session_flow_card_says_why_when_empty(client, rows):
              deny(session_id="s-send", domains=["evil.test"], classes=["EXTERNAL"], trajectory_index=2)]
     card = lambda sid: _text(client.get(f"/sessions?flag=all&selected={sid}").text, "<h2>데이터 흐름</h2>", "</section>")
     assert "밖으로 보내는 호출이 없어 그릴 흐름이 없어요" in card("s-read")
-    assert "보내는 호출 2번에 실어 보낸 데이터 기록이 없어요" in card("s-send")
+    assert "보내려 한 호출 2번에 실린 데이터 기록이 없어요" in card("s-send")
 
 
 def _session_page(client, sid):
@@ -619,7 +620,7 @@ def test_policy_version_rows_select_and_active_card(client):
     page = client.get("/policy?v=1").text
     assert page.count('class="sel"') == 1 and 'data-href="/policy?v=1#settings"' in page
     active = _text(page, 'aria-label="지금 적용 중"', "</section>")
-    assert "demo-1" in active and "Decision Engine도 demo-1으로 판정 중" in active and "차단률" in active
+    assert "demo-1" in active and "최근 판정에서 확인된 버전 demo-1" in active and "차단률" in active
 
 
 def test_sessions_header_matches_apply_mockup(client):
