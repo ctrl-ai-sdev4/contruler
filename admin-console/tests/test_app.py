@@ -675,6 +675,27 @@ def test_policy_settings_default_changed_only_with_before_and_after(client):
     assert "deny · allow · allow_enforced 항목 3개" in full and "바뀐 것만 보기" in full   # 접힌 값 = 최상위 키
 
 
+def test_policy_rules_tab_states_and_next_steps(client, rows):
+    # 11-08 Coverage 메뉴를 Policy '규칙 상태' 탭으로 합침. 상태 카드 → 표 거름, 상태마다 다음 할 일 링크
+    from factory import row
+    assert client.get("/policy/rules", follow_redirects=False).status_code == 303   # 로그인 필요
+    login(client)
+    rows += [row(rule_results={"TRJ-020": {"status": "INDETERMINATE"}}) for _ in range(6)]
+    page = client.get("/policy/rules").text
+    flat = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page))
+    assert '<a class="chip" href="/policy" aria-current="false">설정 · 버전</a>' in page
+    assert '<a class="chip on" href="/policy/rules" aria-current="page">규칙 상태</a>' in page
+    assert "판단 불가 많음" in flat and "특이 신호 없음" in flat and "7일간 걸림 없음" in flat
+    assert 'href="/decisions?range=7d&amp;decision=&amp;check=TRJ-020%3AINDETERMINATE"' in page
+    assert "비교할 앞 기록이 없어" in flat   # 전부 오늘 기록이라 급증은 판단하지 않음
+    assert "설정 안 됨 privilege_policy" in flat and 'href="/policy?all=1#settings"' in page
+    assert "MATCH" not in flat and "INDETERMINATE" not in flat   # 내부 용어는 화면에 안 씀
+    only = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/policy/rules?f=indet").text))
+    assert "외부 내용으로 실행·변경" in only and "허용 도구 제한" not in only
+    assert client.get("/policy/rules?range=30d").status_code == 200
+    assert 'href="/policy/rules"' in client.get("/policy").text
+
+
 def test_decisions_policy_version_filter_chip(client, rows):
     from factory import deny
     login(client)

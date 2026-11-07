@@ -419,6 +419,17 @@ def policy(request: Request, v: int | None = None, all: str | None = None):
     return _policy_page(request, v, all)
 
 
+@app.get("/policy/rules")
+def policy_rules(request: Request, range: str = "7d", f: str | None = None):
+    """Policy '규칙 상태' 탭 (11-08 Coverage 메뉴를 합침). 기간은 보고서와 같은 7일 · 30일."""
+    require_login(request)
+    period = range if range in store.REPORT_PERIODS else "7d"
+    health = store.rule_health(period)
+    state = f if f in store.RULE_STATES else None
+    return render(request, "policy_rules.html", period=period, health=health, state=state,
+                  rules=[r for r in health["rules"] if not state or r["state"] == state], active="policy")
+
+
 @app.get("/users")
 def users(request: Request, tab: str = "accounts"):
     """1차: 서버 설정 관리자 계정 1개만 보여 준다. 초대·역할은 계정 기능(Cognito)을 붙일 때 (11-07)."""

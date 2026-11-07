@@ -574,7 +574,6 @@ def overview(period: str = "today") -> dict[str, Any]:
     prev_from, prev_to = since(period, now) - span, now - span
     outbound = [r for r in stopped if _sensitive_out(r)]   # 보고서와 같은 기준
     methods = Counter("NONE" if r["fail_closed"] or not r["rule_id"] else r["rule_id"].split("-")[0] for r in stopped)
-    indeterminate = Counter(k for r in rows for k, v in r["rule_results"].items() if v.get("status") == "INDETERMINATE")
     tools: dict[str, Counter] = defaultdict(Counter)
     for r in rows:
         tools[r["tool_name"]][r["decision"]] += 1
@@ -619,13 +618,61 @@ def overview(period: str = "today") -> dict[str, Any]:
             # shortcut: '적용 후 (DE 확인 주기×2) 안의 판정 제외'는 확인 주기가 정해지면 추가 (설계 6.2·11절)
             "policy_version_mismatch": sum(r["policy_version"] != state["active_version"] for r in rows),
             "needs_review_sessions": sum(bool(s["review_reasons"]) for s in _sessions(period)),
-            # 판단 불가가 5번 이상인 규칙: 근거 입력이 들어오지 않는 신호. shortcut: 기준 5는 제안값, 팀이 정하면 바꿈
-            "indeterminate_rules": sorted(((k, n) for k, n in indeterminate.items() if n >= 5), key=lambda x: (-x[1], x[0])),
+            # 판단 불가가 많은 규칙: 근거 입력이 들어오지 않는 신호 (Reports · 규칙 상태와 같은 기준)
+            "indeterminate_rules": indeterminate_heavy(rows),
         },
         "state": state,
         "unreadable": unreadable_lines(),
         "updated_at": datetime.now(timezone.utc),   # shortcut: 화면 연 시각. htmx 60초 갱신 넣으면 그 시각
     }
+
+
+# ---------- 판단 불가 기준 · Policy '규칙 상태' (11-08 Codex 검토 B-1~B-4) ----------
+
+# shortcut: 기준값(5건 · 5% · 2배 · +10건)은 제안값. 팀이 정하면 바꾼다
+INDETERMINATE_MIN, INDETERMINATE_SHARE = 5, 0.05
+SPIKE_RATIO, SPIKE_MIN_RISE = 2, 10
+RULE_STATES = ("spike", "indet", "none", "quiet")
+
+
+def indeterminate_heavy(rows) -> list[tuple[str, int]]:
+    """판단 불가가 많은 규칙 = 5건 이상이면서 그 규칙을 검사한 판정의 5% 이상. Overview · Reports · 규칙 상태 공통."""
+    checked = Counter(k for r in rows for k in r["rule_results"])
+    ind = Counter(k for r in rows for k, v in r["rule_results"].items() if v.get("status") == "INDETERMINATE")
+    return sorted(((k, n) for k, n in ind.items() if n >= INDETERMINATE_MIN and n >= INDETERMINATE_SHARE * checked[k]),
+                  key=lambda x: (-x[1], x[0]))
+
+
+def rule_health(period: str, now: datetime | None = None) -> dict[str, Any]:
+    """규칙마다 검사 · 걸림 · 판단 불가 · 통과와 상태. 추이는 지금부터 24시간씩 7구간 (끝나지 않은 날과 비교하지 않음)."""
+    now = now or datetime.now(timezone.utc)
+    span, day = timedelta(days=REPORT_PERIODS[period][1]), timedelta(days=1)
+    every = [r for r in _rows() if r["decided_at"] < now]
+    rows, prev_rows = _between(every, now - span, now), _between(every, now - 2 * span, now - span)
+    windows = [_between(every, now - day * (7 - k), now - day * (6 - k)) for k in range(7)]
+    history = any(r["decided_at"] < now - day for r in every)   # 앞 기록이 없으면 급증은 판단하지 않는다
+    effective = _active_effective()
+    heavy = dict(indeterminate_heavy(rows))
+    status = lambda rs, k, st: sum((r["rule_results"].get(k) or {}).get("status") == st for r in rs)
+    out = []
+    for rid in labels.RULE:
+        checked = sum(rid in r["rule_results"] for r in rows)
+        match, ind = status(rows, rid, "MATCH"), status(rows, rid, "INDETERMINATE")
+        bars = [status(w, rid, "MATCH") for w in windows]
+        last24, avg6 = bars[-1], sum(bars[:-1]) / 6
+        new = history and avg6 == 0 and last24 > 0
+        spike = history and (new or (last24 >= SPIKE_RATIO * avg6 and last24 - avg6 >= SPIKE_MIN_RISE))
+        unset = [k for k, rs in labels.SETTING_RULES.items()
+                 if rid in rs and (effective.get(k) or {}).get("status") == "NOT_CONFIGURED"]
+        state = "spike" if spike else "indet" if rid in heavy else "none" if not (match or ind) else "quiet"
+        out.append({"rule_id": rid, "checked": checked, "match": match, "indeterminate": ind,
+                    "passed": checked - match - ind, "share": ind / checked if checked else 0,
+                    "ind_change": ind - status(prev_rows, rid, "INDETERMINATE"),
+                    "bars": bars, "last24": last24, "avg6": avg6, "new": new, "state": state, "unset": unset,
+                    "why": None if state != "none" else "unset" if unset else "all_pass" if checked else "no_target"})
+    out.sort(key=lambda r: RULE_STATES.index(r["state"]))   # 같은 상태 안은 규칙 목록 순서
+    return {"rules": out, "history": history, "counts": Counter(r["state"] for r in out),
+            "start": now - span, "end": now}
 
 
 # ---------- Decisions '데이터 흐름' 보기 (11-07 Codex 검토) ----------
@@ -680,7 +727,6 @@ def data_flow(period: str) -> dict[str, Any]:
 
 REPORT_PERIODS = {"7d": ("W", 7), "30d": ("M", 30)}   # 기간 → 문서 번호 끝 글자, 일 수
 REPORT_KPIS = ("total", "stopped", "sensitive_out", "sensitive_allowed_out", "review_sessions", "fail_closed")
-INDETERMINATE_MIN = 5   # 판단 불가가 이만큼이면 '보호가 동작하지 않는 곳' (Overview indeterminate_rules와 같은 기준)
 NEW_LOOKBACK = timedelta(days=30)   # '처음 나타난 것' = 기간 시작 전 30일 기록에 없던 것
 
 
@@ -838,12 +884,11 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
                    key=lambda x: (-x["n"], x["domain"]))
 
     # 보호가 동작하지 않는 곳: 설정 안 됨 + 판단 불가가 많은 규칙
-    ind = Counter(k for r in rows for k, v in r["rule_results"].items() if v.get("status") == "INDETERMINATE")
     gaps = [{"kind": "unset", "key": k, "rules": list(labels.SETTING_RULES[k])} for k in unset]
     gaps += [{"kind": "indeterminate", "rule_id": k, "n": n, "missing": list(dict.fromkeys(
         labels.input_path(p) for r in rows for p in r["rule_results"].get(k, {}).get("missing_inputs", [])
         if r["rule_results"][k].get("status") == "INDETERMINATE"))}
-        for k, n in sorted(ind.items(), key=lambda x: (-x[1], x[0])) if n >= INDETERMINATE_MIN]
+        for k, n in indeterminate_heavy(rows)]
 
     # 기간 중 정책 변경과 '바뀐 설정으로 멈춤' (새 금지 목적지 · 낮춘 한도만. 이전 버전이었다면 허용됐을지는 세지 않음)
     changes = []

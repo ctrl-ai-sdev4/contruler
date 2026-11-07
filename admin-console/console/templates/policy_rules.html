@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{#- Policy '규칙 상태' 탭 (11-08 Codex 검토 B-1~B-4, Coverage 메뉴를 Policy 안으로 합침). 숫자는 store.rule_health -#}
+{% block title %}Policy · 규칙 상태{% endblock %}
+{% block shell_class %}v3{% endblock %}
+{% block header %}
+<div class="right">
+  {% with view="rules" %}{% include "_pol_tabs.html" %}{% endwith %}
+  <div class="seg" role="group" aria-label="기간">{% for p, name in [("7d", "7일"), ("30d", "30일")] %}<a href="/policy/rules?range={{ p }}" class="{{ 'on' if period == p }}" aria-pressed="{{ 'true' if period == p else 'false' }}">{{ name }}</a>{% endfor %}</div>
+</div>
+{% endblock %}
+{% block content %}
+{% import "_ui.html" as ui %}
+{% set days = {"7d": 7, "30d": 30}[period] %}
+{% set n = "{:,}".format %}
+{% set S = {"spike": ("급증", "k-deny", "최근 24시간 걸림이 평소보다 크게 늘었거나 새로 나타남"),
+            "indet": ("판단 불가 많음", "k-esc", "검사한 판정 중 판단 불가가 5건 · 5% 이상"),
+            "none": (days ~ "일간 걸림 없음", "k-sub", "검사량과 설정을 함께 확인"),
+            "quiet": ("특이 신호 없음", "k-allow", "평소 범위 · 추가 조치 없음")} %}
+{% set dl = "/decisions?range=" ~ period ~ "&decision=" %}
+
+<section class="card">
+  {{ ui.card_head("규칙 상태", "규칙이 잘 동작한다는 보증이 아니라, 판정 기록에서 보이는 신호예요 · " ~ (health.start | kst("%m/%d %H:%M")) ~ " ~ " ~ (health.end | kst("%m/%d %H:%M")) ~ " KST") }}
+  <div class="pr-sum">
+    {% for k in ("spike", "indet", "none", "quiet") %}
+    <a class="pr-card {{ S[k][1] }}{{ ' on' if state == k }}" href="/policy/rules?range={{ period }}{{ '' if state == k else '&f=' ~ k }}" aria-pressed="{{ 'true' if state == k else 'false' }}">
+      <span class="pr-k">{{ S[k][0] }}</span><b>{{ health.counts[k] }}<small> / {{ health.rules | length }}</small></b><small>{{ S[k][2] }}</small></a>
+    {% endfor %}
+  </div>
+  {% if not health.history %}<p class="pr-note">비교할 앞 기록이 없어 급증은 판단하지 않았어요. 하루가 지나면 최근 24시간과 앞 6일을 비교해요.</p>{% endif %}
+</section>
+
+<section class="card table-card pr-table">
+  <div class="pc-h"><div><h2>규칙별 검사 결과</h2>
+    <p class="pc-s">{% if state %}{{ S[state][0] }} 규칙만 · {{ rules | length }}개 · <a href="/policy/rules?range={{ period }}">전체 보기</a>{% else %}신호가 있는 규칙이 위로 · 막대 = 지금부터 24시간씩 7구간의 걸림{% endif %}</p></div></div>
+  {% if rules %}
+  <div class="table-wrap"><table class="pc-tb">
+    <thead><tr><th>규칙</th><th class="r w-n">검사</th><th class="r w-n">걸림</th><th class="r w-n">판단 불가</th><th class="r w-n">통과</th><th class="w-bars">24시간 구간 7칸</th><th class="w-next">상태 · 다음 할 일</th></tr></thead>
+    <tbody>
+    {% for r in rules %}
+    {% set top = (r.bars | max) or 1 %}
+    <tr>
+      <td><b>{{ L.RULE.get(r.rule_id, r.rule_id) }}</b><span class="pc-mut">{{ r.rule_id }}</span></td>
+      <td class="r">{{ n(r.checked) }}</td><td class="r"><b>{{ n(r.match) }}</b></td>
+      <td class="r">{{ n(r.indeterminate) }}{% if r.indeterminate %}<span class="pc-mut">{{ "%.1f" | format(r.share * 100) }}%</span>{% endif %}</td>
+      <td class="r">{{ n(r.passed) }}</td>
+      <td><span class="pr-bars" title="{{ r.bars | join(', ') }} (오래된 구간 → 최근 24시간)">{% for v in r.bars %}<span class="{{ 'hot' if r.state == 'spike' and loop.last }}" style="height:{{ (v / top * 26) | round | int if v else 2 }}px"></span>{% endfor %}</span></td>
+      <td><span class="pr-st {{ S[r.state][1] }}">{{ S[r.state][0] }}</span>
+        {% if r.state == "spike" %}<span class="pr-why">{% if r.new %}새로 관측 · 최근 24시간 {{ r.last24 }}건 (앞 6일 0건){% else %}최근 24시간 {{ r.last24 }}건 · 앞 6일 평균 {{ "%.0f" | format(r.avg6) }}건{% endif %}</span>
+          <a class="ui-more" href="{{ '/decisions?range=24h&decision=&check=' ~ ((r.rule_id ~ ':MATCH') | urlencode) }}">최근 걸린 판정 보기 →</a>
+        {% elif r.state == "indet" %}<span class="pr-why">판단 불가 {{ r.indeterminate }}건 · 검사의 {{ "%.1f" | format(r.share * 100) }}% · 직전 {{ days }}일보다 {{ "%+d" | format(r.ind_change) }}</span>
+          <a class="ui-more" href="{{ dl ~ '&check=' ~ ((r.rule_id ~ ':INDETERMINATE') | urlencode) }}">판단 불가 판정의 근거 보기 →</a>
+        {% elif r.state == "none" %}<span class="pr-why">{% if r.why == "unset" %}설정 안 됨 {{ r.unset | join(", ") }}{% elif r.why == "all_pass" %}검사 {{ n(r.checked) }}회 · 모두 통과{% else %}검사 0회 · 대상 호출 없음{% endif %}</span>
+          <a class="ui-more" href="/policy?all=1#settings">설정 보기 →</a>
+        {% else %}<span class="pr-why muted">조치 없음</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="pr-terms"><span><b>검사</b> 이 규칙이 판정에 참여한 횟수</span><span><b>걸림</b> 호출이 규칙 조건에 맞음</span>
+    <span><b>판단 불가</b> 근거가 부족해 규칙이 결정하지 못함</span><span><b>통과</b> 검사했고 조건에 맞지 않음</span></p>
+  {% else %}<div class="empty">이 상태의 규칙이 없어요</div>{% endif %}
+</section>
+{% endblock %}

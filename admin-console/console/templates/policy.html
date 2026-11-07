@@ -4,6 +4,7 @@
 {% block header %}
 <span class="muted">회사 정책(Enterprise) 버전을 올리고 검증해요. 적용은 배포 때 반영되고, Rule·Core는 여기서 바꾸지 않아요.</span>
 <div class="right">
+  {% with view="settings" %}{% include "_pol_tabs.html" %}{% endwith %}
   <details class="upload"{% if error %} open{% endif %}>
     <summary class="btn primary">새 초안 올리기</summary>
     <form class="upload-form card" method="post" action="/policy/versions" enctype="multipart/form-data">
