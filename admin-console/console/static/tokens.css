@@ -23,11 +23,12 @@
   --font-mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
 /* 다크 모드: _theme.html이 data-theme을 정함. 인쇄는 항상 라이트 */
 @media screen{:root[data-theme=dark]{color-scheme:dark;
-  --bg:#0B1424;--card:#121D30;--soft:#17233A;--soft2:#1D2A42;--hover:#1A2740;
-  --line:#24334D;--line2:#1D2A42;--line3:#2F4060;
-  --ink-strong:#F1F5FB;--ink:#DCE3EE;--ink2:#B4BFD1;--sub:#93A0B7;--sub2:#7F8BA3;
-  --pri:#00C9AE;--on-pri:#06192F;--link:#7AA7FF;--link-h:#A3C2FF;--logo:#F1F5FB;
-  --mint-bg:#0F3A37;--mint-ink:#4FD8C2;--sel:#1F5A52;--info-bg:#17284A;
+  /* 면·선·글자는 푸른 기 없는 검정 (11-07). 상태색·차트색·민트·링크는 그대로 */
+  --bg:#0A0A0A;--card:#171717;--soft:#1C1C1C;--soft2:#1F1F1F;--hover:#222222;
+  --line:#2A2A2A;--line2:#222222;--line3:#333333;
+  --ink-strong:#FFFFFF;--ink:#EDEDED;--ink2:#B3B3B3;--sub:#8A8A8A;--sub2:#808080;
+  --pri:#00C9AE;--on-pri:#06192F;--link:#7AA7FF;--link-h:#A3C2FF;--logo:#F5F5F5;
+  --mint-bg:#0F3A37;--mint-ink:#4FD8C2;--sel:#1F5A52;--info-bg:#1F1F1F;
   --deny-bg:#3B1822;--deny-ink:#FF8A9B;--esc-bg:#3A2A12;--esc-ink:#F7BA57;
   --allow-bg:#0F3A35;--allow-ink:#4FD8C2;--tf-bg:#252A55;--tf-ink:#AAB2FF;
   --deny-line:#6A2A38;--deny-soft:#2A161C;--sel-ring:#7AA7FF;--pass:#1F4A45;
