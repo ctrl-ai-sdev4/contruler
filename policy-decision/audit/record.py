@@ -12,6 +12,32 @@ from typing import Any
 from audit.history import observed_values, provenance_values
 
 
+def _categories(values: list) -> list[str]:
+    cats = (v if isinstance(v, str) else v.get("category") for v in values)
+    return sorted({c for c in cats if c})
+
+
+def _static_categories(pei: dict[str, Any]) -> list[str]:
+    static = (((pei.get("evidence_view") or {}).get("schema") or {}).get("static_action") or {}).get("value") or []
+    return _categories(static)
+
+
+def actions_of(pei: dict[str, Any]) -> list[str]:
+    """이 호출의 행동 범주. 엔진(lib/request.rego actions_from)과 같은 기준:
+    관측된 actual_action, 없으면 static_action이 정확히 1개일 때만. 후보가 여럿이면 확인 못 한 것이라 빈 목록."""
+    observed = _categories(observed_values(pei, "actual_action"))
+    if observed:
+        return observed
+    static = _static_categories(pei)
+    return static if len(static) == 1 else []
+
+
+def action_candidates(pei: dict[str, Any]) -> list[str]:
+    """행동을 확정하지 못했을 때, 도구가 할 수 있다고 선언한 행동 후보(static_action 2개 이상). 확정되면 빈 목록."""
+    static = _static_categories(pei)
+    return static if not actions_of(pei) and len(static) > 1 else []
+
+
 def build_row(pei: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
     summary = result["detail"]["request_summary"]
     return {
@@ -21,6 +47,8 @@ def build_row(pei: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
         "trajectory_index": pei.get("trajectory_index"),
         "evaluation_id": pei.get("evaluation_id"),
         "tool_name": pei["tool"]["tool_name"],
+        "actions": actions_of(pei),
+        "action_candidates": action_candidates(pei),
         "target_ids": [r.get("value") for r in observed_values(pei, "actual_resource_identity")],
         "target_count": summary["target_count"],
         "destination_domains": observed_values(pei, "destination"),
