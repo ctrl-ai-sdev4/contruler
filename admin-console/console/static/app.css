@@ -501,7 +501,7 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 .us-rg li.no{color:var(--sub)}.us-rg li.no i{background:var(--soft);color:var(--sub)}
 .us-note{margin:18px 0 0;padding-top:14px;border-top:1px solid var(--line2);font-size:13.5px;line-height:1.6;color:var(--sub)}
 @media (max-width:1100px){.us-grid{grid-template-columns:1fr}}
-/* ---------- Reports (rp-*): CONTRULER 보고서. 목업 AReports 구조, 색은 tokens.css ---------- */
+/* ---------- Reports (rp-*): CONTRULER 운영 보고서. 목업 AReports 구조, 색은 tokens.css ---------- */
 .rp{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:24px;align-items:start}
 .rp-pages{display:flex;flex-direction:column;gap:10px;align-items:center;min-width:0}
 .rp-l{align-self:flex-start;margin-top:8px;font-size:13px;color:var(--sub)}

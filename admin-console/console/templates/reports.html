@@ -5,7 +5,7 @@
 {% block header %}
 <div class="right">
   <nav class="chips" aria-label="보고서 종류">
-    {% for t, name in [("report", "CONTRULER 보고서"), ("audit", "감사 근거 묶음")] %}
+    {% for t, name in [("report", "CONTRULER 운영 보고서"), ("audit", "감사 근거 묶음")] %}
     <a class="chip {{ 'on' if kind == t }}" href="/reports?type={{ t }}&amp;range={{ period }}" aria-current="{{ 'page' if kind == t else 'false' }}">{{ name }}</a>
     {% endfor %}
   </nav>
@@ -23,7 +23,7 @@
 {#- 보고서 = 판정 기록 값으로만 만든 문장과 표 (PRODUCT.md 원칙 1). 계산은 store.report, 여기서는 문장만 -#}
 {% set d = r.doc %}
 {% set week = period == "7d" %}
-{% set kind = ("최근 7일" if week else "최근 30일") ~ " · AI 에이전트 보안" %}
+{% set kind = ("최근 7일" if week else "최근 30일") ~ " · 판정 기록 기준" %}
 {% set span = d.start | kst("%m/%d") ~ " – " ~ d.end | kst("%m/%d") %}
 {% set range_full = d.start | kst("%Y-%m-%d %H:%M") ~ " ~ " ~ d.end | kst("%Y-%m-%d %H:%M") ~ " (KST)" %}
 {% set K = {} %}{% for k in r.kpi %}{% set _ = K.update({k.key: k}) %}{% endfor %}
@@ -49,12 +49,12 @@
     <article class="rp-paper">
       <div class="rp-cv">
         <div class="rp-cv-top">
-          <div class="rp-cv-brand">{{ logo("rp-lg-xl") }}<div><div class="rp-cv-name">CONTRULER</div><div class="rp-cv-tag">AI Agent Runtime Guard</div></div></div>
+          <div class="rp-cv-brand">{{ logo("rp-lg-xl") }}<div><div class="rp-cv-name">CONTRULER</div><div class="rp-cv-tag">CONTROL + RULE + CONTROLLER</div></div></div>
           <span class="rp-docno">문서 번호 {{ d.no }}</span>
         </div>
         <div class="rp-cv-mid">
           <div class="rp-cv-kind">{{ kind }}</div>
-          <h2 class="rp-cv-title">CONTRULER 보고서</h2>
+          <h2 class="rp-cv-title">CONTRULER 운영 보고서</h2>
           <div class="rp-cv-sub">{% macro ymd(t, year=true) %}{% if year %}{{ t | kst("%Y") }}년 {% endif %}{{ t | kst("%m") | int }}월 {{ t | kst("%d") | int }}일{% endmacro %}{{ ymd(d.start) }} – {{ ymd(d.end, false) }}</div>
           <div class="rp-cv-line"></div>
         </div>
@@ -257,7 +257,7 @@
           <tr><td><b>원문 내용</b></td><td>에이전트가 주고받은 메일 · 파일 내용은 저장하지 않습니다.</td></tr>
         </tbody></table></div>
       {#- (형식, 무엇, 어디서, 이 화면인지, 오른쪽 칸 링크 · 없으면 None) -#}
-      {% set fmts = [("PDF", "CONTRULER 보고서", "Reports · 브라우저 인쇄로 PDF 저장", true, None),
+      {% set fmts = [("PDF", "CONTRULER 운영 보고서", "Reports · 브라우저 인쇄로 PDF 저장", true, None),
                      ("ZIP", "감사 근거 (판정 원본 + 확인값)", "Reports · 감사 근거 묶음", false, "/reports?type=audit&range=" ~ period),
                      ("CSV", "판정 목록 (거른 조건 그대로)", "Decisions · CSV 내보내기", false,
                       "/decisions.csv?range=" ~ period ~ "&decision=stopped"),
@@ -274,9 +274,9 @@
   </div>
 
   <aside class="card rp-ex" aria-label="내보내기">
-    <div><div class="rp-ex-t">CONTRULER 보고서 내보내기</div><div class="rp-ex-s">표지 + 4쪽 · A4</div></div>
+    <div><div class="rp-ex-t">CONTRULER 운영 보고서 내보내기</div><div class="rp-ex-s">표지 + 4쪽 · A4</div></div>
     <div><div class="rp-fk">종류 · 기간</div>
-      <div class="rp-fi"><div class="l">종류</div><div class="v">CONTRULER 보고서</div></div>
+      <div class="rp-fi"><div class="l">종류</div><div class="v">CONTRULER 운영 보고서</div></div>
       <div class="rp-fi"><div class="l">기간</div>
         <div class="seg" role="group" aria-label="보고서 기간">{% for p, name in [("7d", "최근 7일"), ("30d", "최근 30일")] %}<a href="/reports?range={{ p }}" class="{{ 'on' if period == p }}" aria-pressed="{{ 'true' if period == p else 'false' }}">{{ name }}</a>{% endfor %}</div></div>
       <div class="rp-fi"><div class="l">문서 번호</div><div class="v auto">{{ d.no }} (자동)</div></div></div>

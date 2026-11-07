@@ -1,4 +1,4 @@
-"""Reports 계산값 (CONTRULER 보고서). 직접 만든 행과 고정 시각으로 숫자를 정확히 맞춘다."""
+"""Reports 계산값 (CONTRULER 운영 보고서). 직접 만든 행과 고정 시각으로 숫자를 정확히 맞춘다."""
 
 from __future__ import annotations
 
@@ -233,7 +233,9 @@ def test_reports_page(client):
     login(client)
     page = client.get("/reports?range=7d").text
     assert re.search(r"<title>RPT-\d{8}-W</title>", page)   # 인쇄 PDF 파일 이름 = 문서 번호
-    for h in ("CONTRULER 보고서", "1. 요약", "2. 위험과 변화", "3. 데이터와 보호 상태", "부록. 산정 기준과 원본",
+    assert "AI 에이전트 보안" not in page   # 제품 범위를 넘는 말은 쓰지 않음
+    assert "CONTROL + RULE + CONTROLLER" in page   # 로고 밑 문구 (브랜드 가이드)
+    for h in ("CONTRULER 운영 보고서", "1. 요약", "2. 위험과 변화", "3. 데이터와 보호 상태", "부록. 산정 기준과 원본",
               "다른 형식으로 받기", EMAIL):
         assert h in page
     assert 'onclick="window.print()"' in page
@@ -304,7 +306,7 @@ def test_audit_zip_files_and_checksums_match_page(client):
     page = client.get(f"/reports?type=audit&range=30d&end={end}").text
     for name in names[:-1]:
         assert sums[name][:16] in page   # 화면 제출 목록의 확인값 = ZIP 파일
-    assert re.search(r"<title>AUD-\d{8}</title>", page)
+    assert re.search(r"<title>AUD-\d{8}</title>", page) and "AI 에이전트 보안" not in page
     assert f'href="/reports/audit.zip?range=30d&amp;end={end}"' in page
     assert _zip(client, f"range=30d&end={end}")[0] == raw   # 같은 기간이면 바이트까지 같음
 

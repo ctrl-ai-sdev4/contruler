@@ -1,7 +1,7 @@
 {#- 감사 근거 묶음: 표지 + 제출 목록 (PDF = 브라우저 인쇄) · 원본 파일은 /reports/audit.zip (같은 end).
     받는 값: a = store.audit_bundle, files = [{name, count, sha256, size}], end_ts, period, account -#}
 {% set n = "{:,}".format %}
-{% set kind = "감사 제출용 · AI 에이전트 보안" %}
+{% set kind = "감사 제출용 · 판정 기록 원본" %}
 {% set span = a.start | kst("%m/%d") ~ " – " ~ a.end | kst("%m/%d") %}
 {% set range_full = a.start | kst("%Y-%m-%d %H:%M") ~ " ~ " ~ a.end | kst("%Y-%m-%d %H:%M") ~ " (KST)" %}
 {% set zip_href = "/reports/audit.zip?range=" ~ period ~ "&end=" ~ end_ts %}
@@ -15,7 +15,7 @@
     <article class="rp-paper">
       <div class="rp-cv">
         <div class="rp-cv-top">
-          <div class="rp-cv-brand">{% with cls="rp-lg-xl" %}{% include "_paper_logo.html" %}{% endwith %}<div><div class="rp-cv-name">CONTRULER</div><div class="rp-cv-tag">AI Agent Runtime Guard</div></div></div>
+          <div class="rp-cv-brand">{% with cls="rp-lg-xl" %}{% include "_paper_logo.html" %}{% endwith %}<div><div class="rp-cv-name">CONTRULER</div><div class="rp-cv-tag">CONTROL + RULE + CONTROLLER</div></div></div>
           <span class="rp-docno">문서 번호 {{ a.no }}</span>
         </div>
         <div class="rp-cv-mid">

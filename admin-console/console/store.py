@@ -538,7 +538,7 @@ def overview(period: str = "today") -> dict[str, Any]:
     }
 
 
-# ---------- Reports (CONTRULER 보고서) ----------
+# ---------- Reports (CONTRULER 운영 보고서) ----------
 
 REPORT_PERIODS = {"7d": ("W", 7), "30d": ("M", 30)}   # 기간 → 문서 번호 끝 글자, 일 수
 REPORT_KPIS = ("total", "stopped", "sensitive_out", "sensitive_allowed_out", "review_sessions", "fail_closed")
@@ -585,7 +585,7 @@ def _value(policy: dict[str, Any], key: str) -> Any:
 
 
 def report(period: str, now: datetime | None = None) -> dict[str, Any]:
-    """CONTRULER 보고서 재료. 기간 = 지금부터 7일·30일 앞, 전 기간 = 바로 앞 같은 길이. 문장은 화면이 만든다."""
+    """CONTRULER 운영 보고서 재료. 기간 = 지금부터 7일·30일 앞, 전 기간 = 바로 앞 같은 길이. 문장은 화면이 만든다."""
     suffix, days = REPORT_PERIODS[period]
     now = now or datetime.now(timezone.utc)
     span, week = timedelta(days=days), timedelta(days=7)

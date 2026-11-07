@@ -279,7 +279,7 @@ def sessions(request: Request, range: str = "today", flag: str = "needs_review",
 
 @app.get("/reports")
 def reports(request: Request, range: str = "7d", type: str = "report", end: str | None = None):
-    """CONTRULER 보고서(표지 + 4쪽) · 감사 근거 묶음(표지 + 제출 목록, 원본은 ZIP). PDF는 브라우저 인쇄."""
+    """CONTRULER 운영 보고서(표지 + 4쪽) · 감사 근거 묶음(표지 + 제출 목록, 원본은 ZIP). PDF는 브라우저 인쇄."""
     user = require_login(request)
     if range not in store.REPORT_PERIODS or type not in ("report", "audit"):
         raise HTTPException(400, "보고서 기간은 7일·30일만 고를 수 있습니다")
