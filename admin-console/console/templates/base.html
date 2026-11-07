@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block head_title %}{% block title %}{% endblock %} — CONTRULER{% endblock %}</title>
+<meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/tokens.css">
 <link rel="stylesheet" href="/static/app.css">
@@ -13,7 +15,7 @@
 <body>
 {# v3 = 목업 v3 크기로 다시 만든 화면 (app.css의 .v3). 화면마다 옮기면 이 블록에 v3를 넣는다 #}
 <div class="shell {% block shell_class %}{% endblock %}">
-  <nav class="side" aria-label="메인 메뉴">
+  <nav class="side" id="side" aria-label="메인 메뉴">
     <div class="brand">
       {% include "_logo.html" %}
       {# shortcut: 1차는 고객 하나라 고정 글자. 2차 Users 때 로그인 계정의 회사로 바꿈 (설계 7·13절) #}
@@ -34,8 +36,12 @@
       <button type="submit">Log out</button>
     </form>
   </nav>
+  <div class="scrim" hidden></div>
   <div class="main">
     <header class="top">
+      <button id="menu" class="btn icon" type="button" aria-label="메뉴 열기" aria-controls="side" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
       <h1>{{ self.title() }}</h1>
       {% block header %}{% endblock %}
       <button id="theme" class="btn icon" type="button" onclick="toggleTheme()" aria-label="화면 밝기 바꾸기" title="라이트/다크 모드">
@@ -45,5 +51,20 @@
     <main class="content">{% block content %}{% endblock %}</main>
   </div>
 </div>
+<script>
+{# 모바일(≤760px) 메뉴 서랍: 메뉴 버튼·바깥 눌림·Esc·메뉴 이동 시 닫힘 #}
+(function () {
+  var b = document.getElementById("menu"), sh = document.querySelector(".shell"), sc = document.querySelector(".scrim");
+  function set(open) {
+    sh.classList.toggle("nav-open", open);
+    sc.hidden = !open;
+    b.setAttribute("aria-expanded", open);
+    b.setAttribute("aria-label", open ? "메뉴 닫기" : "메뉴 열기");
+  }
+  b.onclick = function () { set(!sh.classList.contains("nav-open")); };
+  sc.onclick = function () { set(false); };
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") set(false); });
+})();
+</script>
 </body>
 </html>

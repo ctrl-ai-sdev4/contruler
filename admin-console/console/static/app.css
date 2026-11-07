@@ -130,12 +130,15 @@ dl.kv{display:grid;grid-template-columns:110px 1fr;gap:6px 12px;margin:0}dl.kv d
 details summary{cursor:pointer;color:var(--blue);font-size:15px}
 pre{font-family:var(--font-mono);white-space:pre-wrap;word-break:break-all;font-size:13px;background:var(--bg);padding:10px;border-radius:8px;max-height:360px;overflow:auto}
 @media print{nav.side,.right,.chips,.seg{display:none}.shell{display:block}}
-@media (max-width:760px){.shell{flex-direction:column}nav.side{flex:none;position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}header.top{padding:12px 16px}.content{padding:16px}.login form{padding:28px 20px}.card{padding:20px}.filters{margin:-16px -16px 0;padding:12px 16px}.filter-form .search{min-width:0;flex:1}}
+#menu{display:none;width:40px;height:40px;padding:0;flex:0 0 40px}#menu svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.scrim{display:none}
+@media (max-width:760px){.shell{flex-direction:column}#menu{display:inline-flex;align-items:center;justify-content:center}nav.side{position:fixed;z-index:50;top:0;left:0;bottom:0;width:min(280px,85vw);height:100dvh;overflow-y:auto;border-right:1px solid var(--line);transform:translateX(-100%);visibility:hidden;transition:transform .2s,visibility .2s;padding-bottom:calc(16px + env(safe-area-inset-bottom))}.nav-open nav.side{transform:none;visibility:visible}.nav-open .scrim{display:block;position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.45)}nav.side a{min-height:44px}header.top{padding:10px 16px;padding-top:calc(10px + env(safe-area-inset-top))}.content{padding:16px}.login form{padding:28px 20px}.card{padding:20px}.filters{margin:-16px -16px 0;padding:12px 16px}.filter-form .search{min-width:0;flex:1}.btn{min-height:44px}.table-card{overflow-x:auto;-webkit-overflow-scrolling:touch}}
+@media (prefers-reduced-motion:reduce){nav.side{transition:none}}
 /* 로고 (_logo.html): C는 테마 글자색, 점은 민트 */
 .logo-c{fill:var(--logo-ink)}.logo-dot{fill:var(--mint)}
 #theme{margin-left:auto;width:34px;padding:0}.right+#theme{margin-left:0}
 #theme svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
-@media print{#theme{display:none}}
+@media print{#theme,#menu{display:none}}
 /* ---------- 목업 v3 화면 틀 (.v3 = base.html shell_class). 크기·여백은 목업 그대로 ---------- */
 .v3 header.top{padding:12px 40px;min-height:68px;gap:12px 16px}
 .v3 header.top h1{font-size:20px;font-weight:700;letter-spacing:-.02em}
@@ -630,3 +633,5 @@ a.fm{color:inherit;text-decoration:none;border-radius:6px}a.fm:hover .t{color:va
 
 /* 한글이 단어 중간에서 끊기지 않게 (긴 영문·ID는 넘치지 않게 따로 끊음) */
 main{word-break:keep-all;overflow-wrap:break-word}
+
+@media (max-width:760px){.rp-cv{padding:32px 24px}.rp-cv-top{flex-direction:column}.rp-cv-mid{margin-top:56px}.rp-cv-title{font-size:30px}.rp-cm{grid-template-columns:84px minmax(0,1fr);gap:12px}.rp-pb{padding:28px 20px 24px}.rp-pages{overflow-x:auto;align-items:stretch}.rp-paper{min-width:0}}
