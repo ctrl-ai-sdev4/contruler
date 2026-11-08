@@ -216,18 +216,26 @@ def create_app(store: EvaluationStore | None = None,
         # decision_source is a diagnostic in the same way: without a ready
         # Decision source every control read is FAILED (no tool runs), but
         # evaluations are still received.
+        # session_registry (2026-11-05) is a diagnostic too: DISABLED means
+        # a session that existed before a restart of both this server and
+        # its caller is not told from a new one (engine.py). The state
+        # epoch itself is NOT served here: a caller learns it only from the
+        # receipt of the session it started, never by asking the server.
         supply_state = "CONFIGURED" if supplier.configured else "UNCONFIGURED"
         source_state = control.source_state
+        registry_state = engine.session_registry.state
         if store.accepting_new():
             return JSONResponse({"status": "READY",
                                  "dependencies": {"evaluation_store": "READY",
                                                   "profile_supply": supply_state,
-                                                  "decision_source": source_state}})
+                                                  "decision_source": source_state,
+                                                  "session_registry": registry_state}})
         return JSONResponse(
             {"status": "NOT_READY",
              "dependencies": {"evaluation_store": "SATURATED",
                               "profile_supply": supply_state,
-                              "decision_source": source_state}},
+                              "decision_source": source_state,
+                              "session_registry": registry_state}},
             status_code=503)
 
     @app.post(ENDPOINT, status_code=202, response_model=None, **docs.POST_DOC)
@@ -252,24 +260,47 @@ def create_app(store: EvaluationStore | None = None,
             return _error(503, "STATE_STORE_UNAVAILABLE", str(exc),
                           request_id=body["request_id"])
         if created:
-            # Exactly one supply job per stored record. A replay returns the
-            # original record (created=False) and never reaches this call.
-            supplier.dispatch(store, record)
-            record = store.get(record.evaluation_id)
+            # Session continuity (2026-11-05): a declaration that contradicts
+            # the state held here is refused NOW -- no supply job, no PEI, no
+            # Decision -- and the receipt says why. The same decision is taken
+            # again, atomically with session creation, before any evaluation
+            # (engine.on_profile_ready), so this is a fast path, not the guard.
+            problem = engine.continuity_problem(
+                body["session_id"], body["context"]["continuity"])
+            if problem is not None:
+                store.fail_evaluation(record.evaluation_id, problem)
+                record = store.get(record.evaluation_id)
+                logger.warning("PRE refused: evaluation %s (FAILED, %s)",
+                               record.evaluation_id, problem)
+            else:
+                # Exactly one supply job per stored record. A replay returns
+                # the original record (created=False) and never reaches this.
+                supplier.dispatch(store, record)
+                record = store.get(record.evaluation_id)
         # Server-made values only: evaluation_id, status, created/replayed.
         # Tool names, MCP server ids and every other caller-supplied string
         # stay out of the log -- they can carry anything, newlines included.
         logger.info("PRE %s: evaluation %s (%s)",
                     "received" if created else "replayed",
                     record.evaluation_id, record.status)
-        return JSONResponse({
+        receipt = {
             "request_id": record.request_id,
             "evaluation_id": record.evaluation_id,
             "session_id": record.session_id,
             "call_id": record.call_id,
             "status": record.status,
             "status_url": f"{ENDPOINT}/{record.evaluation_id}",
-        }, status_code=202)
+            # The generation that answered. A caller binds a session to it
+            # from the receipt of that session's start and declares it on
+            # every later PRE; it is never re-fetched or re-bound.
+            "state_epoch": engine.state_epoch,
+        }
+        if record.status == "FAILED" and record.failure is not None:
+            # Only a FAILED receipt carries its code (value-free), so the
+            # caller can tell a continuity refusal from a supply failure
+            # without a second round trip.
+            receipt["failure"] = dict(record.failure)
+        return JSONResponse(receipt, status_code=202)
 
     @app.get(ENDPOINT + "/{evaluation_id}", response_model=None,
              **docs.STATUS_DOC)

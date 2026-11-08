@@ -83,6 +83,7 @@ class PreIntakeHandoffTests(unittest.TestCase):
             **{name: request[name] for name in ("request_id", "session_id", "call_id")},
             "evaluation_id": "eval-handoff", "status": "RECEIVED",
             "status_url": "/v1/runtime/evaluations/eval-handoff",
+            "state_epoch": "handoff-epoch",
         }
 
     def register_route(self, overrides=None):

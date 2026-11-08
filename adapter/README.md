@@ -685,7 +685,7 @@ feature의 기존 4 FAIL은 다음과 같습니다. 코드를 수정하거나 �
 
 **5필드 계약 전환 이후의 검증 범위:** Receiver·Transport·Hook·개발용 TRANSFORM Guard 및 연결·Dispatch 시험을 대상으로 제한된 시험을 각각 수행한 기록이 있습니다. 소켓을 사용하지 않는 보조 계약 검증과 실제 loopback HTTP 시험은 구분하며, 소켓 생성 권한 때문에 실행하지 못한 시험은 BLOCKED(환경 제한으로 실행 불가)로 기록했습니다. BLOCKED를 PASS·FAIL·SKIP으로 바꾸어 집계하지 않습니다. 단계별 실행에는 동일 시험의 재실행·상속 중복이 포함될 수 있으므로 결과를 합산해 전체 고유 통과 수로 표현하지 않습니다.
 
-**계약 전환 이후 분리된 회귀 시험의 누적 기록:** 누적 621개 실행 사례는 577 PASS / 기존 4 FAIL / 0 ERROR / 18 SKIP / 22 BLOCKED입니다. 여러 차례 실행의 누적 집계이며 단일 전체 회귀 통과나 전체 시스템 E2E 검증 완료를 의미하지 않습니다. 기존 ESCALATE Dispatch 3 FAIL과 MCP 메시지 1 FAIL은 미해결입니다. 22 BLOCKED는 Mock Transport의 Audit Guard(실행 중 접근을 검사하는 안전 가드) 충돌로 미검증 상태이며, 신규 FAIL/ERROR는 확인되지 않았습니다. 실서비스 연결 시험 완료를 뜻하지 않습니다. Commit별 과거 결과·전환 전 전체 회귀·전환 후 분리된 회귀 시험·2절의 정적 정의 수는 서로 다른 근거입니다. 이번 문서 수정 중에는 테스트를 실행하지 않았습니다.
+**계약 전환 이후 분리된 회귀 시험의 누적 기록:** 누적 621개 실행 사례는 577 PASS / 기존 4 FAIL / 0 ERROR / 18 SKIP / 22 BLOCKED입니다. 여러 차례 실행의 누적 집계이며 단일 전체 회귀 통과나 전체 시스템 E2E 검증 완료를 의미하지 않습니다. 기존 ESCALATE Dispatch 3 FAIL과 MCP 메시지 1 FAIL은 당시 미해결이었습니다(2026-11-06에 해결: 차단 문구 통일과 시험 대역 갱신, [CHANGELOG](CHANGELOG.md) 참조). 22 BLOCKED는 Mock Transport의 Audit Guard(실행 중 접근을 검사하는 안전 가드) 충돌로 미검증 상태이며, 신규 FAIL/ERROR는 확인되지 않았습니다. 실서비스 연결 시험 완료를 뜻하지 않습니다. Commit별 과거 결과·전환 전 전체 회귀·전환 후 분리된 회귀 시험·2절의 정적 정의 수는 서로 다른 근거입니다. 이번 문서 수정 중에는 테스트를 실행하지 않았습니다.
 
 ### 실제 CLI에서 확인한 범위와 한계
 
@@ -828,6 +828,9 @@ Guard API·EV 담당자와는 외부 통제 결과의 5필드/6필드 계약 외
 | TRANSFORM 뒤 새 Call이 없음 | 원본 차단과 instruction 전달만 Adapter 역할. Agent가 안내를 따르는지, MCP 결과의 untrusted wrapping, 새 Call·PRE 재진입 여부를 별도로 확인 |
 | guard_control에서 차단 | native MCP Identity·PRE 접수·통제 토큰·schema 1.0·Call/evaluation ID·PENDING/FAILED·최종 결과 확인. ESCALATE/TRANSFORM의 user_decision_unsupported/revision_unsupported는 승인·수정 절차 미연결을 뜻함 |
 | 같은 세션의 다음 요청이 SESSION_BUSY | `/result` 보고 생산자가 없어 이전 평가가 pending일 수 있음. session ID를 임의로 바꾸어 우회하지 않고 보고·세션 해소 계약 확인 |
+| guard_control(loop)에서 `loop_session_unresolved` / `RECEIPT_UNRESOLVED` | 앞 호출의 PRE 접수 응답이 유실돼 EV가 평가를 들고 있을 수 있는 상태(2026-11-06). Adapter는 같은 Hook 안(최대 3회)과 같은 세션의 다음 PRE Hook(Hook당 3회, 호출당 전체 12회)에서만 **원본 바이트를 그대로** 재전송해 같은 평가를 회수하고 NOT_EXECUTED로 정산한 뒤 다음 PRE를 보냅니다. 백그라운드 복구는 없으며, 명시 거부·ID 불일치·continuity 거부·상한 초과는 세션 차단입니다. [CHANGELOG](CHANGELOG.md) 2026-11-06 항목 참조 |
+| guard_control(loop)에서 `loop_session_order_timeout` / callback `RETRYABLE` | 앞 호출의 `/result` callback이 일시 장애(연결 거부·timeout·408/429/500/502/504·PEI_NOT_READY)로 아직 ACK되지 않은 상태(2026-11-06). 같은 바이트를 backoff(0.2초→최대 10초)에 따라 POST Hook(5초 예산)과 같은 세션의 다음 PRE Hook(남은 deadline)에서만 다시 보내며, 호출당 최대 48회·600초 수명 안에서 ACK되면 다음 PRE가 진행됩니다. 401/403·400·404·409 충돌·503(결과 endpoint 미설정)·잘못된 ACK는 즉시 영구 실패(세션 차단). 백그라운드 재전송·영속 저장은 없습니다. [CHANGELOG](CHANGELOG.md) 2026-11-06 항목 참조 |
+| guard_control(loop)에서 Tool 결과가 `ExecutionNotPermitted` 오류, 또는 `loop_execution_permit_refused` | 실행 게이트(2026-11-07): loop 모드에서는 native MCP Handler가 이 Adapter의 PRE Hook이 검증된 ALLOW/CONTINUE로 발급한 일회성 허가(같은 session_id·call_id·Tool entry·평가된 인자·state_epoch)가 있을 때만 1회 실행됩니다. Hook이 건너뛰어졌거나 Hermes dispatcher 오류로 차단이 무시된 dispatch, 이미 실행·정산된 호출의 재dispatch, 다른 Plugin이 바꾼 인자, Hook deadline·POST 뒤 늦은 ALLOW는 실행되지 않고 그 세션은 차단됩니다(새 세션으로 진행). 지원: Hermes d923a5eb(v0.22.2), guard_control + `ctrlai_result_token`. built-in Tool과 Adapter가 마지막으로 실행된 뒤 등록된 MCP Tool은 Hermes dispatcher 실패 시 보호되지 않습니다. [CHANGELOG](CHANGELOG.md) 2026-11-07 항목 참조 |
 | pre_intake가 접수 후에도 block | 설계된 동작. 202는 실행 허가가 아님. 거부·미전송 시 URL·Timeout·G3·native MCP Identity·접수 ID를 확인하고 policy 시험과 구분 |
 | POST 큐가 비었거나 capture 실패 | POST 미발생·다른 소비자·unload·보호 한도·진단 카운터 확인. 비어 있다는 이유로 미실행을 단정하지 않음 |
 

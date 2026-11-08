@@ -2,20 +2,23 @@
 
 Path under test:  /control -> ControlCoordinator -> PDEnforcementBoundary.enforce(d1)
                   -> PD DecisionService.decide_and_enforce(d1) (PD decides, EN builds INSIDE PD)
-                  -> {pd_result, en_result} (PD 1bc012c, stage 4)
+                  -> {pd_result, en_result} (PD 1bc012c, stage 4; since PD 508bc62 PD
+                     builds en_result with EN's common entry build_adapter_result)
                   -> EV checks + keeps the EN result (control) and the PD result (audit,
                      server memory only) -> the schema-1.0 /control body whose `result` is
-                     EN's normal result (stage 5; ALLOW/DENY trace ids from the same
-                     call's PD result).
-EV must not call PD again and must not call any EN builder on this path.
+                     EN's normal result, ALL trace ids EN's own (nothing supplemented from
+                     the PD result; a three-key ALLOW/DENY is an invalid EN result).
+EV must not call PD again and must not call EN on this path.
 
 DOUBLES   a fake EN-result supply returning real `EnforcedResult` objects (no PD/OPA):
           path selection, mapping, minimal acceptance checks, PD/EN id correspondence,
           failures (incl. PD code / retryable), non-exposure, concurrency.
 REAL      the real PD + OPA + EN through the product loader, real EV D1s (Runtime API +
           Catalogue mock). Calls are COUNTED with a profile hook on the real code objects
-          (PD decide_and_enforce / decide_for_enforcement, the three EN builders and who
-          called them). SKIPPED without a runnable OPA.
+          (PD decide_and_enforce / decide_for_enforcement, EN's common entry and the
+          per-Decision builders, and who called them -- PD->EN calls come from enforce.py,
+          builders inside EN from ctrlai_enforcement.py and are not extra EN calls).
+          SKIPPED without a runnable OPA.
 """
 
 from __future__ import annotations
@@ -174,8 +177,10 @@ def _eid(d1):
 MESSAGE = {"title": "확인이 필요해요", "risks": ["위험"], "unchecked": []}
 TRANSFORM = {"operation": "TARGETS_REDUCE", "target": "ids", "max": 100, "current": 150, "instruction": "줄이세요"}
 EN = {
-    "ALLOW": lambda d1: {"tool_call": _call(d1), "decision": "ALLOW", "directive": "CONTINUE"},
-    "DENY": lambda d1: {"tool_call": _call(d1), "decision": "DENY", "directive": "BLOCK"},
+    "ALLOW": lambda d1: {"tool_call": _call(d1), "decision_id": "dec-a1", "evaluation_id": _eid(d1),
+                         "decision": "ALLOW", "directive": "CONTINUE"},
+    "DENY": lambda d1: {"tool_call": _call(d1), "decision_id": "dec-d1", "evaluation_id": _eid(d1),
+                        "decision": "DENY", "directive": "BLOCK"},
     "ESCALATE": lambda d1: {"tool_call": _call(d1), "decision_id": "dec-e1", "evaluation_id": _eid(d1),
                             "decision": "ESCALATE", "directive": "REQUEST_USER_DECISION", "message": MESSAGE},
     "TRANSFORM": lambda d1: {"tool_call": _call(d1), "decision_id": "dec-t1", "evaluation_id": _eid(d1),
@@ -207,14 +212,9 @@ def test_doubles_each_decision_is_served_as_the_normal_result(mock, no_ev_en, de
     assert (result["decision"], result["directive"]) == (decision, en_directive)
     assert result["tool_call"] == en["tool_call"] == _call(d1)
     assert result["evaluation_id"] == eid
-    if decision in ("ALLOW", "DENY"):
-        # EN gives no trace ids: both come from the SAME call's PD result (recorded)
-        assert set(result) == {"tool_call", "decision_id", "evaluation_id", "decision", "directive"}
-        assert result["decision_id"] == "dec-pd-1"
-        assert rec.en["supplemented_from_pd_result"] == ["decision_id", "evaluation_id"]
-    else:
-        assert result == en                                     # EN's own 6-field result as is
-        assert rec.en["supplemented_from_pd_result"] == []
+    # EN's own 5 / 6-key result as is: the trace ids are EN's (PD 508bc62), nothing supplemented
+    assert result == en and list(result) == list(en)
+    assert "supplemented_from_pd_result" not in rec.en
     assert rec.result == result and rec.result is not rec.en["result"]
     # the PD result is kept apart, for audit only (the record subset), never mixed into `en`
     assert rec.pd == {k: v for k, v in pd_for(d1, EN[decision](d1)).items()
@@ -225,9 +225,8 @@ def test_doubles_each_decision_is_served_as_the_normal_result(mock, no_ev_en, de
         assert rec.en["result"]["message"] == MESSAGE
     if decision == "TRANSFORM":
         assert rec.en["result"]["transform"] == TRANSFORM
-    if decision in ("ALLOW", "DENY"):                            # nothing invented or copied over
-        assert rec.en["returned_decision_id"] is None and rec.en["returned_evaluation_id"] is None
-        assert rec.pd["decision_id"] == "dec-pd-1"               # PD's id stays on the PD side
+    assert rec.en["returned_decision_id"] == en["decision_id"] == rec.pd["decision_id"]
+    assert rec.en["returned_evaluation_id"] == eid
     assert supply.calls == 1 and no_ev_en == [] and supply.source.calls == 0
     assert h.read(eid, "d1").content == d1_before and h.read(eid, "pei").content == pei_before
 
@@ -280,7 +279,18 @@ _OTHER_REQ = lambda d1, v: {**v, "request_id": "req-other"}         # noqa: E731
 
 
 @pytest.mark.parametrize("name,choose", [
-    ("allow_extra_decision_id", _bad("ALLOW", decision_id="dec-x")),
+    ("allow_extra_key", _bad("ALLOW", reason="x")),
+    # the earlier three-key ALLOW/DENY (no trace ids) is not accepted on this path any more
+    ("allow_three_keys", _bad("ALLOW", decision_id=_DROP, evaluation_id=_DROP)),
+    ("deny_three_keys", _bad("DENY", decision_id=_DROP, evaluation_id=_DROP)),
+    ("allow_without_decision_id", _bad("ALLOW", decision_id=_DROP)),
+    ("deny_without_evaluation_id", _bad("DENY", evaluation_id=_DROP)),
+    ("allow_decision_id_null", _bad("ALLOW", decision_id=None)),
+    ("allow_decision_id_blank", _bad("ALLOW", decision_id="  ")),
+    ("deny_decision_id_number", _bad("DENY", decision_id=7)),
+    ("allow_evaluation_id_number", _bad("ALLOW", evaluation_id=1)),
+    ("allow_other_evaluation", _bad("ALLOW", evaluation_id="eval-other")),
+    ("deny_evaluation_id_padded", _bad("DENY", evaluation_id=lambda d1, v: f" {v} ")),
     ("allow_with_block", _bad("ALLOW", directive="BLOCK")),
     ("deny_with_continue", _bad("DENY", directive="CONTINUE")),
     ("allow_missing_tool_call", _bad("ALLOW", tool_call=_DROP)),
@@ -430,6 +440,12 @@ def _with_pd(base, **pd_change):
     ("pd_other_decision", _with_pd("ALLOW", decision="DENY")),
     ("pd_decision_missing", _with_pd("ALLOW", decision=None)),
     ("escalate_en_id_not_pd_id", _with_pd("ESCALATE", decision_id="dec-something-else")),
+    ("allow_en_id_not_pd_id", _with_pd("ALLOW", decision_id="dec-something-else")),
+    ("deny_en_id_not_pd_id", _with_pd("DENY", decision_id="dec-something-else")),
+    ("allow_en_id_padded_vs_pd", lambda d1: (
+        {**EN["ALLOW"](d1), "decision_id": " dec-a1 "}, pd_for(d1, EN["ALLOW"](d1)))),   # never trimmed
+    ("deny_en_evaluation_not_pd", lambda d1: (
+        EN["DENY"](d1), pd_for(d1, EN["DENY"](d1), evaluation_id="eval-other"))),
     ("transform_en_evaluation_not_pd", lambda d1: (
         {**EN["TRANSFORM"](d1)}, pd_for(d1, EN["TRANSFORM"](d1), evaluation_id="eval-other"))),
     ("pd_result_missing", lambda d1: pde.EnforcedResult(EN["ALLOW"](d1), _requested(d1), {}, pd_result=None)),
@@ -479,7 +495,7 @@ def test_doubles_a_large_pd_result_is_kept_as_a_bounded_record(mock, no_ev_en):
     assert _dec(h.control_read(eid).json()) == ("DENY", "BLOCK")      # audit size never decides control
     rec = h.control.get(eid)
     assert rec.pd["truncated"] is True and "reason" not in rec.pd and "matched_rule_ids" not in rec.pd
-    assert rec.pd["decision_id"] == "dec-pd-1" and rec.pd["decision"] == "DENY"
+    assert rec.pd["decision_id"] == "dec-d1" and rec.pd["decision"] == "DENY"
     assert len(json.dumps(rec.pd)) < control_module.MAX_PD_RECORD_BYTES
 
 
@@ -557,9 +573,13 @@ class Counter:
         en = sys.modules["ctrlai_enforcement"]
         enforce = sys.modules["enforce"]
         svc = type(source.service)
-        self.names = {en.build_allow_deny_result.__code__: "en.build_allow_deny_result",
+        self.names = {en.build_adapter_result.__code__: "en.build_adapter_result",
+                      en.build_allow_deny_adapter_result.__code__: "en.build_allow_deny_adapter_result",
+                      en.build_allow_deny_result.__code__: "en.build_allow_deny_result",
                       en.build_escalate_adapter_result.__code__: "en.build_escalate_adapter_result",
+                      en.build_escalate_result.__code__: "en.build_escalate_result",
                       en.build_transform_adapter_result.__code__: "en.build_transform_adapter_result",
+                      en.build_transform_result.__code__: "en.build_transform_result",
                       svc.decide_and_enforce.__code__: "pd.DecisionService.decide_and_enforce",
                       svc.decide_for_enforcement.__code__: "pd.DecisionService.decide_for_enforcement",
                       enforce.decide_and_enforce.__code__: "pd.enforce.decide_and_enforce"}
@@ -588,6 +608,19 @@ class Counter:
 
     def en_calls(self, caller=None):
         return sum(1 for n, c in self.events if n.startswith("en.") and (caller is None or c == caller))
+
+    def pd_to_en(self):
+        """EN calls made by PD (enforce.py): one per normal evaluation."""
+        return [n for n, c in self.events if n.startswith("en.") and c == "enforce.py"]
+
+    def en_inside(self, name):
+        """Builder calls INSIDE EN (caller ctrlai_enforcement.py): not extra EN executions."""
+        return self.count(name, "ctrlai_enforcement.py")
+
+    def ev_direct_en(self):
+        """EN calls from anywhere but PD's enforce.py or EN itself (EV must make none)."""
+        return [(n, c) for n, c in self.events if n.startswith("en.")
+                and c not in ("enforce.py", "ctrlai_enforcement.py")]
 
 
 @pytest.fixture()
@@ -638,9 +671,9 @@ def _first_read_counted(h, eid, counter):
 @needs_real
 @pytest.mark.parametrize("name,tool,args,expect", [
     ("allow", "list_gmail_labels", {"user_google_email": ME},
-     ("ALLOW", "CONTINUE", "en.build_allow_deny_result")),
+     ("ALLOW", "CONTINUE", "en.build_allow_deny_adapter_result")),
     ("deny", "send_gmail_message", {"user_google_email": ME, "to": "x@evil.test", "subject": "s", "body": "b"},
-     ("DENY", "BLOCK", "en.build_allow_deny_result")),
+     ("DENY", "BLOCK", "en.build_allow_deny_adapter_result")),
     ("escalate", "batch_modify_gmail_message_labels", {"user_google_email": ME},
      ("ESCALATE", "REQUEST_USER_DECISION", "en.build_escalate_adapter_result")),
 ])
@@ -660,29 +693,27 @@ def test_real_demo_profile_through_control(mock, real, pd_en_untouched, name, to
     assert _dec(body) == (decision, en_directive)
     assert result["tool_call"] == {"request_id": f"req-real-{name}-c1", "session_id": f"real-{name}",
                                    "call_id": "c1"} and result["evaluation_id"] == eid
-    # counted: one integrated call, PD decided once, EN built once -- from enforce.py, never from EV
+    # counted: one integrated call, PD decided once, ONE PD->EN call to EN's common entry
+    # (from enforce.py); EN's own per-Decision builder ran once INSIDE it; never EN from EV
     assert counter.count("pd.DecisionService.decide_and_enforce") == 1
     assert counter.count("pd.DecisionService.decide_for_enforcement") == 1
-    assert counter.en_calls() == 1 and counter.count(builder, "enforce.py") == 1
-    assert counter.en_calls("control.py") == 0
+    assert counter.pd_to_en() == ["en.build_adapter_result"]
+    assert counter.en_inside(builder) == 1
+    assert counter.ev_direct_en() == [] and counter.en_calls("control.py") == 0
     rec = h.control.get(eid)
     assert rec.en["result"]["directive"] == en_directive
     # this call's PD result (audit, memory only): same ids as the evaluation, same decision
     assert {k: rec.pd[k] for k in ("request_id", "evaluation_id", "session_id", "call_id")} == \
         {**result["tool_call"], "evaluation_id": eid}
-    assert result["decision_id"] == rec.pd["decision_id"]          # PD's id (EN's own for ESCALATE)
+    assert result["decision_id"] == rec.pd["decision_id"]          # EN's own id, equal to PD's
     assert rec.pd["decision"] == decision and rec.pd["decision_id"].startswith("dec-") and rec.pd.get("error") is None
     assert rec.pd["policy_version"] == "core-0.1.0+demo-1"
+    # every Decision (ALLOW / DENY too, PD 508bc62): EN carries PD's ids itself; served as is
+    assert rec.en["returned_decision_id"] == rec.pd["decision_id"]
+    assert rec.en["returned_evaluation_id"] == eid and result == rec.en["result"]
+    assert "supplemented_from_pd_result" not in rec.en
     if decision == "ESCALATE":
         assert rec.en["result"]["message"]["title"] and result["message"] == rec.en["result"]["message"]
-        assert rec.en["returned_decision_id"] == rec.pd["decision_id"]     # EN carries PD's id
-        assert rec.en["returned_evaluation_id"] == eid and result == rec.en["result"]
-        assert rec.en["supplemented_from_pd_result"] == []
-    else:
-        # EN does not return it: the served result carries the same call's PD ids (recorded),
-        # EN's own result is not changed
-        assert rec.en["returned_decision_id"] is None and "decision_id" not in rec.en["result"]
-        assert rec.en["supplemented_from_pd_result"] == ["decision_id", "evaluation_id"]
     if decision == "DENY":
         assert rec.pd["matched_rule_ids"] == ["AUTH-HB-050"]
     # served: only the trace ids; PD's audit (reason, rules, policy version) is not
@@ -716,7 +747,8 @@ def test_real_transform_through_control_with_an_isolated_limits_setting(mock, re
     en = h.control.get(eid).en["result"]
     assert body["result"] == en and body["result"]["transform"]["target"] == "message_ids"
     assert en["directive"] == "REQUEST_REVISION" and (en["transform"]["max"], en["transform"]["current"]) == (100, 150)
-    assert counter.count("en.build_transform_adapter_result", "enforce.py") == 1 and counter.en_calls() == 1
+    assert counter.pd_to_en() == ["en.build_adapter_result"]
+    assert counter.en_inside("en.build_transform_adapter_result") == 1 and counter.ev_direct_en() == []
 
 
 @needs_real
@@ -734,8 +766,14 @@ def test_real_opa_failure_is_failed_not_a_decision(mock, real, tmp_path, pd_en_u
     marker.write_text("1")
     h = HE(mock.url, coordinator)
     eid = h.pre("real-opafail", "c1").json()["evaluation_id"]
+    counter = Counter(coordinator.source)
     with caplog.at_level("DEBUG"):
+        _first_read_counted(h, eid, counter)
         body = h.control_read(eid).json()
+    # PD decided once and raised DecisionUnavailable BEFORE EN: no EN call at all
+    assert counter.count("pd.DecisionService.decide_and_enforce") == 1
+    assert counter.count("pd.DecisionService.decide_for_enforcement") == 1
+    assert counter.en_calls() == 0
     assert (body["control_status"], body["result"]) == ("FAILED", None)
     # PD 1bc012c: PD's own code and retryable reach the unchanged failure object
     assert body["failure"] == {"code": "DECISION_SERVICE_UNAVAILABLE", "retryable": True, "stage": "decision"}
@@ -769,7 +807,8 @@ def test_real_concurrent_reads_call_pd_and_en_once(mock, real, pd_en_untouched):
         for t in threads:
             t.join(30)
     assert len(out) == 8 and all(o == out[0] for o in out) and _dec(out[0]) == ("ALLOW", "CONTINUE")
-    assert counter.count("pd.DecisionService.decide_and_enforce") == 1 and counter.en_calls() == 1
+    assert counter.count("pd.DecisionService.decide_and_enforce") == 1
+    assert counter.pd_to_en() == ["en.build_adapter_result"] and counter.ev_direct_en() == []
     assert counter.en_calls("control.py") == 0 and coordinator.enforced.calls == 1
 
 

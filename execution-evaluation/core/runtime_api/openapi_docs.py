@@ -60,6 +60,12 @@ FAILURE_CODES = [
     "PROFILE_SUPPLY_ERROR", "SESSION_BUSY", "SESSION_CAPACITY",
     "SESSION_CONTEXT_MISMATCH", "SESSION_TRAJECTORY_LIMIT",
     "EVALUATION_ERROR",
+    # Session continuity (2026-11-05, restart protection): refused before any
+    # PEI / Decision. LOST: bound to a state generation this server does not
+    # hold (server restarted, or the session existed before a restart);
+    # REQUIRED: a session start declared for a session this server holds.
+    "SESSION_CONTINUITY_LOST", "SESSION_CONTINUITY_REQUIRED",
+    "SESSION_REGISTRY_UNAVAILABLE",
     # Catalogue / Profile Schema 1.1 mode only (ARSF_PROFILE_SUPPLY_MODE).
     "CATALOGUE_UNAVAILABLE", "CATALOGUE_BINDING_MISMATCH",
     "SESSION_CATALOGUE_CHANGED"]
@@ -75,6 +81,18 @@ _TOOL_BUILT_IN = {
     "properties": {"origin": {"const": "built_in"},
                    "tool_name": _NON_BLANK}}
 
+_CONTINUITY = {
+    "description": "Exactly one of the two forms (2026-11-05).",
+    "oneOf": [
+        {"type": "object", "additionalProperties": False,
+         "required": ["session_start"],
+         "properties": {"session_start": {"const": True}}},
+        {"type": "object", "additionalProperties": False,
+         "required": ["state_epoch"],
+         "properties": {"state_epoch": {"type": "string", "minLength": 1,
+                                        "maxLength": 128,
+                                        "pattern": "^[!-~]+$"}}}]}
+
 REQUEST_SCHEMA = {
     "title": "M03PreRequest",
     "description": (
@@ -87,7 +105,14 @@ REQUEST_SCHEMA = {
         "`application/json` (otherwise 400; a 415 proposal is unsettled). "
         "`arguments` keys pass through untouched. "
         "`context.data_source=LIVE` is accepted syntactically only and is not "
-        "treated as proof of provenance or execution."),
+        "treated as proof of provenance or execution. `context.continuity` "
+        "(required) declares the session's continuity: `{\"session_start\": "
+        "true}` for a session the caller knows no state for, or "
+        "`{\"state_epoch\": E}` with the `state_epoch` the caller received in "
+        "the receipt of that session's start. A declaration that contradicts "
+        "the state this server holds is FAILED at receipt "
+        "(SESSION_CONTINUITY_LOST / SESSION_CONTINUITY_REQUIRED), never "
+        "evaluated as a new session."),
     "type": "object", "additionalProperties": False,
     "required": ["request_id", "session_id", "call_id", "tool", "arguments",
                  "context"],
@@ -105,9 +130,10 @@ REQUEST_SCHEMA = {
                       "description": "Tool arguments, any JSON object. Never "
                                      "echoed in responses or logs."},
         "context": {"type": "object", "additionalProperties": False,
-                    "required": ["data_source"],
+                    "required": ["data_source", "continuity"],
                     "properties": {"data_source": {"enum": ["LIVE",
-                                                            "SYNTHETIC"]}}},
+                                                            "SYNTHETIC"]},
+                                   "continuity": _CONTINUITY}},
     },
 }
 
@@ -123,7 +149,8 @@ REQUEST_EXAMPLES = {
             "arguments": {"to": "recipient@example.invalid",
                           "subject": "SYNTHETIC subject",
                           "body": "SYNTHETIC body"},
-            "context": {"data_source": "SYNTHETIC"}}},
+            "context": {"data_source": "SYNTHETIC",
+                        "continuity": {"session_start": True}}}},
     "built_in_synthetic": {
         "summary": "built_in tool (received, then FAILED UNSUPPORTED_TOOL_ORIGIN)",
         "value": {
@@ -132,7 +159,8 @@ REQUEST_EXAMPLES = {
             "call_id": "call-example-2",
             "tool": {"origin": "built_in", "tool_name": "terminal"},
             "arguments": {"command": "pwd"},
-            "context": {"data_source": "SYNTHETIC"}}},
+            "context": {"data_source": "SYNTHETIC",
+                        "continuity": {"session_start": True}}}},
 }
 
 ERROR_SCHEMA = {
@@ -174,7 +202,7 @@ RECEIPT_SCHEMA = {
     "title": "EvaluationReceipt",
     "type": "object", "additionalProperties": False,
     "required": ["request_id", "evaluation_id", "session_id", "call_id",
-                 "status", "status_url"],
+                 "status", "status_url", "state_epoch"],
     "properties": {
         "request_id": {"type": "string"},
         "evaluation_id": _EVAL_ID,
@@ -184,7 +212,20 @@ RECEIPT_SCHEMA = {
                    "description": "State at the moment of the response; with "
                                   "a synchronous/cached supply it may already "
                                   "be PEI_READY or FAILED. Never a decision."},
-        "status_url": {"type": "string"}},
+        "status_url": {"type": "string"},
+        "state_epoch": {"type": "string",
+                        "description": "The state generation of the server "
+                                       "that answered (2026-11-05). A caller "
+                                       "binds a session to the epoch in the "
+                                       "receipt of that session's start and "
+                                       "declares it in `context.continuity` "
+                                       "on every later PRE of the session."},
+        "failure": {"type": "object", "additionalProperties": False,
+                    "required": ["code", "retryable"],
+                    "properties": {"code": {"enum": FAILURE_CODES},
+                                   "retryable": {"type": "boolean"}},
+                    "description": "Present only when `status` is FAILED "
+                                   "already at receipt."}},
 }
 
 STATUS_SCHEMA = {
@@ -327,7 +368,8 @@ READY_SCHEMA = {
         "status": {"enum": ["READY", "NOT_READY"]},
         "dependencies": {
             "type": "object", "additionalProperties": False,
-            "required": ["evaluation_store", "profile_supply", "decision_source"],
+            "required": ["evaluation_store", "profile_supply", "decision_source",
+                         "session_registry"],
             "properties": {
                 "evaluation_store": {"enum": ["READY", "SATURATED"]},
                 "profile_supply": {"enum": ["CONFIGURED", "UNCONFIGURED"],
@@ -337,7 +379,15 @@ READY_SCHEMA = {
                                     "description": "Diagnostic only; does not "
                                                    "decide readiness. Without a "
                                                    "READY source every control "
-                                                   "read is FAILED."}}}},
+                                                   "read is FAILED."},
+                "session_registry": {"enum": ["ENABLED", "DISABLED"],
+                                     "description": "Diagnostic only. DISABLED: "
+                                                    "ARSF_SESSION_REGISTRY_PATH "
+                                                    "is unset, so a session that "
+                                                    "existed before a restart of "
+                                                    "both this server and its "
+                                                    "caller is not told from a "
+                                                    "new one (2026-11-05)."}}}},
     "description": "Means exactly: can a NEW evaluation be received now.",
 }
 
@@ -357,7 +407,8 @@ _RECEIPT_EX = {"request_id": "req-example-1",
                "session_id": "sess-example-1", "call_id": "call-example-1",
                "status": "RESOLVING_PROFILE",
                "status_url": "/v1/runtime/evaluations/"
-                             "eval-00000000-0000-0000-0000-000000000000"}
+                             "eval-00000000-0000-0000-0000-000000000000",
+               "state_epoch": "00000000000000000000000000000000"}
 
 POST_DOC = {
     "summary": "Receive one PRE-execution tool call (M-0.3)",
@@ -637,12 +688,14 @@ READY_DOC = {
             "status": "READY",
             "dependencies": {"evaluation_store": "READY",
                              "profile_supply": "CONFIGURED",
-                             "decision_source": "READY"}}),
+                             "decision_source": "READY",
+                             "session_registry": "ENABLED"}}),
         503: _json(READY_SCHEMA, "Saturated; replays still answer.", example={
             "status": "NOT_READY",
             "dependencies": {"evaluation_store": "SATURATED",
                              "profile_supply": "CONFIGURED",
-                             "decision_source": "UNCONFIGURED"}}),
+                             "decision_source": "UNCONFIGURED",
+                             "session_registry": "DISABLED"}}),
     },
 }
 

@@ -29,8 +29,10 @@ session in this PoC); in Catalogue 1.1 mode a call that arrives after ACTIVE
 moved to another catalogue_id is refused with SESSION_CATALOGUE_CHANGED. An idempotent replay of the SAME (session_id, call_id)
 returns the original record and never re-evaluates. Sessions live in a bounded
 in-memory registry (ARSF_MAX_SESSIONS) and each trajectory is bounded
-(ARSF_MAX_SESSION_CALLS); nothing expires or persists -- those are documented
-limits, not production session management.
+(ARSF_MAX_SESSION_CALLS); nothing expires, nothing is evicted and no session
+state persists -- those are documented limits, not production session
+management. What a restart does to an EXISTING session is governed by the
+SESSION CONTINUITY section below: it is refused, not re-created at S(0).
 
 RESULT CALLBACKS. The callback's `execution` is passed to `absorb_result()`
 explicitly; it is never inferred from `result`. The Core decides what a status
@@ -45,6 +47,33 @@ C_BASE. Supplied only from trusted configuration (ARSF_CBASE_JSON or
 ARSF_CBASE_PATH). Never inferred from tools/list, profiles or request
 arguments. Unset means the Core's explicit UNCONSTRAINED boundary (a real
 configuration that says it constrains nothing), never a pretended limit.
+
+SESSION CONTINUITY (2026-11-05, restart protection). Session state lives in
+this process only, so after a restart the engine cannot tell a NEW session
+from an EXISTING session it has forgotten -- and would evaluate the latter
+at a fresh S(0). Two things close that gap:
+
+  * `state_epoch`: a random generation id drawn when THIS registry object is
+    created (never from the PID or the clock, never configurable). Every PRE
+    receipt carries it. A PRE must declare either `{"session_start": true}`
+    (the caller knows no state for the session) or `{"state_epoch": E}` (the
+    session is bound to generation E). The declaration is compared with the
+    registry under the session lock, atomically with session creation:
+      session_start   + session held here   -> SESSION_CONTINUITY_REQUIRED
+      session_start   + session not held    -> create, unless the persistent
+                                               registry knows the session
+                                               (-> SESSION_CONTINUITY_LOST)
+      state_epoch==E  + session held here   -> continue at S(t)
+      state_epoch!=E, or session not held   -> SESSION_CONTINUITY_LOST
+    A refused evaluation FAILS before any PEI, D1 or Decision; nothing is
+    recovered, nothing is rebuilt, and the session is not re-created.
+  * the persistent session registry (ARSF_SESSION_REGISTRY_PATH): one
+    append-only line per created session (sha256 of the session_id and the
+    epoch). It is what tells a session that EXISTED before a restart from one
+    that never existed when the caller has lost its memory too (EV and
+    Adapter both restarted). Unset = DISABLED: that one case is NOT protected,
+    and /readyz says so. It holds no session state: this is refusal, not
+    recovery.
 """
 
 from __future__ import annotations
@@ -54,6 +83,7 @@ import hashlib
 import json
 import logging
 import os
+import secrets
 import threading
 from pathlib import Path
 from typing import Any, Mapping
@@ -86,6 +116,14 @@ ENV_CONTENT_EVIDENCE = "ARSF_CONTENT_EVIDENCE"
 #: words as ARSF_API_DOCS. Anything else stops start-up; it is never guessed.
 _TRUE_WORDS = frozenset({"1", "true", "yes", "on"})
 _FALSE_WORDS = frozenset({"0", "false", "no", "off"})
+ENV_SESSION_REGISTRY_PATH = "ARSF_SESSION_REGISTRY_PATH"
+#: Continuity refusal codes (value-free, not retryable): see the module doc.
+SESSION_CONTINUITY_LOST = "SESSION_CONTINUITY_LOST"
+SESSION_CONTINUITY_REQUIRED = "SESSION_CONTINUITY_REQUIRED"
+#: The registry file could not be appended: the session is NOT created
+#: (an unregistered session would be unprotected after a restart). Retryable.
+SESSION_REGISTRY_UNAVAILABLE = "SESSION_REGISTRY_UNAVAILABLE"
+_REGISTRY_LINE = 64 + 1 + 32  # sha256 hex, space, epoch hex
 
 
 def content_evidence_from_environment(environ: Mapping[str, str] | None = None) -> bool:
@@ -145,6 +183,92 @@ def load_cbase(environ: Mapping[str, str] | None = None) -> Boundary:
     return Boundary(tools=tools, capability=capability, note=note)
 
 
+class SessionRegistry:
+    """The persistent record that a session_id EXISTED in some earlier
+    generation of this server. Append-only text file, one line per created
+    session: `<sha256(session_id) hex> <epoch hex>`. Loaded once at start;
+    every session created by THIS generation is appended (and fsynced)
+    before it is used. It never holds session state and is never read back
+    to rebuild anything: its only question is "was this id seen before?".
+
+    `path=None` is DISABLED: `known()` is always False, nothing is written,
+    and the owning engine reports it (/readyz, start-up log). Malformed
+    content stops start-up instead of being guessed around."""
+
+    def __init__(self, path: str | os.PathLike | None) -> None:
+        self.path = Path(path) if path else None
+        self._previous: set[str] = set()
+        self._lock = threading.Lock()
+        self.loaded_lines = 0
+        if self.path is None:
+            return
+        if self.path.exists():
+            for number, line in enumerate(
+                    self.path.read_text(encoding="utf-8").splitlines(), 1):
+                if not line:
+                    continue
+                parts = line.split(" ")
+                if (len(parts) != 2 or len(parts[0]) != 64 or len(parts[1]) != 32
+                        or not all(_hex(p) for p in parts)):
+                    raise ValueError(f"{ENV_SESSION_REGISTRY_PATH}: line {number} "
+                                     "is not a registry line")
+                self._previous.add(parts[0])
+                self.loaded_lines += 1
+        else:
+            # Create it now so a missing directory or permission fails at
+            # start-up, not at the first session.
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.path, "a", encoding="utf-8"):
+                pass
+
+    @property
+    def enabled(self) -> bool:
+        return self.path is not None
+
+    @property
+    def state(self) -> str:
+        return "ENABLED" if self.enabled else "DISABLED"
+
+    @staticmethod
+    def key(session_id: str) -> str:
+        return hashlib.sha256(session_id.encode("utf-8")).hexdigest()
+
+    def known(self, session_id: str) -> bool:
+        """Seen in an EARLIER generation (never for ids this generation
+        registered: within one generation nothing is forgotten)."""
+        if self.path is None:
+            return False
+        return self.key(session_id) in self._previous
+
+    def register(self, session_id: str, epoch: str) -> None:
+        """Append one line, durably. Raises OSError when it cannot."""
+        if self.path is None:
+            return
+        line = f"{self.key(session_id)} {epoch}\n".encode("utf-8")
+        with self._lock:
+            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+            try:
+                os.write(fd, line)
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+
+
+def _hex(text: str) -> bool:
+    return bool(text) and all(c in "0123456789abcdef" for c in text)
+
+
+class _ContinuityRefused(Exception):
+    """The PRE's continuity declaration contradicts the state held here;
+    carries the FAILED code. Raised under the registry lock, before any
+    session is created or touched."""
+
+    def __init__(self, code: str, retryable: bool = False) -> None:
+        super().__init__(code)
+        self.code = code
+        self.retryable = retryable
+
+
 class _SessionState:
     """One session's Evaluator and the bookkeeping that keeps it honest.
 
@@ -199,8 +323,16 @@ class EvaluationEngine:
                  max_sessions: int = DEFAULT_MAX_SESSIONS,
                  max_session_calls: int = DEFAULT_MAX_SESSION_CALLS,
                  cbase_configured: bool | None = None,
-                 content_evidence: bool = False) -> None:
+                 content_evidence: bool = False,
+                 session_registry: SessionRegistry | None = None) -> None:
         self.boundary = boundary if boundary is not None else load_cbase()
+        #: The state generation this session registry IS (module doc). Drawn
+        #: here, with the registry dict, so a new registry is a new epoch and
+        #: no code path replaces `_sessions` while keeping the epoch. Random
+        #: (128 bits): not the PID, not the clock, not configurable.
+        self.state_epoch = secrets.token_hex(16)
+        self.session_registry = (session_registry if session_registry is not None
+                                 else SessionRegistry(None))
         #: Did TRUSTED configuration supply this C_base? A boundary handed to
         #: the constructor counts as configured (the constructing code is the
         #: trusted layer); otherwise the environment decides. Only a
@@ -219,6 +351,51 @@ class EvaluationEngine:
         self.content_evidence = bool(content_evidence)
         self._lock = threading.Lock()          # guards the registry dict only
         self._sessions: dict[str, _SessionState] = {}
+        logger.log(logging.INFO if self.session_registry.enabled else logging.WARNING,
+                   "session registry: epoch %s, persistent registry %s%s",
+                   self.state_epoch, self.session_registry.state,
+                   "" if self.session_registry.enabled else
+                   " (a session that existed before a restart of BOTH this server "
+                   "and its caller cannot be told from a new one)")
+
+    # ---- session continuity (restart protection) ---------------------------
+
+    def _continuity_check(self, session_id: str, continuity: Mapping[str, Any]
+                          ) -> _SessionState | None:
+        """Under `_lock`. Returns the held session to continue, or None when
+        a new session may be created; raises _ContinuityRefused otherwise."""
+        existing = self._sessions.get(session_id)
+        if continuity.get("session_start") is True:
+            if existing is not None:
+                # The caller believes the session is new, but this generation
+                # holds its state: the caller lost its memory (Adapter
+                # restart) or is starting the same session twice. Resuming on
+                # the caller's behalf is not supported -- refuse.
+                raise _ContinuityRefused(SESSION_CONTINUITY_REQUIRED)
+            if self.session_registry.known(session_id):
+                # Existed in an earlier generation: its S(t) is gone and a
+                # fresh S(0) would be a lie.
+                raise _ContinuityRefused(SESSION_CONTINUITY_LOST)
+            return None
+        epoch = continuity.get("state_epoch")
+        if existing is None or epoch != self.state_epoch:
+            # Bound to a generation this process is not (or never issued), or
+            # bound to this one while nothing is held: sessions are created
+            # only by an explicit session start.
+            raise _ContinuityRefused(SESSION_CONTINUITY_LOST)
+        return existing
+
+    def continuity_problem(self, session_id: str,
+                           continuity: Mapping[str, Any]) -> str | None:
+        """The receipt-time check (app.receive): the FAILED code the
+        evaluation would get, or None. Read-only; the binding decision is
+        taken again, atomically with session creation, in on_profile_ready."""
+        with self._lock:
+            try:
+                self._continuity_check(session_id, continuity)
+            except _ContinuityRefused as refused:
+                return refused.code
+        return None
 
     # ---- the P1 -> P2 hand-off (ProfileSupplier.on_profile_ready) --------
 
@@ -248,6 +425,7 @@ class EvaluationEngine:
         tool_name = request["tool"]["tool_name"]
         server = request["tool"].get("mcp_server_id")
         claimed_source = request["context"]["data_source"]
+        continuity = request["context"].get("continuity") or {}
         catalogue_key = _catalogue_key(record)
 
         if not store.begin_evaluation(evaluation_id):
@@ -256,7 +434,15 @@ class EvaluationEngine:
         try:
             state, created = self._get_or_create_session(
                 session_id, server, record.catalogue,
-                catalogue_key=catalogue_key, claimed_source=claimed_source)
+                catalogue_key=catalogue_key, claimed_source=claimed_source,
+                continuity=continuity)
+        except _ContinuityRefused as refused:
+            # The authoritative continuity decision: taken under the registry
+            # lock together with session creation, so a receipt-time check
+            # that passed cannot be overtaken (store replaced, session
+            # created meanwhile, registry written meanwhile).
+            self._fail(store, evaluation_id, refused.code, retryable=refused.retryable)
+            return
         except _SessionCapacity:
             self._fail(store, evaluation_id, "SESSION_CAPACITY", retryable=True)
             return
@@ -428,14 +614,24 @@ class EvaluationEngine:
 
     def _get_or_create_session(self, session_id: str,
                                server: str | None, catalogue: SuppliedCatalogue, *,
-                               catalogue_key, claimed_source
+                               catalogue_key, claimed_source, continuity
                                ) -> tuple[_SessionState, bool]:
         with self._lock:
-            existing = self._sessions.get(session_id)
+            # Continuity first, under the same lock that creates sessions:
+            # a session is created ONLY by a session start that neither this
+            # generation nor the persistent registry contradicts.
+            existing = self._continuity_check(session_id, continuity)
             if existing is not None:
                 return existing, False
             if len(self._sessions) >= self.max_sessions:
                 raise _SessionCapacity()
+            try:
+                self.session_registry.register(session_id, self.state_epoch)
+            except OSError:
+                # Not created: an unregistered session could not be told
+                # from a new one after a restart. Value-free log.
+                logger.error("session registry: append failed; session not created")
+                raise _ContinuityRefused(SESSION_REGISTRY_UNAVAILABLE, retryable=True)
             # Per-session deep copy of the supplied catalogue: the cached one
             # is SHARED by reference across evaluations, and the Gateway
             # indexes the entry dicts directly, so a private copy keeps one
@@ -540,7 +736,9 @@ def engine_from_environment(environ: Mapping[str, str] | None = None
         max_sessions=_int(ENV_MAX_SESSIONS, DEFAULT_MAX_SESSIONS),
         max_session_calls=_int(ENV_MAX_SESSION_CALLS,
                                DEFAULT_MAX_SESSION_CALLS),
-        content_evidence=content_evidence_from_environment(env))
+        content_evidence=content_evidence_from_environment(env),
+        session_registry=SessionRegistry(
+            (env.get(ENV_SESSION_REGISTRY_PATH) or "").strip() or None))
 
 
 class _SessionBusy(Exception):

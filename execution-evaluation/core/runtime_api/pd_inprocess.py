@@ -48,8 +48,9 @@ process (that is how PD's own imports find each other); no module of this
 server uses those names.
 
 Not here: the result callback, session serialisation, approvals, TRANSFORM
-re-requests, the Guard loop. ESCALATE/TRANSFORM are blocked by the control
-layer exactly as before (original Decision kept, `<D>_NOT_SUPPORTED_YET`).
+re-requests, the Guard loop. The control layer hands PD's DecisionResult to
+EN's common entry `build_adapter_result` (2026-11-03) and serves EN's normal
+result for all four Decisions (schema 1.0); no approval / revision workflow runs.
 """
 
 from __future__ import annotations
@@ -226,18 +227,23 @@ def _verified(root: Path) -> PDModules:
     return PDModules(root)
 
 
-# ------------------------------------------- PD `enforce` + EN (2026-11-01, stage 4)
+# ------------------------------------------- PD `enforce` + EN (2026-11-01, stage 4;
+#                                             common EN entry since PD 508bc62, 2026-11-03)
 #
 # PD's `DecisionService.decide_and_enforce()` imports PD's `enforce` module on
 # first use. Since PD 1bc012c `enforce.py` loads EN itself, BY FILE PATH
 # (`EN_PATH = realpath(enforce.py).parents[1]/enforcement/ctrlai_enforcement.py`)
 # under the name `ctrlai_enforcement`, refuses an already loaded module of that
-# name from another file (ImportError), and no longer touches `sys.path`. It
-# exposes `_en` (the EN module), `build_allow_deny_result`, `PDDecisionError`,
-# `BUILDERS = {"ESCALATE": ..., "TRANSFORM": ...}` and `DecisionUnavailable`.
+# name from another file (ImportError), and no longer touches `sys.path`. Since
+# PD 508bc62 (main 907ac36) `enforce.decide_and_enforce()` sends EVERY Decision
+# to EN's common entry `build_adapter_result()`; EN picks its own per-Decision
+# builder. `enforce` exposes `_en` (the EN module), `PDDecisionError` and
+# `DecisionUnavailable`; the earlier `build_allow_deny_result` alias and
+# `BUILDERS` map are gone and are no longer required.
 #
 # Division of work:
-#   PD   loads EN from its file and refuses another loaded copy (enforce._load_en).
+#   PD   loads EN from its file and refuses another loaded copy (enforce._load_en),
+#        and calls EN's build_adapter_result (EN chooses the Decision builder).
 #   EV   (here) decides WHEN that happens (once, before serving, never lazily in a
 #        request), WHERE `enforce` comes from (PD finder: PD folder only, bytecode
 #        off, finder removed on success and failure), that the EN file PD uses is
@@ -245,20 +251,17 @@ def _verified(root: Path) -> PDModules:
 #        default; real paths; different -> PD_EN_PATH_MISMATCH), that no other
 #        `enforce` / `ctrlai_enforcement` is already loaded (refused before the
 #        import, nothing deleted or replaced), and verifies the result BY
-#        IDENTITY against the current PD structure (below). EV no longer loads
-#        EN first and no longer undoes sys.path changes (PD does not make any);
-#        it records whether the import changed sys.path at all.
+#        IDENTITY against the current PD structure (below). EV never calls EN in
+#        this mode and never picks an EN builder; it records whether the import
+#        changed sys.path at all.
 #
 # Single-threaded start-up condition: call this before serving (the boundary
 # does it in its constructor). `_LOAD_LOCK` serialises this loader only.
 
 PD_ENFORCE_MODULE = "enforce"
 EN_MODULE = "ctrlai_enforcement"
-#: The Decision -> EN builder wiring EV requires from PD's enforce module.
-#: ALLOW/DENY (and PD errors) go to `build_allow_deny_result`; these two go via BUILDERS.
-EN_BUILDER_FOR = {"ESCALATE": "build_escalate_adapter_result",
-                  "TRANSFORM": "build_transform_adapter_result"}
-EN_DEFAULT_BUILDER = "build_allow_deny_result"
+#: EN's common entry that PD's `enforce.decide_and_enforce()` must call (PD 508bc62).
+EN_COMMON_ENTRY = "build_adapter_result"
 
 
 def _real(path: str | os.PathLike | None) -> Path | None:
@@ -279,15 +282,14 @@ class PDEnforceModules:
         self.en_file = _real(_origin(en))
         self.sys_path_changed_by_import = bool(sys_path_changed)
 
-    def builders(self) -> dict:
-        """Decision -> the builder function enforce.py uses for it."""
-        out = {"ALLOW/DENY": getattr(self.enforce, EN_DEFAULT_BUILDER, None)}
-        out.update({d: (getattr(self.enforce, "BUILDERS", None) or {}).get(d) for d in EN_BUILDER_FOR})
-        return out
+    def common_entry(self):
+        """EN's `build_adapter_result` (the function PD's enforce calls for every Decision)."""
+        return getattr(self.en, EN_COMMON_ENTRY, None)
 
-    def builder_files(self) -> dict:
-        return {d: str(_real(fn.__code__.co_filename)) if fn is not None else None
-                for d, fn in self.builders().items()}
+    def common_entry_file(self) -> str | None:
+        fn = self.common_entry()
+        code = getattr(fn, "__code__", None)
+        return str(_real(code.co_filename)) if code is not None else None
 
     @property
     def decision_unavailable(self):
@@ -307,25 +309,33 @@ class PDEnforceModules:
     def describe(self) -> dict:
         """Local diagnostics (full local paths: for --check / logs, not for HTTP)."""
         return {"pd_root": str(self.root), "enforce_file": str(self.enforce_file),
-                "en_file": str(self.en_file), "builder_files": self.builder_files(),
+                "en_file": str(self.en_file),
+                "en_common_entry": {"name": EN_COMMON_ENTRY, "file": self.common_entry_file()},
                 "sys_path_changed_by_enforce_import": self.sys_path_changed_by_import}
 
 
 def _wiring_problem(enforce, en) -> str | None:
-    """None if `enforce` is wired to `en` exactly as EV requires, else why not."""
-    def own(fn, name):
-        code = getattr(fn, "__code__", None)
-        return (fn is not None and fn is getattr(en, name, None)
-                and getattr(fn, "__module__", None) == EN_MODULE
-                and code is not None and _real(code.co_filename) == _real(_origin(en)))
-    if not own(getattr(enforce, EN_DEFAULT_BUILDER, None), EN_DEFAULT_BUILDER):
-        return f"enforce.{EN_DEFAULT_BUILDER} is not EN's function"
-    builders = getattr(enforce, "BUILDERS", None)
-    if not isinstance(builders, dict) or set(builders) != set(EN_BUILDER_FOR):
-        return "enforce.BUILDERS does not route exactly ESCALATE and TRANSFORM"
-    for decision, name in EN_BUILDER_FOR.items():
-        if not own(builders[decision], name):
-            return f"enforce.BUILDERS[{decision!r}] is not EN's {name}"
+    """None if `enforce` is wired to `en` exactly as EV requires, else why not.
+
+    Required (PD 508bc62): EN's `build_adapter_result` is a callable defined in
+    the expected EN file; PD's public `enforce.decide_and_enforce` refers to it
+    (the name is in its code -- how EN then picks its own per-Decision builder is
+    EN's business, not re-decided here); if `enforce` also binds that name it is
+    EN's very function; `PDDecisionError` is EN's class and `DecisionUnavailable`
+    is PD's subclass of it. The removed `build_allow_deny_result` alias and
+    `BUILDERS` map are not required."""
+    entry = getattr(en, EN_COMMON_ENTRY, None)
+    code = getattr(entry, "__code__", None)
+    if not (callable(entry) and getattr(entry, "__module__", None) == EN_MODULE
+            and code is not None and _real(code.co_filename) == _real(_origin(en))):
+        return f"EN's {EN_COMMON_ENTRY} is missing or not defined in the expected EN file"
+    if hasattr(enforce, EN_COMMON_ENTRY) and getattr(enforce, EN_COMMON_ENTRY) is not entry:
+        return f"enforce.{EN_COMMON_ENTRY} is not EN's function"
+    entry_point = getattr(enforce, "decide_and_enforce", None)
+    names = getattr(getattr(entry_point, "__code__", None), "co_names", ())
+    if EN_COMMON_ENTRY not in names:
+        return (f"enforce.decide_and_enforce does not call EN's {EN_COMMON_ENTRY} "
+                "(PD older than the common-entry contract)")
     if getattr(enforce, "PDDecisionError", None) is not getattr(en, "PDDecisionError", object()):
         return "enforce.PDDecisionError is not EN's"
     du = getattr(enforce, "DecisionUnavailable", None)

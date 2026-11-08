@@ -82,17 +82,40 @@ class Harness:
             enable_evaluation=enable_evaluation),
             raise_server_exceptions=True)
 
+    # Session continuity (2026-11-05): what a correct Adapter does -- the first
+    # PRE of a session declares a start, later PREs carry the epoch from that
+    # start's receipt, and a replay keeps the bytes it first sent.
+    def _continuity(self, session, call_id):
+        # Lazily created: subclasses may build their own __init__.
+        continuities = self.__dict__.setdefault("_continuities", {})
+        epochs = self.__dict__.setdefault("_epochs", {})
+        key = (session, call_id)
+        if key not in continuities:
+            epoch = epochs.get(session)
+            continuities[key] = ({"state_epoch": epoch} if epoch is not None
+                                 else {"session_start": True})
+        return continuities[key]
+
+    def _bind(self, session, receipt):
+        epochs = self.__dict__.setdefault("_epochs", {})
+        if (receipt.get("status") != "FAILED" and session not in epochs
+                and isinstance(receipt.get("state_epoch"), str)):
+            epochs[session] = receipt["state_epoch"]
+
     def pre(self, call, *, session="sess-1", call_id="call-1", tool=None,
-            arguments=None, data_source="SYNTHETIC", request_id=None):
+            arguments=None, data_source="SYNTHETIC", request_id=None,
+            continuity=None):
         body = {"request_id": request_id or f"req-{session}-{call_id}",
                 "session_id": session, "call_id": call_id,
                 "tool": {"origin": "mcp", "mcp_server_id": SERVER_ID,
                          "tool_name": tool or call["tool"]},
                 "arguments": call["arguments"] if arguments is None else arguments,
-                "context": {"data_source": data_source}}
+                "context": {"data_source": data_source,
+                            "continuity": continuity or self._continuity(session, call_id)}}
         r = self.client.post(ENDPOINT, content=json.dumps(body).encode(),
                              headers={"Content-Type": "application/json"})
         assert r.status_code == 202, r.text
+        self._bind(session, r.json())
         return r.json()
 
     def result(self, evaluation_id, *, session="sess-1", call_id="call-1",

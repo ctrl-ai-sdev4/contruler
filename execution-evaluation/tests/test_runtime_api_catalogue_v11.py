@@ -174,15 +174,39 @@ class H11:
                                             result_auth_token=RESULT_TOKEN),
                                  raise_server_exceptions=True)
 
-    def pre(self, session, call_id, tool, arguments, *, origin="mcp", request_id=None):
+    # Session continuity (2026-11-05): what a correct Adapter does -- the first
+    # PRE of a session declares a start, later PREs carry the epoch from that
+    # start's receipt, and a replay keeps the bytes it first sent.
+    def _continuity(self, session, call_id):
+        # Lazily created: subclasses may build their own __init__.
+        continuities = self.__dict__.setdefault("_continuities", {})
+        epochs = self.__dict__.setdefault("_epochs", {})
+        key = (session, call_id)
+        if key not in continuities:
+            epoch = epochs.get(session)
+            continuities[key] = ({"state_epoch": epoch} if epoch is not None
+                                 else {"session_start": True})
+        return continuities[key]
+
+    def _bind(self, session, receipt):
+        epochs = self.__dict__.setdefault("_epochs", {})
+        if (receipt.get("status") != "FAILED" and session not in epochs
+                and isinstance(receipt.get("state_epoch"), str)):
+            epochs[session] = receipt["state_epoch"]
+
+    def pre(self, session, call_id, tool, arguments, *, origin="mcp", request_id=None, continuity=None):
         t = {"origin": origin, "tool_name": tool}
         if origin == "mcp":
             t["mcp_server_id"] = syn.SERVER_ID
         body = {"request_id": request_id or f"req-{session}-{call_id}",
                 "session_id": session, "call_id": call_id, "tool": t,
-                "arguments": arguments, "context": {"data_source": "SYNTHETIC"}}
+                "arguments": arguments,
+                "context": {"data_source": "SYNTHETIC",
+                            "continuity": continuity or self._continuity(session, call_id)}}
         r = self.client.post(ENDPOINT, content=json.dumps(body).encode(),
                              headers={"Content-Type": "application/json"})
+        if r.status_code == 202:
+            self._bind(session, r.json())
         return r
 
     def status(self, eid):
@@ -290,7 +314,8 @@ def test_the_server_snapshot_not_a_local_file_is_the_source_of_truth(extra_corpu
         body = {"request_id": "r10", "session_id": "s10", "call_id": "c1",
                 "tool": {"origin": "mcp", "mcp_server_id": syn.SERVER_ID,
                          "tool_name": extra["name"]},
-                "arguments": {"record_id": "rec-SYN-1"}, "context": {"data_source": "SYNTHETIC"}}
+                "arguments": {"record_id": "rec-SYN-1"},
+                "context": {"data_source": "SYNTHETIC", "continuity": {"session_start": True}}}
         r10 = h10.post(ENDPOINT, content=json.dumps(body).encode(),
                        headers={"Content-Type": "application/json"}).json()
         assert h10.get(r10["status_url"]).json()["failure"]["code"] == "TOOL_NOT_IN_METADATA"
