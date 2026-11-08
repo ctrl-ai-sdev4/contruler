@@ -125,13 +125,18 @@ def outer_class(r: dict[str, Any]) -> str | None:
 
 def _dest_top_is(r: dict[str, Any], dest_top: str) -> bool:
     top = outer_class(r)
+    if dest_top == "any":   # 목적지가 하나라도 있는 호출 (사내·거래처·외부·모름 전부). 확인할 것 카드와 같은 기준
+        return top is not None
     return top in ("EXTERNAL", "UNKNOWN") if dest_top == "outside" else top == dest_top
 
 
 def _rule_result_is(r: dict[str, Any], check: str) -> bool:
-    """check = '규칙:상태'. 결정한 규칙만이 아니라 함께 검사한 규칙 결과 전체에서 찾는다."""
-    rule, _, status = check.partition(":")
-    return (r["rule_results"].get(rule) or {}).get("status") == status
+    """check = '규칙:상태' (쉼표로 여럿이면 하나라도). 결정한 규칙만이 아니라 함께 검사한 규칙 결과 전체에서 찾는다."""
+    for one in check.split(","):
+        rule, _, status = one.partition(":")
+        if (r["rule_results"].get(rule) or {}).get("status") == status:
+            return True
+    return False
 
 
 def _match(r: dict[str, Any], decision: str | None, fail_closed: bool | None, reason_code: str | None,
@@ -623,7 +628,9 @@ def overview(period: str = "today") -> dict[str, Any]:
             "policy_version_mismatch": sum(r["policy_version"] != state["active_version"] for r in rows),
             "needs_review_sessions": sum(bool(s["review_reasons"]) for s in _sessions(period)),
             # 판단 불가가 많은 규칙: 근거 입력이 들어오지 않는 신호 (Reports · 규칙 상태와 같은 기준)
-            "indeterminate_rules": indeterminate_heavy(rows),
+            "indeterminate_rules": (heavy := indeterminate_heavy(rows)),
+            # 카드 큰 숫자 = 그 규칙들 중 하나라도 판단 불가였던 호출 수 (누르면 열리는 목록 건수와 같다)
+            "indeterminate_calls": sum(any((r["rule_results"].get(k) or {}).get("status") == "INDETERMINATE" for k, _ in heavy) for r in rows),
         },
         "state": state,
         "unreadable": unreadable_lines(),

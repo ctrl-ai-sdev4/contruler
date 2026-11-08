@@ -6,11 +6,12 @@ import html
 import json
 import re
 import shutil
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from fastapi.testclient import TestClient
 
-from console import auth, policy_check, store
+from console import auth, policy_check, review, store
 
 EMAIL, PASSWORD = "admin@sample.test", "test-only-password"
 
@@ -768,3 +769,31 @@ def test_day_separators_on_decisions_and_sessions(client, rows):
     assert ses.count('class="ss-day"') == 2 and "세션 2개" in ses
     assert 'class="dc-day"' not in client.get("/decisions?range=today").text
     assert 'class="ss-day"' not in client.get("/sessions?range=today&flag=all").text
+
+
+def test_overview_held_sensitive_card_list_matches_count(client):
+    # 카드 숫자(목적지 있는 허용 호출)와 누른 뒤 목록 건수가 같아야 한다
+    login(client)
+    home = client.get("/").text
+    card = home[home.rindex('<a class="ui-check"', 0, home.index("기밀을 가진 채 보내려 한 호출")):]
+    card = card[:card.index("</a>")]
+    href = html.unescape(re.search(r'href="([^"]+)"', card).group(1))
+    assert "/sessions" not in href
+    want = {r["decision_id"] for r in store._rows() if review.held_sensitive_allowed(r)}
+    got = store.list_decisions("today", **{k: v[0] for k, v in parse_qs(urlparse(href).query).items() if k in ("decision", "held", "dest_top")}, limit=store.MAX_LIMIT)
+    assert {r["decision_id"] for r in got["items"]} == want
+
+
+def test_overview_indeterminate_card_number_matches_list(client):
+    # 큰 숫자는 호출 건수 (규칙 개수가 아님). 누르면 같은 건수가 열리고, 규칙이 여럿이어도 하나라도 걸린 호출을 센다
+    login(client)
+    c = store.overview("today")["checks"]
+    assert c["indeterminate_rules"], "fixture에 판단 불가 많은 규칙이 있어야 한다"
+    home = client.get("/").text
+    card = home[home.rindex('<a class="ui-check"', 0, home.index("판단 불가가 많은 규칙")):]
+    card = card[:card.index("</a>")]
+    href = html.unescape(re.search(r'href="([^"]+)"', card).group(1))
+    got = store.list_decisions("today", check=parse_qs(urlparse(href).query)["check"][0], decision=None, limit=store.MAX_LIMIT)
+    assert len(got["items"]) == c["indeterminate_calls"]
+    rules = ",".join(f"{k}:INDETERMINATE" for k, _ in c["indeterminate_rules"])
+    assert len(store.list_decisions("today", check=rules + ",TRJ-010:INDETERMINATE", decision=None, limit=store.MAX_LIMIT)["items"]) >= c["indeterminate_calls"]

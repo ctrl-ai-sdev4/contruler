@@ -198,7 +198,7 @@ def _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, se
                 has_unknown=flag_of(has_unknown), q=(q or "").strip()[:Q_MAX] or None,
                 dest_class=dest_class or None, held=held if held in HELD else None,
                 check=(check or "")[:Q_MAX] or None, domain=(domain or "").strip()[:Q_MAX] or None,
-                dest_top=dest_top if dest_top in (*store.FLOW_COLS, "outside") else None,
+                dest_top=dest_top if dest_top in (*store.FLOW_COLS, "outside", "any") else None,
                 policy_version=(policy_version or "")[:Q_MAX] or None)
 
 
