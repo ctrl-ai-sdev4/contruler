@@ -432,7 +432,7 @@ def test_overview_lead_sentence_and_cards(client, rows):
     page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/").text))
     assert re.search(r"2건 ?이 실행 전에 멈췄어요", page)
     assert "기밀 이상 데이터를 가진 채 외부로 향한 호출 1건" in page
-    assert "모두 실제 위협이라는 뜻은 아니에요" in page and "위험한" not in page
+    assert "정책 규칙 기준으로 멈춘 호출" in page and "위험한" not in page
     assert "변환" in page and "어제 같은 시간 기록 없음" in page   # 앞 기간 판정이 없으면 비교하지 않음
 
 

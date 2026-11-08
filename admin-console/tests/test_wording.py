@@ -17,3 +17,16 @@ def test_a_claims_only_what_connected_agents_show(client):
     home, report = flat(client, "/"), flat(client, "/reports?range=30d")
     assert "모든 호출이 실행 전에" not in home and "연결된 에이전트의 호출은 모두 실행 전에 판정돼요" in home
     assert re.search(r"연결된 에이전트의 도구 호출 [\d,]+건 ?을 모두 실행 전에 판정했고", report)
+
+
+def test_b_no_defensive_tone_or_roadmap_words(client):
+    # B1~B6: 첫 화면에서 자신 없어 보이는 말, 우리 개발 단계(1차·2차·다음 단계)를 고객 화면에 쓰지 않는다
+    login(client)
+    pages = {p: flat(client, p) for p in ("/", "/policy", "/policy/rules", "/users", "/users?tab=log")}
+    text = " ".join(pages.values())
+    for bad in ("실제 위협이라는 뜻은 아니에요", "보증이 아니라", "1차", "2차", "다음 단계", "계정 기능을 붙이는 단계"):
+        assert bad not in text, bad
+    assert "정책 규칙 기준으로 멈춘 호출 · 판정마다 근거가 기록에 남아요" in pages["/"]
+    assert "판정 기록에서 본 규칙별 신호" in pages["/policy/rules"]
+    assert "여기서는 초안 올리기와 검증까지 해요" in pages["/policy"]
+    assert "사용자 초대 · 역할 변경은 준비 중이에요" in pages["/users"] and "준비 중" in pages["/users?tab=log"]

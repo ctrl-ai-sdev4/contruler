@@ -22,7 +22,7 @@
 {% set dl = "/decisions?range=" ~ period ~ "&decision=" %}
 
 <section class="card">
-  {{ ui.card_head("규칙 상태", "규칙이 잘 동작한다는 보증이 아니라, 판정 기록에서 보이는 신호예요 · " ~ (health.start | kst("%m/%d %H:%M")) ~ " ~ " ~ (health.end | kst("%m/%d %H:%M")) ~ " KST") }}
+  {{ ui.card_head("규칙 상태", "판정 기록에서 본 규칙별 신호 · " ~ (health.start | kst("%m/%d %H:%M")) ~ " ~ " ~ (health.end | kst("%m/%d %H:%M")) ~ " KST") }}
   <div class="pr-sum">
     {% for k in ("spike", "indet", "off", "none", "quiet") %}
     <a class="pr-card {{ S[k][1] }}{{ ' k-zero' if not health.counts[k] }}{{ ' on' if state == k }}" href="/policy/rules?range={{ period }}{{ '' if state == k else '&f=' ~ k }}" aria-pressed="{{ 'true' if state == k else 'false' }}">

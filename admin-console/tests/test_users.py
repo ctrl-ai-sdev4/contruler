@@ -21,7 +21,7 @@ def test_users_shows_single_admin_account(client):
     page = client.get("/users").text
     body = page.split('<main class="content">')[1]
     text = _text(body)
-    assert "지금은 관리자 계정 1개로 운영해요" in text
+    assert "관리자 계정 1개로 운영 중이에요" in text
     rows = re.findall(r'<tr class="us-row">', body)
     assert len(rows) == 1
     assert EMAIL in text and "관리자" in text and "사용 중" in text and "서버 설정 계정" in text

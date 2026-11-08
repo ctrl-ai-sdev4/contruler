@@ -16,7 +16,7 @@
 {% block content %}
 
 {% if tab == "accounts" %}
-<p class="us-info"><b>지금은 관리자 계정 1개로 운영해요.</b> 서버 설정에 등록된 계정만 로그인할 수 있고, 초대 · 역할 변경 · 비활성화는 계정 기능을 붙이는 단계에서 열려요.</p>
+<p class="us-info"><b>관리자 계정 1개로 운영 중이에요.</b> 사용자 초대 · 역할 변경은 준비 중이에요.</p>
 <div class="us-grid">
   <section class="card table-card pc-table">
     <div class="pc-h"><div><h2>계정</h2><p class="pc-s">사용 중 1</p></div></div>
@@ -41,7 +41,7 @@
       ("관리자", "admin", false, [("모든 화면 보기 · 판정 원본", true), ("정책 초안 올리기", true), ("보고서 · 감사 근거 묶음 내보내기", true), ("사용자 추가 · 역할 변경 · 비활성화", true)]),
       ("조회", "view", true, [("모든 화면 보기 · 판정 원본", true), ("보고서 PDF 내려받기", true), ("정책 올리기 · 감사 근거 · 사용자 관리", false)])] %}
     <div class="us-rg">
-      <div class="us-rh"><span class="us-role {{ cls }}">{{ name }}</span>{% if later %}<span class="us-later">다음 단계</span>{% endif %}</div>
+      <div class="us-rh"><span class="us-role {{ cls }}">{{ name }}</span>{% if later %}<span class="us-later">준비 중</span>{% endif %}</div>
       <ul>{% for t, ok in items %}<li class="{{ '' if ok else 'no' }}"><i aria-hidden="true">{{ "✓" if ok else "–" }}</i>{{ t }}</li>{% endfor %}</ul>
     </div>
     {% endfor %}
@@ -51,7 +51,7 @@
 
 {% else %}
 <section class="card table-card pc-table">
-  <div class="pc-h"><div><h2>관리 작업 기록</h2><p class="pc-s">지금은 정책 기록(초안 올리기 · 적용)만 남아요 · 로그인 · 계정 기록은 다음 단계부터</p></div></div>
+  <div class="pc-h"><div><h2>관리 작업 기록</h2><p class="pc-s">지금은 정책 기록(초안 올리기 · 적용)만 남아요 · 로그인 · 계정 기록은 준비 중</p></div></div>
   {% if history %}
   <div class="table-wrap"><table class="pc-tb us-tb">
     <thead><tr><th style="width:140px">시간</th><th style="width:90px">종류</th><th style="width:220px">누가</th><th>무엇을</th></tr></thead>
