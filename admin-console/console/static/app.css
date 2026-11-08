@@ -250,7 +250,8 @@ pre{font-family:var(--font-mono);white-space:pre-wrap;word-break:break-all;font-
 /* ---------- Decisions (dc-*, 11-06 목업 ADecisions). 카드·머리줄은 v3 틀, 글자는 목업 15px대 ---------- */
 .v3 .filters.dc-filters{margin:-18px -40px 0;padding:16px 40px}
 .f-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.v3 .chip.on,.v3 .chip.on b{background:var(--pri);border-color:var(--pri);color:var(--on-pri)}
+/* 필터 선택 = 흰 바탕 + 진한 테두리. 남색 채움은 주 버튼에만 (11-08) */
+.v3 .chip.on,.v3 .chip.on b{background:var(--card);border-color:var(--ink-strong);box-shadow:inset 0 0 0 1px var(--ink-strong);color:var(--ink-strong);font-weight:700}.v3 .chip.on b{box-shadow:none}
 .f-lab{margin-right:2px;font-size:var(--fs-body);color:var(--sub)}
 .f-sess b{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .srch{margin-left:auto;flex:0 1 300px;min-height:34px;display:flex;align-items:center;gap:8px;padding:0 12px;border:1px solid var(--line3);border-radius:var(--r-ctl);background:var(--card)}
@@ -716,3 +717,5 @@ a.fl-cell:hover{border-color:var(--sub2);color:var(--ink)}
 .pr-table .w-n{width:76px}.pr-table .w-bars{width:150px}.pr-table .w-next{width:300px}
 /* 좁은 화면(≤1100px): 머리줄 1줄 = 메뉴 · 제목 · 테마, 기간·버튼은 아래 줄로 (11-08 polish, 테마 버튼이 혼자 떨어지던 것) */
 @media (max-width:1100px){header.top .right{order:3;flex-basis:100%;margin-left:0}header.top .right~#theme{margin-left:auto}}
+/* Users 보기 탭: 본문 안 seg는 내용 폭만, 건수는 보조색 (11-08) */
+.us-tabs{width:fit-content}.seg a b{margin-left:6px;font-weight:500;color:var(--sub)}.seg a.on b{color:inherit}

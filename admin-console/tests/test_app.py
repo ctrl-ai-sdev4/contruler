@@ -546,8 +546,10 @@ def test_decisions_flow_view_tabs_lead_and_links(client, rows):
     rows += [row(domains=["a.test"], carried_ids=["m-1"], **conf), deny(domains=["evil.test"], **conf)]
     page = client.get("/decisions/flow?range=7d").text
     flat = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page))
-    assert '<a class="chip on" href="/decisions/flow?range=7d" aria-current="page">데이터 흐름</a>' in page
-    assert '<a class="chip" href="/decisions?range=7d" aria-current="false">판정 목록</a>' in page
+    # 보기 전환은 기간과 같은 seg 모양, 필터 chip과 구분 (11-08)
+    assert '<nav class="seg" aria-label="Decisions 보기">' in page
+    assert '<a class="on" href="/decisions/flow?range=7d" aria-current="page">데이터 흐름</a>' in page
+    assert '<a href="/decisions?range=7d" aria-current="false">판정 목록</a>' in page
     assert re.search(r"2건 ?중 1건 ?은 허용", flat) and "실린 것이 확인된 호출은 1건" in flat
     assert "held=sensitive&amp;dest_top=EXTERNAL" in page and "dest_top=outside" in page and "domain=evil.test" in page
     assert "호출마다 1번" in flat and "목적지마다" in flat
@@ -686,8 +688,9 @@ def test_policy_rules_tab_states_and_next_steps(client, rows):
     rows += [row(rule_results={"TRJ-020": {"status": "INDETERMINATE"}}) for _ in range(6)]
     page = client.get("/policy/rules").text
     flat = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page))
-    assert '<a class="chip" href="/policy" aria-current="false">설정 · 버전</a>' in page
-    assert '<a class="chip on" href="/policy/rules" aria-current="page">규칙 상태</a>' in page
+    assert '<nav class="seg" aria-label="Policy 보기">' in page
+    assert '<a href="/policy" aria-current="false">설정 · 버전</a>' in page
+    assert '<a class="on" href="/policy/rules" aria-current="page">규칙 상태</a>' in page
     assert "판단 불가 많음" in flat and "특이 신호 없음" in flat and "7일간 걸림 없음" in flat
     assert 'href="/decisions?range=7d&amp;decision=&amp;check=TRJ-020%3AINDETERMINATE"' in page
     assert "비교할 앞 기록이 없어" in flat   # 전부 오늘 기록이라 급증은 판단하지 않음

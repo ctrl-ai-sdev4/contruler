@@ -4,9 +4,9 @@
 {% block shell_class %}v3{% endblock %}
 {% block header %}
 <div class="right">
-  <nav class="chips" aria-label="보고서 종류">
+  <nav class="seg" aria-label="보고서 종류">
     {% for t, name in [("report", "CONTRULER 운영 보고서"), ("audit", "감사 근거 묶음")] %}
-    <a class="chip {{ 'on' if kind == t }}" href="/reports?type={{ t }}&amp;range={{ period }}" aria-current="{{ 'page' if kind == t else 'false' }}">{{ name }}</a>
+    <a {% if kind == t %}class="on" {% endif %}href="/reports?type={{ t }}&amp;range={{ period }}" aria-current="{{ 'page' if kind == t else 'false' }}">{{ name }}</a>
     {% endfor %}
   </nav>
   <div class="seg" role="group" aria-label="기간">
