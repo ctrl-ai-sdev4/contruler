@@ -103,6 +103,9 @@ def test_detail_folds_long_target_list(client):
     panel = client.get(f"/decisions?decision=&selected={did}").text.split('aria-label="판정 상세"')[1]
     assert "m-000, m-001, m-002 외 148개" in re.sub(r"<[^>]+>", "", panel)   # 화면에 보이는 글자 기준
     assert "<details" in panel and "m-149, ARCHIVE" in panel   # 전체는 펼쳐서 본다
+    # ID 151개(메시지 150 + 라벨 1)와 처리 범위 150건은 다른 값: 한 줄에 섞지 않고 따로 (11-08)
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", panel))
+    assert "처리 범위 150건" in text and "(대상 150건)" not in text
 
 
 def test_detail_panel_only_after_row_click(client):

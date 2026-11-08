@@ -72,10 +72,12 @@
       <dt>세션</dt><dd><a href="/sessions?flag=all&range=30d&selected={{ d.session_id | urlencode }}">{{ d.session_id }} · {{ d.trajectory_index | call_no }}번째 호출</a></dd>
       <dt>도구</dt><dd>{{ d.tool_name }}</dd>
       {% if d.target_ids %}{% set n = d.target_ids | length %}
-      <dt>대상</dt><dd>
-        {%- if n > 3 %}{{ d.target_ids[:3] | join(", ") }} 외 {{ n - 3 }}개{% if d.target_count %} <span class="muted">(대상 {{ d.target_count }}건)</span>{% endif %}
+      <dt>대상 ID</dt><dd>
+        {%- if n > 3 %}{{ d.target_ids[:3] | join(", ") }} 외 {{ n - 3 }}개
         <details class="ids"><summary>전체 {{ n }}개 보기</summary><p>{{ d.target_ids | join(", ") }}</p></details>
         {%- else %}{{ d.target_ids | join(", ") }}{% endif %}</dd>{% endif %}
+      {#- 처리 범위 = PD가 관측한 실제 처리 건수(처리 한도 규칙이 보는 값). ID 수와 다를 수 있음: 라벨·폴더 ID는 건수에 안 듦 -#}
+      {% if d.target_count is number %}<dt>처리 범위</dt><dd>{{ "{:,}".format(d.target_count) }}건</dd>{% endif %}
       <dt>가진 데이터</dt><dd>{{ d | held }}</dd>
       {# 목적지가 없으면 데이터 흐름 칸이 없으니, 다룬 데이터와 출처를 여기 한 줄로 (흐름 칸과 같은 말) #}
       {% if not d.destination_domains and d.flows %}
