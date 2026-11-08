@@ -219,10 +219,11 @@ pre{font-family:var(--font-mono);white-space:pre-wrap;word-break:break-all;font-
 .ui-check .go{margin-top:auto;font-size:var(--fs-meta);font-weight:600;color:var(--link)}
 /* ---------- Overview 전용 (ov-*): 한 줄 요약 · 카드 줄 배치 · 규칙 종류 · 도넛 아래 줄 ---------- */
 .v3 .ov-ver{font-weight:600;color:var(--ink2)}
-.v3 .card.ov-hero{flex-direction:row;flex-wrap:wrap;align-items:center;gap:24px 40px;padding:30px 34px}
+.v3 .card.ov-hero{flex-direction:row;flex-wrap:wrap;align-items:center;gap:24px 40px;padding:26px 34px}
 .ov-lead-box{flex:1 1 440px;min-width:0}
 .ov-tag{display:inline-flex;font-size:var(--fs-meta);font-weight:600;color:var(--mint-ink);background:var(--mint-bg);border-radius:var(--r-ctl);padding:4px 12px}
-.ov-lead{margin:10px 0 0;font-size:var(--fs-h);font-weight:700;letter-spacing:-.025em;line-height:1.4;color:var(--ink-strong)}.ov-lead .em{color:var(--link)}
+.ov-lead{margin:10px 0 0;font-size:var(--fs-h);font-weight:700;letter-spacing:-.025em;line-height:1.3;color:var(--ink-strong)}/* 시연 첫 숫자: 멀리서도 먼저 보이게 KPI(28px)보다 크게 (11-08) */
+.ov-lead .em{font-size:var(--fs-hero);letter-spacing:-.03em;color:var(--link)}
 .ov-sub{margin:8px 0 0;font-size:var(--fs-body);line-height:1.65;color:var(--ink2)}.ov-sub b{color:var(--ink)}
 .ov-note{margin:4px 0 0;font-size:var(--fs-meta);color:var(--sub)}
 /* 신뢰 지표 3개: 카드 대신 조용한 목록 (11-08). 이름 · 값 한 줄, 설명은 아래 */
@@ -537,6 +538,7 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 .rp-paper{--card:#FFFFFF;--soft:#F6F8FC;--line:#E6EBF3;--line2:#EEF2F8;--line3:#DCE3EE;--ink-strong:#0A1F44;--ink:#13203B;
   --ink2:#475571;--sub:#5E6A85;--deny-bg:#FFECEF;--deny-ink:#C2183A;--esc-bg:#FFF3DB;--esc-ink:#9A5800;--allow-ink:#0A7A68;
   --mint-bg:#E2F8F4;--mint-ink:#00796B;--logo:#0A1F44;
+  --link:#2563EB;--link-h:#1D4ED8;--blue:#2563EB;--blue-hover:#1D4ED8;   /* 링크는 a{color:var(--blue)}: 다크 값(#7AA7FF)이면 흰 종이에서 2.2:1 (11-08) */
   width:100%;max-width:794px;min-height:calc(min(794px,100%) * 1.414);display:flex;flex-direction:column;box-sizing:border-box;
   background:var(--card);color:var(--ink);border-radius:var(--r-mark);word-break:keep-all;overflow-wrap:break-word;
   box-shadow:0 2px 6px rgba(16,32,64,.06),0 18px 40px -18px rgba(16,32,64,.22)}
@@ -729,3 +731,10 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 .hd-sub b{font-weight:600;color:var(--ink2)}
 /* 폰: 설명은 제목 아래 줄 (옆에 두면 메뉴·테마 버튼 사이에서 거의 안 보임) */
 @media (max-width:760px){.hd-t{flex-direction:column;align-items:flex-start;gap:2px}.hd-sub{max-width:100%}}
+/* Decisions 1200px 이하: 도구 칸을 숨기고 규칙 줄 끝에 도구 이름, 표는 가로 스크롤 없이 (11-08) */
+.rtool{display:none}
+@media (max-width:1200px){.dc-table table{min-width:0}.dc-table .c-tool{display:none}
+  .dc-table .w-time{width:92px}.dc-table .w-dec{width:96px}.dc-table .w-move{width:200px}.dc-table .w-sess{width:124px}
+  .rtool{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-size:var(--fs-cap);color:var(--sub)}
+  .rtool{margin-top:2px}}
+

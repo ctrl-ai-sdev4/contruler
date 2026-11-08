@@ -72,7 +72,7 @@
   {% if page["items"] %}
   <div class="table-wrap">
   <table>
-    <thead><tr><th class="w-time">시간</th><th class="w-dec">판정</th><th>무엇을 하려 했나</th><th class="w-move">가진 데이터 → 목적지</th><th class="w-tool">도구</th><th class="w-sess">세션</th></tr></thead>
+    <thead><tr><th class="w-time">시간</th><th class="w-dec">판정</th><th>무엇을 하려 했나</th><th class="w-move">가진 데이터 → 목적지</th><th class="w-tool c-tool">도구</th><th class="w-sess">세션</th></tr></thead>
     <tbody>
     {% set ns = namespace(marked=false) %}
     {% for r in page["items"] %}
@@ -87,7 +87,8 @@
       <td><a class="rowlink rs" href="{{ href }}">{{ r.reason_name }}</a>
         <span class="rmeta">{% if r.rule_id %}<span class="rid" title="{{ r.rule_id }} · {{ L.RULE.get(r.rule_id, r.rule_id) }}">{{ r.rule_id }}{% if r.rule_id in L.RULE %} · {{ L.RULE[r.rule_id] }}{% endif %}</span>
           {%- elif r.decision != "ALLOW" %}<span class="rid">{{ r.reason_code }}</span>{% endif %}
-          {%- if r.repeat > 1 %}<span class="tag rep">×{{ r.repeat }} 반복</span>{% endif %}{% if r.unknown %}<span class="tag unk">모름</span>{% endif %}</span></td>
+          {%- if r.repeat > 1 %}<span class="tag rep">×{{ r.repeat }} 반복</span>{% endif %}{% if r.unknown %}<span class="tag unk">모름</span>{% endif %}</span>
+        {#- 1200px 이하에서 도구 칸 대신 여기 (넓은 화면은 숨김) -#}<span class="rtool">{{ r.tool_name }}</span></td>
       <td><span class="move">
         {%- set lv = "hi" if L.is_sensitive(r.held_level) else ("unk" if r.held_unknown else "") %}
         <span class="lv {{ lv }}">{{ r | held }}</span>
@@ -96,7 +97,7 @@
           <span class="arr" aria-hidden="true">→</span><span class="dst" title="{{ r.destination_domains | join(', ') }}">{{ dest }}</span>
           <span class="dc {{ 'ext' if 'EXTERNAL' in r.destination_classes or 'UNKNOWN' in r.destination_classes }}">{{ L.join(r.destination_classes, L.DEST_CLASS) }}</span>
         {%- else %}<span class="none">보내는 호출 아님</span>{% endif %}</span></td>
-      <td><a class="toollink" href="{{ qs(query, tool_name=r.tool_name, n=None, selected=None) }}" title="{{ r.tool_name }} · 이 도구만 보기">{{ r.tool_name }}</a></td>
+      <td class="c-tool"><a class="toollink" href="{{ qs(query, tool_name=r.tool_name, n=None, selected=None) }}" title="{{ r.tool_name }} · 이 도구만 보기">{{ r.tool_name }}</a></td>
       <td><a class="ses" href="/sessions?flag=all&range={{ period }}&selected={{ r.session_id | urlencode }}" title="{{ r.session_id }}">{{ r.session_id }}</a>
         <span class="ses-n">#{{ r.trajectory_index | call_no }} 호출</span></td>
     </tr>
