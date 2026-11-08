@@ -47,3 +47,13 @@ def test_c_plain_words_for_dev_terms(client):
              if any(v.get("status") == "MATCH" and v.get("decisive_inputs") for v in r["rule_results"].values()))
     assert all(not s.isupper() for _, s in d["evidence"])   # 화면에 영문 상태값 그대로 안 나감
     assert labels.held("CONFIDENTIAL", True) == "기밀 (일부 미확인)"
+
+
+def test_d_particle_after_place_count(client, rows):
+    # D1: "외 1곳로" → "외 1곳으로" (곳 뒤는 받침 있음)
+    from factory import deny
+    login(client)
+    out = dict(held_level="CONFIDENTIAL", classes=["EXTERNAL"], session_id="s-many")
+    rows += [deny(domains=[d], trajectory_index=i, **out) for i, d in enumerate(["a.test", "b.test", "c.test"])]
+    page = flat(client, "/reports?range=7d")
+    assert "외 1곳으로 보내려 함" in page and "곳로" not in page

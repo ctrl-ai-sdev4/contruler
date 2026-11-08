@@ -167,7 +167,7 @@
           <tr><td><b class="rp-id">{{ x.session_id }}</b> <small class="rp-at">{{ x.last_at | kst("%m/%d %H:%M") }}</small></td>
             <td>{% set why = [] %}
               {%- if x.retried %}{% set _ = why.append(x.retried ~ " 막힌 뒤 " ~ x.retries ~ "번 다시 호출") %}{% endif %}
-              {%- if x.sensitive_out %}{% set _ = why.append("기밀 이상을 들고 " ~ x.sensitive_out[:2] | join(", ") ~ (" 외 " ~ (x.sensitive_out | length - 2) ~ "곳" if x.sensitive_out | length > 2) ~ "로 보내려 함") %}{% endif %}
+              {%- if x.sensitive_out %}{% set _ = why.append("기밀 이상을 들고 " ~ x.sensitive_out[:2] | join(", ") ~ (" 외 " ~ (x.sensitive_out | length - 2) ~ "곳으로" if x.sensitive_out | length > 2 else "로") ~ " 보내려 함") %}{% endif %}
               {%- if not why %}{% set _ = why.append("멈춘 호출 " ~ x.stopped ~ "건") %}{% endif %}{{ why | join(" · ") }}</td>
             <td class="r"><b>{{ x.stopped }}</b></td><td>{{ x.held }}</td></tr>
           {% endfor %}
