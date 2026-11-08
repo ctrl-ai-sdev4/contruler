@@ -79,6 +79,8 @@ def test_none_state_tells_why_from_checks_or_policy(rows, policy):
     unset = {k for k, v in policy_check.effective({"policy": {}}).items() if isinstance(v, dict) and v.get("status") == "NOT_CONFIGURED"}
     assert "privilege_policy" in unset
     assert (by["AUTH-HB-060"]["why"], by["AUTH-HB-060"]["unset"]) == ("unset", ["privilege_policy"])
+    # 설정이 없어 검사하지 않는 규칙은 '걸림 없음'(정상)과 섞지 않고 따로 '동작 안 함' (리뷰 R-1)
+    assert by["AUTH-HB-060"]["state"] == "off" and by["TRJ-050"]["state"] == "none"
     assert by["TRJ-050"]["why"] == "no_target"   # 설정은 있는데 검사한 판정이 없음
 
 

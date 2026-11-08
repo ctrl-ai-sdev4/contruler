@@ -712,7 +712,9 @@ def test_policy_rules_tab_states_and_next_steps(client, rows):
     assert "판단 불가 많음" in flat and "특이 신호 없음" in flat and "7일간 걸림 없음" in flat
     assert 'href="/decisions?range=7d&amp;decision=&amp;check=TRJ-020%3AINDETERMINATE"' in page
     assert "비교할 앞 기록이 없어" in flat   # 전부 오늘 기록이라 급증은 판단하지 않음
-    assert "설정 안 됨 privilege_policy" in flat and 'href="/policy?all=1#settings"' in page
+    assert "동작 안 함" in flat and "정책에 privilege_policy 설정이 없어 검사하지 않음" in flat
+    assert 'href="/policy?all=1#settings"' in page
+    assert "동작 안 함 규칙만" in re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/policy/rules?f=off").text))
     assert "MATCH" not in flat and "INDETERMINATE" not in flat   # 내부 용어는 화면에 안 씀
     only = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/policy/rules?f=indet").text))
     assert "외부 내용으로 실행·변경" in only and "허용 도구 제한" not in only

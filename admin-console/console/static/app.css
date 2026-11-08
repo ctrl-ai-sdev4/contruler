@@ -703,7 +703,7 @@ a.fl-cell:hover{border-color:var(--sub2);color:var(--ink)}
 @media print{.rp-lk{display:none}}
 
 /* Policy '규칙 상태' 탭 (pr-*, 11-08) */
-.pr-sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.pr-sum{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
 .pr-card{display:flex;flex-direction:column;gap:2px;padding:13px 15px;border:1.5px solid var(--line);border-radius:var(--r-card);text-decoration:none;color:var(--ink)}
 .pr-card:hover{border-color:var(--sub2);color:var(--ink)}
 .pr-card.on{border-color:var(--ink-strong);box-shadow:inset 0 0 0 1px var(--ink-strong)}

@@ -651,7 +651,7 @@ def overview(period: str = "today") -> dict[str, Any]:
 # shortcut: 기준값(5건 · 5% · 2배 · +10건)은 제안값. 팀이 정하면 바꾼다
 INDETERMINATE_MIN, INDETERMINATE_SHARE = 5, 0.05
 SPIKE_RATIO, SPIKE_MIN_RISE = 2, 10
-RULE_STATES = ("spike", "indet", "none", "quiet")
+RULE_STATES = ("spike", "indet", "off", "none", "quiet")   # off = 정책에 설정이 없어 검사하지 않음 (리뷰 R-1)
 
 
 def indeterminate_heavy(rows) -> list[tuple[str, int]]:
@@ -683,12 +683,13 @@ def rule_health(period: str, now: datetime | None = None) -> dict[str, Any]:
         spike = history and (new or (last24 >= SPIKE_RATIO * avg6 and last24 - avg6 >= SPIKE_MIN_RISE))
         unset = [k for k, rs in labels.SETTING_RULES.items()
                  if rid in rs and (effective.get(k) or {}).get("status") == "NOT_CONFIGURED"]
-        state = "spike" if spike else "indet" if rid in heavy else "none" if not (match or ind) else "quiet"
+        state = ("spike" if spike else "indet" if rid in heavy else "quiet" if match or ind
+                 else "off" if unset else "none")
         out.append({"rule_id": rid, "checked": checked, "match": match, "indeterminate": ind,
                     "passed": checked - match - ind, "share": ind / checked if checked else 0,
                     "ind_change": ind - status(prev_rows, rid, "INDETERMINATE"),
                     "bars": bars, "last24": last24, "avg6": avg6, "new": new, "state": state, "unset": unset,
-                    "why": None if state != "none" else "unset" if unset else "all_pass" if checked else "no_target"})
+                    "why": None if state not in ("off", "none") else "unset" if unset else "all_pass" if checked else "no_target"})
     out.sort(key=lambda r: RULE_STATES.index(r["state"]))   # 같은 상태 안은 규칙 목록 순서
     return {"rules": out, "history": history, "has_prev": bool(prev_rows), "counts": Counter(r["state"] for r in out),
             "start": now - span, "end": now}

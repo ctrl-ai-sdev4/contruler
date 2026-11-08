@@ -132,4 +132,4 @@ def test_unset_settings_as_code(client):
     page = client.get("/policy/rules?range=7d").text
     whys = re.findall(r'<span class="pr-why[^"]*">(.*?)</span>\s*(?:<|$)', page, re.S)
     assert not any(CODE.search(re.sub(r"<code[^>]*>.*?</code>", "", w)) for w in whys)
-    assert re.search(r'설정 안 됨 <code class="pr-code" title="[^"]+">[a-z_, ]+</code>', page)
+    assert re.search(r'정책에 <code class="pr-code" title="[^"]+">[a-z_, ]+</code> 설정이 없어', page)
