@@ -97,6 +97,7 @@ def test_indeterminate_rules_are_rules_with_five_or_more(rows):
 
 def test_needs_review_sessions_counts_sessions(rows):
     rows += [deny(session_id="s-a"), row(session_id="s-a"), row(session_id="s-b"), escalate(session_id="s-c")]
+    rows += [row(session_id="s-d", domains=["corp.test"], classes=["INTERNAL"], held_level="CONFIDENTIAL")]   # 사내만 → 아님
     assert store.overview("today")["checks"]["needs_review_sessions"] == 2
 
 
@@ -132,6 +133,7 @@ def test_held_sensitive_sent_counts_carried_evidence_separately(rows):
     # 기준은 넓게(가진 채 보낸 허용 호출), 그중 실어 간 근거가 있는 것을 따로 센다 (11-04)
     sent = dict(domains=["x.test"], classes=["EXTERNAL"], held_level="CONFIDENTIAL")
     rows += [row(carried_ids=["msg-A"], **sent), row(**sent), row(domains=["x.test"], classes=["EXTERNAL"])]
+    rows += [row(carried_ids=["msg-B"], domains=["corp.test"], classes=["INTERNAL"], held_level="CONFIDENTIAL")]   # 사내는 안 셈
     checks = store.overview("today")["checks"]
     assert (checks["held_sensitive_allowed"], checks["held_sensitive_carried"]) == (2, 1)
 

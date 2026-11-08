@@ -67,8 +67,10 @@ def test_sensitive_threshold_follows_core_order():
 def test_session_review_reasons():
     allow = first(decision="ALLOW")
     sensitive = {**allow, "held_level": "CONFIDENTIAL", "destination_classes": ["INTERNAL"]}
-    assert review.review_reasons([allow]) in ([], ["held_sensitive_allowed"])
-    assert review.review_reasons([sensitive]) == ["held_sensitive_allowed"]
+    assert review.review_reasons([allow]) in ([], ["held_sensitive_out"])
+    assert review.review_reasons([sensitive]) == []   # 사내로만 보낸 기밀은 확인 필요 아님, 참고 표시만 (리뷰 S-1)
+    partner = {**sensitive, "destination_classes": ["TRUSTED_EXTERNAL"]}
+    assert review.review_reasons([partner]) == ["held_sensitive_out"]
     assert review.review_reasons([first(decision="DENY")]) == ["non_allow"]
 
 

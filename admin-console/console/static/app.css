@@ -386,6 +386,7 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 .ss-t{font-size:var(--fs-meta);color:var(--sub);white-space:nowrap}
 .ss-tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .ss-ext{font-size:var(--fs-meta);color:var(--ink2)}
+.ss-note{font-size:var(--fs-meta);color:var(--sub)}
 .ss-c{display:flex;flex-wrap:wrap;gap:12px}
 .ss .c-ALLOW,.ss .c-DENY,.ss .c-ESCALATE,.ss .c-TRANSFORM{font-size:var(--fs-body);white-space:nowrap}
 .ss .c-ALLOW::before,.ss .c-DENY::before,.ss .c-ESCALATE::before,.ss .c-TRANSFORM::before{width:7px;height:7px;margin-right:6px}

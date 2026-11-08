@@ -321,10 +321,11 @@ def test_held_sensitive_wording(client):
     text = lambda path: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get(path).text))
     home = text("/")
     carried = store.overview("today")["checks"]["held_sensitive_carried"]   # 건수는 fixture에 따라 바뀐다
-    assert "기밀을 가진 채 보내려 한 호출" in home and f"그중 실린 자료가 확인된 것 {carried}건" in home
+    assert "기밀을 가진 채 거래처·회사 밖으로 보내려 한 호출" in home and f"그중 실린 자료가 확인된 것 {carried}건" in home
     assert "보내려 한 허용 호출이 있는 세션" in home and "보낸" not in home
     sessions = text("/sessions?flag=all&selected=s-gmail_normal")
-    assert "기밀 가진 채 전송" in sessions
+    item = sessions.split("s-gmail_normal", 1)[1].split("허용 5")[0]   # 사내로만 보낸 세션 = 확인 필요 아님, 참고 표시
+    assert "기밀 사내 이동" in item and "거래처·회사 밖 전송" not in item
     assert all("허용된 채 이동" not in p and "기밀 허용 이동" not in p for p in (home, sessions))
 
 
@@ -333,7 +334,7 @@ def test_sessions_list_explains_needs_review(client):
     login(client)
     listing = client.get("/sessions").text.split('aria-label="세션 상세"')[0]
     text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", listing))
-    assert "허용이 아닌 판정(차단·승인 요청·변환·시스템 오류)" in text and "기밀을 가진 채 보내려 한 허용 호출" in text
+    assert "허용이 아닌 판정(차단·승인 요청·변환·시스템 오류)" in text and "기밀을 가진 채 거래처·회사 밖으로 보내려 한 허용 호출" in text
 
 
 def test_read_call_shows_handled_data_in_basic_info(client):
@@ -791,11 +792,11 @@ def test_overview_held_sensitive_card_list_matches_count(client):
     # 카드 숫자(목적지 있는 허용 호출)와 누른 뒤 목록 건수가 같아야 한다
     login(client)
     home = client.get("/").text
-    card = home[home.rindex('<a class="ui-check"', 0, home.index("기밀을 가진 채 보내려 한 호출")):]
+    card = home[home.rindex('<a class="ui-check"', 0, home.index("기밀을 가진 채 거래처·회사 밖으로 보내려 한 호출")):]
     card = card[:card.index("</a>")]
     href = html.unescape(re.search(r'href="([^"]+)"', card).group(1))
     assert "/sessions" not in href
-    want = {r["decision_id"] for r in store._rows() if review.held_sensitive_allowed(r)}
+    want = {r["decision_id"] for r in store._rows() if review.held_sensitive_out(r)}
     got = store.list_decisions("today", **{k: v[0] for k, v in parse_qs(urlparse(href).query).items() if k in ("decision", "held", "dest_top")}, limit=store.MAX_LIMIT)
     assert {r["decision_id"] for r in got["items"]} == want
 

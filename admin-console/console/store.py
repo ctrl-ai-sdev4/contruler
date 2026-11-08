@@ -125,7 +125,9 @@ def outer_class(r: dict[str, Any]) -> str | None:
 
 def _dest_top_is(r: dict[str, Any], dest_top: str) -> bool:
     top = outer_class(r)
-    if dest_top == "any":   # 목적지가 하나라도 있는 호출 (사내·거래처·외부·모름 전부). 확인할 것 카드와 같은 기준
+    if dest_top == "beyond":   # 사내가 아닌 곳 = 거래처·회사 밖. 확인할 것 카드와 같은 기준
+        return top not in (None, "INTERNAL")
+    if dest_top == "any":   # 목적지가 하나라도 있는 호출 (사내·거래처·외부·모름 전부)
         return top is not None
     return top in ("EXTERNAL", "UNKNOWN") if dest_top == "outside" else top == dest_top
 
@@ -333,6 +335,8 @@ def _session(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "max_held_level": max(known, key=labels.level_rank) if known else None,
         "held_unknown": any(r["held_unknown"] for r in rows),
         "review_reasons": review.review_reasons(rows),
+        # 참고: 기밀을 사내로만 보낸 허용 호출이 있음 (확인 필요는 아님)
+        "held_internal": any(review.held_sensitive_allowed(r) and not review.held_sensitive_out(r) for r in rows),
         "external_destinations": sorted({d for r in rows if _outside(r) for d in r["destination_domains"]}),
         "rows": rows,
     }
@@ -624,9 +628,9 @@ def overview(period: str = "today") -> dict[str, Any]:
         "reasons": [{"reason_code": k[0], "rule_id": k[1], "decision": k[2], "count": n,
                      "name": explain.short_name(sample[k])} for k, n in reasons.most_common(6)],
         "checks": {
-            "held_sensitive_allowed": sum(review.held_sensitive_allowed(r) for r in rows),
+            "held_sensitive_allowed": sum(map(review.held_sensitive_out, rows)),
             # 그중 실어 간 데이터 ID가 있는 것: 실제로 기밀을 담아 보냈을 가능성이 높아 먼저 볼 것
-            "held_sensitive_carried": sum(review.held_sensitive_allowed(r) and bool(r["carried_ids"]) for r in rows),
+            "held_sensitive_carried": sum(review.held_sensitive_out(r) and bool(r["carried_ids"]) for r in rows),
             "unknown_escalated": sum(review.unknown_escalated(r) for r in rows),
             # shortcut: '적용 후 (DE 확인 주기×2) 안의 판정 제외'는 확인 주기가 정해지면 추가 (설계 6.2·11절)
             "policy_version_mismatch": sum(r["policy_version"] != state["active_version"] for r in rows),
@@ -764,7 +768,7 @@ def _by_session(rows) -> dict[str, list[dict[str, Any]]]:
 def _report_kpis(rows: list[dict[str, Any]]) -> dict[str, int]:
     return {"total": len(rows), "stopped": sum(r["decision"] in STOPPED for r in rows),
             "sensitive_out": sum(map(_sensitive_out, rows)),
-            "sensitive_allowed_out": sum(review.held_sensitive_allowed(r) and _outside(r) for r in rows),
+            "sensitive_allowed_out": sum(map(review.held_sensitive_out, rows)),
             "review_sessions": sum(bool(review.review_reasons(v)) for v in _by_session(rows).values()),
             "fail_closed": sum(r["fail_closed"] for r in rows)}
 

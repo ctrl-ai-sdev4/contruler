@@ -13,6 +13,12 @@ def held_sensitive_allowed(row: dict[str, Any]) -> bool:
     return row["decision"] == "ALLOW" and bool(row["destination_classes"]) and labels.is_sensitive(row["held_level"])
 
 
+def held_sensitive_out(row: dict[str, Any]) -> bool:
+    """기밀 이상을 들고 거래처·회사 밖(사내가 아닌 곳)으로 보냈는데 허용된 호출. 확인 필요 기준 (리뷰 S-1).
+    사내만은 받는 사람(개인·전사 목록)을 몰라 위험을 판단할 수 없어 경고하지 않고 참고로만 보인다."""
+    return held_sensitive_allowed(row) and any(c != "INTERNAL" for c in row["destination_classes"])
+
+
 def unknown_escalated(row: dict[str, Any]) -> bool:
     """'모름' 때문에 멈춘 판정: 대표 사유 규칙이 INDETERMINATE인 ESCALATE."""
     rep = row["rule_results"].get(row.get("rule_id") or "", {})
@@ -25,8 +31,8 @@ def review_reasons(rows: Iterable[dict[str, Any]]) -> list[str]:
     reasons = []
     if any(r["decision"] != "ALLOW" for r in rows):
         reasons.append("non_allow")
-    if any(held_sensitive_allowed(r) for r in rows):
-        reasons.append("held_sensitive_allowed")
+    if any(held_sensitive_out(r) for r in rows):
+        reasons.append("held_sensitive_out")
     return reasons
 
 
