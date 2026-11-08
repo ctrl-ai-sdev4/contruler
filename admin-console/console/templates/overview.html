@@ -113,7 +113,7 @@
   {% set m = o.methods %}
   {% set mtotal = m.values() | sum %}
   <section class="card ov-methods">
-    {{ ui.card_head("어떤 방식으로 잡았나", "차단·승인 요청 " ~ "{:,}".format(o.stopped) ~ "건을 결정한 규칙 종류 · 변환 " ~ t.TRANSFORM ~ "건 제외") }}
+    {{ ui.card_head("어떤 방식으로 잡았나", "차단·승인 요청 " ~ "{:,}".format(o.stopped) ~ "건의 대표 사유 규칙 종류 · 변환 " ~ t.TRANSFORM ~ "건 제외") }}
     {% set kinds = [
       ("AUTH", "단일 호출 검사", "var(--c-auth)", "허용 도구·행동·자원·목적지·처리 한도처럼 호출 하나만 보고 판단"),
       ("TRJ", "세션 흐름 분석", "var(--c-trj)", "앞에서 읽은 데이터, 차단 뒤 반복, 누적 한도처럼 세션의 앞 호출을 함께 봄"),

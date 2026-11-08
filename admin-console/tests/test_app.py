@@ -133,7 +133,9 @@ def test_detail_panel_sections(client):
     assert d["decision"] == "ESCALATE" and d["message"]
     panel = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get(
         f"/decisions?decision=&selected={d['decision_id']}").text.split('aria-label="판정 상세"')[1]))
-    assert "함께 검사한 규칙" in panel and "결정한 규칙" in panel
+    assert "함께 검사한 규칙" in panel and "대표 사유" in panel and "결정한 규칙" not in panel
+    top = panel.split("데이터 흐름")[0]   # 승인 요청이면 PD가 남긴 이유 목록을 맨 위 문장 바로 아래에 (리뷰 D-1)
+    assert all(s in top for s in d["message"]["risks"] + d["message"]["unchecked"])
     assert "데이터 흐름" in panel and "#2 호출에서 읽음 get_gmail_message_content" in panel and "message-A" in panel
     assert "세션 흐름 보기" in panel and "자세히" in panel
     more = panel.split("판단 근거 · 원본")[1]   # 근거·승인 요청 문구·원본은 접힌 칸 안 (아래 '자세히'가 연다)
@@ -518,7 +520,7 @@ def test_decisions_new_filters_apply_to_page_and_csv(client, rows):
     assert '<input name="domain" list="domain-options"' in page and '<option value="rival.test">' in page
     assert '<select name="check"' in page and '<option value="TRJ-020:INDETERMINATE">판단 불가 · TRJ-020' in page   # 칸이 좁아 잘려도 상태가 보이게 앞에
     # DC-1: 이 드롭다운은 최종 결정을 낸 규칙만 거른다는 것을 이름에 적는다
-    assert 'aria-label="결정한 규칙"' in page and '<option value="">결정한 규칙 전체</option>' in page
+    assert 'aria-label="대표 사유 규칙"' in page and '<option value="">대표 사유 규칙 전체</option>' in page
 
 
 def test_decisions_has_no_trend_card(client):
@@ -585,7 +587,7 @@ def test_decision_modal_sections_in_order(client, rows):
     order = ["데이터 흐름", "함께 검사한 규칙 4개", "같은 패턴", "기본 정보", "세션 흐름 보기", "자세히"]
     assert [modal.index(s) for s in order] == sorted(modal.index(s) for s in order)
     assert "걸림 2 · 판단 불가 1 · 통과 1" in modal
-    assert "AUTH-HB-050 외부 전송 경계 결정한 규칙 DESTINATION_DENYLISTED 걸림" in modal
+    assert "AUTH-HB-050 외부 전송 경계 대표 사유 DESTINATION_DENYLISTED 걸림" in modal
     assert "TRJ-010 가진 데이터의 외부 전송 함께 걸림 HELD_DATA_MOVEMENT_CONTROLLED 걸림" in modal
     assert "같은 세션 2건" in modal and "같은 목적지 1건" in modal and "같은 규칙 2건" in modal
     assert "session_id=s1" in page and "q=rival.test" in page and "rule_id=AUTH-HB-050" in page   # 누르면 그 조건 목록
@@ -611,8 +613,6 @@ def test_session_flow_card_says_why_when_empty(client, rows):
     assert "보내려 한 호출 2번에 실린 데이터 기록이 없어요" in card("s-send")
 
 
-def _session_page(client, sid):
-    page = client.get(f"/sessions?flag=all&range=30d&selected={sid}").text
 def test_session_flow_keeps_send_without_carried_ids(client, rows):
     # 초안 → 발송: 발송 호출(#3)은 실어 간 ID 기록이 없어도 흐름에서 사라지면 안 됨 (리뷰 S-4)
     from factory import row
@@ -627,6 +627,8 @@ def test_session_flow_keeps_send_without_carried_ids(client, rows):
     assert "실은 자료 기록 없음" in flow
 
 
+def _session_page(client, sid):
+    page = client.get(f"/sessions?flag=all&range=30d&selected={sid}").text
     return _text(page, '<main class="content">', 'aria-label="세션 상세"'), _text(page, 'aria-label="세션 상세"', "</main>")
 
 
