@@ -718,6 +718,7 @@ a.fl-cell:hover{border-color:var(--sub2);color:var(--ink)}
 .pr-bars span{flex:1 1 0;border-radius:var(--r-mark);background:var(--line3)}
 .pr-bars span.hot{background:var(--c-deny)}
 .pr-st{display:inline-block;font-size:var(--fs-cap);font-weight:700;padding:2px 8px;border-radius:var(--r-pill);white-space:nowrap;background:var(--kb,var(--soft2));color:var(--kt,var(--ink2))}
+.pr-n{color:var(--link);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}.pr-n:hover{color:var(--link-h)}
 .pr-st.k-allow{background:var(--allow-bg);color:var(--allow)}
 .pr-why{display:block;margin:3px 0 2px;font-size:var(--fs-meta);color:var(--ink2)}
 .pr-code{font-family:var(--font-mono);font-size:var(--fs-cap);color:var(--sub)}

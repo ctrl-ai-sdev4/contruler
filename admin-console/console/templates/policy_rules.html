@@ -43,7 +43,7 @@
     {% set top = (r.bars | max) or 1 %}
     <tr>
       <td><b>{{ L.RULE.get(r.rule_id, r.rule_id) }}</b><span class="pc-mut">{{ r.rule_id }}</span></td>
-      <td class="r">{{ n(r.checked) }}</td><td class="r"><b>{{ n(r.match) }}</b></td>
+      <td class="r">{{ n(r.checked) }}</td><td class="r">{% if r.match %}<a class="pr-n" href="{{ dl ~ '&check=' ~ ((r.rule_id ~ ':MATCH') | urlencode) }}" title="이 규칙에 걸린 판정 보기"><b>{{ n(r.match) }}</b></a>{% else %}<b>{{ n(r.match) }}</b>{% endif %}</td>
       <td class="r">{{ n(r.indeterminate) }}{% if r.indeterminate %}<span class="pc-mut">{{ "%.1f" | format(r.share * 100) }}%</span>{% endif %}</td>
       <td class="r">{{ n(r.passed) }}</td>
       <td><span class="pr-bars" title="{{ r.bars | join(', ') }} (오래된 구간 → 최근 24시간)">{% for v in r.bars %}<span class="{{ 'hot' if r.state == 'spike' and loop.last }}" style="height:{{ (v / top * 26) | round | int if v else 2 }}px"></span>{% endfor %}</span></td>

@@ -57,3 +57,17 @@ def test_d_particle_after_place_count(client, rows):
     rows += [deny(domains=[d], trajectory_index=i, **out) for i, d in enumerate(["a.test", "b.test", "c.test"])]
     page = flat(client, "/reports?range=7d")
     assert "외 1곳으로 보내려 함" in page and "곳로" not in page
+
+
+def test_rule_match_count_links_to_its_decisions(client, rows):
+    # 리뷰 R-2: 걸림 숫자 → 그 규칙에 걸린 판정 목록 (같은 기간). 0이면 링크 없음
+    from factory import deny
+    from console import store
+    login(client)
+    rows += [deny(rule_results={"TRJ-010": {"status": "MATCH"}}) for _ in range(3)]
+    page = client.get("/policy/rules?range=7d").text
+    href = "/decisions?range=7d&amp;decision=&amp;check=TRJ-010%3AMATCH"
+    assert f'href="{href}"' in page
+    got = store.list_decisions("7d", decision=None, check="TRJ-010:MATCH", limit=store.MAX_LIMIT)
+    assert sum(1 for r in got["items"]) >= 3
+    assert 'check=AUTH-HB-060%3AMATCH' not in page   # 걸림 0인 규칙
