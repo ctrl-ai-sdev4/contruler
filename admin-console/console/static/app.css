@@ -287,7 +287,7 @@ label.sel input{width:110px;border:0;background:none;font:inherit;font-weight:60
 .v3 .dc-table tbody tr:hover td{background:var(--soft)}
 .v3 .dc-table tbody tr.sel td{background:var(--info-bg)}
 .v3 .dc-table tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--sel-ring)}
-.w-time{width:96px}.w-dec{width:112px}.w-move{width:300px}.w-tool{width:170px}.w-sess{width:150px}
+.w-time{width:96px}.w-dec{width:112px}.w-move{width:300px}.w-tool{width:170px}.w-sess{width:160px}
 .dc-table .time{font-size:var(--fs-body);color:var(--ink2);white-space:nowrap}
 .dc-table .rs{display:block;font-size:var(--fs-title);font-weight:600;color:var(--ink)}
 /* 규칙 줄은 한 줄: 규칙 이름이 길면 말줄임, 반복·모름 태그는 줄바꿈 없이 끝에 (11-08, 행 높이가 들쭉날쭉하던 것) */
@@ -306,7 +306,10 @@ label.sel input{width:110px;border:0;background:none;font:inherit;font-weight:60
 /* 도구 이름은 코드값: 고정폭·보조색으로 이유 글보다 한 단계 낮게 */
 .dc-table a.toollink{font-family:var(--font-mono);font-size:var(--fs-meta);color:var(--sub)}
 .ses{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-body);text-decoration:none}
-.dc-table .ses{font-family:var(--font-mono);font-size:var(--fs-meta)}
+.dc-table .ses{position:relative;display:flex;font-family:var(--font-mono);font-size:var(--fs-meta)}
+.dc-table .ses .h,.dc-table .ses .t{flex:none;white-space:nowrap}
+/* 가운데는 화면에서만 숨기고 "…"로 (낭독·복사에는 전체 ID). 칸 폭이 늘 앞10+끝5 정도라 CSS 말줄임은 반쯤 잘린 점만 남음 */
+.dc-table .ses .m{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.dc-table .ses .m+.t::before{content:"…"}
 .ses-n{display:block;font-size:var(--fs-meta);color:var(--sub)}
 /* 판정 표시: 색 채운 둥근 모양 */
 .v3 .badge{padding:3px 10px;border-radius:var(--r-pill);background:var(--soft2);font-size:var(--fs-meta);font-weight:700;color:var(--ink2)}
@@ -734,8 +737,16 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 @media (max-width:760px){.hd-t{flex-direction:column;align-items:flex-start;gap:2px}.hd-sub{max-width:100%}}
 /* Decisions 1200px 이하: 도구 칸을 숨기고 규칙 줄 끝에 도구 이름, 표는 가로 스크롤 없이 (11-08) */
 .rtool{display:none}
-@media (max-width:1200px){.dc-table table{min-width:0}.dc-table .c-tool{display:none}
-  .dc-table .w-time{width:92px}.dc-table .w-dec{width:96px}.dc-table .w-move{width:200px}.dc-table .w-sess{width:124px}
+@media (max-width:1200px){.dc-table table{min-width:0}
+  /* 도구 칸은 폭 0으로 접음: display:none이면 날짜 줄 colspan=6이 빈 칸을 만들어 이유 칸 폭을 나눠 가짐 */
+  .v3 .dc-table .c-tool{width:0;padding:0;overflow:hidden;visibility:hidden}
+  .dc-table .w-time{width:80px}.dc-table .w-dec{width:88px}.dc-table .w-move{width:190px}.dc-table .w-sess{width:150px}
+  .v3 .dc-table th,.v3 .dc-table td{padding-left:12px;padding-right:12px}
+  /* 규칙 ID는 자르지 않음. 태그가 안 들어가면 다음 줄로 */
+  .rname{display:none}.rid{flex:none}.rmeta{flex-wrap:wrap}
+  /* 조건 필터: 두 줄을 하나의 흐름으로 이어 검색칸이 마지막 조건 줄의 남은 자리를 채움 (판정 칩 줄은 그대로) */
+  .dc-filters{flex-direction:row;flex-wrap:wrap;gap:10px 8px;align-items:center}.dc-filters .f-row{display:contents}
+  .dc-filters .chips{flex-basis:100%}.dc-filters .srch{order:1;margin-left:0;flex:1 1 200px}
   .rtool{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-size:var(--fs-cap);color:var(--sub)}
   .rtool{margin-top:2px}}
 /* 설명문 접기 '읽는 법' (11-08): 문구는 그대로, 기본은 접힘 */

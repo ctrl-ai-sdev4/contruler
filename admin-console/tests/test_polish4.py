@@ -28,3 +28,44 @@ def test_chart_colors_are_calm():
     found = {n: re.search(r"--c-" + n + r":(#[0-9A-Fa-f]{6})", TOKENS).group(1) for n in names}
     loud = {n: round(chroma(c), 3) for n, c in found.items() if chroma(c) > 0.146}
     assert not loud, loud
+
+
+# ---- 2. Decisions 1200px 이하: 규칙 줄은 ID+태그만, 세션은 앞·뒤를 남기고 가운데 생략, 조건 필터 한 줄 줄이기
+from test_app import client, login  # noqa: E402,F401  (client는 fixture)
+
+CSS = (STATIC / "app.css").read_text()
+
+
+def narrow_css() -> str:
+    return "".join(re.findall(r"@media \(max-width:1200px\)\{(.*?)\}\n(?! )", CSS, re.S))   # 블록 끝 = 들여쓰지 않은 다음 줄
+
+
+def test_rule_name_is_its_own_span_hidden_when_narrow(client):
+    login(client)
+    page = client.get("/decisions?range=30d").text
+    assert re.search(r'<span class="rid"[^>]*>AUTH-HB-020<span class="rname"> · [^<]+</span></span>', page)
+    assert re.search(r"\.rname\{display:none\}", narrow_css())
+
+
+def test_session_id_split_head_tail(client):
+    login(client)
+    page = client.get("/decisions?range=30d").text
+    # 앞 10자 + (화면에서 숨겨 '…'로) 가운데 + 끝 5자. 이어 붙이면 원래 ID
+    links = re.findall(r'<a class="ses" [^>]*title="([^"]+)"><span class="h">([^<]*)</span><span class="m">([^<]*)</span><span class="t">([^<]+)</span></a>', page)
+    assert links
+    for full, head, mid, tail in links:
+        assert head + mid + tail == full and len(head) == 10 and len(tail) == 5
+    assert '.dc-table .ses .m+.t::before{content:"…"}' in CSS
+
+
+def test_filters_fold_search_into_condition_rows_when_narrow():
+    css = narrow_css()
+    assert ".dc-filters .f-row{display:contents}" in css
+    assert re.search(r"\.dc-filters \.srch\{[^}]*order:1", css)
+
+
+def test_hidden_tool_column_takes_no_width_when_narrow():
+    # 날짜 줄 colspan=6 때문에 display:none이면 빈 칸이 남아 이유 칸 폭을 반으로 나눠 가짐
+    css = narrow_css()
+    assert ".dc-table .c-tool{display:none}" not in css
+    assert re.search(r"\.dc-table \.c-tool\{[^}]*width:0[^}]*visibility:hidden", css)
