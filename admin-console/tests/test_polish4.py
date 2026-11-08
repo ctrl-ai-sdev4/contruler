@@ -91,3 +91,17 @@ def test_other_formats_fold(client):
 def test_no_field_boxes_left_anywhere():
     tpl = STATIC.parent / "templates"
     assert not [p.name for p in tpl.glob("*.html") if 'class="rp-fi"' in p.read_text()]
+
+
+# ---- 4. Users: 관리자 배지는 연한 바탕+글자, 계정/관리 작업 기록 전환은 머리줄 오른쪽
+def test_admin_role_badge_not_filled():
+    rule = re.search(r"\.us-role\.admin\{([^}]*)\}", CSS).group(1)
+    assert "var(--pri)" not in rule and "var(--info-bg)" in rule
+
+
+def test_users_view_switch_in_header(client):
+    login(client)
+    page = client.get("/users").text
+    head = page.split('<header class="top">')[1].split("</header>")[0]
+    assert '<nav class="seg us-tabs" aria-label="보기">' in head
+    assert page.count('class="seg us-tabs"') == 1

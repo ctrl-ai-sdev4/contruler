@@ -4,15 +4,16 @@
 {% block subtitle %}Console에 들어올 수 있는 우리 팀 계정{% endblock %}
 {% block header %}
 <div class="right">
+  {#- 보기 전환은 다른 화면처럼 머리줄 오른쪽 (11-08) -#}
+  <nav class="seg us-tabs" aria-label="보기">
+    <a {% if tab == 'accounts' %}class="on" aria-current="page" {% endif %}href="/users">계정 <b>1</b></a>
+    <a {% if tab == 'log' %}class="on" aria-current="page" {% endif %}href="/users?tab=log">관리 작업 기록 <b>{{ history | length }}</b></a>
+  </nav>
   {# 1차는 서버 설정 계정 1개라 잠가 둔다. 계정 기능(Cognito)을 붙일 때 초대 모달로 바꿈 #}
   <button class="btn primary" type="button" disabled title="계정을 여러 개 쓰는 단계부터 열려요">사용자 추가</button>
 </div>
 {% endblock %}
 {% block content %}
-<nav class="seg us-tabs" aria-label="보기">
-  <a {% if tab == 'accounts' %}class="on" aria-current="page" {% endif %}href="/users">계정 <b>1</b></a>
-  <a {% if tab == 'log' %}class="on" aria-current="page" {% endif %}href="/users?tab=log">관리 작업 기록 <b>{{ history | length }}</b></a>
-</nav>
 
 {% if tab == "accounts" %}
 <p class="us-info"><b>지금은 관리자 계정 1개로 운영해요.</b> 서버 설정에 등록된 계정만 로그인할 수 있고, 초대 · 역할 변경 · 비활성화는 계정 기능을 붙이는 단계에서 열려요.</p>
