@@ -375,6 +375,10 @@ def get_session(session_id: str) -> dict[str, Any] | None:
                            if s["max_held_level"] and r["held_level"] == s["max_held_level"]), None)
     # 흐름 한 줄 = 목적지 있는 호출이 실어 간 ID 하나 (출처는 판정 상세와 같은 _flows)
     s["flows"] = [{**f, "call": r} for r in rows if r["destination_domains"] for f in _flows(r, rows)]
+    if s["flows"]:   # 실어 간 기록 없는 보내기(초안 발송 등)도 한 줄로. 전부 없으면 화면이 이유 한 줄 (11-06)
+        s["flows"] += [{"carried_id": None, "origin": "none", "source": None, "call": r}
+                       for r in rows if r["destination_domains"] and not r["carried_ids"]]
+        s["flows"].sort(key=lambda f: f["call"]["trajectory_index"] or 0)
     s["story"] = _story(rows, s["flows"])
     s["steps"] = [{**with_explanation(r), "reason_name": explain.short_name(r)} for r in rows]
     return s

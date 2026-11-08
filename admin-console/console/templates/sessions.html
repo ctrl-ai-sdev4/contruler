@@ -83,8 +83,10 @@
         <div class="ss-flh" aria-hidden="true"><span>읽은 자료</span><span></span><span>보내려 한 호출</span><span></span><span>목적지</span></div>
         {% for f in s.flows %}{% set c = f.call %}
         <div class="ss-flr">
-          <div class="nd"><span class="nd-v">{{ f.carried_id }}</span>
-            <span class="nd-s">{{ lv(c.held_level, c.held_unknown) }}<span>{% if f.source %}#{{ f.source.trajectory_index | call_no }}에서 읽음{% elif f.origin == "here" %}이 호출에서 처음 다룸{% else %}앞 호출에서 찾지 못함{% endif %}</span></span></div>
+          {% if f.carried_id is none %}<div class="nd"><span class="nd-v muted">실은 자료 기록 없음</span>
+            <span class="nd-s">{{ lv(c.held_level, c.held_unknown) }}<span>이 호출이 실어 간 ID가 기록되지 않음</span></span></div>
+          {% else %}<div class="nd"><span class="nd-v">{{ f.carried_id }}</span>
+            <span class="nd-s">{{ lv(c.held_level, c.held_unknown) }}<span>{% if f.source %}#{{ f.source.trajectory_index | call_no }}에서 읽음{% elif f.origin == "here" %}이 호출에서 처음 다룸{% else %}앞 호출에서 찾지 못함{% endif %}</span></span></div>{% endif %}
           <span class="ar" aria-label="에서">→</span>
           <a class="nd call {{ c.decision }}" href="/decisions/{{ c.decision_id | urlencode }}"><span class="nd-v">#{{ c.trajectory_index | call_no }} {{ c.tool_name }}</span>
             <span class="nd-s"><span class="badge b-{{ c.decision }}">{{ DECISION_LABEL[c.decision] }}</span>{% if c.rule_id %}<span>{{ c.rule_id }}</span>{% endif %}</span></a>

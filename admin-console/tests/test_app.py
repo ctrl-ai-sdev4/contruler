@@ -613,6 +613,20 @@ def test_session_flow_card_says_why_when_empty(client, rows):
 
 def _session_page(client, sid):
     page = client.get(f"/sessions?flag=all&range=30d&selected={sid}").text
+def test_session_flow_keeps_send_without_carried_ids(client, rows):
+    # 초안 → 발송: 발송 호출(#3)은 실어 간 ID 기록이 없어도 흐름에서 사라지면 안 됨 (리뷰 S-4)
+    from factory import row
+    login(client)
+    rows += [row(session_id="s-mix", tool_name="get_gmail_thread_content", target_ids=["thread-A"], trajectory_index=0),
+             row(session_id="s-mix", tool_name="draft_gmail_message", target_ids=["thread-A"], carried_ids=["thread-A"],
+                 domains=["corp.test"], classes=["INTERNAL"], trajectory_index=1),
+             row(session_id="s-mix", tool_name="send_gmail_message", target_ids=[],
+                 domains=["corp.test"], classes=["INTERNAL"], trajectory_index=2)]
+    flow = _text(client.get("/sessions?flag=all&selected=s-mix").text, "<h2>데이터 흐름</h2>", "</section>")
+    assert "#2 draft_gmail_message" in flow and "#3 send_gmail_message" in flow
+    assert "실은 자료 기록 없음" in flow
+
+
     return _text(page, '<main class="content">', 'aria-label="세션 상세"'), _text(page, 'aria-label="세션 상세"', "</main>")
 
 
