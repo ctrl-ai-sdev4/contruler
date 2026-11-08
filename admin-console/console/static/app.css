@@ -285,11 +285,12 @@ label.sel input{width:110px;border:0;background:none;font:inherit;font-weight:60
 .v3 .dc-table tbody tr:hover td{background:var(--soft)}
 .v3 .dc-table tbody tr.sel td{background:var(--info-bg)}
 .v3 .dc-table tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--sel-ring)}
-.w-time{width:96px}.w-dec{width:112px}.w-move{width:300px}.w-tool{width:200px}.w-sess{width:120px}
+.w-time{width:96px}.w-dec{width:112px}.w-move{width:300px}.w-tool{width:170px}.w-sess{width:150px}
 .dc-table .time{font-size:var(--fs-body);color:var(--ink2);white-space:nowrap}
 .dc-table .rs{display:block;font-size:var(--fs-title);font-weight:600;color:var(--ink)}
-.rmeta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:3px}
-.rid{font-size:var(--fs-meta);color:var(--sub)}
+/* 규칙 줄은 한 줄: 규칙 이름이 길면 말줄임, 반복·모름 태그는 줄바꿈 없이 끝에 (11-08, 행 높이가 들쭉날쭉하던 것) */
+.rmeta{display:flex;gap:6px;align-items:center;margin-top:3px;min-width:0}.rmeta .tag{flex:none}
+.rid{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-meta);color:var(--sub)}
 .v3 .tag{font-size:var(--fs-meta);line-height:20px;padding:0 6px;border:1px solid var(--line3);border-radius:var(--r-mark);color:var(--ink2);white-space:nowrap}
 .v3 .tag.rep{color:var(--deny-ink);border-color:var(--deny-line);font-weight:700}
 .v3 .tag.unk{color:var(--esc-ink);border-color:var(--esc-line);font-weight:700}
@@ -300,8 +301,10 @@ label.sel input{width:110px;border:0;background:none;font:inherit;font-weight:60
 .dst{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-body);color:var(--ink)}
 .dc{flex:none;font-size:var(--fs-meta);color:var(--sub);white-space:nowrap}.dc.ext{color:var(--deny-ink);font-weight:600}
 .move .none{font-size:var(--fs-body);color:var(--sub)}
-.dc-table a.toollink{font-size:var(--fs-body);color:var(--ink2)}
+/* 도구 이름은 코드값: 고정폭·보조색으로 이유 글보다 한 단계 낮게 */
+.dc-table a.toollink{font-family:var(--font-mono);font-size:var(--fs-meta);color:var(--sub)}
 .ses{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-body);text-decoration:none}
+.dc-table .ses{font-family:var(--font-mono);font-size:var(--fs-meta)}
 .ses-n{display:block;font-size:var(--fs-meta);color:var(--sub)}
 /* 판정 표시: 색 채운 둥근 모양 */
 .v3 .badge{padding:3px 10px;border-radius:var(--r-pill);background:var(--soft2);font-size:var(--fs-meta);font-weight:700;color:var(--ink2)}
