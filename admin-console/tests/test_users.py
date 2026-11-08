@@ -25,6 +25,7 @@ def test_users_shows_single_admin_account(client):
     rows = re.findall(r'<tr class="us-row">', body)
     assert len(rows) == 1
     assert EMAIL in text and "관리자" in text and "사용 중" in text and "서버 설정 계정" in text
+    assert "환경변수" not in text and "해시" not in text   # 계정 보관 방식은 화면에 쓰지 않는다 (11-08)
 
 
 def test_users_shows_this_login_time(client):
