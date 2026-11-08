@@ -97,6 +97,40 @@ def action_line(row: dict[str, Any]) -> dict[str, Any] | None:
             "delete": "DELETE" in names, "count": count if count and count > 1 else None}
 
 
+# 승인 필요 조건 (Core 기본 id) → 담당자 말. PD response.REQUIREMENT_SENTENCES와 같은 뜻
+APPROVAL = {"CORE-APR-EXEC": "프로그램이나 코드를 실행하는 작업",
+            "CORE-APR-ACCESS": "다른 사람의 접근 권한을 바꾸는 작업",
+            "CORE-APR-AUTOMATION": "계속 동작하는 자동화(메일 전달 필터 등)를 만드는 작업"}
+
+
+def _dest_class(c: str | None) -> str:
+    return {"EXTERNAL": "외부로 봄", "TRUSTED_EXTERNAL": "거래처로 봄", "INTERNAL": "사내로 봄"}.get(c or "", str(c))
+
+
+def setting_lines(key: str, value: Any) -> list[str] | None:
+    """Policy 설정 값을 담당자 말 한 줄씩 (리뷰 P-3). 번역 규칙이 없는 설정은 None → 화면은 원본만."""
+    if key == "approval_requirements" and isinstance(value, list):
+        out = []
+        for item in value:
+            rid = item.get("id", "?")
+            if rid == "CORE-APR-BULK":
+                n = (item.get("scope") or {}).get("count_greater_than")
+                out.append(f"{n}건 넘게 바꾸는 작업 → 승인 필요 (건수를 모르면 지우거나 되돌릴 수 없게 바꾸는 작업만)")
+            elif rid in APPROVAL:
+                out.append(f"{APPROVAL[rid]} → 승인 필요" + (" (사내끼리는 제외)" if item.get("exempt_when_internal") else ""))
+            else:
+                out.append(f"{rid} → 승인 필요 (회사 정의 조건, 원본 참고)")
+        return out
+    if key == "destination_policy" and isinstance(value, dict):
+        names = lambda xs: ", ".join(xs) if xs else "없음"
+        return [f"사내 도메인: {names((value.get('org_boundary') or {}).get('domains'))}",
+                f"거래처(허용 목록): {names(value.get('allow'))}",
+                f"금지 목적지: {names(value.get('deny'))}",
+                f"분류 모르는 목적지 → {_dest_class(value.get('unknown_classification'))}",
+                f"허용 목록 밖으로 보내기: {'막음' if value.get('allow_enforced') else '막지 않음'}"]
+    return None
+
+
 def short_name(row: dict[str, Any]) -> str:
     """sentence()와 같은 순서: 시스템 오류 → 판단 불가 → 표. 표에 없으면 코드 그대로.
     '근거 부족'은 UNC 규칙 종류 이름이라 쓰지 않음 (Overview 방식 카드와 겹침)."""

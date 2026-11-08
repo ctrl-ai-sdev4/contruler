@@ -22,8 +22,10 @@
 {% block content %}
 {% set st = state %}
 {#- 설정 값 한 칸: 접힌 줄 = 최상위 키(메모 '_' 키 제외) 또는 값 한 줄, 펼치면 JSON -#}
-{% macro jt(v) -%}
-{% if v is none %}<span class="pc-none">—</span>
+{% macro jt(v, key=None) -%}
+{% set say = setting_lines(key, v) if key and v is not none else none %}
+{% if say %}<ul class="pc-say">{% for s in say %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
+{%- if v is none %}<span class="pc-none">—</span>
 {%- else %}{% set ks = [] %}{% if v is mapping %}{% for k in v if not k.startswith("_") %}{% set _ = ks.append(k) %}{% endfor %}{% endif %}
 <details class="pc-jt"><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
   {%- if ks %}<span class="pc-sum">{{ ks | join(" · ") }}</span><span class="pc-cnt">항목 {{ ks | length }}개</span>
@@ -124,10 +126,10 @@ document.querySelectorAll("tr[data-href]").forEach(tr => tr.addEventListener("cl
             {% if r.before is none %}<p class="pc-dp">이 버전에서 <b>새로 설정함</b></p>
             {%- elif r.changed_parts %}<p class="pc-dp">바뀐 항목: <b>{{ r.changed_parts | join(" · ") }}</b></p>
             {%- elif r.changed_parts is none %}<p class="pc-dp">값 전체가 바뀜</p>{% endif %}
-            <div class="pc-dv"><span class="pc-dl">이전 · {{ prev.label if prev else "Core 기본값" }}</span>{{ jt(r.before) }}</div>
-            <div class="pc-dv"><span class="pc-dl">새 값 · {{ cur.label }}</span>{{ jt(r.value) }}</div>
+            <div class="pc-dv"><span class="pc-dl">이전 · {{ prev.label if prev else "Core 기본값" }}</span>{{ jt(r.before, r.key) }}</div>
+            <div class="pc-dv"><span class="pc-dl">새 값 · {{ cur.label }}</span>{{ jt(r.value, r.key) }}</div>
           </div>
-          {% else %}{{ jt(r.value) }}{% endif %}</td>
+          {% else %}{{ jt(r.value, r.key) }}{% endif %}</td>
         <td>{{ r.source }}</td>
         <td><span class="pc-stt {{ '' if r.status == '적용' else 'off' }}">{{ r.status }}</span>
           {%- if r.group == "unset" and r.rules %}<span class="pc-mut">{{ r.rules | join(", ") }} 동작 안 함</span>{% endif %}{% if r.floor %}<span class="pc-mut">하한 고정</span>{% endif %}</td>

@@ -27,7 +27,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from console import auth, labels, policy_check, review, store
+from console import auth, explain, labels, policy_check, review, store
 
 HERE = Path(__file__).resolve().parent
 CSV_MAX_ROWS = 10_000
@@ -90,6 +90,7 @@ def _public(x):
 
 
 # 설정 값 표시용 JSON. 한글은 그대로 (HTML 이스케이프는 Jinja 자동 이스케이프가 맡음)
+templates.env.globals["setting_lines"] = explain.setting_lines
 templates.env.filters["setting_json"] = lambda v, indent=None: json.dumps(_public(v), ensure_ascii=False, indent=indent)
 # 지금 주소 조건에서 일부만 바꾼 링크. 값이 None이면 그 조건을 뺀다
 templates.env.globals["qs"] = lambda query, **change: "?" + urlencode(

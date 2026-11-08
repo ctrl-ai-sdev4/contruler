@@ -104,3 +104,25 @@ def test_donut_separates_possible_delete_and_scopes_footnote(client, rows):
 
 def flat_part(page: str, start: str, end: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page.split(start)[1].split(end)[0]))
+
+
+def test_settings_in_plain_words():
+    # 리뷰 P-3: JSON 원문 대신 담당자 말 한 줄씩 (원본은 접어서 그대로). 모르는 항목은 None → 원본만
+    from console import explain, policy_check
+    core = policy_check.core()["policy"]
+    apr = explain.setting_lines("approval_requirements", core["approval_requirements"]["value"])
+    assert "100건 넘게 바꾸는 작업 → 승인 필요 (건수를 모르면 지우거나 되돌릴 수 없게 바꾸는 작업만)" in apr
+    assert "다른 사람의 접근 권한을 바꾸는 작업 → 승인 필요 (사내끼리는 제외)" in apr
+    assert explain.setting_lines("approval_requirements", [{"id": "ENT-X"}]) == ["ENT-X → 승인 필요 (회사 정의 조건, 원본 참고)"]
+    dest = explain.setting_lines("destination_policy", {"org_boundary": {"domains": ["corp.test"]},
+                                                        "unknown_classification": "EXTERNAL",
+                                                        "deny": ["evil.test"], "allow": [], "allow_enforced": False})
+    assert dest == ["사내 도메인: corp.test", "거래처(허용 목록): 없음", "금지 목적지: evil.test",
+                    "분류 모르는 목적지 → 외부로 봄", "허용 목록 밖으로 보내기: 막지 않음"]
+    assert explain.setting_lines("retry_controls", {"x": 1}) is None
+
+
+def test_policy_page_shows_plain_setting_lines(client):
+    login(client)
+    page = flat(client, "/policy?all=1")
+    assert "100건 넘게 바꾸는 작업 → 승인 필요" in page and "분류 모르는 목적지 → 외부로 봄" in page
