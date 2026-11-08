@@ -86,6 +86,17 @@ def missing_inputs(row: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(names))
 
 
+def action_line(row: dict[str, Any]) -> dict[str, Any] | None:
+    """목록 '무엇을 하려 했나' 한 줄 재료 (리뷰 D-2): 확인된 행동, 없으면 후보. 대상 건수는 2건 이상만."""
+    acts = row.get("actions") or []
+    names = acts or row.get("action_candidates") or []
+    if not names:
+        return None
+    count = row.get("target_count")
+    return {"names": [labels.ACTION.get(a, a) for a in names], "confirmed": bool(acts),
+            "delete": "DELETE" in names, "count": count if count and count > 1 else None}
+
+
 def short_name(row: dict[str, Any]) -> str:
     """sentence()와 같은 순서: 시스템 오류 → 판단 불가 → 표. 표에 없으면 코드 그대로.
     '근거 부족'은 UNC 규칙 종류 이름이라 쓰지 않음 (Overview 방식 카드와 겹침)."""

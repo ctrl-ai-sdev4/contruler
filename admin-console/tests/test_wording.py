@@ -71,3 +71,20 @@ def test_rule_match_count_links_to_its_decisions(client, rows):
     got = store.list_decisions("7d", decision=None, check="TRJ-010:MATCH", limit=store.MAX_LIMIT)
     assert sum(1 for r in got["items"]) >= 3
     assert 'check=AUTH-HB-060%3AMATCH' not in page   # 걸림 0인 규칙
+
+
+def test_list_shows_action_and_scope(client, rows):
+    # 리뷰 D-2: 목록 '무엇을 하려 했나'에 실제 행동(확인 · 후보) + 대상 건수. 삭제는 강조, 정보 없으면 줄 없음
+    from factory import escalate
+    from console import explain
+    login(client)
+    base = escalate()
+    assert explain.action_line({**base, "actions": ["DELETE"], "action_candidates": [], "target_count": 1}) == \
+        {"names": ["삭제"], "confirmed": True, "delete": True, "count": None}
+    assert explain.action_line({**base, "actions": [], "action_candidates": ["UPDATE", "DELETE"], "target_count": 150}) == \
+        {"names": ["수정", "삭제"], "confirmed": False, "delete": True, "count": 150}
+    assert explain.action_line({**base, "actions": [], "action_candidates": [], "target_count": 3}) is None
+    rows += [escalate(actions=[], action_candidates=["UPDATE", "DELETE"], target_count=150)]
+    page = flat(client, "/decisions?decision=stopped")
+    assert "수정 또는 삭제 (확인 안 됨) · 대상 150건" in page
+    assert '<b class="act-del">삭제</b>' in client.get("/decisions?decision=stopped").text

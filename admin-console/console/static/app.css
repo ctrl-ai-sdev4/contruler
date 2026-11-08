@@ -292,6 +292,7 @@ label.sel input{width:110px;border:0;background:none;font:inherit;font-weight:60
 .dc-table .rs{display:block;font-size:var(--fs-title);font-weight:600;color:var(--ink)}
 /* 규칙 줄은 한 줄: 규칙 이름이 길면 말줄임, 반복·모름 태그는 줄바꿈 없이 끝에 (11-08, 행 높이가 들쭉날쭉하던 것) */
 .rmeta{display:flex;gap:6px;align-items:center;margin-top:3px;min-width:0}.rmeta .tag{flex:none}
+.ract{display:block;margin-top:3px;font-size:var(--fs-meta);color:var(--ink2)}.act-del{color:var(--c-deny);font-weight:700}
 .rid{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-meta);color:var(--sub)}
 .v3 .tag{font-size:var(--fs-meta);line-height:20px;padding:0 6px;border:1px solid var(--line3);border-radius:var(--r-mark);color:var(--ink2);white-space:nowrap}
 .v3 .tag.rep{color:var(--deny-ink);border-color:var(--deny-line);font-weight:700}

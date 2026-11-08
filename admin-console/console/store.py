@@ -202,7 +202,7 @@ def list_decisions(period: str = "today", decision: str | None = "stopped", fail
         start, n = 0, max(1, min(n, LIST_MAX))
         items, next_cursor = matched[:n], None
     # i = 원래 순번: ×N 묶음 뒤에도 '더 보기'로 새로 붙은 첫 줄을 찾는다
-    items = [{**with_explanation(r), "reason_name": explain.short_name(r), "unknown": review.unknown_escalated(r),
+    items = [{**with_explanation(r), "reason_name": explain.short_name(r), "act": explain.action_line(r), "unknown": review.unknown_escalated(r),
               "i": start + k, "day": _day(r["decided_at"])} for k, r in enumerate(items)]
     return {"items": items, "next_cursor": next_cursor, "n": n, "more": n is not None and len(matched) > n,
             "day_counts": Counter(_day(r["decided_at"]) for r in matched),   # 날짜 구분 줄: 그날 조건에 맞는 전체 수
