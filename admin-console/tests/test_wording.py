@@ -88,3 +88,19 @@ def test_list_shows_action_and_scope(client, rows):
     page = flat(client, "/decisions?decision=stopped")
     assert "수정 또는 삭제 (확인 안 됨) · 대상 150건" in page
     assert '<b class="act-del">삭제</b>' in client.get("/decisions?decision=stopped").text
+
+
+def test_donut_separates_possible_delete_and_scopes_footnote(client, rows):
+    # 리뷰 O-3: 후보 중 삭제 가능 호출은 따로 조각, 아래 문장은 '확인된 행동 중', 가운데는 '멈춘 호출의 행동'
+    from factory import deny, escalate
+    login(client)
+    rows += [deny(actions=["DELETE"]), escalate(actions=[], action_candidates=["DELETE", "UPDATE"]),
+             escalate(actions=[], action_candidates=["DISCOVER", "READ"])]
+    page = client.get("/").text
+    donut = flat_part(page, 'aria-label="어떤 행동에서 멈췄나"', "</figure>")
+    assert "삭제 가능 (확인 안 됨) 1" in donut and "후보만 있음 1" in donut and "멈춘 호출의 행동" in donut
+    assert re.search(r"확인된 행동 중 가장 많음: \S+", flat(client, "/")) and "가장 많이 멈췄어요" not in flat(client, "/")
+
+
+def flat_part(page: str, start: str, end: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page.split(start)[1].split(end)[0]))

@@ -152,6 +152,7 @@ def test_stopped_actions_count_each_action_candidates_and_unknown(rows):
     o = store.overview("today")
     assert o["actions"] == [{"action": "READ", "n": 2}, {"action": "TRANSFER", "n": 1}]
     assert o["actions_candidates"] == 3 and o["actions_unknown"] == 2 and o["actions_other"] == 0
+    assert o["actions_candidates_delete"] == 1   # 후보 중 삭제가 들어 있는 호출 (리뷰 O-3)
     assert o["unknown_tools"] == [{"tool_name": "send_gmail_message", "n": 2}]
     assert o["candidate_sets"] == [{"actions": ["DISCOVER", "READ"], "n": 2}, {"actions": ["DELETE", "UPDATE"], "n": 1}]
 

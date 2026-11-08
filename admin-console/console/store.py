@@ -623,6 +623,7 @@ def overview(period: str = "today") -> dict[str, Any]:
         "tools_other_stopped": sum(t["stopped"] for t in tool_rows[5:]),
         "actions": action_rows[:5], "actions_other": sum(a["n"] for a in action_rows[5:]),
         "actions_candidates": sum(cands.values()),
+        "actions_candidates_delete": sum(n for k, n in cands.items() if "DELETE" in k),   # 삭제일 수도 있는 호출 (리뷰 O-3)
         "candidate_sets": [{"actions": list(k), "n": n} for k, n in sorted(cands.items(), key=lambda x: (-x[1], x[0]))[:3]],
         "unknown_tools": [{"tool_name": t, "n": n} for t, n in sorted(
             Counter(r["tool_name"] for r in stopped if not r.get("actions") and not r.get("action_candidates")).items(),
