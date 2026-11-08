@@ -2,6 +2,8 @@
 {#- Policy '규칙 상태' 탭 (11-08 Codex 검토 B-1~B-4, Coverage 메뉴를 Policy 안으로 합침). 숫자는 store.rule_health -#}
 {% block title %}Policy · 규칙 상태{% endblock %}
 {% block shell_class %}v3{% endblock %}
+{% block heading %}Policy{% endblock %}
+{% block subtitle %}규칙마다 판정 기록에 보이는 신호{% endblock %}
 {% block header %}
 <div class="right">
   {% with view="rules" %}{% include "_pol_tabs.html" %}{% endwith %}

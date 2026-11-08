@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+{#- subtitle: 자식 화면이 채우는 머리줄 설명. 여기서는 정의만 하고 그리지 않음 (그리는 곳은 header의 .hd-sub) -#}
+{%- if false %}{% block subtitle %}{% endblock %}{% endif -%}
 <title>{% block head_title %}{% block title %}{% endblock %} — CONTRULER{% endblock %}</title>
 <meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -42,7 +44,9 @@
       <button id="menu" class="btn icon" type="button" aria-label="메뉴 열기" aria-controls="side" aria-expanded="false">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
-      <h1>{{ self.title() }}</h1>
+      {#- 머리줄 왼쪽 = 제목 + 한 줄 설명 (11-08). heading 기본값 = 탭 제목, subtitle 없으면 안 그림 -#}
+      {%- set sub = self.subtitle() | trim %}
+      <div class="hd-t"><h1>{% block heading %}{{ self.title() }}{% endblock %}</h1>{% if sub %}<p class="hd-sub">{{ sub }}</p>{% endif %}</div>
       {% block header %}{% endblock %}
       <button id="theme" class="btn icon" type="button" onclick="toggleTheme()" aria-label="화면 밝기 바꾸기" title="라이트/다크 모드">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>

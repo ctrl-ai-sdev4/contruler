@@ -719,3 +719,13 @@ a.fl-cell:hover{border-color:var(--sub2);color:var(--ink)}
 @media (max-width:1100px){header.top .right{order:3;flex-basis:100%;margin-left:0}header.top .right~#theme{margin-left:auto}}
 /* Users 보기 탭: 본문 안 seg는 내용 폭만, 건수는 보조색 (11-08) */
 .us-tabs{width:fit-content}.seg a b{margin-left:6px;font-weight:500;color:var(--sub)}.seg a.on b{color:inherit}
+/* 머리줄 왼쪽 = 제목 + 한 줄 설명 (11-08). 설명이 길면 말줄임, 조작은 오른쪽 .right */
+.hd-t{display:flex;align-items:baseline;gap:12px;flex:1 1 0;min-width:0}
+header.top .hd-t h1{margin:0;white-space:nowrap}
+.hd-sub{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-meta);color:var(--sub)}
+.hd-sub>span+span::before{content:"·";margin:0 7px;color:var(--sub2)}
+.v3 .hd-sub .pill{display:inline-flex;vertical-align:-3px;gap:4px;font-size:var(--fs-meta)}
+.v3 .hd-sub .pill svg{width:13px;height:13px}
+.hd-sub b{font-weight:600;color:var(--ink2)}
+/* 폰: 설명은 제목 아래 줄 (옆에 두면 메뉴·테마 버튼 사이에서 거의 안 보임) */
+@media (max-width:760px){.hd-t{flex-direction:column;align-items:flex-start;gap:2px}.hd-sub{max-width:100%}}

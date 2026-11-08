@@ -1,17 +1,19 @@
 {% extends "base.html" %}
 {% block title %}Overview{% endblock %}
 {% block shell_class %}v3{% endblock %}
-{% block header %}
-<div class="right">
-  {% include "_period.html" %}
-  {% set s = o.state %}
-  {% if s.latest_decision_version %}
+{% block subtitle %}
+  {%- set s = o.state %}
+  {%- if s.latest_decision_version %}
     {% if s.latest_decision_version == s.active_version %}<span class="pill ok" title="최근 판정 {{ s.last_decided_at | kst('%m-%d %H:%M') }} 기준"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>최근 판정 버전 확인됨</span>
     {% else %}<span class="pill warn" title="최근 판정 버전 {{ s.latest_decision_version }}">! 버전 불일치</span>{% endif %}
     <span>적용 정책 <b class="ov-ver">{{ s.active_version }}</b></span>
   {% else %}<span>판정 기록 없음</span>{% endif %}
   {% if o.unreadable %}<span class="pill warn" title="판정 기록 파일에서 형식이 깨진 줄을 건너뛰었습니다">! 기록 {{ o.unreadable }}줄을 읽지 못함</span>{% endif %}
   <span>{{ o.updated_at | kst("%H:%M") }} 갱신</span>
+{%- endblock %}
+{% block header %}
+<div class="right">
+  {% include "_period.html" %}
   {% set rp = '30d' if period == '30d' else '7d' %}
   <a class="btn" href="/reports?range={{ rp }}">보고서 PDF</a>
   <a class="btn" href="/reports/audit.zip?range={{ rp }}" title="판정 원본 · 정책 버전 · SHA-256 확인값">감사 근거 ZIP</a>

@@ -2,6 +2,7 @@
 {% block title %}Reports{% endblock %}
 {% block head_title %}{{ a.no if kind == "audit" else r.doc.no }}{% endblock %}{# 인쇄 PDF 기본 파일 이름 = 문서 번호 #}
 {% block shell_class %}v3{% endblock %}
+{% block subtitle %}판정 기록으로 만든 운영 보고서와 감사 근거{% endblock %}
 {% block header %}
 <div class="right">
   <nav class="seg" aria-label="보고서 종류">

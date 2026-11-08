@@ -3,6 +3,8 @@
     숫자는 store.data_flow. 칸·요약·목적지를 누르면 같은 기준(held · dest_top · domain)으로 판정 목록 -#}
 {% block title %}Decisions · 데이터 흐름{% endblock %}
 {% block shell_class %}v3{% endblock %}
+{% block heading %}Decisions{% endblock %}
+{% block subtitle %}기밀 데이터를 가진 채 밖으로 보내려 한 호출{% endblock %}
 {% block header %}
 <div class="right">
   {% with view="flow" %}{% include "_dc_tabs.html" %}{% endwith %}

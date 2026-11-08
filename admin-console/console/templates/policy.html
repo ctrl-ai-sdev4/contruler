@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Policy{% endblock %}
 {% block shell_class %}v3{% endblock %}
+{% block subtitle %}회사 정책(Enterprise) 버전 · 적용은 배포 때 반영{% endblock %}
 {% block header %}
-<span class="muted">회사 정책(Enterprise) 버전을 올리고 검증해요. 적용은 배포 때 반영되고, Rule·Core는 여기서 바꾸지 않아요.</span>
 <div class="right">
   {% with view="settings" %}{% include "_pol_tabs.html" %}{% endwith %}
   <details class="upload"{% if error %} open{% endif %}>
@@ -81,7 +81,7 @@
     </tbody>
   </table></div>
   {% else %}<div class="empty">올린 버전이 없어요. 오른쪽 위 "새 초안 올리기"로 시작하세요.</div>{% endif %}
-  <p class="pc-foot">1차는 보기 전용이에요. 초안 올리기와 검증 결과 확인까지 되고, 적용은 다음 배포 때 반영돼요. 화면에서 적용·되돌리기는 2차예요.</p>
+  <p class="pc-foot">1차는 보기 전용이에요. 초안 올리기와 검증 결과 확인까지 되고, 적용은 다음 배포 때 반영돼요. Rule·Core는 여기서 바꾸지 않아요. 화면에서 적용·되돌리기는 2차예요.</p>
 </section>
 <script>
 // 줄 아무 곳이나 눌러도 그 버전 설정 (링크·키보드는 칸 안 링크로 그대로)
