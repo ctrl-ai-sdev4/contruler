@@ -322,9 +322,10 @@ label.sel input{width:110px;border:0;background:none;font:inherit;font-weight:60
 .v3 .modal::backdrop{background:rgba(10,31,68,.40)}
 /* 다크: 화면이 원래 어두워 남색 40%로는 흐려짐이 안 보임 → 더 진하게 + 모달 가장자리 선 */
 @media screen{:root[data-theme=dark] .v3 .modal{box-shadow:0 0 0 1px var(--line3),0 24px 64px rgba(0,0,0,.6)}:root[data-theme=dark] .v3 .modal::backdrop{background:rgba(0,0,0,.72)}}
-.v3 .detail .close{top:16px;right:16px;width:34px;height:34px;z-index:1}
+.v3 .detail .close{top:16px;right:16px;width:34px;height:34px;z-index:2}
 .m-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;padding:28px 36px 30px}
-.m-top{display:flex;align-items:center;gap:10px;padding-right:44px}
+/* 맨 위 줄은 스크롤해도 붙어 있음: 닫기(×)가 이 줄 오른쪽 빈자리에 앉아 본문을 가리지 않음 (11-08) */
+.m-top{position:sticky;top:-28px;z-index:1;display:flex;align-items:center;gap:10px;margin:-28px -36px 0;padding:28px 80px 14px 36px;background:var(--card);border-bottom:1px solid var(--line2)}
 .m-when{font-size:var(--fs-body);color:var(--sub);white-space:nowrap}
 .m-id{margin-left:auto;font-family:var(--font-mono);font-size:var(--fs-meta);color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .m-say{margin:16px 0 0;font-size:var(--fs-title);font-weight:600;line-height:1.6;color:var(--ink-strong);text-wrap:pretty}
@@ -348,6 +349,8 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 .rk-id{font-family:var(--font-mono);font-size:var(--fs-meta);color:var(--ink)}
 .rk-n{display:block;font-size:var(--fs-title);font-weight:500;color:var(--ink)}
 .rk-why{display:block;margin-top:4px;font-size:var(--fs-meta);color:var(--sub);overflow-wrap:anywhere}
+/* 사유 코드는 문장에서 떼어 보조색 고정폭 한 줄 (넘치면 말줄임, 전체는 title) */
+.rk-code{display:block;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-size:var(--fs-cap);color:var(--sub)}
 .rk-res{padding:3px 10px;border-radius:var(--r-pill);background:var(--deny-bg);font-size:var(--fs-meta);font-weight:700;color:var(--deny-ink);white-space:nowrap}
 .rk-res.ind{background:var(--esc-bg);color:var(--esc-ink)}
 .piv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
@@ -510,7 +513,7 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 @media (max-width:1100px){.pc-bottom{grid-template-columns:1fr}}
 @media (max-width:760px){.pc-stats>div{padding:0 16px}.pc-draft{padding:16px 20px}}
 @media (max-width:760px){.v3 header.top{padding:12px 16px}.v3 .content{padding:16px}.v3 .card.ov-hero{padding:20px}.ov-kinds{grid-template-columns:1fr}}
-@media (max-width:760px){.v3 .filters.dc-filters{margin:-16px -16px 0;padding:12px 16px}.srch{flex:1 1 100%;margin-left:0}.piv{grid-template-columns:1fr}.flow{flex-direction:column}.flow .ar{transform:rotate(90deg)}.m-scroll{padding:24px 20px}.m-foot{padding:14px 20px}}
+@media (max-width:760px){.v3 .filters.dc-filters{margin:-16px -16px 0;padding:12px 16px}.srch{flex:1 1 100%;margin-left:0}.piv{grid-template-columns:1fr}.flow{flex-direction:column}.flow .ar{transform:rotate(90deg)}.m-scroll{padding:24px 20px}.m-top{top:-24px;margin:-24px -20px 0;padding:24px 64px 12px 20px}.m-foot{padding:14px 20px}}
 /* ---------- Users (us-*, 11-07 적용안 AUsers: 관리자 1명 단계). 표·제목은 Policy(pc-*) 것을 같이 쓴다 ---------- */
 .us-info{margin:0;padding:14px 18px;border-radius:var(--r-card);background:var(--info-bg);border:1px solid var(--sel-ring);font-size:var(--fs-body);line-height:1.6;color:var(--ink2)}
 .us-info b{font-weight:700;color:var(--ink)}
@@ -714,6 +717,7 @@ a.fl-cell:hover{border-color:var(--sub2);color:var(--ink)}
 .pr-st{display:inline-block;font-size:var(--fs-cap);font-weight:700;padding:2px 8px;border-radius:var(--r-pill);white-space:nowrap;background:var(--kb,var(--soft2));color:var(--kt,var(--ink2))}
 .pr-st.k-allow{background:var(--allow-bg);color:var(--allow)}
 .pr-why{display:block;margin:3px 0 2px;font-size:var(--fs-meta);color:var(--ink2)}
+.pr-code{font-family:var(--font-mono);font-size:var(--fs-cap);color:var(--sub)}
 .pr-terms{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0;padding:12px 20px;font-size:var(--fs-meta);color:var(--ink2)}
 .pr-table .r{text-align:right}
 @media (max-width:900px){.pr-sum{grid-template-columns:repeat(2,minmax(0,1fr))}}

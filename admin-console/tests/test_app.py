@@ -584,8 +584,8 @@ def test_decision_modal_sections_in_order(client, rows):
     order = ["데이터 흐름", "함께 검사한 규칙 4개", "같은 패턴", "기본 정보", "세션 흐름 보기", "자세히"]
     assert [modal.index(s) for s in order] == sorted(modal.index(s) for s in order)
     assert "걸림 2 · 판단 불가 1 · 통과 1" in modal
-    assert "AUTH-HB-050 외부 전송 경계 결정한 규칙 · DESTINATION_DENYLISTED 걸림" in modal
-    assert "TRJ-010 가진 데이터의 외부 전송 함께 걸림 · HELD_DATA_MOVEMENT_CONTROLLED 걸림" in modal
+    assert "AUTH-HB-050 외부 전송 경계 결정한 규칙 DESTINATION_DENYLISTED 걸림" in modal
+    assert "TRJ-010 가진 데이터의 외부 전송 함께 걸림 HELD_DATA_MOVEMENT_CONTROLLED 걸림" in modal
     assert "같은 세션 2건" in modal and "같은 목적지 1건" in modal and "같은 규칙 2건" in modal
     assert "session_id=s1" in page and "q=rival.test" in page and "rule_id=AUTH-HB-050" in page   # 누르면 그 조건 목록
 

@@ -105,3 +105,31 @@ def test_users_view_switch_in_header(client):
     head = page.split('<header class="top">')[1].split("</header>")[0]
     assert '<nav class="seg us-tabs" aria-label="보기">' in head
     assert page.count('class="seg us-tabs"') == 1
+
+
+# ---- 5. 판정 상세: 맨 위 줄 고정(닫기 버튼이 내용을 가리지 않게) · 문장 안 코드값은 따로 고정폭 한 줄
+CODE = re.compile(r"\b[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+\b|\b[a-z]+_[a-z_]+\b|\blimits\b")
+
+
+def test_modal_top_row_sticks_on_card():
+    rule = re.search(r"\.m-top\{([^}]*)\}", CSS).group(1)
+    assert "position:sticky" in rule and "background:var(--card)" in rule
+
+
+def test_rule_reason_code_on_own_line(client):
+    login(client)
+    page = client.get("/decisions?range=30d&decision=DENY").text   # 걸린 규칙이 있는 판정
+    sel = re.search(r'selected=([^"&]+)"', page).group(1)
+    detail = client.get("/decisions?range=30d&decision=DENY&selected=" + sel).text
+    whys = re.findall(r'<span class="rk-why">([^<]*)</span>', detail)
+    assert whys and not any(CODE.search(w) for w in whys)
+    codes = re.findall(r'<code class="rk-code" title="([^"]+)">([^<]+)</code>', detail)
+    assert codes and all(t == c for t, c in codes)
+
+
+def test_unset_settings_as_code(client):
+    login(client)
+    page = client.get("/policy/rules?range=7d").text
+    whys = re.findall(r'<span class="pr-why[^"]*">(.*?)</span>\s*(?:<|$)', page, re.S)
+    assert not any(CODE.search(re.sub(r"<code[^>]*>.*?</code>", "", w)) for w in whys)
+    assert re.search(r'설정 안 됨 <code class="pr-code" title="[^"]+">[a-z_, ]+</code>', page)

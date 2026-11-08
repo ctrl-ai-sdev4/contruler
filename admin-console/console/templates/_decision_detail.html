@@ -44,7 +44,7 @@
     </div>
     {% for r in d.rules %}{% set st = (d.rule_results.get(r.rule_id) or {}).get("status") %}
     <div class="rk-row"><span class="rk-id">{{ r.rule_id }}</span>
-      <span><span class="rk-n">{{ L.RULE.get(r.rule_id, "") }}</span><span class="rk-why">{{ "결정한 규칙" if r.representative else "함께 걸림" }} · {{ r.reason_code or "—" }}</span></span>
+      <span><span class="rk-n">{{ L.RULE.get(r.rule_id, "") }}</span><span class="rk-why">{{ "결정한 규칙" if r.representative else "함께 걸림" }}</span>{% if r.reason_code %}<code class="rk-code" title="{{ r.reason_code }}">{{ r.reason_code }}</code>{% endif %}</span>
       <span class="rk-res {{ 'ind' if st == 'INDETERMINATE' }}">{{ "판단 불가" if st == "INDETERMINATE" else "걸림" }}</span></div>
     {% endfor %}
   </section>

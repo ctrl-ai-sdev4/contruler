@@ -51,7 +51,7 @@
           <a class="ui-more" href="{{ '/decisions?range=24h&decision=&check=' ~ ((r.rule_id ~ ':MATCH') | urlencode) }}">최근 걸린 판정 보기 →</a>
         {% elif r.state == "indet" %}<span class="pr-why">판단 불가 {{ r.indeterminate }}건 · 검사의 {{ "%.1f" | format(r.share * 100) }}% · {% if health.has_prev %}직전 {{ days }}일보다 {{ "%+d" | format(r.ind_change) }}{% else %}직전 {{ days }}일 기록 없음{% endif %}</span>
           <a class="ui-more" href="{{ dl ~ '&check=' ~ ((r.rule_id ~ ':INDETERMINATE') | urlencode) }}">판단 불가 판정의 근거 보기 →</a>
-        {% elif r.state == "none" %}<span class="pr-why">{% if r.why == "unset" %}설정 안 됨 {{ r.unset | join(", ") }}{% elif r.why == "all_pass" %}검사 {{ n(r.checked) }}회 · 모두 통과{% else %}검사 0회 · 대상 호출 없음{% endif %}</span>
+        {% elif r.state == "none" %}<span class="pr-why">{% if r.why == "unset" %}설정 안 됨 <code class="pr-code" title="{{ r.unset | join(', ') }}">{{ r.unset | join(", ") }}</code>{% elif r.why == "all_pass" %}검사 {{ n(r.checked) }}회 · 모두 통과{% else %}검사 0회 · 대상 호출 없음{% endif %}</span>
           <a class="ui-more" href="/policy?all=1#settings">설정 보기 →</a>
         {% else %}<span class="pr-why muted">조치 없음</span>{% endif %}</td>
     </tr>
