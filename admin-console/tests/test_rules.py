@@ -84,6 +84,17 @@ def test_none_state_tells_why_from_checks_or_policy(rows, policy):
     assert by["TRJ-050"]["why"] == "no_target"   # 설정은 있는데 검사한 판정이 없음
 
 
+def test_indeterminate_rule_names_missing_inputs(rows, policy):
+    # 리뷰 R-3: 판단 불가가 많으면 '무엇이 빠졌나'를 건수와 함께 (Reports '확인 못 한 입력'과 같은 이름)
+    policy([version(1, "ent-1")], [apply(1, 1, 0)])
+    act = {"status": "INDETERMINATE", "missing_inputs": ["pei.evidence_view.observed.actual_action",
+                                                          "pei.evidence_view.observed.actual_action"]}   # 판정당 한 번만
+    dest = {"status": "INDETERMINATE", "missing_inputs": ["pei.evidence_view.observed.destination"]}
+    rows += [row(rule_results={"AUTH-HB-020": act}) for _ in range(4)] + [row(rule_results={"AUTH-HB-020": dest})]
+    r = next(r for r in store.rule_health("7d", now=NOW())["rules"] if r["rule_id"] == "AUTH-HB-020")
+    assert r["state"] == "indet" and r["missing"] == [("실제 행동", 4), ("목적지", 1)]
+
+
 def test_change_needs_previous_period(rows, policy):
     # 직전 기간 기록이 없으면 '직전보다 +N' 대신 '직전 기록 없음' (11-08, 목데이터 30일에서 +219로 보였음)
     policy([version(1, "ent-1")], [apply(1, 1, 0)])

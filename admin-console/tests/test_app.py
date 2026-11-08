@@ -721,6 +721,7 @@ def test_policy_rules_tab_states_and_next_steps(client, rows):
     assert '<a class="on" href="/policy/rules" aria-current="page">규칙 상태</a>' in page
     assert "판단 불가 많음" in flat and "특이 신호 없음" in flat and "7일간 걸림 없음" in flat
     assert 'href="/decisions?range=7d&amp;decision=&amp;check=TRJ-020%3AINDETERMINATE"' in page
+    assert "주로 빠진 입력: 기록 없음" in flat   # 이 행들엔 missing_inputs가 없음 (리뷰 R-3)
     assert "비교할 앞 기록이 없어" in flat   # 전부 오늘 기록이라 급증은 판단하지 않음
     assert "동작 안 함" in flat and "정책에 privilege_policy 설정이 없어 검사하지 않음" in flat
     assert 'href="/policy?all=1#settings"' in page

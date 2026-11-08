@@ -51,6 +51,7 @@
         {% if r.state == "spike" %}<span class="pr-why">{% if r.new %}새로 관측 · 최근 24시간 {{ r.last24 }}건 (앞 6일 0건){% else %}최근 24시간 {{ r.last24 }}건 · 앞 6일 평균 {{ "%.0f" | format(r.avg6) }}건{% endif %}</span>
           <a class="ui-more" href="{{ '/decisions?range=24h&decision=&check=' ~ ((r.rule_id ~ ':MATCH') | urlencode) }}">최근 걸린 판정 보기 →</a>
         {% elif r.state == "indet" %}<span class="pr-why">판단 불가 {{ r.indeterminate }}건 · 검사의 {{ "%.1f" | format(r.share * 100) }}% · {% if health.has_prev %}직전 {{ days }}일보다 {{ "%+d" | format(r.ind_change) }}{% else %}직전 {{ days }}일 기록 없음{% endif %}</span>
+          <span class="pr-why">주로 빠진 입력: {% for name, c in r.missing[:3] %}{{ name }} {{ n(c) }}건{{ " · " if not loop.last }}{% else %}기록 없음{% endfor %}{% if r.missing %} · 에이전트 연동이 이 값을 보내는지 확인{% endif %}</span>
           <a class="ui-more" href="{{ dl ~ '&check=' ~ ((r.rule_id ~ ':INDETERMINATE') | urlencode) }}">판단 불가 판정의 근거 보기 →</a>
         {% elif r.state == "off" %}<span class="pr-why">정책에 <code class="pr-code" title="{{ r.unset | join(', ') }}">{{ r.unset | join(", ") }}</code> 설정이 없어 검사하지 않음</span>
           <a class="ui-more" href="/policy?all=1#settings">설정 보기 →</a>

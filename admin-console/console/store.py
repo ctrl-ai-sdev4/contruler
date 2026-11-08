@@ -692,6 +692,11 @@ def rule_health(period: str, now: datetime | None = None) -> dict[str, Any]:
                     "passed": checked - match - ind, "share": ind / checked if checked else 0,
                     "ind_change": ind - status(prev_rows, rid, "INDETERMINATE"),
                     "bars": bars, "last24": last24, "avg6": avg6, "new": new, "state": state, "unset": unset,
+                    # 판단 불가 판정에서 빠진 입력 (Reports '확인 못 한 입력'과 같은 이름), 많은 순 (리뷰 R-3)
+                    "missing": Counter(name for r in rows
+                                       if (r["rule_results"].get(rid) or {}).get("status") == "INDETERMINATE"
+                                       for name in {labels.input_path(p) for p in r["rule_results"][rid].get("missing_inputs", [])}
+                                       ).most_common(),   # 판정 건수 (한 판정에 같은 이름 여러 경로여도 1)
                     "why": None if state not in ("off", "none") else "unset" if unset else "all_pass" if checked else "no_target"})
     out.sort(key=lambda r: RULE_STATES.index(r["state"]))   # 같은 상태 안은 규칙 목록 순서
     return {"rules": out, "history": history, "has_prev": bool(prev_rows), "counts": Counter(r["state"] for r in out),
