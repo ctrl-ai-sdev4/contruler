@@ -69,3 +69,25 @@ def test_hidden_tool_column_takes_no_width_when_narrow():
     css = narrow_css()
     assert ".dc-table .c-tool{display:none}" not in css
     assert re.search(r"\.dc-table \.c-tool\{[^}]*width:0[^}]*visibility:hidden", css)
+
+
+# ---- 3. Reports 내보내기 패널: 바꿀 수 없는 값은 글자로, 다른 형식 목록은 접어서 900px 화면에 들어오게
+def panel(client) -> str:
+    login(client)
+    return client.get("/reports?range=7d").text.split('<aside class="card rp-ex"')[1].split("</aside>")[0]
+
+
+def test_export_facts_are_plain_text(client):
+    p = panel(client)
+    assert 'class="rp-fi"' not in p and 'class="v' not in p
+    assert re.search(r'<dl class="rp-kv">\s*<dt>종류</dt><dd>CONTRULER 운영 보고서</dd>\s*<dt>기간</dt><dd>최근 7일</dd>\s*<dt>문서 번호</dt><dd>RPT-[^<]+<small>\(자동\)</small></dd>', p)
+
+
+def test_other_formats_fold(client):
+    p = panel(client)
+    assert re.search(r'<details class="rp-fmt-wrap howto"><summary>다른 형식으로 받기</summary>\s*<div class="rp-fmt">', p)
+
+
+def test_no_field_boxes_left_anywhere():
+    tpl = STATIC.parent / "templates"
+    assert not [p.name for p in tpl.glob("*.html") if 'class="rp-fi"' in p.read_text()]

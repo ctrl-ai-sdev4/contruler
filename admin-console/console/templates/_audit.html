@@ -68,10 +68,10 @@
   <aside class="card rp-ex" aria-label="내보내기">
     <div><div class="rp-ex-t">감사 근거 내보내기</div><div class="rp-ex-s">원본 파일 ZIP + 표지 · 제출 목록 PDF</div></div>
     <div><div class="rp-fk">종류 · 기간</div>
-      <div class="rp-fi"><div class="l">종류</div><div class="v">감사 근거 묶음</div></div>
-      <div class="rp-fi"><div class="l">기간</div>
-        <div class="v">{{ "최근 7일" if period == "7d" else "최근 30일" }}</div></div>
-      <div class="rp-fi"><div class="l">문서 번호</div><div class="v auto">{{ a.no }} (자동)</div></div></div>
+      <dl class="rp-kv">
+        <dt>종류</dt><dd>감사 근거 묶음</dd>
+        <dt>기간</dt><dd>{{ "최근 7일" if period == "7d" else "최근 30일" }}</dd>
+        <dt>문서 번호</dt><dd>{{ a.no }} <small>(자동)</small></dd></dl></div>
     <div><div class="rp-fk">ZIP에 담는 파일</div>
       <ul class="rp-files">{% for f in files %}<li><span class="rp-id">{{ f.name }}</span><small>{{ n(f.count) }}건</small></li>{% endfor %}<li><span class="rp-id">SHA256SUMS.txt</span><small>확인값</small></li></ul></div>
     <a class="btn primary" href="{{ zip_href }}">ZIP 내려받기</a>
