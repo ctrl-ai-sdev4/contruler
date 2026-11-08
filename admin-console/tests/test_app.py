@@ -797,3 +797,41 @@ def test_overview_indeterminate_card_number_matches_list(client):
     assert len(got["items"]) == c["indeterminate_calls"]
     rules = ",".join(f"{k}:INDETERMINATE" for k, _ in c["indeterminate_rules"])
     assert len(store.list_decisions("today", check=rules + ",TRJ-010:INDETERMINATE", decision=None, limit=store.MAX_LIMIT)["items"]) >= c["indeterminate_calls"]
+
+
+def _on(client, path):
+    """화면에서 켜진 기간 버튼 이름 (href가 같은 줄 앞에 있으므로 class="on" 바로 뒤 글자)"""
+    m = re.search(r'class="on" aria-pressed="true">([^<]+)<', client.get(path).text)
+    return m.group(1) if m else None
+
+
+def test_period_choice_follows_across_pages(client):
+    # Overview에서 고른 기간이 메뉴로 옮겨 가도 유지된다 (사이드바 링크엔 range가 없다)
+    login(client)
+    assert _on(client, "/") == "오늘"
+    client.get("/?range=24h")
+    assert [_on(client, p) for p in ("/", "/decisions", "/sessions", "/decisions/flow")] == ["24시간"] * 4
+    client.get("/decisions?range=30d")
+    assert _on(client, "/sessions") == "30일" and _on(client, "/reports") == "30일" and _on(client, "/policy/rules") == "30일"
+    assert _on(client, "/sessions?range=7d") == "7일" and _on(client, "/") == "7일"   # 주소에 range가 있으면 그게 우선, 그리고 새 선택
+
+
+def test_period_without_reports_equivalent_falls_back_but_keeps_choice(client):
+    # 보고서·정책엔 오늘/24시간이 없다 → 7일로 보여 주되 고른 기간은 지우지 않는다
+    login(client)
+    client.get("/?range=24h")
+    assert _on(client, "/reports") == "7일" and _on(client, "/policy/rules") == "7일"
+    assert _on(client, "/") == "24시간"
+
+
+def test_bad_period_still_rejected(client):
+    login(client)
+    assert client.get("/?range=99d").status_code == 400
+    assert client.get("/reports?range=today").status_code == 400
+
+
+def test_csv_uses_remembered_period(client):
+    # 화면이 24시간이면 CSV 내보내기도 같은 기간 (버튼 주소에 range가 없어도)
+    login(client)
+    client.get("/?range=30d")
+    assert client.get("/decisions.csv").text == client.get("/decisions.csv?range=30d").text

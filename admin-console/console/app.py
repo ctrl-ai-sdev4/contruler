@@ -126,10 +126,17 @@ def require_login(request: Request) -> str:
     return user
 
 
-def period_of(value: str) -> str:
-    if value not in store.PERIODS:
-        raise HTTPException(400, f"알 수 없는 기간: {value}")
-    return value
+def range_of(request: Request, value: str | None, allowed=store.PERIODS, default: str = "today",
+             message: str | None = None) -> str:
+    """기간. 주소에 있으면 그 값(잘못되면 400)이고 로그인 세션에 기억한다. 없으면 기억한 값, 이 화면에 없는 기간이면 default.
+    Overview에서 고른 기간이 사이드바로 옮겨 간 다른 화면에도 이어진다. 기억한 값은 default로 대신 보여 줄 때 지우지 않는다."""
+    if value is not None:
+        if value not in allowed:
+            raise HTTPException(400, message or f"알 수 없는 기간: {value}")
+        request.session["range"] = value
+        return value
+    saved = request.session.get("range")
+    return saved if saved in allowed else default
 
 
 def flag_of(value: str | None) -> bool | None:
@@ -175,9 +182,10 @@ def logout(request: Request):
 # ---------- 화면 ----------
 
 @app.get("/")
-def overview(request: Request, range: str = "today"):
+def overview(request: Request, range: str | None = None):
     require_login(request)
-    return render(request, "overview.html", period=period_of(range), o=store.overview(range),
+    range = range_of(request, range)
+    return render(request, "overview.html", period=range, o=store.overview(range),
                   trend=store.decision_trend(range),
                   query=dict(request.query_params), active="overview")
 
@@ -203,14 +211,14 @@ def _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, se
 
 
 @app.get("/decisions")
-def decisions(request: Request, range: str = "today", decision: str = "stopped", fail_closed: str | None = None,
+def decisions(request: Request, range: str | None = None, decision: str = "stopped", fail_closed: str | None = None,
               reason_code: str | None = None, rule_id: str | None = None, tool_name: str | None = None,
               session_id: str | None = None, has_unknown: str | None = None, q: str | None = None,
               dest_class: str | None = None, sensitive: str | None = None,
               held: str | None = None, check: str | None = None, domain: str | None = None, dest_top: str | None = None, policy_version: str | None = None, n: int = store.LIMIT,
               selected: str | None = None):
     require_login(request)
-    period = period_of(range)
+    period = range_of(request, range)
     filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
                                  q, dest_class, sensitive, held, check, domain, dest_top, policy_version)
     page = store.list_decisions(period, n=n, **filters)
@@ -223,10 +231,10 @@ def decisions(request: Request, range: str = "today", decision: str = "stopped",
 
 
 @app.get("/decisions/flow")
-def decisions_flow(request: Request, range: str = "today"):
+def decisions_flow(request: Request, range: str | None = None):
     """Decisions 안 '데이터 흐름' 보기 (11-07 Data Flow 메뉴를 합침). /decisions/{decision_id}보다 먼저 등록."""
     require_login(request)
-    period = period_of(range)
+    period = range_of(request, range)
     return render(request, "decisions_flow.html", period=period, flow=store.data_flow(period),
                   query={"range": period}, active="decisions")
 
@@ -238,7 +246,7 @@ def csv_cell(value) -> str:
 
 
 @app.get("/decisions.csv")
-def decisions_csv(request: Request, range: str = "today", decision: str = "stopped", fail_closed: str | None = None,
+def decisions_csv(request: Request, range: str | None = None, decision: str = "stopped", fail_closed: str | None = None,
                   reason_code: str | None = None, rule_id: str | None = None, tool_name: str | None = None,
                   session_id: str | None = None, has_unknown: str | None = None, q: str | None = None,
                   dest_class: str | None = None, sensitive: str | None = None,
@@ -246,7 +254,7 @@ def decisions_csv(request: Request, range: str = "today", decision: str = "stopp
     require_login(request)
     filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
                                  q, dest_class, sensitive, held, check, domain, dest_top, policy_version)
-    period = period_of(range)
+    period = range_of(request, range)
     cursor, out = None, []
     while True:   # 최대 1만 행
         page = store.list_decisions(period, cursor=cursor, limit=store.MAX_LIMIT, **filters)
@@ -284,10 +292,10 @@ def decision_page(request: Request, decision_id: str):
 
 
 @app.get("/sessions")
-def sessions(request: Request, range: str = "today", flag: str = "needs_review", q: str | None = None,
+def sessions(request: Request, range: str | None = None, flag: str = "needs_review", q: str | None = None,
              n: int = store.LIMIT, selected: str | None = None):
     require_login(request)
-    period = period_of(range)
+    period = range_of(request, range)
     if flag not in store.SESSION_FLAGS:
         raise HTTPException(400, f"알 수 없는 목록 조건: {flag}")
     page = store.list_sessions(period, flag=flag, q=q or None, n=n)
@@ -299,11 +307,12 @@ def sessions(request: Request, range: str = "today", flag: str = "needs_review",
 
 
 @app.get("/reports")
-def reports(request: Request, range: str = "7d", type: str = "report", end: str | None = None):
+def reports(request: Request, range: str | None = None, type: str = "report", end: str | None = None):
     """CONTRULER 운영 보고서(표지 + 4쪽) · 감사 근거 묶음(표지 + 제출 목록, 원본은 ZIP). PDF는 브라우저 인쇄."""
     user = require_login(request)
-    if range not in store.REPORT_PERIODS or type not in ("report", "audit"):
-        raise HTTPException(400, "보고서 기간은 7일·30일만 고를 수 있습니다")
+    range = range_of(request, range, store.REPORT_PERIODS, "7d", "보고서 기간은 7일·30일만 고를 수 있습니다")
+    if type not in ("report", "audit"):
+        raise HTTPException(400, "보고서 종류를 알 수 없습니다")
     if type == "report":
         return render(request, "reports.html", r=store.report(range), period=range, kind=type, account=user,
                       active="reports")
@@ -420,10 +429,10 @@ def policy(request: Request, v: int | None = None, all: str | None = None):
 
 
 @app.get("/policy/rules")
-def policy_rules(request: Request, range: str = "7d", f: str | None = None):
+def policy_rules(request: Request, range: str | None = None, f: str | None = None):
     """Policy '규칙 상태' 탭 (11-08 Coverage 메뉴를 합침). 기간은 보고서와 같은 7일 · 30일."""
     require_login(request)
-    period = range if range in store.REPORT_PERIODS else "7d"
+    period = range_of(request, range if range in (None, *store.REPORT_PERIODS) else "7d", store.REPORT_PERIODS, "7d")
     health = store.rule_health(period)
     state = f if f in store.RULE_STATES else None
     return render(request, "policy_rules.html", period=period, health=health, state=state,
