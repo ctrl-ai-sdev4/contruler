@@ -60,12 +60,13 @@
         <span class="fl-bar" aria-hidden="true">{% for k, col in [("ALLOW", "--c-allow"), ("TRANSFORM", "--c-tf"), ("ESCALATE", "--c-esc"), ("DENY", "--c-deny")] if c.counts[k] %}<span style="width:{{ c.counts[k] / c.total * 100 }}%;background:var({{ col }})"></span>{% endfor %}</span>
         <small>{% for k, name in [("ALLOW", "허용"), ("TRANSFORM", "변환"), ("ESCALATE", "승인 요청"), ("DENY", "차단")] if c.counts[k] %}{{ name }} {{ n(c.counts[k]) }}{{ " · " if not loop.last }}{% endfor %}</small>
       </a>
-      {% else %}<div class="fl-cell empty-cell {{ review }}"><b class="fl-n">0</b><small>없음</small></div>{% endif %}
+      {% else %}<div class="fl-cell empty-cell"><b class="fl-n" aria-label="0건">—</b></div>{% endif %}   {#- 0칸은 검토 테두리 없이 흐리게 (11-08) -#}
     {% endfor %}
     {% endfor %}
   </div></div>
+  <details class="howto"><summary>읽는 법</summary>
   <p class="fl-foot"><span>점선 칸 = 사람이 봐야 하는 흐름 (빨강: 회사 밖으로 나가면 안 되는 흐름) · 칩 = 그 칸에서 <b>허용된 호출</b></span>
-    <span>호출 수는 호출마다 1번 · 목적지가 여러 곳이면 가장 바깥 하나로 셉니다 (사내 &lt; 거래처 &lt; 분류 모름 &lt; 외부) · 합계 {{ n(flow.total) }}건</span></p>
+    <span>호출 수는 호출마다 1번 · 목적지가 여러 곳이면 가장 바깥 하나로 셉니다 (사내 &lt; 거래처 &lt; 분류 모름 &lt; 외부) · 합계 {{ n(flow.total) }}건</span></p></details>
   {% else %}<div class="empty">이 기간에 목적지가 있는 호출이 없어요</div>{% endif %}
 </section>
 
@@ -88,8 +89,9 @@
     {% endfor %}
     </tbody>
   </table></div>
+  <details class="howto"><summary>읽는 법</summary>
   <p class="fl-foot"><span>목적지 표는 목적지마다 셉니다. 한 호출이 여러 곳으로 가면 각 행에 한 번씩 들어가 위 표 합계와 다를 수 있어요.</span>
-    <span>거래처 등록 · 금지는 Policy 초안에서 바꾸고 검증한 뒤 적용돼요. <a href="/policy">Policy 보기 →</a></span></p>
+    <span>거래처 등록 · 금지는 Policy 초안에서 바꾸고 검증한 뒤 적용돼요. <a href="/policy">Policy 보기 →</a></span></p></details>
   {% else %}<div class="empty">이 기간에 회사 밖 · 거래처 목적지가 없어요</div>{% endif %}
 </section>
 {% endblock %}

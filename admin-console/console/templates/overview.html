@@ -99,10 +99,11 @@
       {% set ns.parts = ns.parts + [{"name": "확인 못 함", "n": unknown, "color": "var(--ink2)", "hint": ["이 호출은 도구 분류와 실제 행동이 모두 입력에 없었어요", "행동 규칙 AUTH-HB-020은 행동을 모르면 판단 불가로 처리해요", "도구: " ~ tl | join(", ")] | join("|")}] %}
     {% endif %}
     {{ ui.donut(ns.parts, acts, "행동 횟수", "어떤 행동에서 멈췄나", "회") }}
+    <details class="howto"><summary>읽는 법</summary>
     <p class="ui-donut-note">한 호출에 행동이 여럿이면 각각 셉니다.{% if o.actions_candidates or unknown %}<br>{% endif %}
       {% if o.actions_candidates %}<b>후보만 있음</b> = 도구가 할 수 있는 행동은 알지만 실제로 한 행동은 관측되지 않음{% endif %}
       {% if o.actions_candidates and unknown %} · {% endif %}
-      {% if unknown %}<b>확인 못 함</b> = 도구 분류와 실제 행동이 모두 입력에 없음 (행동 규칙은 이때 판단 불가로 처리){% endif %}</p>
+      {% if unknown %}<b>확인 못 함</b> = 도구 분류와 실제 행동이 모두 입력에 없음 (행동 규칙은 이때 판단 불가로 처리){% endif %}</p></details>
     {% if o.actions %}<p class="ov-foot"><b>{{ L.ACTION.get(o.actions[0].action, o.actions[0].action) }}</b>에서 가장 많이 멈췄어요</p>{% endif %}
     {% else %}{{ empty_stopped() }}{% endif %}
   </section>

@@ -70,7 +70,7 @@
     <div><div class="rp-fk">종류 · 기간</div>
       <div class="rp-fi"><div class="l">종류</div><div class="v">감사 근거 묶음</div></div>
       <div class="rp-fi"><div class="l">기간</div>
-        <div class="seg" role="group" aria-label="보고서 기간">{% for p, name in [("7d", "최근 7일"), ("30d", "최근 30일")] %}<a href="/reports?type=audit&amp;range={{ p }}" class="{{ 'on' if period == p }}" aria-pressed="{{ 'true' if period == p else 'false' }}">{{ name }}</a>{% endfor %}</div></div>
+        <div class="v">{{ "최근 7일" if period == "7d" else "최근 30일" }}</div></div>
       <div class="rp-fi"><div class="l">문서 번호</div><div class="v auto">{{ a.no }} (자동)</div></div></div>
     <div><div class="rp-fk">ZIP에 담는 파일</div>
       <ul class="rp-files">{% for f in files %}<li><span class="rp-id">{{ f.name }}</span><small>{{ n(f.count) }}건</small></li>{% endfor %}<li><span class="rp-id">SHA256SUMS.txt</span><small>확인값</small></li></ul></div>

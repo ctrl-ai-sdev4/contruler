@@ -301,7 +301,7 @@ label.sel input{width:110px;border:0;background:none;font:inherit;font-weight:60
 .lv.hi{background:var(--deny-bg);color:var(--deny-ink)}.lv.unk{background:var(--esc-bg);color:var(--esc-ink)}
 .arr{flex:none;font-size:var(--fs-meta);color:var(--sub)}
 .dst{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-body);color:var(--ink)}
-.dc{flex:none;font-size:var(--fs-meta);color:var(--sub);white-space:nowrap}.dc.ext{color:var(--deny-ink);font-weight:600}
+.dc{flex:none;font-size:var(--fs-meta);color:var(--sub);white-space:nowrap}.dc.ext{color:var(--ink2);font-weight:600}   /* 빨강은 판정 배지 · 기밀 태그에만 (11-08) */
 .move .none{font-size:var(--fs-body);color:var(--sub)}
 /* 도구 이름은 코드값: 고정폭·보조색으로 이유 글보다 한 단계 낮게 */
 .dc-table a.toollink{font-family:var(--font-mono);font-size:var(--fs-meta);color:var(--sub)}
@@ -704,6 +704,7 @@ a.fl-cell:hover{border-color:var(--sub2);color:var(--ink)}
 .pr-card.on{border-color:var(--ink-strong);box-shadow:inset 0 0 0 1px var(--ink-strong)}
 .pr-k{display:flex;align-items:center;gap:7px;font-size:var(--fs-meta);font-weight:700;color:var(--kt,var(--ink2))}
 .pr-k::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--k)}
+.pr-card.k-zero .pr-k{color:var(--ink2)}.pr-card.k-zero .pr-k::before{background:var(--line3)}   /* 0이면 신호색 대신 회색 (11-08) */
 .pr-card b{font-size:var(--fs-num);font-weight:700}.pr-card b small{font-size:var(--fs-meta);font-weight:500;color:var(--sub)}
 .pr-card>small{font-size:var(--fs-cap);color:var(--sub)}
 .pr-note{margin:0;font-size:var(--fs-meta);color:var(--ink2);background:var(--soft2);border-radius:var(--r-ctl);padding:9px 12px}
@@ -737,4 +738,15 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
   .dc-table .w-time{width:92px}.dc-table .w-dec{width:96px}.dc-table .w-move{width:200px}.dc-table .w-sess{width:124px}
   .rtool{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-size:var(--fs-cap);color:var(--sub)}
   .rtool{margin-top:2px}}
+/* 설명문 접기 '읽는 법' (11-08): 문구는 그대로, 기본은 접힘 */
+.howto{margin-top:10px}
+.howto>summary{display:inline-flex;align-items:center;gap:8px;cursor:pointer;list-style:none;font-size:var(--fs-meta);font-weight:600;color:var(--sub)}
+.howto>summary::-webkit-details-marker{display:none}
+.howto>summary::before{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+.howto[open]>summary::before{transform:rotate(45deg)}
+.howto>summary:hover{color:var(--ink)}
+.howto>summary:focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:var(--r-mark)}
+.howto>p{margin-top:8px}
+/* Reports 내보내기 패널은 스크롤을 따라온다: PDF 버튼을 머리줄에 따로 둘 필요 없음 (11-08) */
+@media (min-width:1101px){.rp-ex{position:sticky;top:20px;max-height:calc(100vh - 108px);overflow-y:auto}}
 

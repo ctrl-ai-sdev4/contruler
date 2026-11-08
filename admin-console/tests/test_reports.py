@@ -294,8 +294,9 @@ def test_reports_header_pdf_and_format_links(client):
     login(client)
     page = client.get("/reports?range=30d").text
     header = page.split('<main class="content">')[0]
-    assert 'onclick="window.print()"' in header   # 머리에도 PDF 버튼 (카드는 스크롤됨)
+    assert 'onclick="window.print()"' not in header   # 11-08: PDF는 패널 한 곳 (패널이 스크롤을 따라와서 머리 버튼 불필요)
     aside = page.split('aria-label="내보내기"')[1]
+    assert 'onclick="window.print()"' in aside
     assert 'href="/decisions.csv?range=30d&amp;decision=stopped"' in aside
     assert 'href="/sessions?range=30d&amp;flag=all"' in aside
     assert 'href="/decisions?range=30d"' in aside
