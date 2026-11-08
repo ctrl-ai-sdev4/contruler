@@ -94,7 +94,7 @@ def test_checkbox_values_other_than_1_are_no_condition(client):
 def test_reason_cell_shows_short_name_rule_and_unknown_tag(client):
     login(client)
     page = client.get("/decisions?decision=ESCALATE&has_unknown=1").text
-    assert "근거 부족 · 실제 행동 확인 불가" in page and 'class="tag unk">모름<' in page
+    assert "판단 불가 · 실제 행동 확인 불가" in page and 'class="tag unk">모름<' in page
 
 
 def test_detail_folds_long_target_list(client):

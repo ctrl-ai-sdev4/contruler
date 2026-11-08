@@ -87,13 +87,14 @@ def missing_inputs(row: dict[str, Any]) -> list[str]:
 
 
 def short_name(row: dict[str, Any]) -> str:
-    """sentence()와 같은 순서: 시스템 오류 → 근거 부족 → 표. 표에 없으면 코드 그대로."""
+    """sentence()와 같은 순서: 시스템 오류 → 판단 불가 → 표. 표에 없으면 코드 그대로.
+    '근거 부족'은 UNC 규칙 종류 이름이라 쓰지 않음 (Overview 방식 카드와 겹침)."""
     if row["fail_closed"]:
         return "시스템 오류로 차단"
     if representative(row).get("status") == "INDETERMINATE":
         if row["reason_code"] == "ACTION_CANDIDATES_PARTIALLY_FORBIDDEN":   # ACTION_UNKNOWN과 이름이 겹치지 않게
-            return "근거 부족 · 금지 행동이 후보에 있음"
-        return f"근거 부족 · {', '.join(missing_inputs(row)) or '일부 입력'} 확인 불가"
+            return "판단 불가 · 금지 행동이 후보에 있음"
+        return f"판단 불가 · {', '.join(missing_inputs(row)) or '일부 입력'} 확인 불가"
     return SHORT.get(row["reason_code"], row["reason_code"])
 
 
