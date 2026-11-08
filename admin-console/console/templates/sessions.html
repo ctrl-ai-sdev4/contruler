@@ -67,7 +67,7 @@
         <div class="ss-fc"><span class="ss-k">호출</span><span class="ss-v"><b>{{ s.call_count }}번</b></span></div>
         <div class="ss-fc"><span class="ss-k">판정</span><span class="ss-v">{{ counts(s.counts) }}</span></div>
         <div class="ss-fc"><span class="ss-k">가진 최고 등급</span><span class="ss-v">{{ lv(s.max_held_level, s.held_unknown) }}{% if s.held_from is not none %}<small>#{{ s.held_from | call_no }} 호출부터</small>{% endif %}</span></div>
-        <div class="ss-fc"><span class="ss-k">외부 목적지</span><span class="ss-v"><b>{{ s.external_destinations | length }}곳</b>
+        <div class="ss-fc"><span class="ss-k">거래처·회사 밖</span><span class="ss-v"><b>{{ s.external_destinations | length }}곳</b>
           {%- if s.external_destinations %}<small title="{{ s.external_destinations | join(', ') }}">{{ s.external_destinations | join(", ") }}</small>{% endif %}</span></div>
       </div>
     </section>

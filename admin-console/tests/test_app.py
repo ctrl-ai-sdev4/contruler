@@ -625,12 +625,12 @@ def test_session_list_item_v3(client):
 
 
 def test_session_summary_sentence_and_facts(client):
-    # 요약 카드: 기록으로 만든 문장 1줄 + 4칸 (호출 · 판정 · 가진 최고 등급 · 외부 목적지)
+    # 요약 카드: 기록으로 만든 문장 1줄 + 4칸 (호출 · 판정 · 가진 최고 등급 · 거래처·회사 밖)
     login(client)
     _, detail = _session_page(client, "s-gmail_protected_egress_direct")
     assert ("2번째 호출에서 기밀 데이터(message-A)를 읽은 뒤, 외부(external-partner.test)로 1번 보내려 했고 "
             "모두 실행 전에 멈췄어요 (승인 요청 1).") in detail
-    assert "호출 3번 판정" in detail and "기밀 + 모름 #3 호출부터" in detail and "외부 목적지 1곳 external-partner.test" in detail
+    assert "호출 3번 판정" in detail and "기밀 + 모름 #3 호출부터" in detail and "거래처·회사 밖 1곳 external-partner.test" in detail
     assert "확인 필요" in detail.split("JSON 내려받기")[0]
 
 
@@ -639,7 +639,7 @@ def test_session_summary_without_external_send_has_no_sentence(client, rows):
     login(client)
     rows += [row(session_id="s-read", tool_name="get_gmail_message_content")]
     _, detail = _session_page(client, "s-read")
-    assert "보내려 했고" not in detail and "외부 목적지 0곳" in detail and "가진 최고 등급 없음" in detail
+    assert "보내려 했고" not in detail and "거래처·회사 밖 0곳" in detail and "가진 최고 등급 없음" in detail
 
 
 def test_session_flow_rows_read_call_destination(client):
