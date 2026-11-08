@@ -54,7 +54,7 @@ def test_every_sentence_code_has_short_name():
 def test_held_never_shows_public_when_unknown():
     assert labels.held(None, False) == "없음"
     assert labels.held(None, True) == "모름"
-    assert labels.held("PUBLIC", True) == "공개 + 모름"
+    assert labels.held("PUBLIC", True) == "공개 (일부 미확인)"
     assert labels.held("CONFIDENTIAL", False) == "기밀"
 
 

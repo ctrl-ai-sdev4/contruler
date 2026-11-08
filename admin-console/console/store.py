@@ -278,7 +278,7 @@ def get_decision(decision_id: str) -> dict[str, Any] | None:
         return None
     return {**with_explanation(r),
             "rules": _rules(r),
-            "evidence": [(labels.input_path(i["path"]), i["state"])
+            "evidence": [(labels.input_path(i["path"]), labels.evidence_state(i["state"]))
                          for v in r["rule_results"].values() if v.get("status") == "MATCH"
                          for i in v.get("decisive_inputs", [])],
             "missing": explain.missing_inputs(r),

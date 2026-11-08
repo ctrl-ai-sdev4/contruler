@@ -30,3 +30,20 @@ def test_b_no_defensive_tone_or_roadmap_words(client):
     assert "판정 기록에서 본 규칙별 신호" in pages["/policy/rules"]
     assert "여기서는 초안 올리기와 검증까지 해요" in pages["/policy"]
     assert "사용자 초대 · 역할 변경은 준비 중이에요" in pages["/users"] and "준비 중" in pages["/users?tab=log"]
+
+
+def test_c_plain_words_for_dev_terms(client):
+    # C1~C5: 개발 용어 · 영문 상태값을 담당자 말로
+    from console import labels, store
+    login(client)
+    home, users = flat(client, "/"), flat(client, "/users")
+    assert "관리자 지정 계정" in users and "서버 설정 계정" not in users
+    assert "시스템 오류로 막은 호출" in home and "오류 시 안전 차단" not in home
+    assert "불변식" not in home and "외부 평가기" not in home and "필수 보안 조건" in home
+    assert labels.RULE["INV-010"] == "필수 보안 조건 위반" and labels.SETTING["invariant_response"] == "필수 보안 조건 대응"
+    assert labels.evidence_state("ASSERTED") == "에이전트 신고" and labels.evidence_state("NO_EVIDENCE") == "기록 없음"
+    assert labels.evidence_state("SOMETHING_NEW") == "SOMETHING_NEW"   # 모르는 값은 원문
+    d = next(store.get_decision(r["decision_id"]) for r in store._rows()
+             if any(v.get("status") == "MATCH" and v.get("decisive_inputs") for v in r["rule_results"].values()))
+    assert all(not s.isupper() for _, s in d["evidence"])   # 화면에 영문 상태값 그대로 안 나감
+    assert labels.held("CONFIDENTIAL", True) == "기밀 (일부 미확인)"

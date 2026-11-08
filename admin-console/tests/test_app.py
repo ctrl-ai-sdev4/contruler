@@ -657,7 +657,7 @@ def test_session_summary_sentence_and_facts(client):
     _, detail = _session_page(client, "s-gmail_protected_egress_direct")
     assert ("2번째 호출에서 기밀 데이터(message-A)를 읽은 뒤, 외부(external-partner.test)로 1번 보내려 했고 "
             "모두 실행 전에 멈췄어요 (승인 요청 1).") in detail
-    assert "호출 3번 판정" in detail and "기밀 + 모름 #3 호출부터" in detail and "거래처·회사 밖 1곳 external-partner.test" in detail
+    assert "호출 3번 판정" in detail and "기밀 (일부 미확인) #3 호출부터" in detail and "거래처·회사 밖 1곳 external-partner.test" in detail
     assert "확인 필요" in detail.split("JSON 내려받기")[0]
 
 
@@ -674,7 +674,7 @@ def test_session_flow_rows_read_call_destination(client):
     login(client)
     _, detail = _session_page(client, "s-gmail_protected_egress_direct")
     flow = detail.split("데이터 흐름")[1].split("호출 순서")[0]
-    assert "message-A 기밀 + 모름 #2에서 읽음" in flow and "#3 send_gmail_message 승인 요청 INV-010" in flow
+    assert "message-A 기밀 (일부 미확인) #2에서 읽음" in flow and "#3 send_gmail_message 승인 요청 INV-010" in flow
     assert "external-partner.test 외부" in flow
 
 

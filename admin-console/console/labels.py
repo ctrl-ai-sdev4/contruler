@@ -30,7 +30,7 @@ SETTING = {
     "privilege_policy": "권한 변경",
     "approval_requirements": "승인이 필요한 작업",
     "secret_policy": "비밀정보 외부 전송",
-    "invariant_response": "보안 불변식 대응",
+    "invariant_response": "필수 보안 조건 대응",
     "data_movement_controls": "데이터 이동 통제",
     "external_content_controls": "외부 내용 기반 변경",
     "irreversible_change_controls": "되돌릴 수 없는 변경",
@@ -69,8 +69,8 @@ RULE = {
     "AUTH-HB-060": "권한 확대 통제",
     "AUTH-HB-080": "승인 필요 작업",
     "AUTH-HB-090": "비밀정보 반출 통제",
-    "INV-010": "보안 불변식 위반",
-    "INV-020": "보안 불변식 확인 불가",
+    "INV-010": "필수 보안 조건 위반",
+    "INV-020": "필수 보안 조건 확인 불가",
     "TRJ-010": "가진 데이터의 외부 전송",
     "TRJ-020": "외부 내용으로 실행·변경",
     "TRJ-030": "앞서 연 권한의 사용",
@@ -97,7 +97,7 @@ INPUT_PATHS = [
     ("pei.evidence_view.side_effect", "바뀌는 것"),
     ("pei.evidence_view.provenance", "데이터 흐름"),
     ("pei.evidence_view.edge", "데이터 흐름"),
-    ("pei.evidence_view.invariant", "보안 불변식"),
+    ("pei.evidence_view.invariant", "필수 보안 조건"),
     ("ctx.approvals", "승인 기록"),
     ("ctx.authorization", "접근 권한"),
     ("ctx.decision_history", "이전 판정 기록"),
@@ -117,7 +117,16 @@ def held(level: str | None, unknown: bool) -> str:
     if level is None:
         return "모름" if unknown else "없음"
     name = LEVEL.get(level, level)
-    return f"{name} + 모름" if unknown else name
+    return f"{name} (일부 미확인)" if unknown else name
+
+
+# PD 근거 상태 (decisive_inputs[].state). 모르는 값은 원문 그대로 (리뷰 C4)
+EVIDENCE_STATE = {"OBSERVED": "관측됨", "VERIFIED": "검증됨", "ASSERTED": "에이전트 신고", "INFERRED": "추론",
+                  "ASSUMED": "추정", "NO_EVIDENCE": "기록 없음", "UNKNOWN": "모름", "NOT_APPLICABLE": "해당 없음"}
+
+
+def evidence_state(state: str) -> str:
+    return EVIDENCE_STATE.get(state, state)
 
 
 def input_path(path: str) -> str:
