@@ -80,3 +80,13 @@ def test_none_state_tells_why_from_checks_or_policy(rows, policy):
     assert "privilege_policy" in unset
     assert (by["AUTH-HB-060"]["why"], by["AUTH-HB-060"]["unset"]) == ("unset", ["privilege_policy"])
     assert by["TRJ-050"]["why"] == "no_target"   # 설정은 있는데 검사한 판정이 없음
+
+
+def test_change_needs_previous_period(rows, policy):
+    # 직전 기간 기록이 없으면 '직전보다 +N' 대신 '직전 기록 없음' (11-08, 목데이터 30일에서 +219로 보였음)
+    policy([version(1, "ent-1")], [apply(1, 1, 0)])
+    rows += [row(rule_results=rr(TRJ_020=IND)) for _ in range(6)]
+    assert store.rule_health("7d", now=NOW())["has_prev"] is False
+    rows += [row(days_ago=9, rule_results=rr(TRJ_020=PASS))]
+    assert store.rule_health("7d", now=NOW())["has_prev"] is True
+

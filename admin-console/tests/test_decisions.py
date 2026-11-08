@@ -61,14 +61,15 @@ def test_trend_today_has_every_hour_until_now(rows):
 def test_trend_24h_is_in_time_order_across_midnight(rows):
     trend = store.decision_trend("24h")
     now = datetime.now(store.KST)
-    assert len(trend) == 25 and trend[-1]["t"] == f"{now.hour:02d}시"   # 글자 정렬이면 00시가 맨 앞으로 감
+    assert len(trend) == 24 and trend[-1]["t"] == f"{now.hour:02d}시"   # 글자 정렬이면 00시가 맨 앞으로 감
 
 
 def test_trend_7d_has_every_day(rows):
     rows += [deny(days_ago=3)]
     trend = store.decision_trend("7d")
     today = datetime.now(store.KST).date()
-    assert [t["t"] for t in trend] == [(today - timedelta(days=n)).strftime("%m/%d") for n in range(7, -1, -1)]
+    # '7일' = 오늘 포함 7칸 (11-08: 지금부터 거꾸로 7일이면 8칸이 되어 '7일인데 8칸'으로 보였음)
+    assert [t["t"] for t in trend] == [(today - timedelta(days=n)).strftime("%m/%d") for n in range(6, -1, -1)]
     assert sum(t["deny"] for t in trend) == 1
 
 

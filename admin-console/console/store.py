@@ -226,6 +226,10 @@ def decision_trend(period: str = "today") -> list[dict[str, Any]]:
     while t <= end:   # 시각 순서로 만든다 (글자로 정렬하면 자정을 넘길 때 순서가 깨짐)
         buckets[t] = Counter()
         t += step
+    # 24h·7d·30d는 이번 칸 포함 24·7·30칸만 (11-08). 거꾸로 세면 걸치는 첫 칸이 하나 더 생겨 '7일인데 8칸'이 됨
+    keep = {"24h": 24, "7d": 7, "30d": 30}.get(period)
+    if keep:
+        buckets = dict(list(buckets.items())[-keep:])
     for r in _in_period(period):
         bucket = buckets.get(floor(r["decided_at"]))
         if bucket is not None:   # 시계가 어긋난 미래 행은 버린다
@@ -671,7 +675,7 @@ def rule_health(period: str, now: datetime | None = None) -> dict[str, Any]:
                     "bars": bars, "last24": last24, "avg6": avg6, "new": new, "state": state, "unset": unset,
                     "why": None if state != "none" else "unset" if unset else "all_pass" if checked else "no_target"})
     out.sort(key=lambda r: RULE_STATES.index(r["state"]))   # 같은 상태 안은 규칙 목록 순서
-    return {"rules": out, "history": history, "counts": Counter(r["state"] for r in out),
+    return {"rules": out, "history": history, "has_prev": bool(prev_rows), "counts": Counter(r["state"] for r in out),
             "start": now - span, "end": now}
 
 

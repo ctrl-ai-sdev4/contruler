@@ -91,6 +91,8 @@ def short_name(row: dict[str, Any]) -> str:
     if row["fail_closed"]:
         return "시스템 오류로 차단"
     if representative(row).get("status") == "INDETERMINATE":
+        if row["reason_code"] == "ACTION_CANDIDATES_PARTIALLY_FORBIDDEN":   # ACTION_UNKNOWN과 이름이 겹치지 않게
+            return "근거 부족 · 금지 행동이 후보에 있음"
         return f"근거 부족 · {', '.join(missing_inputs(row)) or '일부 입력'} 확인 불가"
     return SHORT.get(row["reason_code"], row["reason_code"])
 
