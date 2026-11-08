@@ -31,7 +31,7 @@
     <a class="ss-item {{ 'on' if detail and detail.session_id == s.session_id }}" href="{{ qs(query, selected=s.session_id) }}"{% if detail and detail.session_id == s.session_id %} aria-current="true"{% endif %}>
       <span class="ss-r"><b class="ss-id">{{ s.session_id }}</b><span class="ss-t">{{ s.started_at | kst("%H:%M") }}–{{ s.ended_at | kst("%H:%M") }} · 호출 {{ s.call_count }}번</span></span>
       <span class="ss-tags">{{ lv(s.max_held_level, s.held_unknown, "가진 데이터 ") }}
-        {%- if s.external_destinations %}<span class="ss-ext">외부 {{ s.external_destinations | length }}곳</span>{% endif %}
+        {%- if s.external_destinations %}<span class="ss-ext">거래처·회사 밖 {{ s.external_destinations | length }}곳</span>{% endif %}
         {%- if "held_sensitive_out" in s.review_reasons %}<span class="ss-ext">· 기밀 가진 채 거래처·회사 밖 전송</span>
         {%- elif s.held_internal %}<span class="ss-note">· 기밀 사내 이동</span>{% endif %}</span>
       <span class="ss-c">{{ counts(s.counts) }}</span>

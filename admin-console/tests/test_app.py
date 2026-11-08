@@ -431,7 +431,7 @@ def test_overview_lead_sentence_and_cards(client, rows):
     rows += [deny(**out), escalate(), row("TRANSFORM"), row()]
     page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/").text))
     assert re.search(r"2건 ?이 실행 전에 멈췄어요", page)
-    assert "기밀 이상 데이터를 가진 채 외부로 향한 호출 1건" in page
+    assert "기밀 이상 데이터를 가진 채 회사 밖으로 향한 호출 1건" in page
     assert "정책 규칙 기준으로 멈춘 호출" in page and "위험한" not in page
     assert "변환" in page and "어제 같은 시간 기록 없음" in page   # 앞 기간 판정이 없으면 비교하지 않음
 
@@ -647,7 +647,7 @@ def test_session_list_item_v3(client):
     # 목업 v3 목록 한 줄: ID · 시간 · 호출 수 / 가진 데이터 등급 · 외부 N곳 / 판정 건수
     login(client)
     listing, _ = _session_page(client, "s-copy_value_after_egress_open")
-    assert "호출 5번" in listing and "가진 데이터 기밀" in listing and "외부 2곳" in listing
+    assert "호출 5번" in listing and "가진 데이터 기밀" in listing and "거래처·회사 밖 2곳" in listing
     assert "세션 ID · 목적지 · 대상 ID" in client.get("/sessions").text   # 검색 안내
 
 
