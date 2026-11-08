@@ -459,7 +459,7 @@ def list_versions() -> list[dict[str, Any]]:
 
 
 # 설정 항목 묶음 (적용안 목업 순서): 이 버전에서 바뀜 → 회사 설정 → Core 기본값 → 설정 안 됨
-SETTING_GROUPS = {"changed": "이 버전에서 바뀜", "company": "회사 설정", "core": "Core 기본값", "unset": "설정 안 됨"}
+SETTING_GROUPS = {"changed": "이 버전에서 바뀜", "company": "회사 설정", "core": "Core 기본값", "unset": "설정 안 됨 · 규칙이 동작하지 않음"}
 STATUS_LABEL = {"AVAILABLE": "적용", "NOT_CONFIGURED": "설정 안 됨", "LOAD_FAILED": "불러오기 실패"}
 _PROVENANCE = ("source", "version")   # 출처·버전 표시만 바뀐 건 설정 변경이 아님 (PD inspect_policy와 같은 기준)
 
@@ -505,6 +505,7 @@ def version_settings(version_no: int, show_all: bool = False) -> dict[str, Any] 
         status = STATUS_LABEL.get(setting.get("status"), setting.get("status"))
         rows.append({"key": key, "source": "회사" if key in mine else "Core", "status": status,
                      "floor": bool((core.get(key) or {}).get("floor")), "value": value,
+                     "rules": list(labels.SETTING_RULES.get(key, ())),   # 이 설정을 쓰는 규칙 (설정 안 됨이면 동작 안 함)
                      "changed": key in changed_keys,
                      "before": (merged_before.get(key) or {}).get("value") if key in changed_keys else None,
                      "changed_parts": _changed_parts((merged_before.get(key) or {}).get("value"), value)
@@ -518,7 +519,9 @@ def version_settings(version_no: int, show_all: bool = False) -> dict[str, Any] 
                              order.index(r["key"]) if r["key"] in order else len(order), r["key"]))
     changed = [r for r in rows if r["changed"]]
     return {"version_no": version_no, "previous": prev["version_no"] if prev else None,
-            "changed_count": len(changed), "total": len(rows), "rows": rows if show_all else changed}
+            "changed_count": len(changed), "total": len(rows), "rows": rows if show_all else changed,
+            # 보기와 상관없이: 기본 보기(바뀐 것만)에서도 보호 공백을 알린다 (리뷰 P-1)
+            "unset": [{"key": r["key"], "rules": r["rules"]} for r in rows if r["group"] == "unset"]}
 
 
 def list_applies() -> list[dict[str, Any]]:

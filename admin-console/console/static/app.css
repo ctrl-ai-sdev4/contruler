@@ -500,6 +500,7 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 .pc-jt pre{margin:0;padding:10px 12px;border:1px solid var(--line3);border-top:0;border-radius:0 0 var(--r-ctl) var(--r-ctl);background:var(--card);font-family:var(--font-sans);font-size:var(--fs-meta);line-height:1.65;color:var(--ink2);white-space:pre-wrap;word-break:break-all}
 .pc-stt{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-body);color:var(--ink2);white-space:nowrap}
 .pc-stt::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--c-allow)}
+.pc-gap{margin:0 24px 12px;font-size:var(--fs-meta);color:var(--ink2);background:var(--soft2);border-left:3px solid var(--c-esc);border-radius:var(--r-ctl);padding:9px 12px}
 .pc-stt.off{color:var(--sub)}.pc-stt.off::before{background:var(--line3)}
 /* 아래 2단: 설정 항목 | 적용 기록 */
 .pc-bottom{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}

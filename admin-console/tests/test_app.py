@@ -219,6 +219,16 @@ def test_policy_page_shows_active_version_and_history(client):
     assert "최근 판정에서 확인된 버전 demo-1" in page and "판정 기준" in page and "판정 중" not in page
 
 
+def test_policy_warns_unset_settings_in_default_view(client):
+    # 리뷰 P-1: 기본 보기에서도 '보호가 동작하지 않는 설정 N개'를 한 줄로, 전체 보기에선 행마다 영향 규칙
+    login(client)
+    flat = lambda p: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get(p).text))
+    page = flat("/policy")
+    assert "보호가 동작하지 않는 설정" in page and "비밀정보 외부 전송" in page
+    full = flat("/policy?all=1")
+    assert "설정 안 됨 · 규칙이 동작하지 않음" in full and "AUTH-HB-090 동작 안 함" in full
+
+
 def test_settings_show_korean_name_and_key(client):
     login(client)
     page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/policy?v=2&all=1").text))

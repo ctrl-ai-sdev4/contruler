@@ -122,6 +122,16 @@ def test_settings_all_lists_every_core_setting(rows, policy):
     assert (every["secret_policy"]["source"], every["secret_policy"]["status"]) == ("Core", "설정 안 됨")
 
 
+def test_unset_settings_listed_even_in_changed_only_view(rows, policy):
+    # 리뷰 P-1: '설정 안 됨'은 기본 보기(바뀐 것만)에선 숨어서 보호 공백이 안 보였다 → 따로 목록 + 영향 규칙
+    policy([version(1, "ent-1", **demo_policy())], [])
+    s = store.version_settings(1)
+    unset = {u["key"]: u["rules"] for u in s["unset"]}
+    assert unset["secret_policy"] == ["AUTH-HB-090"] and unset["limits"] == ["AUTH-HB-040", "TRJ-060"]
+    every = {r["key"]: r for r in store.version_settings(1, show_all=True)["rows"]}
+    assert every["secret_policy"]["rules"] == ["AUTH-HB-090"]
+
+
 def test_settings_of_unknown_version(rows, policy):
     policy([], [])
     assert store.version_settings(9) is None

@@ -105,6 +105,11 @@ document.querySelectorAll("tr[data-href]").forEach(tr => tr.addEventListener("cl
         <a class="btn" href="{{ qs(query, v=settings.version_no, all=None if show_all else '1') }}#settings">{{ "바뀐 것만 보기" if show_all else "전체 %d개 보기" % settings.total }}</a>
       </div>
     </div>
+    {% if settings.unset %}
+    <p class="pc-gap"><b>보호가 동작하지 않는 설정 {{ settings.unset | length }}개</b> ·
+      {% for u in settings.unset %}{{ L.SETTING.get(u.key, u.key) }}{{ " · " if not loop.last }}{% endfor %} — 이 설정이 없어 규칙 {{ settings.unset | sum(attribute="rules", start=[]) | unique | list | length }}개가 검사하지 않아요
+      {%- if not show_all %} · <a href="{{ qs(query, v=settings.version_no, all='1') }}#settings">전체 보기</a>{% endif %}</p>
+    {% endif %}
     {% if settings.rows %}
     <div class="table-wrap"><table class="pc-tb pc-set">
       <thead><tr><th class="w-name">설정</th><th>값</th><th class="w-src">출처</th><th class="w-stt">상태</th></tr></thead>
@@ -124,7 +129,8 @@ document.querySelectorAll("tr[data-href]").forEach(tr => tr.addEventListener("cl
           </div>
           {% else %}{{ jt(r.value) }}{% endif %}</td>
         <td>{{ r.source }}</td>
-        <td><span class="pc-stt {{ '' if r.status == '적용' else 'off' }}">{{ r.status }}</span>{% if r.floor %}<span class="pc-mut">하한 고정</span>{% endif %}</td>
+        <td><span class="pc-stt {{ '' if r.status == '적용' else 'off' }}">{{ r.status }}</span>
+          {%- if r.group == "unset" and r.rules %}<span class="pc-mut">{{ r.rules | join(", ") }} 동작 안 함</span>{% endif %}{% if r.floor %}<span class="pc-mut">하한 고정</span>{% endif %}</td>
       </tr>
       {% endfor %}
       </tbody>
