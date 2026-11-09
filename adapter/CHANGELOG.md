@@ -4,6 +4,89 @@ Adapter의 제품 코드·문서·회귀 테스트 변경과 생성·수정·삭
 
 ## Unreleased
 
+### 2026-11-09 — 취소 확인의 loop 없는 경로: Tool 경로에서 모듈 import 제거(guard_control)
+
+#### 원인
+
+2026-11-08 변경이 `guard_control.run_guard_control`의 loop 없는 경로(result token 없음)에 `from .guard_loop import hermes_thread_stop_requested`를 넣었습니다. 이 경로는 원래 `guard_loop`를 적재하지 않습니다. 그래서 검증된 ALLOW마다 Tool 경로에서 모듈 import와 파일 읽기가 일어났습니다.
+
+- Hermes 원본 dispatch 하네스 `tests/test_guard_control_hermes_dispatch.py`(시험 I/O guard: 예상하지 않은 import 금지)가 이를 잡았습니다. Python 3.12에서 수정 전 HEAD는 16 OK, 2026-11-08 트리는 12 실패(`unexpected import: ctrlai_adapter.guard_loop`)였습니다.
+- 2026-11-08 비교에서는 이 실패가 보이지 않았습니다. 그때 Python 3.14로 실행했고, 이 시험 파일은 3.14에서 수정 전부터 실패했기 때문입니다(`uuid.uuid4()`가 `/dev/urandom`을 열어 시험 guard에 거부됨). 그래서 같은 실패 목록에 묻혔습니다. **2026-11-08 항목의 "실패 ID가 같으므로 회귀 없음"은 이 회귀를 놓친 판단이었습니다.**
+
+#### 변경 파일과 동작
+
+- 수정 `hermes_plugin/ctrlai_adapter/guard_control.py`
+  - 새 `_thread_stop_requested()`: `sys.modules`의 `tools.interrupt.is_interrupted()`만 읽습니다(import·파일 읽기 없음). True일 때만 중지로 봅니다.
+  - loop 없는 ALLOW 경로가 이 함수를 씁니다. 동작(중지 비트가 켜져 있으면 `cancelled`로 차단)은 같고, `guard_loop` import만 없앴습니다.
+  - `import sys` 추가.
+- 수정 `tests/test_guard_loop_cancellation.py`: `LoopLessStopBitTests` 2개 추가. True만 중지로 인정하는지, Hermes 모듈이 없으면 import하지 않는지 확인합니다.
+
+#### 영향 모드·호환성
+
+- `guard_control` loop 없는 경로만 바뀝니다.
+- loop 경로(result token 있음, 배포 후보가 쓰는 구성), `policy`·`legacy`·`pre_intake`는 변경이 없습니다.
+- Ubuntu1 취소 키트(`guard_cancel_late_exec_20261108`, loop 경로)가 시험한 코드와 다른 곳은 이 함수와 그 호출부뿐입니다.
+
+#### 검증
+
+- Python 3.12 `test_guard_control_hermes_dispatch` 16 OK(skipped 5). 같은 조건에서 `test_allow_hermes_dispatch`, `test_guard_loop_hermes_dispatch`, `test_execution_guard_hermes_dispatch`도 OK.
+- 단위 `test_guard_loop`·`test_guard_control`·`test_pre_intake`·`test_guard_loop_cancellation`(16) OK.
+- 전체 adapter 시험(3.12·3.14)과 취소 경계 시험은 `guard_cancel_deploy_candidate_20261109/TEST_RESULTS.md`에 있습니다.
+- 미검증: Ubuntu1에서 이 버전으로 다시 한 취소 하네스(loop 경로 코드는 같음), 실제 설치본, 실제 LLM.
+
+### 2026-11-08 — 사용자 취소 뒤 늦은 Tool 실행(c12) 차단: 취소 표지·실행 게이트 선형화 지점, 취소된 호출의 EV 정산(c14)
+
+#### 원인(c12·c14)
+
+Hermes d923a5eb(v0.22.2)는 사용자가 실행을 멈추면 두 가지를 합니다. (a) `AIAgent.interrupt()`가 Tool worker thread에 중지 비트를 세웁니다(`tools.interrupt.is_interrupted()`). (b) 순차 실행기 `_poll_sequential_future`가 3초 유예 뒤 worker를 버리고 POST `cancelled`(`error_type=tool_interrupted`, 기한 초과는 `timeout`)를 보냅니다. 버려진 worker는 daemon thread로 계속 실행되어 뒤늦게 Adapter PRE Hook에 도착하고, ALLOW를 받아 Handler를 실행할 수 있었습니다. 기존 Adapter는 이 POST를 기록이 없는 호출의 POST로 버렸고(`post_unlinked`), 취소를 실행 허가와 연결하지 않았습니다.
+
+- 수정 전 작업 환경 재현(`guard_cancel_late_exec_20261108/raw/out_final_before`): 모델은 "cancelled"를 받았는데 MCP 서버가 실행되고 EV에 EXECUTED가 기록됨(K1 dispatch, K2 앞선 Hook, K3 세션 순서 대기, K10 이중 취소, K11).
+- K6(ALLOW 뒤, Handler 전 취소): POST가 허가를 회수한 뒤 늦은 dispatch가 게이트 거부로 세션을 막음(`GATE_PERMIT_REVOKED`). callback은 READY로 남아 전달되지 않고 EV는 PEI_READY, 다음 호출 c2도 차단됨(c14).
+
+#### 변경 파일과 동작
+
+- 수정 `hermes_plugin/ctrlai_adapter/guard_loop.py`
+  - 새 `hermes_thread_stop_requested()`: `sys.modules`의 `tools.interrupt.is_interrupted()`만 읽습니다(새 import·파일 접근 없음). True/False, 모듈이 없으면 None(그때는 POST 증거만 씀).
+  - `LinkRecord`에 `cancel_reason`·`cancel_at`. `LinkTable`에 `stop_requested`(주입 가능), 상한 있는 취소 표지 `_abandoned`(`MAX_ABANDONED_MARKS=4096`), 계수 `post_before_pre`·`cancelled_before_pre`·`cancelled_before_entry`·`late_dispatch_after_abandon`. 증거용 `cancel_view(session)`, PRE Hook용 `cancellation(record)`.
+  - 모든 규칙은 정확한 `(session_id, call_id)` 기준입니다. Tool 이름·순서(FIFO)로 짝짓지 않고, 다른 세션·다른 호출에 영향을 주지 않습니다.
+  - `on_post`: 기록이 없는 호출의 POST `cancelled`/`timeout`은 버리지 않고 취소 표지를 남깁니다. 기록이 있으면 `cancel_reason`(POST_CANCELLED/POST_TIMEOUT, 두 값은 구분 유지)을 기록합니다. Adapter가 이미 차단한 호출에 대한 취소 POST(Handler 진입 없음)는 모순 anomaly로 세션을 막지 않습니다.
+  - `admit`: 취소 표지가 있는 호출, 또는 기록이 없는 상태에서 이 thread의 중지 비트가 켜진 호출은 `cancelled_before_pre`로 거절합니다. PRE를 보내지 않으므로 evaluation·callback이 생기지 않습니다.
+  - `permitted`: 취소가 확인된 호출에는 허가를 만들지 않습니다(`PermitRefused("CANCELLED")`). 취소 뒤 읽힌 ALLOW는 허가가 되지 않습니다.
+  - `authorize_entry`(**선형화 지점**): 다른 검사를 모두 통과한 뒤, 허가를 소비하는 같은 lock 안에서 중지 비트를 읽습니다. 중지가 먼저면 `CANCELLED_BEFORE_ENTRY`로 Handler를 부르지 않습니다. 소비가 먼저면 Handler가 실행되고 probe 관측대로 기록합니다. 취소 POST로 회수된(소비 안 된) 허가에 버려진 worker가 늦게 도착하면 `LATE_DISPATCH_AFTER_ABANDON`으로 거부합니다. 이 두 거부는 세션을 막지 않고(anomaly 기록·허가 회수·정산), 다른 게이트 거부는 기존처럼 세션을 막습니다.
+  - `_decide`: 근거 `ADAPTER_PRE_BLOCK_CANCELLED:<이유>`, `HANDLER_DISPATCH_REFUSED:<이유>`. 발급됐지만 소비되지 않은 허가를 취소 POST가 회수했고 Handler 진입이 없으면 즉시 NOT_EXECUTED(`PERMIT_REVOKED_UNCONSUMED_AT_POST_CANCELLED|TIMEOUT`). 이미 진입한 Handler는 NOT_EXECUTED로 바꾸지 않습니다(EXECUTED, 결과 유실 `POST_STATUS_CANCELLED`).
+- 수정 `hermes_plugin/ctrlai_adapter/guard_control.py`
+  - `CONTROL_CANCELLED = "cancelled"`. `read_control(..., cancelled=None)`은 매 control 읽기 전에 취소를 묻고, 취소면 더 읽지 않고 `cancelled`로 끝냅니다.
+  - `run_guard_control`(loop 켜짐): 세션 admit 뒤 PRE 전송 전, control PENDING 대기 중, 허가 발급 시 취소를 확인합니다. 취소면 `cancelled`로 차단합니다(NOT_EXECUTED).
+  - loop 꺼짐(result token 없음): 검증된 ALLOW를 반환하기 직전에 중지 비트만 1회 확인합니다.
+- 새 `tests/test_guard_loop_cancellation.py`(14개): PRE 전 취소 표지(세션·호출 분리, cancelled/timeout 구분, 중복 POST, 상한, 세션 순서 대기 중 취소), 허가 전후 중지, 게이트 선형화(중지 먼저/진입 먼저), 회수된 허가와 늦은 dispatch, 취소 callback 재시도와 다음 admit에서의 ACK, 비취소 POST는 여전히 세션 차단, 세션 간 허가 독립, `read_control` 취소.
+
+#### 보장 범위와 남는 제한
+
+- **보장(작업 환경 검증):** Handler 진입 전에 취소가 확정된 호출은 뒤늦은 ALLOW나 버려진 worker 때문에 실행되지 않습니다. 확정 신호는 POST `cancelled`/`timeout`, 또는 게이트에서 읽은 중지 비트입니다. 취소된 호출의 허가는 그 호출에만 묶여 있고 회수되므로 다른 호출·세션에 재사용되지 않습니다.
+- **이미 진입한 Handler:** 강제로 멈추지 않습니다. 실제 관측(probe enter/exit)대로 EXECUTED로 정산하고, 결과가 모델에 전달되지 않았음을 `result_loss`로 남깁니다.
+- **Hermes 제한(패치 불필요 판단, `HERMES_PATCH_REVIEW.md`):** d923a5eb의 `pre_tool_call` callback은 helper daemon thread에서 실행되므로 PRE Hook 안에서는 Tool worker의 중지 비트가 보이지 않습니다. 그래서 중지 후 3초 유예 안에는 PRE 전송·ALLOW 읽기가 일어날 수 있습니다. 그 경우에도 게이트(Tool worker thread)가 중지 비트를 읽어 Handler를 막고, EV는 NOT_EXECUTED가 됩니다. 이 보장은 감싼 native MCP entry를 거치는 Handler에 한정됩니다(2026-11-07 게이트와 같은 범위).
+- 취소 표지는 프로세스 메모리에만 있습니다(재시작 뒤 유지되지 않음). 같은 프로세스의 버려진 worker는 재시작에서 함께 끝납니다.
+- EV·PD·EN·SPS 코드는 바꾸지 않았습니다.
+
+#### 영향 모드·호환성
+
+- `guard_control` + result token(loop): 위 규칙 전체가 적용됩니다.
+- `guard_control`, loop 꺼짐: ALLOW 반환 직전 중지 비트 1회 확인만 추가됩니다.
+- `policy`·`legacy`·`pre_intake`: 코드 경로 변경이 없습니다(LinkTable을 쓰지 않음).
+- 취소가 없는 호출의 동작·기록·callback 본문은 변경이 없습니다(K0, K15, 기존 테스트 결과 동일). `LinkRecord.view()`에 `cancel_reason`·`cancel_at`(식별자·상태만, 인자·결과 없음)이 추가되고 계수 4개가 추가됐습니다. callback 본문 형식은 같습니다.
+- `LinkTable(..., stop_requested=...)`는 선택 인자이며, 기본값은 Hermes의 중지 비트입니다.
+
+#### 검증
+
+- 단위: `test_guard_loop`(66), `test_guard_control`(34), `test_pre_intake`(40), `test_guard_loop_cancellation`(14) OK. `test_guard_loop_hermes_dispatch`, `test_execution_guard_hermes_dispatch` OK.
+- 전체 adapter 테스트: 수정 전(HEAD)과 수정 후의 실패 ID 287개가 동일합니다. 모두 수정 전부터 있던 실패이며 회귀는 없습니다(`raw/suite_head`·`raw/suite_work`).
+- 실제 AIAgent + 실제 EV/PD/EN + 격리 SPS + 합성 MCP 경계 시험 16건(`raw/out_final_before`·`out_final_after`):
+  - 수정 후 K1·K2·K3·K10·K11·K12는 PRE·평가가 없고 서버 실행 0입니다.
+  - K4·K4L·K5·K6·K9a는 NOT_EXECUTED이며 ACK됐습니다.
+  - K7·K8·K9b(진입 먼저)는 EXECUTED이며 ACK됐습니다.
+  - 모든 경우에 같은 세션의 다음 호출 c2가 정상 실행됐고, c1 ACK가 c2 PRE보다 먼저였습니다. K15(순차 15회)는 15회 모두 EXECUTED·ACK이고 순서도 유지됐습니다.
+- **미검증:** Ubuntu1 실제 설치본, 실제 LLM(OpenRouter), 업무 Tool, 프로세스 재시작 중 취소, 병렬 Tool 실행기(이번 범위는 순차 실행기).
+
 ### 2026-11-07 — Hermes 실행 경계 X1/X1_B 보호: Handler probe를 실행 게이트로(일회성 실행 허가), 모든 native MCP entry 감싸기
 
 #### 원인(X1/X1_B)

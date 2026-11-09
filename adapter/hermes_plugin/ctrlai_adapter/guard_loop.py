@@ -95,9 +95,46 @@ never runs a Tool: a late ALLOW has nothing to act on. Bounded: per drive by
 the driving Hook's deadline, overall by `max_attempts`; an explicit refusal
 (4xx), another call's ids or a continuity refusal blocks the session instead
 of retrying.
+
+Cancellation (2026-11-08). Hermes cancels a running call in two observable
+ways, both used here, neither invented: (a) AIAgent.interrupt() raises the
+per-thread stop bit on the Tool worker (tools.interrupt.is_interrupted(), the
+check Hermes' own Tools use), and (b) when the sequential executor abandons
+the worker it emits the terminal POST `cancelled` (a deadline abandonment
+emits `timeout`; the two stay distinct in every record). An abandoned worker
+keeps running: it may still reach this Adapter's PRE Hook, receive an ALLOW
+and dispatch the Handler -- the late execution after a cancellation (c12).
+Rules, all keyed by the exact (session_id, call_id), never by Tool name or
+order, never across sessions:
+  * a POST `cancelled`/`timeout` for a call this table has no record of yet
+    (the worker is still before / inside an earlier Hook, or waiting for its
+    session's order) leaves a bounded ABANDONED mark; the call's PRE is then
+    refused in `admit` ("cancelled_before_pre"): nothing is sent to ARSF, no
+    evaluation_id or callback is created;
+  * the stop bit seen on the call's own thread before the PRE is sent, while
+    /control is PENDING, or when the permit would be issued, blocks the call
+    (NOT_EXECUTED, basis ADAPTER_PRE_BLOCK_CANCELLED:<reason>); an ALLOW that
+    arrives after that is never used;
+  * the execution gate decides the race with ONE linearization point: the
+    permit is consumed under the table lock only if the thread's stop bit is
+    not set at that moment. Stop first -> the Handler is not called
+    (NOT_EXECUTED, CANCELLED_BEFORE_ENTRY); entry first -> the Handler runs and
+    is recorded from the probe like any other call (never "not executed");
+  * a POST `cancelled`/`timeout` that revokes an ISSUED, never consumed permit
+    settles the call NOT_EXECUTED at once (PERMIT_REVOKED_UNCONSUMED_AT_POST_*):
+    no later dispatch can consume a revoked permit. The abandoned worker's late
+    dispatch is then refused WITHOUT blocking the session (it is Hermes'
+    expected leftover, not an unauthorized dispatch) and the NOT_EXECUTED
+    callback is delivered (by that POST, or by the session's next PRE);
+  * a POST `cancelled`/`timeout` for a call this Adapter already blocked is not a
+    contradiction (Hermes abandoned it before learning the block).
+A Handler that already entered is never called "not executed": its record
+follows the probe (EXECUTED once it left; a cancelled POST only means its result
+was not delivered). Nothing here runs, stops or retries a Tool.
 """
 import json
 import logging
+import sys
 import threading
 import time
 import uuid
@@ -145,6 +182,26 @@ _ACK_KEYS = frozenset({"request_id", "evaluation_id", "session_id", "call_id", "
 _MAX_ANOMALIES = 8
 #: 2026-11-07 execution permit states (one permit per record, at most)
 PERMIT_ISSUED, PERMIT_CONSUMED, PERMIT_REVOKED = "ISSUED", "CONSUMED", "REVOKED"
+#: 2026-11-08 cancellation: POST statuses with which Hermes ABANDONS a call (user stop / deadline; kept apart),
+#: and the bound of remembered abandoned-before-PRE calls
+_ABANDON_STATUSES = ("cancelled", "timeout")
+MAX_ABANDONED_MARKS = 4096
+
+
+def hermes_thread_stop_requested():
+    """Hermes' own stop request for the CURRENT thread: tools.interrupt.is_interrupted(), the bit
+    AIAgent.interrupt() raises on the Tool worker running a call (and the check Hermes' Tools use).
+    True / False, or None when Hermes has not loaded it (then only POST evidence is used). The module is
+    taken from sys.modules ONLY (Hermes' run_agent imports it at start): nothing is imported, no file is
+    read on the Tool path."""
+    module = sys.modules.get("tools.interrupt")
+    check = getattr(module, "is_interrupted", None) if module is not None else None
+    if not callable(check):
+        return None
+    try:
+        return bool(check())
+    except Exception:
+        return None
 
 
 class PermitRefused(Exception):
@@ -228,7 +285,9 @@ class LinkRecord:
                  # epoch it is bound to) and the refused dispatches; `permit_gate` (the wrapper)
                  # and `permit_args` (canonical evaluated arguments) never leave the process
                  "permit_state", "permit_reason", "permit_issued_at", "permit_consumed_at",
-                 "permit_epoch", "permit_gate", "permit_args", "gate_refusals", "gate_last_reason")
+                 "permit_epoch", "permit_gate", "permit_args", "gate_refusals", "gate_last_reason",
+                 # 2026-11-08 cancellation: why / when this call was found cancelled before its Handler
+                 "cancel_reason", "cancel_at")
 
     def __init__(self, session_id, call_id, registry_name, now):
         self.session_id, self.call_id, self.registry_name = session_id, call_id, registry_name
@@ -268,6 +327,7 @@ class LinkRecord:
         self.permit_epoch = self.permit_gate = self.permit_args = None
         self.gate_refusals = 0
         self.gate_last_reason = None
+        self.cancel_reason = self.cancel_at = None
 
     def view(self):
         """Ids and states only: no arguments, no result, no token."""
@@ -323,8 +383,11 @@ def _text(value):
 class LinkTable:
     """Per-process link records, per-session ordering and the result callback sender."""
 
-    def __init__(self, endpoint, settings, *, clock=time.monotonic, sleep=time.sleep, bindings=None):
+    def __init__(self, endpoint, settings, *, clock=time.monotonic, sleep=time.sleep, bindings=None,
+                 stop_requested=hermes_thread_stop_requested):
         self.endpoint = endpoint
+        #: 2026-11-08: callable -> True/False/None, Hermes' stop request for the calling thread
+        self.stop_requested = stop_requested
         self.settings = settings
         #: pre_intake.SessionBindings of the IntakeStore this table serves (receipt recovery applies
         #: the same bind-once / mark-lost rules as a first send). None: recovery is not driven.
@@ -335,6 +398,7 @@ class LinkTable:
         self._records = OrderedDict()           # (session_id, call_id) -> LinkRecord
         self._open = {}                         # session_id -> key of its unsettled record
         self._blocked = {}                      # session_id -> reason (permanent until unload)
+        self._abandoned = OrderedDict()         # (session_id, call_id) -> reason: abandoned before any record
         self._closed = False
         self.counts = dict.fromkeys((
             "admitted", "refused", "post_linked", "post_unlinked", "post_duplicate",
@@ -342,7 +406,9 @@ class LinkTable:
             "acked", "not_required", "failed", "pruned", "unsent_at_unload",
             "receipt_unresolved", "receipt_resends", "receipt_recovered",
             "retry_waits", "lifetime_exhausted",
-            "permits_issued", "permits_consumed", "permits_revoked", "gate_refused", "probe_refused"), 0)
+            "permits_issued", "permits_consumed", "permits_revoked", "gate_refused", "probe_refused",
+            "post_before_pre", "cancelled_before_pre", "cancelled_before_entry",
+            "late_dispatch_after_abandon"), 0)
 
     # ----------------------------------------------------------------- helpers
     def _count(self, name, amount=1):
@@ -363,6 +429,40 @@ class LinkTable:
     def session_blocked(self, session_id):
         with self._lock:
             return self._blocked.get(session_id)
+
+    # ------------------------------------------------------- cancellation (2026-11-08)
+    def _stop_now(self):
+        """Hermes' stop bit for the CALLING thread (True only when Hermes says so)."""
+        try:
+            return self.stop_requested() is True
+        except Exception:
+            return False
+
+    def _mark_abandoned(self, key, reason):
+        """Under the lock: remember a call Hermes abandoned before this table had a record of it."""
+        self._abandoned[key] = reason
+        self._abandoned.move_to_end(key)
+        while len(self._abandoned) > MAX_ABANDONED_MARKS:
+            self._abandoned.popitem(last=False)
+
+    def cancel_view(self, session_id):
+        """Evidence only: the abandoned-before-PRE marks of one session (call_id -> reason)."""
+        with self._lock:
+            return {k[1]: v for k, v in self._abandoned.items() if k[0] == session_id}
+
+    def cancellation(self, record):
+        """Called on the call's OWN thread by the PRE Hook (before the PRE is sent and while /control is
+        read): the reason this call is cancelled, or None. Sources: Hermes' terminal POST
+        cancelled/timeout for this call, or Hermes' stop bit on this thread. Records the first reason."""
+        with self._lock:
+            if record.cancel_reason is None:
+                if record.post_received and record.post_status in _ABANDON_STATUSES:
+                    record.cancel_reason = "POST_" + record.post_status.upper()
+                elif self._stop_now():
+                    record.cancel_reason = "THREAD_STOP_REQUESTED"
+                if record.cancel_reason is not None:
+                    record.cancel_at = self._clock()
+            return record.cancel_reason
 
     def open_count(self):
         with self._lock:
@@ -425,6 +525,16 @@ class LinkTable:
             with self._lock:
                 if self._closed:
                     return None, "unloaded"
+                # 2026-11-08: Hermes abandoned this exact call before it got here (POST cancelled/timeout
+                # without a record), or stops the thread now: nothing is sent, no record, no evaluation
+                if key not in self._records and key not in self._abandoned and self._stop_now():
+                    self._mark_abandoned(key, "THREAD_STOP_REQUESTED")
+                if key in self._abandoned and key not in self._records:
+                    self._count("refused")
+                    self._count("cancelled_before_pre")
+                    logger.info("CTRL+AI guard loop: PRE not sent, call cancelled before its PRE (%s)",
+                                self._abandoned[key])
+                    return None, "cancelled_before_pre"
                 if key in self._records:
                     self._count("refused")
                     return None, "duplicate_call"
@@ -540,6 +650,11 @@ class LinkTable:
                 elif (record.permitted is not None or record.execution is not None or record.post_received
                       or record.entries or record.callback_state != CB_UNDECIDED or record.permit_state is not None):
                     reason = "RECORD_NOT_OPEN"
+                elif record.cancel_reason is not None or self._stop_now():
+                    # 2026-11-08: the stop came before the permit: a late ALLOW is never turned into one
+                    if record.cancel_reason is None:
+                        record.cancel_reason, record.cancel_at = "THREAD_STOP_REQUESTED", self._clock()
+                    reason = "CANCELLED"
                 elif (intake is None or intake.session_id != record.session_id or intake.call_id != record.call_id
                       or record.evaluation_id is None or getattr(gate, "registry_name", None) != record.registry_name):
                     reason = "IDS_MISMATCH"
@@ -575,6 +690,11 @@ class LinkTable:
                 reason = "NO_PERMIT_FOR_CALL"
             elif record.permit_state is None:
                 reason = "CALL_BLOCKED_BY_ADAPTER" if record.permitted is False else "NO_PERMIT_FOR_CALL"
+            elif (record.permit_state == PERMIT_REVOKED and record.permit_reason == "POST_BEFORE_ENTRY"
+                  and record.post_status in _ABANDON_STATUSES and not record.entries):
+                # 2026-11-08: Hermes abandoned this call (POST cancelled/timeout) before the permit was
+                # used; this is its abandoned worker arriving late -- expected, refused, not an attack
+                reason = "LATE_DISPATCH_AFTER_ABANDON"
             elif record.permit_state != PERMIT_ISSUED:
                 reason = "PERMIT_" + record.permit_state
             elif record.permit_gate is not gate or gate.registry_name != record.registry_name:
@@ -594,6 +714,12 @@ class LinkTable:
                     reason = "ARGS_UNSUPPORTED"
                 elif checked[1] != record.permit_args:
                     reason = "ARGS_MISMATCH"
+                elif self._stop_now():
+                    # 2026-11-08: THE linearization point -- the stop bit is read under the same lock the
+                    # permit is consumed under: stop first -> no entry; otherwise the entry wins
+                    reason = "CANCELLED_BEFORE_ENTRY"
+                    if record.cancel_reason is None:
+                        record.cancel_reason, record.cancel_at = "THREAD_STOP_REQUESTED", self._clock()
             if reason is None:
                 record.permit_state = PERMIT_CONSUMED
                 record.permit_consumed_at = self._clock()
@@ -601,6 +727,19 @@ class LinkTable:
                 self._count("permits_consumed")
                 return checked[0], None
             self._count("gate_refused")
+            if reason in ("LATE_DISPATCH_AFTER_ABANDON", "CANCELLED_BEFORE_ENTRY"):
+                # 2026-11-08: a cancelled call's own dispatch: refused, recorded, the session stays open
+                self._count("late_dispatch_after_abandon" if reason == "LATE_DISPATCH_AFTER_ABANDON"
+                            else "cancelled_before_entry")
+                record.gate_refusals += 1
+                record.gate_last_reason = reason
+                self._revoke(record, reason)
+                self._anomaly(record, reason)
+                self._decide(record)
+                logger.info("CTRL+AI guard loop: Handler entry refused (%s) evaluation=%s", reason,
+                            record.evaluation_id)
+                self._cond.notify_all()
+                return None, reason
             self._blocked.setdefault(ids[0], "GATE_" + reason)
             if record is not None:
                 record.gate_refusals += 1
@@ -662,6 +801,13 @@ class LinkTable:
             record = self._records.get(key)
             if record is None:
                 self._count("post_unlinked")
+                status = payload.get("status")
+                if status in _ABANDON_STATUSES:
+                    # 2026-11-08: Hermes abandoned this call before its PRE reached this table: its
+                    # worker may still come; refuse that PRE (admit) instead of dropping the evidence
+                    self._mark_abandoned(key, "POST_" + status.upper())
+                    self._count("post_before_pre")
+                    self._cond.notify_all()
                 return
             if record.post_received:
                 self._count("post_duplicate")
@@ -674,10 +820,14 @@ class LinkTable:
             error_type = payload.get("error_type")
             record.post_error_type = error_type if type(error_type) is str else None
             record.post_at = self._clock()
+            if record.post_status in _ABANDON_STATUSES and record.cancel_reason is None:
+                record.cancel_reason, record.cancel_at = "POST_" + record.post_status.upper(), record.post_at
             # Hermes is done with this call: a permit not consumed by now never will be
             self._revoke(record, "POST_BEFORE_ENTRY")
             needs_result = record.permitted is True and record.execution is None
-            if record.permitted is False and record.post_status != "blocked":
+            abandoned_before_entry = record.post_status in _ABANDON_STATUSES and not record.entries
+            if record.permitted is False and record.post_status != "blocked" and not abandoned_before_entry:
+                # (2026-11-08: Hermes abandoning a call this Adapter blocked is not a contradiction)
                 self._anomaly(record, "POST_NOT_BLOCKED_FOR_BLOCKED_CALL", block=True)
                 if not (record.gate_refusals and not record.entries):
                     # (2026-11-07) a refused dispatch explains the POST: the Handler was not
@@ -713,10 +863,14 @@ class LinkTable:
         loss = None
         if record.permitted is False:
             execution, basis = NOT_EXECUTED, "ADAPTER_PRE_BLOCK"
+            if record.cancel_reason is not None:
+                basis = "ADAPTER_PRE_BLOCK_CANCELLED:" + record.cancel_reason
         elif record.gate_refusals and not record.entries and record.permit_state != PERMIT_CONSUMED:
             # 2026-11-07: Hermes dispatched this call and the execution gate refused it before
             # the Handler; its permit is revoked, so no later dispatch can enter either
             execution, basis = NOT_EXECUTED, "HANDLER_DISPATCH_REFUSED_BY_GATE"
+            if record.gate_last_reason in ("LATE_DISPATCH_AFTER_ABANDON", "CANCELLED_BEFORE_ENTRY"):
+                basis = "HANDLER_DISPATCH_REFUSED:" + record.gate_last_reason
         elif record.entries:
             if record.exits < record.entries:
                 return                                  # running: never closed early
@@ -731,6 +885,12 @@ class LinkTable:
                 loss = "POST_NOT_RECEIVED"
             else:
                 return                                  # wait for the POST
+        elif (record.post_received and record.post_status in _ABANDON_STATUSES
+              and record.permit_state == PERMIT_REVOKED and record.permit_reason == "POST_BEFORE_ENTRY"):
+            # 2026-11-08: Hermes abandoned the call while its permit was ISSUED and unconsumed; the POST
+            # revoked it, so the Handler can no longer be entered through the gate: not executed
+            execution = NOT_EXECUTED
+            basis = "PERMIT_REVOKED_UNCONSUMED_AT_POST_" + record.post_status.upper()
         elif record.post_received:
             if record.post_status == "blocked":
                 execution, basis = NOT_EXECUTED, "POST_BLOCKED_NO_HANDLER_ENTRY"

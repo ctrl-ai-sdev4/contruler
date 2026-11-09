@@ -68,10 +68,21 @@ continue. The wrapper calls the Handler only for a call holding that permit,
 so a Hermes dispatcher that ignores this Hook's block (or skips it) cannot
 run the Handler. Every Hook also (re)wraps all native-MCP entries first
 (guard_registered_mcp_entries).
+
+Cancellation (2026-11-08): with the loop on, the Hook checks for this call's
+cancellation (Hermes' POST cancelled/timeout for it, or Hermes' stop bit on
+this thread -- guard_loop.LinkTable.cancellation) after its session admitted
+it and before the PRE is sent, between /control reads, and when the permit
+would be issued. A cancelled call is blocked (`cancelled`, NOT_EXECUTED); a
+call Hermes abandoned before it reached its session is refused in `admit`
+(`loop_cancelled_before_pre`, nothing sent). An ALLOW read after the
+cancellation is never used. Without the loop (no result token) only the stop
+bit is checked, once, before a verified ALLOW is returned.
 """
 import copy
 import logging
 import math
+import sys
 import time
 
 from .pre_intake import (ArsfEndpoint, IntakeConfigError, IntakeStore, IntakeTransportError,
@@ -131,6 +142,24 @@ LOOP_OBSERVATION_UNAVAILABLE = "loop_observation_unavailable"
 #: could not be issued (deadline passed, a POST already arrived, session blocked / continuity
 #: lost, ids or arguments not bindable) -> not executed.
 LOOP_PERMIT_REFUSED = "loop_execution_permit_refused"
+#: 2026-11-08: the call was cancelled (Hermes' POST cancelled/timeout for it, or Hermes' stop bit on the
+#: Hook's thread) before its Handler -> not executed. An ALLOW read after that is not used.
+CONTROL_CANCELLED = "cancelled"
+
+
+def _thread_stop_requested():
+    """2026-11-09: Hermes' stop bit for THIS thread (tools.interrupt.is_interrupted(), set by
+    AIAgent.interrupt()), for the loop-less ALLOW path. The module is taken from sys.modules only:
+    nothing is imported and no file is read on the Tool path (the 2026-11-08 version imported
+    guard_loop here). True only when Hermes says so."""
+    module = sys.modules.get("tools.interrupt")
+    check = getattr(module, "is_interrupted", None) if module is not None else None
+    if not callable(check):
+        return False
+    try:
+        return check() is True
+    except Exception:
+        return False
 
 _MESSAGE = ("CTRL+AI guard control: Tool not executed (no verified ALLOW/CONTINUE control "
             "result for this call). control=%s")
@@ -316,17 +345,23 @@ def _record_control(record, body, outcome, http_status=None):
         record.http_status = http_status
 
 
-def read_control(settings, record, *, deadline_at, sleep=time.sleep, clock=time.monotonic):
+def read_control(settings, record, *, deadline_at, sleep=time.sleep, clock=time.monotonic, cancelled=None):
     """Poll the control result until READY/FAILED or the deadline. Returns the outcome label.
 
     Every exchange's socket timeout is capped by the remaining budget, and the
     pause between PENDING reads never exceeds it either, so the Hook returns by
-    `deadline_at` plus at most one socket operation.
+    `deadline_at` plus at most one socket operation. `cancelled` (2026-11-08): a callable
+    asked before every read; True ends the wait with CONTROL_CANCELLED (no further read).
     """
     path = f"{_PATH}/{record.evaluation_id}/control"
     headers = {"Authorization": f"Bearer {settings.token}"}
     reads = 0
     while True:
+        if cancelled is not None and cancelled():
+            _record_control(record, None, CONTROL_CANCELLED)
+            logger.info("CTRL+AI guard control: call cancelled while reading control (reads=%d) evaluation=%s",
+                        reads, record.evaluation_id)
+            return CONTROL_CANCELLED
         remaining = deadline_at - clock()
         if remaining <= 0:
             _record_control(record, None, CONTROL_TIMEOUT)
@@ -410,6 +445,15 @@ def run_guard_control(*, registry_name, session_id, tool_call_id, args, settings
             # ARSF holds; this call is not executed.
             return _block(LOOP_SESSION + refused)
 
+    def cancelled():
+        """2026-11-08: this call's cancellation (POST cancelled/timeout or the thread's stop bit)."""
+        if link is None:
+            return False
+        try:
+            return links.cancellation(link) is not None
+        except (Exception, SystemExit):
+            return False
+
     def blocked(outcome, record=None):
         if link is not None:
             try:
@@ -418,6 +462,9 @@ def run_guard_control(*, registry_name, session_id, tool_call_id, args, settings
                 pass        # still a block; the record stays undecided -> session waits
         return _block(outcome)
 
+    if cancelled():
+        # cancelled after its session admitted it, before the PRE: nothing is sent to ARSF
+        return blocked(CONTROL_CANCELLED)
     try:
         outcome, record = intake_mcp_call(
             registry_name=registry_name, session_id=session_id, tool_call_id=tool_call_id,
@@ -435,13 +482,16 @@ def run_guard_control(*, registry_name, session_id, tool_call_id, args, settings
         # second dispatch of the same (session_id, call_id); no control read, no execution.
         return blocked(CONTROL_INTAKE + OUTCOME_ALREADY_SETTLED, record)
     try:
-        control = read_control(settings, record, deadline_at=deadline_at, sleep=sleep, clock=clock)
+        control = read_control(settings, record, deadline_at=deadline_at, sleep=sleep, clock=clock,
+                               cancelled=cancelled if link is not None else None)
     except (Exception, SystemExit):
         _record_control(record, None, CONTROL_TRANSPORT_FAILED)
         return blocked(CONTROL_TRANSPORT_FAILED, record)
     if control == CONTROL_ALLOW and record.control_outcome == CONTROL_ALLOW \
             and record.control_decision == "ALLOW" and record.control_directive == "CONTINUE":
         if link is None:
+            if _thread_stop_requested():
+                return _block(CONTROL_CANCELLED)          # 2026-11-08: stop requested before the ALLOW returns
             return None
         try:
             from .hermes_registry import handler_gate, observe_registered_mcp_identity
@@ -453,8 +503,10 @@ def run_guard_control(*, registry_name, session_id, tool_call_id, args, settings
             return blocked(LOOP_OBSERVATION_UNAVAILABLE, record)
         try:
             links.permitted(link, record, gate=gate, deadline_at=deadline_at)
-        except (Exception, SystemExit):
+        except (Exception, SystemExit) as exc:
             # PermitRefused or anything unexpected: no permit, so the call cannot run
+            if getattr(exc, "reason", None) == "CANCELLED":
+                return blocked(CONTROL_CANCELLED, record)
             return blocked(LOOP_PERMIT_REFUSED, record)
         return None
     return blocked(control, record)
