@@ -282,6 +282,7 @@ def get_decision(decision_id: str) -> dict[str, Any] | None:
                          for v in r["rule_results"].values() if v.get("status") == "MATCH"
                          for i in v.get("decisive_inputs", [])],
             "missing": explain.missing_inputs(r),
+            "allow_reasons": explain.allow_reasons(r),
             "checked": _checked(r),
             "flows": _flows(r, [p for p in _rows() if p["session_id"] == r["session_id"]]),
             "policy_version_no": version_no(r["policy_version"])}

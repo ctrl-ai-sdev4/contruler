@@ -7,7 +7,7 @@
     <span class="m-when">{{ d.decided_at | kst("%m/%d %H:%M:%S") }}</span><span class="m-id">{{ d.decision_id }}</span></div>
   <p class="m-say">{{ d.explanation or d.reason_code }}</p>
   {#- 승인 요청은 걸린 규칙 하나하나가 혼자서도 멈춤 → PD가 남긴 이유 전부를 맨 위에 (대표 사유 하나만 보이면 다른 이유가 묻힘) #}
-  {% set why = (d.message.risks or []) + (d.message.unchecked or []) if d.decision == "ESCALATE" and d.message else [] %}
+  {% set why = (d.message.risks or []) + (d.message.unchecked or []) if d.decision == "ESCALATE" and d.message else d.allow_reasons %}
   {% if why %}<ul class="m-why">{% for s in why %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
 
   {# ② 데이터 흐름 (목적지 있을 때) #}

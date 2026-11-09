@@ -145,6 +145,21 @@ def setting_lines(key: str, value: Any) -> list[str] | None:
     return None
 
 
+# 허용된 보내기에서 데이터 이동 규칙이 안 걸린 이유 (규칙, 사유 코드) → 담당자 말. 표에 없으면 안 보임
+PASSED = {("TRJ-010", "NO_HELD_DATA_CARRIED"): "가진 기밀이 이 호출에 실렸다는 기록 없음",
+          ("AUTH-HB-050", "DESTINATION_PERMITTED"): "목적지가 금지 목록에 없음",
+          ("TRJ-080", "EGRESS_ALREADY_OPEN"): "이 세션은 앞에서 이미 외부로 보냄 (첫 외부 전송 아님)",
+          ("TRJ-030", "NO_PRIOR_GRANT"): "앞서 권한을 열어 준 상대가 아님"}
+
+
+def allow_reasons(row: dict[str, Any]) -> list[str]:
+    """목적지 있는 허용 판정: 왜 통과했나 한 줄씩 (PASSED 순서)."""
+    if row["decision"] != "ALLOW" or not row["destination_domains"]:
+        return []
+    got = {(k, v.get("reason_code")) for k, v in row["rule_results"].items() if v.get("status") == "NOT_MATCH"}
+    return [text for key, text in PASSED.items() if key in got]
+
+
 def short_name(row: dict[str, Any]) -> str:
     """sentence()와 같은 순서: 시스템 오류 → 판단 불가 → 표. 표에 없으면 코드 그대로.
     '근거 부족'은 UNC 규칙 종류 이름이라 쓰지 않음 (Overview 방식 카드와 겹침)."""

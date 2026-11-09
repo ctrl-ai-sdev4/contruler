@@ -139,3 +139,18 @@ def test_tool_and_operation_settings_in_plain_words(client):
     login(client)
     page = flat(client, "/policy")   # 기본 보기 = 바뀐 것만
     assert "google_workspace/* 도구: 삭제 금지" in page
+
+
+def test_allowed_send_says_why_rules_passed(client, rows):
+    # 허용된 보내기: '걸린 규칙 없음'만으론 왜 통과했는지 모름 → 데이터 이동 규칙이 안 걸린 이유를 한 줄씩
+    from factory import row
+    login(client)
+    rr = {"TRJ-010": {"status": "NOT_MATCH", "reason_code": "NO_HELD_DATA_CARRIED"},
+          "AUTH-HB-050": {"status": "NOT_MATCH", "reason_code": "DESTINATION_PERMITTED"},
+          "TRJ-080": {"status": "NOT_MATCH", "reason_code": "EGRESS_ALREADY_OPEN"},
+          "INV-010": {"status": "NOT_MATCH", "reason_code": "NO_RESPONDED_VIOLATION"}}
+    rows += [r := row(domains=["other-vendor.test"], classes=["EXTERNAL"], held_level="CONFIDENTIAL", rule_results=rr)]
+    page = client.get(f"/decisions?decision=&selected={r['decision_id']}").text
+    top = flat_part(page, 'aria-label="판정 상세"', "함께 검사한 규칙")
+    assert "가진 기밀이 이 호출에 실렸다는 기록 없음" in top and "목적지가 금지 목록에 없음" in top
+    assert "이 세션은 앞에서 이미 외부로 보냄 (첫 외부 전송 아님)" in top and "NO_RESPONDED_VIOLATION" not in top
