@@ -92,7 +92,7 @@
     {% if o.actions_other %}{% set ns.parts = ns.parts + [{"name": "그 외", "n": o.actions_other, "color": "var(--line3)"}] %}{% endif %}
     {% set cand_del = o.actions_candidates_forbidden %}
     {% if cand_del %}{% set fl = [] %}{% for x in o.forbidden_actions %}{% set _ = fl.append(L.ACTION.get(x.action, x.action) ~ " " ~ x.n) %}{% endfor %}
-      {% set ns.parts = ns.parts + [{"name": "금지 행동일 수 있음", "n": cand_del, "color": "var(--c-esc)", "hint": "도구가 할 수 있는 행동 중에 회사 정책이 금지한 것이 있는데, 이번 호출이 실제로 무엇을 했는지 관측되지 않았어요|금지 후보: " ~ fl | join(", ")}] %}{% endif %}
+      {% set ns.parts = ns.parts + [{"name": "금지 행동일 수 있음", "n": cand_del, "color": "var(--sub)", "hint": "도구가 할 수 있는 행동 중에 회사 정책이 금지한 것이 있는데, 이번 호출이 실제로 무엇을 했는지 관측되지 않았어요|금지 후보: " ~ fl | join(", ")}] %}{% endif %}
     {% if o.actions_candidates - cand_del %}
       {% set hint = [] %}{% for c in o.candidate_sets %}{% set _ = hint.append(L.join(c.actions, L.ACTION) ~ " 중 하나 (" ~ c.n ~ ")") %}{% endfor %}
       {% set ns.parts = ns.parts + [{"name": "후보만 있음", "n": o.actions_candidates - cand_del, "color": "var(--sub2)", "hint": (["도구가 할 수 있는 행동은 알지만, 이번 호출에서 실제로 한 행동은 관측되지 않았어요"] + hint) | join("|")}] %}

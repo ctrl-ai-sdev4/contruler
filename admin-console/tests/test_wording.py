@@ -107,8 +107,8 @@ def test_donut_separates_possible_delete_and_scopes_footnote(client, rows):
     page = client.get("/").text
     donut = flat_part(page, 'aria-label="어떤 행동에서 멈췄나"', "</figure>")
     assert "금지 행동일 수 있음 1" in donut and "후보만 있음 1" in donut and "멈춘 호출의 행동" in donut
-    assert 'fill="var(--c-esc)"' in page or "var(--c-esc)" in donut_html(page)   # 빨강 대신 '확인' 주황 (11-09)
-    assert "var(--c-deny)" not in donut_html(page)
+    # 11-09: 이 조각만 튀면 '무조건 봐야 할 것'처럼 보여 시선이 쏠림 → 후보·모름 조각과 같은 회색 계열
+    assert "var(--sub)" in donut_html(page) and "var(--c-deny)" not in donut_html(page) and "var(--c-esc)" not in donut_html(page)
     assert re.search(r"확인된 행동 중 가장 많음: \S+", flat(client, "/")) and "가장 많이 멈췄어요" not in flat(client, "/")
 
 
