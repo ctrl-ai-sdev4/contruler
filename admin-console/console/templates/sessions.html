@@ -101,10 +101,10 @@
     </section>
 
     <section class="card" id="ss-calls">
-      <div class="ui-head"><h2>호출 순서</h2><span class="ss-cs">멈춘 호출은 배경으로 표시 · 누르면 판정 상세</span></div>
+      <div class="ui-head"><h2>호출 순서</h2><span class="ss-cs">누르면 판정 상세</span></div>
       <ol class="ss-tl">
-      {% for t in s.steps %}{% set stop = t.decision in ("DENY", "ESCALATE") %}
-        <li class="ss-st{{ ' stop' if stop }}">
+      {% for t in s.steps %}
+        <li class="ss-st{{ ' focus' if focus and t.decision_id == focus }}"{% if focus and t.decision_id == focus %} aria-current="true"{% endif %}>
           <span class="ss-no {{ t.decision }}">{{ t.trajectory_index | call_no }}</span>
           <span class="ss-time">{{ t.decided_at | kst("%H:%M") }}</span>
           <div>
@@ -135,5 +135,7 @@
   if (to && to.offsetTop + to.offsetHeight > list.clientHeight)
     list.scrollTop = to.offsetTop - list.querySelector(".ss-top").offsetHeight - 8;
 })();
+// 판정에서 넘어오면(focus) 그 호출을 화면 가운데로
+document.querySelector(".ss-st.focus")?.scrollIntoView({block: "center"});
 </script>
 {% endblock %}

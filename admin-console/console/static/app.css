@@ -292,7 +292,7 @@ label.sel input{width:110px;border:0;background:none;font:inherit;font-weight:60
 .dc-table .rs{display:block;font-size:var(--fs-title);font-weight:600;color:var(--ink)}
 /* 규칙 줄은 한 줄: 규칙 이름이 길면 말줄임, 반복·모름 태그는 줄바꿈 없이 끝에 (11-08, 행 높이가 들쭉날쭉하던 것) */
 .rmeta{display:flex;gap:6px;align-items:center;margin-top:3px;min-width:0}.rmeta .tag{flex:none}
-.ract{display:block;margin-top:3px;font-size:var(--fs-meta);color:var(--ink2)}.act-del{color:var(--c-deny);font-weight:700}
+.ract{display:block;margin-top:3px;font-size:var(--fs-meta);color:var(--ink2)}.act-forbid{color:var(--esc-ink);font-weight:700}
 .rid{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-meta);color:var(--sub)}
 .v3 .tag{font-size:var(--fs-meta);line-height:20px;padding:0 6px;border:1px solid var(--line3);border-radius:var(--r-mark);color:var(--ink2);white-space:nowrap}
 .v3 .tag.rep{color:var(--deny-ink);border-color:var(--deny-line);font-weight:700}
@@ -432,8 +432,9 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 .ss-tl{list-style:none;margin:0;padding:0}
 .ss-st{display:grid;grid-template-columns:32px 84px minmax(0,1fr) 110px 120px;gap:16px;align-items:start;padding:16px 0;border-top:1px solid var(--line2)}
 .ss-st:first-child{border-top:0;padding-top:4px}
-.ss-st.stop{margin:0 -14px;padding-left:14px;padding-right:14px;border-radius:var(--r-card);border-top-color:transparent;background:var(--soft)}
-.ss-st.stop+.ss-st{border-top-color:transparent}
+/* 판정에서 넘어온 호출(focus): 목록에서 고른 세션과 같은 표시. 판정 배지 색은 그대로 (11-09) */
+.ss-st.focus{margin:0 -14px;padding-left:14px;padding-right:14px;border-radius:var(--r-card);border-top-color:transparent;background:var(--info-bg);box-shadow:inset 3px 0 0 var(--sel-ring)}
+.ss-st.focus+.ss-st{border-top-color:transparent}
 .ss-no{display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:var(--soft2);font-size:var(--fs-meta);font-weight:700;color:var(--ink2)}
 /* 흰 글자는 주황 2.1:1 · 빨강 4.3:1로 모자라서 배지와 같은 바탕·글자 짝 + 차트색 테두리 (11-08) */
 .ss-no.DENY{background:var(--deny-bg);color:var(--deny-ink);box-shadow:inset 0 0 0 1.5px var(--c-deny)}.ss-no.ESCALATE{background:var(--esc-bg);color:var(--esc-ink);box-shadow:inset 0 0 0 1.5px var(--c-esc)}

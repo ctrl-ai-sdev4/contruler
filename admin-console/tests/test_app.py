@@ -678,10 +678,11 @@ def test_session_flow_rows_read_call_destination(client):
     assert "external-partner.test 외부" in flow
 
 
-def test_session_timeline_marks_stopped_calls(client):
+def test_session_timeline_links_stopped_calls(client):
+    """멈춘 호출은 배경 없이 판정 배지 색으로만 (11-09: 판정에서 넘어온 강조와 겹쳐서 뺌)."""
     login(client)
     page = client.get("/sessions?flag=all&range=30d&selected=s-gmail_protected_egress_direct").text
-    assert page.count('class="ss-st stop"') == 1
+    assert "ss-st stop" not in page and "배경으로 표시" not in page
     assert 'href="/decisions/dec-s-gmail_protected_egress_direct-2"' in page
     _, detail = _session_page(client, "s-gmail_protected_egress_direct")
     assert "INV-010 ·" in detail and "판정 상세 →" in detail
@@ -865,3 +866,17 @@ def test_csv_uses_remembered_period(client):
     login(client)
     client.get("/?range=30d")
     assert client.get("/decisions.csv").text == client.get("/decisions.csv?range=30d").text
+
+
+def test_session_link_from_decision_marks_that_call(client):
+    """판정 → 세션 흐름: 링크가 판정 ID를 넘기고, 호출 순서에서 그 호출만 강조 (라벨 없이)."""
+    login(client)
+    d = store.list_decisions("today", decision="DENY")["items"][0]
+    did, sid = d["decision_id"], d["session_id"]
+    focus = f"focus={html.escape(did)}"
+    assert focus in client.get(f"/decisions?selected={did}").text.split('aria-label="판정 상세"')[1]
+    assert focus in client.get("/decisions?decision=DENY").text
+    calls = client.get(f"/sessions?flag=all&selected={sid}&focus={did}").text.split('id="ss-calls"')[1]
+    assert len(re.findall(r'class="ss-st[^"]*\bfocus\b', calls)) == 1
+    plain = client.get(f"/sessions?flag=all&selected={sid}").text.split('id="ss-calls"')[1]
+    assert not re.search(r'class="ss-st[^"]*\bfocus\b', plain)

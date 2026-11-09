@@ -606,7 +606,11 @@ def overview(period: str = "today") -> dict[str, Any]:
     acts = Counter(a for r in stopped for a in r.get("actions") or [])
     action_rows = [{"action": a, "n": n} for a, n in sorted(acts.items(), key=lambda x: (-x[1], x[0]))]
     # 확정 못 했지만 도구가 할 수 있다고 선언한 후보가 있는 호출 (후보 조합별로 센다)
-    cands = Counter(tuple(r["action_candidates"]) for r in stopped if not r.get("actions") and r.get("action_candidates"))
+    cand_rows = [r for r in stopped if not r.get("actions") and r.get("action_candidates")]
+    cands = Counter(tuple(r["action_candidates"]) for r in cand_rows)
+    # 그중 후보에 정책상 금지된 행동이 있는 호출 (PD AUTH-HB-020 forbidden_candidates, 리뷰 O-3 후속 11-09)
+    forbid_rows = [r for r in cand_rows if explain.forbidden_candidates(r)]
+    forbid_acts = Counter(a for r in forbid_rows for a in explain.forbidden_candidates(r))
     reasons = Counter((r["reason_code"], r["rule_id"], r["decision"]) for r in stopped)
     sample = {(r["reason_code"], r["rule_id"], r["decision"]): r for r in stopped}
 
@@ -624,7 +628,8 @@ def overview(period: str = "today") -> dict[str, Any]:
         "tools_other_stopped": sum(t["stopped"] for t in tool_rows[5:]),
         "actions": action_rows[:5], "actions_other": sum(a["n"] for a in action_rows[5:]),
         "actions_candidates": sum(cands.values()),
-        "actions_candidates_delete": sum(n for k, n in cands.items() if "DELETE" in k),   # 삭제일 수도 있는 호출 (리뷰 O-3)
+        "actions_candidates_forbidden": len(forbid_rows),
+        "forbidden_actions": [{"action": a, "n": n} for a, n in sorted(forbid_acts.items(), key=lambda x: (-x[1], x[0]))],
         "candidate_sets": [{"actions": list(k), "n": n} for k, n in sorted(cands.items(), key=lambda x: (-x[1], x[0]))[:3]],
         "unknown_tools": [{"tool_name": t, "n": n} for t, n in sorted(
             Counter(r["tool_name"] for r in stopped if not r.get("actions") and not r.get("action_candidates")).items(),

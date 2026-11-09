@@ -80,25 +80,35 @@ def test_list_shows_action_and_scope(client, rows):
     login(client)
     base = escalate()
     assert explain.action_line({**base, "actions": ["DELETE"], "action_candidates": [], "target_count": 1}) == \
-        {"names": ["삭제"], "confirmed": True, "delete": True, "count": None}
-    assert explain.action_line({**base, "actions": [], "action_candidates": ["UPDATE", "DELETE"], "target_count": 150}) == \
-        {"names": ["수정", "삭제"], "confirmed": False, "delete": True, "count": 150}
+        {"names": ["삭제"], "confirmed": True, "forbidden": [], "count": None}
+    fb = {"AUTH-HB-020": {"status": "INDETERMINATE", "forbidden_candidates": ["DELETE"]}}
+    assert explain.action_line({**base, "actions": [], "action_candidates": ["UPDATE", "DELETE"], "target_count": 150,
+                                "rule_results": fb}) == \
+        {"names": ["수정", "삭제"], "confirmed": False, "forbidden": ["삭제"], "count": 150}
+    # 삭제라도 정책이 금지하지 않았으면 강조하지 않음, 다른 행동이라도 금지면 강조
+    assert explain.action_line({**base, "actions": [], "action_candidates": ["DELETE"], "rule_results": {}})["forbidden"] == []
+    assert explain.action_line({**base, "actions": [], "action_candidates": ["SHARE", "READ"], "rule_results":
+        {"AUTH-HB-020": {"forbidden_candidates": ["SHARE"]}}})["forbidden"] == ["공유"]
     assert explain.action_line({**base, "actions": [], "action_candidates": [], "target_count": 3}) is None
-    rows += [escalate(actions=[], action_candidates=["UPDATE", "DELETE"], target_count=150)]
+    rows += [escalate(actions=[], action_candidates=["UPDATE", "DELETE"], target_count=150, rule_results=fb)]
     page = flat(client, "/decisions?decision=stopped")
     assert "수정 또는 삭제 (확인 안 됨) · 대상 150건" in page
-    assert '<b class="act-del">삭제</b>' in client.get("/decisions?decision=stopped").text
+    assert re.search(r'<b class="act-forbid"[^>]*>삭제</b>', client.get("/decisions?decision=stopped").text)
 
 
 def test_donut_separates_possible_delete_and_scopes_footnote(client, rows):
     # 리뷰 O-3: 후보 중 삭제 가능 호출은 따로 조각, 아래 문장은 '확인된 행동 중', 가운데는 '멈춘 호출의 행동'
     from factory import deny, escalate
     login(client)
-    rows += [deny(actions=["DELETE"]), escalate(actions=[], action_candidates=["DELETE", "UPDATE"]),
+    rows += [deny(actions=["DELETE"]),
+             escalate(actions=[], action_candidates=["DELETE", "UPDATE"],
+                      rule_results={"AUTH-HB-020": {"status": "INDETERMINATE", "forbidden_candidates": ["DELETE"]}}),
              escalate(actions=[], action_candidates=["DISCOVER", "READ"])]
     page = client.get("/").text
     donut = flat_part(page, 'aria-label="어떤 행동에서 멈췄나"', "</figure>")
-    assert "삭제 가능 (확인 안 됨) 1" in donut and "후보만 있음 1" in donut and "멈춘 호출의 행동" in donut
+    assert "금지 행동일 수 있음 1" in donut and "후보만 있음 1" in donut and "멈춘 호출의 행동" in donut
+    assert 'fill="var(--c-esc)"' in page or "var(--c-esc)" in donut_html(page)   # 빨강 대신 '확인' 주황 (11-09)
+    assert "var(--c-deny)" not in donut_html(page)
     assert re.search(r"확인된 행동 중 가장 많음: \S+", flat(client, "/")) and "가장 많이 멈췄어요" not in flat(client, "/")
 
 
@@ -182,3 +192,7 @@ def test_destination_scope_names(client):
     assert "회사 밖 사내가 아닌 모든 목적지 = 등록된 외부 + 등록 안 된 외부" in report
     for page in (report, flat(client, "/"), flat(client, "/sessions?flag=all"), flat(client, "/decisions/flow?range=30d")):
         assert "거래처" not in page and "외부으로" not in page
+
+
+def donut_html(page: str) -> str:
+    return page.split('aria-label="어떤 행동에서 멈췄나"')[1].split("</figure>")[0]

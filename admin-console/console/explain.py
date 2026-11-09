@@ -86,6 +86,13 @@ def missing_inputs(row: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(names))
 
 
+def forbidden_candidates(row: dict[str, Any]) -> list[str]:
+    """후보 행동 중 회사 정책이 이 도구에 금지한 것 (PD AUTH-HB-020이 남김). 행동 종류를 콘솔에 고정하지 않는다."""
+    if row.get("actions"):
+        return []
+    return list((row.get("rule_results") or {}).get("AUTH-HB-020", {}).get("forbidden_candidates") or [])
+
+
 def action_line(row: dict[str, Any]) -> dict[str, Any] | None:
     """목록 '무엇을 하려 했나' 한 줄 재료 (리뷰 D-2): 확인된 행동, 없으면 후보. 대상 건수는 2건 이상만."""
     acts = row.get("actions") or []
@@ -94,7 +101,8 @@ def action_line(row: dict[str, Any]) -> dict[str, Any] | None:
         return None
     count = row.get("target_count")
     return {"names": [labels.ACTION.get(a, a) for a in names], "confirmed": bool(acts),
-            "delete": "DELETE" in names, "count": count if count and count > 1 else None}
+            "forbidden": [labels.ACTION.get(a, a) for a in forbidden_candidates(row)],
+            "count": count if count and count > 1 else None}
 
 
 # 승인 필요 조건 (Core 기본 id) → 담당자 말. PD response.REQUIREMENT_SENTENCES와 같은 뜻

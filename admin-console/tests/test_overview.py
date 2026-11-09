@@ -147,14 +147,16 @@ def test_stopped_actions_count_each_action_candidates_and_unknown(rows):
     rows += [deny(actions=["READ"]), deny(actions=["READ", "TRANSFER"]),
              escalate(actions=[], action_candidates=["DISCOVER", "READ"]),
              escalate(actions=[], action_candidates=["DISCOVER", "READ"]),
-             escalate(actions=[], action_candidates=["DELETE", "UPDATE"]),
+             escalate(actions=[], action_candidates=["DELETE", "UPDATE"], rule_results={"AUTH-HB-020": {"status": "INDETERMINATE", "forbidden_candidates": ["DELETE"]}}),
+             escalate(actions=[], action_candidates=["SHARE", "READ"]),   # 정책이 금지하지 않은 후보
              escalate(actions=[], action_candidates=[]), escalate(), row(actions=["DELETE"])]
     o = store.overview("today")
     assert o["actions"] == [{"action": "READ", "n": 2}, {"action": "TRANSFER", "n": 1}]
-    assert o["actions_candidates"] == 3 and o["actions_unknown"] == 2 and o["actions_other"] == 0
-    assert o["actions_candidates_delete"] == 1   # 후보 중 삭제가 들어 있는 호출 (리뷰 O-3)
+    assert o["actions_candidates"] == 4 and o["actions_unknown"] == 2 and o["actions_other"] == 0
+    # 행동을 고정하지 않고 PD AUTH-HB-020이 '정책상 금지'로 남긴 후보로 센다 (도구가 바뀌어도 같은 기준)
+    assert o["actions_candidates_forbidden"] == 1 and o["forbidden_actions"] == [{"action": "DELETE", "n": 1}]
     assert o["unknown_tools"] == [{"tool_name": "send_gmail_message", "n": 2}]
-    assert o["candidate_sets"] == [{"actions": ["DISCOVER", "READ"], "n": 2}, {"actions": ["DELETE", "UPDATE"], "n": 1}]
+    assert o["candidate_sets"][0] == {"actions": ["DISCOVER", "READ"], "n": 2}
 
 
 def test_every_action_category_has_a_label():

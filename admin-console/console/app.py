@@ -294,15 +294,16 @@ def decision_page(request: Request, decision_id: str):
 
 @app.get("/sessions")
 def sessions(request: Request, range: str | None = None, flag: str = "needs_review", q: str | None = None,
-             n: int = store.LIMIT, selected: str | None = None):
+             n: int = store.LIMIT, selected: str | None = None, focus: str | None = None):
+    """focus = 판정에서 넘어올 때 그 판정 ID. 호출 순서에서 그 호출만 강조한다."""
     require_login(request)
     period = range_of(request, range)
     if flag not in store.SESSION_FLAGS:
         raise HTTPException(400, f"알 수 없는 목록 조건: {flag}")
     page = store.list_sessions(period, flag=flag, q=q or None, n=n)
     sid = selected or (page["items"][0]["session_id"] if page["items"] else None)
-    query = {k: v for k, v in request.query_params.items() if k not in ("cursor", "selected")}
-    return render(request, "sessions.html", period=period, page=page, flag=flag, q=q or "", query=query,
+    query = {k: v for k, v in request.query_params.items() if k not in ("cursor", "selected", "focus")}
+    return render(request, "sessions.html", period=period, page=page, flag=flag, q=q or "", query=query, focus=focus,
                   detail=store.get_session(sid) if sid else None, active="sessions",
                   STEP=store.LIMIT, LIST_MAX=store.LIST_MAX)
 
