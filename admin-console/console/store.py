@@ -125,9 +125,9 @@ def outer_class(r: dict[str, Any]) -> str | None:
 
 def _dest_top_is(r: dict[str, Any], dest_top: str) -> bool:
     top = outer_class(r)
-    if dest_top == "beyond":   # 사내가 아닌 곳 = 거래처·회사 밖. 확인할 것 카드와 같은 기준
+    if dest_top == "beyond":   # 사내가 아닌 곳 = 회사 밖. 확인할 것 카드와 같은 기준
         return top not in (None, "INTERNAL")
-    if dest_top == "any":   # 목적지가 하나라도 있는 호출 (사내·거래처·외부·모름 전부)
+    if dest_top == "any":   # 목적지가 하나라도 있는 호출 (사내·등록된 외부·외부·모름 전부)
         return top is not None
     return top in ("EXTERNAL", "UNKNOWN") if dest_top == "outside" else top == dest_top
 
@@ -708,7 +708,7 @@ def rule_health(period: str, now: datetime | None = None) -> dict[str, Any]:
 # ---------- Decisions '데이터 흐름' 보기 (11-07 Codex 검토) ----------
 
 def _registry(effective: dict[str, Any]) -> dict[str, str]:
-    """지금 정책에 등록된 목적지 → org(사내) · allow(거래처) · deny(금지). 같은 도메인이 여러 곳이면 금지가 이긴다."""
+    """지금 정책에 등록된 목적지 → org(사내) · allow(등록된 외부) · deny(금지). 같은 도메인이 여러 곳이면 금지가 이긴다."""
     dp = _value(effective, "destination_policy")
     out: dict[str, str] = {}
     for kind, names in (("org", (dp.get("org_boundary") or {}).get("domains", [])),
@@ -765,7 +765,7 @@ def _between(rows, start: datetime, end: datetime) -> list[dict[str, Any]]:
 
 
 def _sensitive_out(r: dict[str, Any]) -> bool:
-    """기밀 이상을 가진 채 회사 밖(외부·분류 모름)으로 보내려 한 호출. 거래처는 따로 센다."""
+    """기밀 이상을 가진 채 등록 안 된 외부(외부·분류 모름)로 보내려 한 호출. 등록된 외부는 따로 센다."""
     return labels.is_sensitive(r["held_level"]) and bool({"EXTERNAL", "UNKNOWN"} & set(r["destination_classes"]))
 
 
@@ -866,7 +866,7 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
                    "decision": Counter(r["decision"] for r in g).most_common(1)[0][0]}
                   for k, g in groups.items()), key=lambda x: (-x["n"], x["rule_id"] or "", x["domain"] or ""))[:5]
 
-    # 먼저 볼 세션 Top 5: 막힌 뒤 같은 도구 다시 호출 → 기밀을 가진 채 회사 밖 시도 → 멈춘 수
+    # 먼저 볼 세션 Top 5: 막힌 뒤 같은 도구 다시 호출 → 기밀을 가진 채 등록 안 된 외부 시도 → 멈춘 수
     sess = []
     for sid, rs in _by_session(rows).items():
         rs.sort(key=lambda r: (r["trajectory_index"] is None, r["trajectory_index"] or 0, r["decided_at"]))
@@ -901,7 +901,7 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
         new += [{"kind": kind, "name": name, "first_at": t, "calls": calls[name], "stopped": halted[name]}
                 for name, t in sorted(first.items(), key=lambda x: x[1]) if t >= start]
 
-    # 허용돼서 회사 밖(거래처 포함)으로 나간 기밀. 사내로 간 것은 수만
+    # 허용돼서 회사 밖(등록된 외부 포함)으로 나간 기밀. 사내로 간 것은 수만
     allowed = [r for r in rows if review.held_sensitive_allowed(r)]
     leak: dict[str, list] = defaultdict(list)
     for r in allowed:

@@ -89,10 +89,10 @@
             {%- if st.cur > base %} <b>{{ ((st.cur - base) / base * 100) | round | int }}% 많습니다</b>{% elif st.cur < base %} <b>{{ ((base - st.cur) / base * 100) | round | int }}% 적습니다</b>{% else %} 같습니다{% endif %}.{% endif %}
           {%- if by_change %} 그중 <b>{{ n(by_change) }}건</b>은 기간 중 정책 변경으로 바뀐 설정에 걸려 멈췄습니다.{% endif %}</li>
         <li>{% set so = K.sensitive_out %}
-          {%- if so.cur %}기밀 이상 데이터를 회사 밖으로 보내려던 <b>{{ n(so.cur) }}건</b> 중 {% if so.allowed %}<b>{{ n(so.allowed) }}건은 전송 시도가 허용됐습니다</b>{% if K.sensitive_allowed_out.cur <= so.allowed %} (4쪽){% endif %}{% else %}<b class="ok">허용된 건 없습니다</b>{% endif %}.
-          {%- else %}기밀 이상 데이터를 회사 밖으로 보내려던 호출은 없었습니다.{% endif %}
-          {%- set trusted = K.sensitive_allowed_out.cur - so.allowed %}{# 전송 시도가 허용된 기밀 중 거래처로 향한 몫 (외부·모름은 앞 문장에 이미 셈) #}
-          {%- if trusted > 0 %} 거래처로 분류된 목적지로 보내려 한 기밀 {{ n(trusted) }}건은 <b>전송 시도가 허용됐습니다</b> (4쪽).{% endif %}
+          {%- if so.cur %}기밀 이상 데이터를 등록 안 된 외부로 보내려던 <b>{{ n(so.cur) }}건</b> 중 {% if so.allowed %}<b>{{ n(so.allowed) }}건은 전송 시도가 허용됐습니다</b>{% if K.sensitive_allowed_out.cur <= so.allowed %} (4쪽){% endif %}{% else %}<b class="ok">허용된 건 없습니다</b>{% endif %}.
+          {%- else %}기밀 이상 데이터를 등록 안 된 외부로 보내려던 호출은 없었습니다.{% endif %}
+          {%- set trusted = K.sensitive_allowed_out.cur - so.allowed %}{# 전송 시도가 허용된 기밀 중 등록된 외부로 향한 몫 (외부·모름은 앞 문장에 이미 셈) #}
+          {%- if trusted > 0 %} 등록된 외부로 분류된 목적지로 보내려 한 기밀 {{ n(trusted) }}건은 <b>전송 시도가 허용됐습니다</b> (4쪽).{% endif %}
           {%- if so.cur %}{{ lk(dl ~ "&decision=&held=sensitive&dest_top=outside") }}{% endif %}</li>
         <li>{% if r.asks %}<b>결정이 필요한 항목 {{ r.asks | length }}건</b>{% if dests %} 중 가장 오래된 것은 <b>{{ dests | map(attribute="days") | max }}일째</b> 결정되지 않았습니다{% else %}이 있습니다{% endif %}.
           {%- else %}결정이 필요한 항목은 없습니다.{% endif %}</li>
@@ -102,8 +102,8 @@
           {% for key, name, sub, pct in [
               ("total", "판정한 호출", "모두 실행 전 판정", true),
               ("stopped", "멈춘 호출", "차단 + 승인 요청 · 3쪽 그래프", true),
-              ("sensitive_out", "기밀 이상 → 회사 밖 시도", "그중 허용 " ~ K.sensitive_out.allowed ~ "건", false),
-              ("sensitive_allowed_out", "전송 시도가 허용된 기밀", "거래처·회사 밖 · 4쪽", false),
+              ("sensitive_out", "기밀 이상 → 등록 안 된 외부 시도", "그중 허용 " ~ K.sensitive_out.allowed ~ "건", false),
+              ("sensitive_allowed_out", "전송 시도가 허용된 기밀", "회사 밖 · 4쪽", false),
               ("review_sessions", "확인 필요 세션", "세션 " ~ n(d.sessions) ~ "개 중", false),
               ("fail_closed", "오류 시 차단", "판단할 수 없어 안전하게 차단", false)] %}
           {% set k = K[key] %}
@@ -117,7 +117,7 @@
           {% for a in r.asks %}
           {% if a.kind == "destination" %}
           <tr><td><b>{{ a.domain }} 처리</b>{{ lk(dl ~ "&decision=&domain=" ~ (a.domain | urlencode)) }}<span class="mut">정책에 등록 안 된 목적지{% if a.sensitive %} · 기밀 이상 포함 시도 있음{% endif %}</span></td>
-            <td>거래처로 등록하거나 금지 목록에 넣기<span class="mut">호출 {{ n(a.calls) }}건 · 멈춤 {{ n(a.stopped) }}건 · 기밀 이상 {{ n(a.sensitive) }}건</span></td>
+            <td>허용 목록에 등록하거나 금지 목록에 넣기<span class="mut">호출 {{ n(a.calls) }}건 · 멈춤 {{ n(a.stopped) }}건 · 기밀 이상 {{ n(a.sensitive) }}건</span></td>
             <td class="r"><span class="{{ 'up' if a.days >= 7 }}">{{ a.days }}일째</span></td></tr>
           {% else %}
           <tr><td><b>설정 안 된 보호 {{ a["keys"] | length }}개</b>{{ lk("/policy?all=1#settings", "설정 보기") }}<span class="mut">{% for k in a["keys"] %}{{ L.SETTING[k] }}{{ " · " if not loop.last }}{% endfor %}</span></td>
@@ -172,7 +172,7 @@
             <td class="r"><b>{{ x.stopped }}</b></td><td>{{ x.held }}</td></tr>
           {% endfor %}
         </tbody></table>
-        <span class="rp-why">판정 기록에는 사용자 · 에이전트 이름이 없어 세션 단위로 봅니다. 순서: 막힌 뒤 다시 시도 → 기밀을 가진 채 회사 밖 시도 → 멈춘 수.</span>
+        <span class="rp-why">판정 기록에는 사용자 · 에이전트 이름이 없어 세션 단위로 봅니다. 순서: 막힌 뒤 다시 시도 → 기밀을 가진 채 등록 안 된 외부 시도 → 멈춘 수.</span>
         {% else %}<p class="rp-none">먼저 볼 세션이 없습니다.</p>{% endif %}</div>
       <div><h3>이번 기간 처음 나타난 것</h3>
         {% if r.new %}
@@ -191,7 +191,7 @@
     <article class="rp-paper pg-data"><div class="rp-pb">
       {{ head() }}
       <h2 class="rp-h">3. 데이터와 보호 상태</h2>
-      <div><h3>거래처·회사 밖 전송 시도가 허용된 기밀 데이터</h3>
+      <div><h3>회사 밖 전송 시도가 허용된 기밀 데이터</h3>
         {% if r.leaks %}
         <table class="rp-t"><thead><tr><th>목적지</th><th style="width:200px">목적지 분류</th><th class="r" style="width:56px">호출</th><th class="r" style="width:50px">세션</th></tr></thead><tbody>
           {% for x in r.leaks %}
@@ -200,7 +200,7 @@
             <td class="r"><b>{{ n(x.n) }}</b></td><td class="r">{{ x.sessions }}</td></tr>
           {% endfor %}
         </tbody></table>
-        {% else %}<p class="rp-none">거래처·회사 밖 전송 시도가 허용된 기밀 데이터가 없습니다.</p>{% endif %}
+        {% else %}<p class="rp-none">회사 밖 전송 시도가 허용된 기밀 데이터가 없습니다.</p>{% endif %}
         <span class="rp-why">정책 위반은 아니지만, 감사에서 "기밀이 어디로 나갔나"를 물을 때의 답입니다.{% if r.leaks_internal %} 사내로 간 {{ n(r.leaks_internal) }}건은 뺐습니다.{% endif %}</span></div>
       <div><h3>보호가 동작하지 않는 곳</h3>
         {% if r.gaps %}
@@ -243,12 +243,12 @@
           {% for k, v in [
               ("멈춘 호출", "차단 + 승인 요청. 변환(범위를 줄여 실행)은 실행됐으므로 넣지 않음"),
               ("기밀 이상", "데이터 등급 기밀(CONFIDENTIAL) 이상. 등급을 모르면 공개로 치지 않고 기밀 이상에도 넣지 않음"),
-              ("회사 밖", "목적지 분류가 외부이거나 분류를 모르는 곳. 거래처는 넣지 않음"),
-              ("거래처·회사 밖", "사내가 아닌 모든 목적지 = 거래처 + 회사 밖"),
+              ("등록 안 된 외부", "목적지 분류가 외부이거나 분류를 모르는 곳. 등록된 외부는 넣지 않음"),
+              ("회사 밖", "사내가 아닌 모든 목적지 = 등록된 외부 + 등록 안 된 외부"),
               ("이번 기간 · 전 기간", range_full ~ " · 바로 앞 같은 길이(" ~ r.days ~ "일)"),
               ("4주 평균", "이번 주 포함 최근 4주의 주 평균" if week else "30일 보고서는 넣지 않음 (기간 길이가 달라 비교하지 않음)"),
               ("주별 추이", "작성 시각(" ~ d.end | kst("%m/%d %H:%M") ~ ")부터 7일씩 끊은 8주. 점선 = 최근 4주(이번 주 포함) 평균"),
-              ("전송 시도가 허용된 기밀", "기밀 이상을 가진 채 거래처·회사 밖 목적지로 보내려 해 허용된 호출"),
+              ("전송 시도가 허용된 기밀", "기밀 이상을 가진 채 회사 밖 목적지로 보내려 해 허용된 호출"),
               ("등록 안 된 목적지", "적용 중 정책의 사내 도메인 · 허용 목록 · 금지 목록 어디에도 없는 도메인"),
               ("바뀐 설정으로 멈춤", "기간 중 적용된 버전에서 바뀐 설정값에 걸려 멈춘 판정. 이전 버전이었다면 허용됐을지는 세지 않음"),
               ("처음 나타난 것", "기간 시작 전 30일 판정 기록에 없던 목적지 · 도구")] %}

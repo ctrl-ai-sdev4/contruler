@@ -9,12 +9,12 @@ from console import labels
 
 
 def held_sensitive_allowed(row: dict[str, Any]) -> bool:
-    """기밀 이상 데이터를 들고 목적지(사내·거래처 포함)로 보냈는데 허용된 호출."""
+    """기밀 이상 데이터를 들고 목적지(사내·등록된 외부 포함)로 보냈는데 허용된 호출."""
     return row["decision"] == "ALLOW" and bool(row["destination_classes"]) and labels.is_sensitive(row["held_level"])
 
 
 def held_sensitive_out(row: dict[str, Any]) -> bool:
-    """기밀 이상을 들고 거래처·회사 밖(사내가 아닌 곳)으로 보냈는데 허용된 호출. 확인 필요 기준 (리뷰 S-1).
+    """기밀 이상을 들고 회사 밖(사내가 아닌 곳)으로 보냈는데 허용된 호출. 확인 필요 기준 (리뷰 S-1).
     사내만은 받는 사람(개인·전사 목록)을 몰라 위험을 판단할 수 없어 경고하지 않고 참고로만 보인다."""
     return held_sensitive_allowed(row) and any(c != "INTERNAL" for c in row["destination_classes"])
 

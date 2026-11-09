@@ -117,7 +117,7 @@ def test_settings_in_plain_words():
     dest = explain.setting_lines("destination_policy", {"org_boundary": {"domains": ["corp.test"]},
                                                         "unknown_classification": "EXTERNAL",
                                                         "deny": ["evil.test"], "allow": [], "allow_enforced": False})
-    assert dest == ["사내 도메인: corp.test", "거래처(허용 목록): 없음", "금지 목적지: evil.test",
+    assert dest == ["사내 도메인: corp.test", "등록된 외부(허용 목록): 없음", "금지 목적지: evil.test",
                     "분류 모르는 목적지 → 외부로 봄", "허용 목록 밖으로 보내기: 막지 않음"]
     assert explain.setting_lines("retry_controls", {"x": 1}) is None
 
@@ -170,3 +170,15 @@ def test_allow_reasons_cover_every_pass_code_and_show_untranslated():
         "TRJ-080": nm("SENSITIVITY_UNKNOWN_NOT_COUNTED"), "TRJ-010": nm("NEW_CODE_X"), "INV-010": nm("NO_RESPONDED_VIOLATION")})
     assert explain.allow_reasons(r2) == ["(번역 없음) TRJ-010 NEW_CODE_X",
                                          "앞서 읽은 데이터 등급을 몰라 첫 외부 전송 검사에서 뺌"]
+
+
+def test_destination_scope_names(client):
+    # 11-09: 거래처 → 등록된 외부. 회사 밖 = 사내가 아닌 모든 곳, 등록 안 된 외부 = 외부 + 모름
+    from console import labels
+    login(client)
+    assert labels.DEST_CLASS["TRUSTED_EXTERNAL"] == "등록된 외부"
+    report = flat(client, "/reports?range=30d")
+    assert "등록 안 된 외부 목적지 분류가 외부이거나 분류를 모르는 곳" in report
+    assert "회사 밖 사내가 아닌 모든 목적지 = 등록된 외부 + 등록 안 된 외부" in report
+    for page in (report, flat(client, "/"), flat(client, "/sessions?flag=all"), flat(client, "/decisions/flow?range=30d")):
+        assert "거래처" not in page and "외부으로" not in page

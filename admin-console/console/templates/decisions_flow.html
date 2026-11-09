@@ -19,13 +19,13 @@
 {% set n = "{:,}".format %}
 {% set HELD = {"sensitive": ("기밀 이상", "기밀 등급 이상을 읽은 세션", "hi"), "normal": ("사내 · 공개", "두 등급을 합친 행", ""),
                "unknown": ("모름 포함", "앞에서 읽은 것 중 등급을 확인 못 한 것이 있음", "unk"), "none": ("가진 데이터 없음", "앞에서 읽은 데이터가 없음", "none")} %}
-{% set COL = {"INTERNAL": ("사내", "우리 회사 도메인"), "TRUSTED_EXTERNAL": ("거래처", "정책에 등록된 협력사"),
-              "EXTERNAL": ("외부", "거래처가 아닌 바깥"), "UNKNOWN": ("분류 모름", "판정 때 분류하지 못한 곳")} %}
-{% set NOW = {"allow": ("거래처", "ok"), "deny": ("금지 목록", "bad"), "org": ("사내", "")} %}
+{% set COL = {"INTERNAL": ("사내", "우리 회사 도메인"), "TRUSTED_EXTERNAL": ("등록된 외부", "정책 허용 목록에 있는 외부 도메인"),
+              "EXTERNAL": ("외부", "허용 목록에 없는 바깥"), "UNKNOWN": ("분류 모름", "판정 때 분류하지 못한 곳")} %}
+{% set NOW = {"allow": ("등록된 외부", "ok"), "deny": ("금지 목록", "bad"), "org": ("사내", "")} %}
 
 <section class="card fl-lead" aria-label="요약">
   <div class="fl-lead-t">
-    <span class="ov-tag">{{ label }} · 기밀 이상 데이터를 가진 채 회사 밖(외부 · 분류 모름)으로 보내려 한 호출</span>
+    <span class="ov-tag">{{ label }} · 기밀 이상 데이터를 가진 채 등록 안 된 외부(외부 · 분류 모름)로 보내려 한 호출</span>
     {% if ld.total %}
     <p class="fl-h"><b>{{ n(ld.total) }}건</b> 중 {% if ld.ALLOW %}<b class="fl-warn">{{ n(ld.ALLOW) }}건은 허용</b>됐어요{% else %}허용된 호출은 없어요{% endif %}</p>
     <p class="fl-p">등급은 그 호출 전에 세션이 가진 가장 높은 등급이에요. 이 중 기밀 자료가 호출에 실린 것이 확인된 호출은 <b>{{ n(ld.carried) }}건</b>이에요.</p>
@@ -51,7 +51,7 @@
     {% set h = HELD[g.held] %}
     <div class="fl-rh"><span class="lv {{ h[2] }}">{{ h[0] }}</span><small>{{ h[1] }}</small></div>
     {% for c in g.cells %}
-      {#- 검토 범주: 빨강 = 기밀 이상이 회사 밖으로, 노랑 = 기밀이 거래처로 · 모름이 회사 밖으로 -#}
+      {#- 검토 범주: 빨강 = 기밀 이상이 등록 안 된 외부로, 노랑 = 기밀이 등록된 외부로 · 모름이 등록 안 된 외부로 -#}
       {% set review = "hi" if g.held == "sensitive" and c.cls in ("EXTERNAL", "UNKNOWN") else ("mid" if (g.held == "sensitive" and c.cls == "TRUSTED_EXTERNAL") or (g.held == "unknown" and c.cls in ("EXTERNAL", "UNKNOWN")) else "") %}
       {% if c.total %}
       <a class="fl-cell {{ review }}" href="{{ list ~ '&held=' ~ g.held ~ '&dest_top=' ~ c.cls }}" title="{{ h[0] }} → {{ COL[c.cls][0] }}">
@@ -65,8 +65,8 @@
     {% endfor %}
   </div></div>
   <details class="howto"><summary>읽는 법</summary>
-  <p class="fl-foot"><span>점선 칸 = 사람이 봐야 하는 흐름 (빨강: 회사 밖으로 나가면 안 되는 흐름) · 칩 = 그 칸에서 <b>허용된 호출</b></span>
-    <span>호출 수는 호출마다 1번 · 목적지가 여러 곳이면 가장 바깥 하나로 셉니다 (사내 &lt; 거래처 &lt; 분류 모름 &lt; 외부) · 합계 {{ n(flow.total) }}건</span></p></details>
+  <p class="fl-foot"><span>점선 칸 = 사람이 봐야 하는 흐름 (빨강: 등록 안 된 외부로 나가면 안 되는 흐름) · 칩 = 그 칸에서 <b>허용된 호출</b></span>
+    <span>호출 수는 호출마다 1번 · 목적지가 여러 곳이면 가장 바깥 하나로 셉니다 (사내 &lt; 등록된 외부 &lt; 분류 모름 &lt; 외부) · 합계 {{ n(flow.total) }}건</span></p></details>
   {% else %}<div class="empty">이 기간에 목적지가 있는 호출이 없어요</div>{% endif %}
 </section>
 
@@ -91,7 +91,7 @@
   </table></div>
   <details class="howto"><summary>읽는 법</summary>
   <p class="fl-foot"><span>목적지 표는 목적지마다 셉니다. 한 호출이 여러 곳으로 가면 각 행에 한 번씩 들어가 위 표 합계와 다를 수 있어요.</span>
-    <span>거래처 등록 · 금지는 Policy 초안에서 바꾸고 검증한 뒤 적용돼요. <a href="/policy">Policy 보기 →</a></span></p></details>
-  {% else %}<div class="empty">이 기간에 회사 밖 · 거래처 목적지가 없어요</div>{% endif %}
+    <span>외부 도메인 등록 · 금지는 Policy 초안에서 바꾸고 검증한 뒤 적용돼요. <a href="/policy">Policy 보기 →</a></span></p></details>
+  {% else %}<div class="empty">이 기간에 회사 밖 목적지가 없어요</div>{% endif %}
 </section>
 {% endblock %}

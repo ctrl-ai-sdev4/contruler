@@ -75,7 +75,7 @@ def test_kpi_sensitive_outbound_attempts_and_allowed(rows, policy):
     rep = store.report("7d", now=NOW)
     out = kpi(rep, "sensitive_out")
     assert (out["cur"], out["allowed"]) == (2, 0)
-    assert kpi(rep, "sensitive_allowed_out")["cur"] == 1   # 거래처 1, 사내는 뺌
+    assert kpi(rep, "sensitive_allowed_out")["cur"] == 1   # 등록된 외부 1, 사내는 뺌
 
 
 def test_kpi_review_sessions_and_fail_closed(rows, policy):
@@ -249,7 +249,7 @@ def test_reports_wording_states_policy_stops_and_send_attempts(client):
     page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/reports?range=30d").text))
     assert "위험한 호출" not in page and re.search(r"정책에 따라 [\d,]+건 ?을 멈췄습니다", page)
     assert "허용돼" not in page and "나간 기밀" not in page
-    assert "전송 시도가 허용된 기밀" in page and "거래처·회사 밖 전송 시도가 허용된 기밀 데이터" in page
+    assert "전송 시도가 허용된 기밀" in page and "회사 밖 전송 시도가 허용된 기밀 데이터" in page
 
 
 def test_reports_preview_links_numbers_to_decisions(client, rows):

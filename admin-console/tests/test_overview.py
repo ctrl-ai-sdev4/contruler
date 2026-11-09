@@ -67,7 +67,7 @@ def test_trend_counts_transform_and_total(rows):
 
 
 def test_sensitive_outbound_counts_stopped_calls_to_outside_only(rows):
-    # 기밀 이상을 가진 채 외부·모름 목적지로 향해 멈춘 호출. 거래처·허용·기밀 미만은 세지 않음
+    # 기밀 이상을 가진 채 외부·모름 목적지로 향해 멈춘 호출. 등록된 외부·허용·기밀 미만은 세지 않음
     out = dict(held_level="CONFIDENTIAL")
     rows += [deny(classes=["EXTERNAL"], **out), escalate(classes=["UNKNOWN"], **out), escalate(classes=["EXTERNAL"], **out)]
     rows += [escalate(classes=["TRUSTED_EXTERNAL"], **out), row(classes=["EXTERNAL"], **out),

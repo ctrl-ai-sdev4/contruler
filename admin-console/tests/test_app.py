@@ -202,7 +202,7 @@ def csrf_of(page: str) -> str:
     return re.search(r'name="csrf" value="([^"]+)"', page).group(1)
 
 
-def upload(client, raw: bytes, csrf: str | None, note="거래처 추가"):
+def upload(client, raw: bytes, csrf: str | None, note="등록된 외부 추가"):
     data = {"note": note} | ({"csrf": csrf} if csrf is not None else {})
     return client.post("/policy/versions", data=data, files={"file": ("ent.json", raw, "application/json")},
                        follow_redirects=False)
@@ -331,11 +331,11 @@ def test_held_sensitive_wording(client):
     text = lambda path: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get(path).text))
     home = text("/")
     carried = store.overview("today")["checks"]["held_sensitive_carried"]   # 건수는 fixture에 따라 바뀐다
-    assert "기밀을 가진 채 거래처·회사 밖으로 보내려 한 호출" in home and f"그중 실린 자료가 확인된 것 {carried}건" in home
+    assert "기밀을 가진 채 회사 밖으로 보내려 한 호출" in home and f"그중 실린 자료가 확인된 것 {carried}건" in home
     assert "보내려 한 허용 호출이 있는 세션" in home and "보낸" not in home
     sessions = text("/sessions?flag=all&selected=s-gmail_normal")
     item = sessions.split("s-gmail_normal", 1)[1].split("허용 5")[0]   # 사내로만 보낸 세션 = 확인 필요 아님, 참고 표시
-    assert "기밀 사내 이동" in item and "거래처·회사 밖 전송" not in item
+    assert "기밀 사내 이동" in item and "회사 밖 전송" not in item
     assert all("허용된 채 이동" not in p and "기밀 허용 이동" not in p for p in (home, sessions))
 
 
@@ -344,7 +344,7 @@ def test_sessions_list_explains_needs_review(client):
     login(client)
     listing = client.get("/sessions").text.split('aria-label="세션 상세"')[0]
     text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", listing))
-    assert "허용이 아닌 판정(차단·승인 요청·변환·시스템 오류)" in text and "기밀을 가진 채 거래처·회사 밖으로 보내려 한 허용 호출" in text
+    assert "허용이 아닌 판정(차단·승인 요청·변환·시스템 오류)" in text and "기밀을 가진 채 회사 밖으로 보내려 한 허용 호출" in text
 
 
 def test_read_call_shows_handled_data_in_basic_info(client):
@@ -431,7 +431,7 @@ def test_overview_lead_sentence_and_cards(client, rows):
     rows += [deny(**out), escalate(), row("TRANSFORM"), row()]
     page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/").text))
     assert re.search(r"2건 ?이 실행 전에 멈췄어요", page)
-    assert "기밀 이상 데이터를 가진 채 회사 밖으로 향한 호출 1건" in page
+    assert "기밀 이상 데이터를 가진 채 등록 안 된 외부로 향한 호출 1건" in page
     assert "정책 규칙 기준으로 멈춘 호출" in page and "위험한" not in page
     assert "변환" in page and "어제 같은 시간 기록 없음" in page   # 앞 기간 판정이 없으면 비교하지 않음
 
@@ -647,17 +647,17 @@ def test_session_list_item_v3(client):
     # 목업 v3 목록 한 줄: ID · 시간 · 호출 수 / 가진 데이터 등급 · 외부 N곳 / 판정 건수
     login(client)
     listing, _ = _session_page(client, "s-copy_value_after_egress_open")
-    assert "호출 5번" in listing and "가진 데이터 기밀" in listing and "거래처·회사 밖 2곳" in listing
+    assert "호출 5번" in listing and "가진 데이터 기밀" in listing and "회사 밖 2곳" in listing
     assert "세션 ID · 목적지 · 대상 ID" in client.get("/sessions").text   # 검색 안내
 
 
 def test_session_summary_sentence_and_facts(client):
-    # 요약 카드: 기록으로 만든 문장 1줄 + 4칸 (호출 · 판정 · 가진 최고 등급 · 거래처·회사 밖)
+    # 요약 카드: 기록으로 만든 문장 1줄 + 4칸 (호출 · 판정 · 가진 최고 등급 · 회사 밖)
     login(client)
     _, detail = _session_page(client, "s-gmail_protected_egress_direct")
     assert ("2번째 호출에서 기밀 데이터(message-A)를 읽은 뒤, 외부(external-partner.test)로 1번 보내려 했고 "
             "모두 실행 전에 멈췄어요 (승인 요청 1).") in detail
-    assert "호출 3번 판정" in detail and "기밀 (일부 미확인) #3 호출부터" in detail and "거래처·회사 밖 1곳 external-partner.test" in detail
+    assert "호출 3번 판정" in detail and "기밀 (일부 미확인) #3 호출부터" in detail and "회사 밖 1곳 external-partner.test" in detail
     assert "확인 필요" in detail.split("JSON 내려받기")[0]
 
 
@@ -666,7 +666,7 @@ def test_session_summary_without_external_send_has_no_sentence(client, rows):
     login(client)
     rows += [row(session_id="s-read", tool_name="get_gmail_message_content")]
     _, detail = _session_page(client, "s-read")
-    assert "보내려 했고" not in detail and "거래처·회사 밖 0곳" in detail and "가진 최고 등급 없음" in detail
+    assert "보내려 했고" not in detail and "회사 밖 0곳" in detail and "가진 최고 등급 없음" in detail
 
 
 def test_session_flow_rows_read_call_destination(client):
@@ -805,7 +805,7 @@ def test_overview_held_sensitive_card_list_matches_count(client):
     # 카드 숫자(목적지 있는 허용 호출)와 누른 뒤 목록 건수가 같아야 한다
     login(client)
     home = client.get("/").text
-    card = home[home.rindex('<a class="ui-check"', 0, home.index("기밀을 가진 채 거래처·회사 밖으로 보내려 한 호출")):]
+    card = home[home.rindex('<a class="ui-check"', 0, home.index("기밀을 가진 채 회사 밖으로 보내려 한 호출")):]
     card = card[:card.index("</a>")]
     href = html.unescape(re.search(r'href="([^"]+)"', card).group(1))
     assert "/sessions" not in href

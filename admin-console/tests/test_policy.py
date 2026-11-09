@@ -60,7 +60,7 @@ def saved(tmp_path) -> list[dict]:
 
 def test_upload_saves_next_number_as_draft(rows, policy, tmp_path):
     policy([version(1, "ent-1"), version(3, "ent-3")], [apply(1, 3, 1)])
-    v = store.create_version(DEMO, note="거래처 추가", by="admin@sample.test")
+    v = store.create_version(DEMO, note="등록된 외부 추가", by="admin@sample.test")
     assert (v["version_no"], v["config"]["policy"]["enterprise_version"], v["core_version"]) == (4, "ent-4", "core-0.1.0")
     canonical = json.dumps(v["config"], sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     assert v["sha256"] == "sha256:" + hashlib.sha256(canonical).hexdigest()

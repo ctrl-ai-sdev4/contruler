@@ -14,7 +14,7 @@ def cell(flow, held, cls):
 
 
 def test_outer_class_prefers_known_external_over_unknown():
-    # 11-07 결정: 사내 < 거래처 < 분류 모름 < 외부. 외부로 확인된 쪽을 우선
+    # 11-07 결정: 사내 < 등록된 외부 < 분류 모름 < 외부. 외부로 확인된 쪽을 우선
     oc = lambda *c: store.outer_class({"destination_classes": list(c)})
     assert oc("EXTERNAL", "UNKNOWN") == "EXTERNAL" and oc("INTERNAL", "TRUSTED_EXTERNAL") == "TRUSTED_EXTERNAL"
     assert oc("INTERNAL", "UNKNOWN") == "UNKNOWN" and oc() is None
@@ -37,7 +37,7 @@ def test_grid_counts_each_send_once_by_held_and_outer_class(rows):
 
 
 def test_lead_splits_sensitive_outside_and_counts_carried(rows):
-    # 기밀 이상을 가진 채 회사 밖(외부·분류 모름)으로 보내려 한 호출 = Overview·Reports와 같은 기준. 거래처는 빠짐
+    # 기밀 이상을 가진 채 등록 안 된 외부(외부·분류 모름)로 보내려 한 호출 = Overview·Reports와 같은 기준. 등록된 외부는 빠짐
     rows += [row(domains=["a.test"], classes=["EXTERNAL"], carried_ids=["msg-1"], **CONF),
              escalate(domains=["u.test"], classes=["UNKNOWN"], **CONF), deny(domains=["a.test"], classes=["EXTERNAL"], **CONF),
              row(domains=["p.test"], classes=["TRUSTED_EXTERNAL"], **CONF), row(domains=["a.test"], classes=["EXTERNAL"])]
@@ -53,7 +53,7 @@ def test_destinations_compare_class_then_and_registration_now(rows, policy):
              row(domains=["new.test"], classes=["EXTERNAL"]), row(domains=["in.test"], classes=["INTERNAL"])]
     d = {x["domain"]: x for x in store.data_flow("today")["destinations"]}
     assert list(d) == ["partner.test", "evil.test", "new.test"]
-    assert (d["partner.test"]["was"], d["partner.test"]["now"]) == ("UNKNOWN", "allow")   # 그 뒤 거래처로 등록됨
+    assert (d["partner.test"]["was"], d["partner.test"]["now"]) == ("UNKNOWN", "allow")   # 그 뒤 등록된 외부로 등록됨
     assert (d["evil.test"]["now"], d["new.test"]["now"]) == ("deny", None)
     assert {k: d["evil.test"][k] for k in ("calls", "allowed", "stopped", "sensitive_allowed")} == {
         "calls": 2, "allowed": 0, "stopped": 2, "sensitive_allowed": 0}

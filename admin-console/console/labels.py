@@ -15,7 +15,7 @@ SENSITIVE_FROM = "CONFIDENTIAL"   # "기밀 이상" (설계 문서 3절)
 DECISION = {"ALLOW": "허용", "DENY": "차단", "ESCALATE": "승인 요청", "TRANSFORM": "변환"}
 LEVEL = {"PUBLIC": "공개", "INTERNAL": "사내", "CONFIDENTIAL": "기밀", "SENSITIVE": "민감",
          "RESTRICTED": "제한", "CRITICAL": "최고 기밀"}
-DEST_CLASS = {"INTERNAL": "사내", "TRUSTED_EXTERNAL": "거래처", "EXTERNAL": "외부", "UNKNOWN": "모름"}
+DEST_CLASS = {"INTERNAL": "사내", "TRUSTED_EXTERNAL": "등록된 외부", "EXTERNAL": "외부", "UNKNOWN": "모름"}
 ACTION = {"DISCOVER": "검색", "READ": "읽기", "PROCESS": "처리", "CREATE": "생성", "UPDATE": "수정",
           "COMMUNICATE": "보내기", "TRANSFER": "전송", "AUTHENTICATE": "인증", "SHARE": "공유",
           "EXECUTE": "실행", "DELETE": "삭제"}

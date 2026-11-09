@@ -94,5 +94,5 @@ def test_flows_use_only_session_rows(rows, monkeypatch):
 
 def test_overview_sensitive_outbound_uses_same_rule_as_report(rows):
     rows += [deny(held_level="CONFIDENTIAL", domains=["x.test"], classes=["EXTERNAL"]),
-             escalate(held_level="CONFIDENTIAL", domains=["p.test"], classes=["TRUSTED_EXTERNAL"])]   # 거래처는 아님
+             escalate(held_level="CONFIDENTIAL", domains=["p.test"], classes=["TRUSTED_EXTERNAL"])]   # 등록된 외부는 아님
     assert store.overview("today")["sensitive_outbound"]["total"] == 1

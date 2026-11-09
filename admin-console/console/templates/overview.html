@@ -37,7 +37,7 @@
     {% if o.total %}
     <p class="ov-lead"><span class="em">{{ "{:,}".format(o.stopped) }}건</span>이 실행 전에 멈췄어요</p>
     <p class="ov-sub">전체의 {{ o.stop_rate | pct }}
-      {%- if so.total %} · 기밀 이상 데이터를 가진 채 회사 밖으로 향한 호출 <b>{{ so.total }}건</b> 포함 (차단 {{ so.deny }} · 승인 요청 {{ so.escalate }}){% endif %}</p>
+      {%- if so.total %} · 기밀 이상 데이터를 가진 채 등록 안 된 외부로 향한 호출 <b>{{ so.total }}건</b> 포함 (차단 {{ so.deny }} · 승인 요청 {{ so.escalate }}){% endif %}</p>
     <p class="ov-note">정책 규칙 기준으로 멈춘 호출 · 판정마다 근거가 기록에 남아요</p>
     {% else %}<p class="ov-lead">이 기간에 판정이 없어요</p><p class="ov-sub">{{ last_note }}</p>{% endif %}
   </div>
@@ -155,9 +155,9 @@
   {% set ind = c.indeterminate_rules %}
   <div class="ov-checks">
     {% call ui.check(c.needs_review_sessions, "n-deny", "높음", "확인 필요 세션", "/sessions?flag=needs_review" ~ qp, "세션 보기") -%}
-      허용이 아닌 판정이 있거나, 기밀을 가진 채 거래처·회사 밖으로 보내려 한 허용 호출이 있는 세션
+      허용이 아닌 판정이 있거나, 기밀을 가진 채 회사 밖으로 보내려 한 허용 호출이 있는 세션
     {%- endcall %}
-    {% call ui.check(c.held_sensitive_allowed, "n-esc", "확인", "기밀을 가진 채 거래처·회사 밖으로 보내려 한 호출", "/decisions?decision=ALLOW&held=sensitive&dest_top=beyond" ~ qp, "판정 보기") -%}
+    {% call ui.check(c.held_sensitive_allowed, "n-esc", "확인", "기밀을 가진 채 회사 밖으로 보내려 한 호출", "/decisions?decision=ALLOW&held=sensitive&dest_top=beyond" ~ qp, "판정 보기") -%}
       기밀 이상 데이터를 가진 채 사내가 아닌 곳으로 보내려 해 허용된 호출 · 그중 실린 자료가 확인된 것 <b>{{ c.held_sensitive_carried }}건</b>
     {%- endcall %}
     {% call ui.check(c.unknown_escalated, "n-esc", "확인", "'모름' 때문에 멈춘 판정", "/decisions?decision=ESCALATE&has_unknown=1" ~ qp, "판정 보기") -%}

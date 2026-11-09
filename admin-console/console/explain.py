@@ -104,7 +104,7 @@ APPROVAL = {"CORE-APR-EXEC": "프로그램이나 코드를 실행하는 작업",
 
 
 def _dest_class(c: str | None) -> str:
-    return {"EXTERNAL": "외부로 봄", "TRUSTED_EXTERNAL": "거래처로 봄", "INTERNAL": "사내로 봄"}.get(c or "", str(c))
+    return {"EXTERNAL": "외부로 봄", "TRUSTED_EXTERNAL": "등록된 외부로 봄", "INTERNAL": "사내로 봄"}.get(c or "", str(c))
 
 
 def setting_lines(key: str, value: Any) -> list[str] | None:
@@ -124,7 +124,7 @@ def setting_lines(key: str, value: Any) -> list[str] | None:
     if key == "destination_policy" and isinstance(value, dict):
         names = lambda xs: ", ".join(xs) if xs else "없음"
         return [f"사내 도메인: {names((value.get('org_boundary') or {}).get('domains'))}",
-                f"거래처(허용 목록): {names(value.get('allow'))}",
+                f"등록된 외부(허용 목록): {names(value.get('allow'))}",
                 f"금지 목적지: {names(value.get('deny'))}",
                 f"분류 모르는 목적지 → {_dest_class(value.get('unknown_classification'))}",
                 f"허용 목록 밖으로 보내기: {'막음' if value.get('allow_enforced') else '막지 않음'}"]
