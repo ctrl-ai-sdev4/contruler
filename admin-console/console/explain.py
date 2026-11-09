@@ -128,6 +128,20 @@ def setting_lines(key: str, value: Any) -> list[str] | None:
                 f"금지 목적지: {names(value.get('deny'))}",
                 f"분류 모르는 목적지 → {_dest_class(value.get('unknown_classification'))}",
                 f"허용 목록 밖으로 보내기: {'막음' if value.get('allow_enforced') else '막지 않음'}"]
+    if key == "operation_policy" and isinstance(value, dict):
+        acts = lambda xs: ", ".join(labels.ACTION.get(a, a) for a in xs)
+        out = []
+        for r in value.get("rules") or []:
+            parts = [f"{acts(r['deny'])} 금지"] if r.get("deny") else []
+            if r.get("allow"):
+                parts.append(f"{acts(r['allow'])}만 허용 (그 밖의 행동 금지)" if r.get("allow_enforced")
+                             else f"{acts(r['allow'])} 허용")
+            out.append(f"{', '.join(r.get('tools') or ['모든'])} 도구: {' · '.join(parts) or '제한 없음'}")
+        return out
+    if key == "tool_policy" and isinstance(value, dict):
+        names = lambda xs: ", ".join(xs) if xs else "없음"
+        return [f"금지 도구: {names(value.get('deny'))}", f"허용 목록: {names(value.get('allow'))}",
+                f"허용 목록 밖 도구: {'막음' if value.get('allow_enforced') else '막지 않음'}"]
     return None
 
 

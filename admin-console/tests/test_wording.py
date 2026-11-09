@@ -126,3 +126,16 @@ def test_policy_page_shows_plain_setting_lines(client):
     login(client)
     page = flat(client, "/policy?all=1")
     assert "100건 넘게 바꾸는 작업 → 승인 필요" in page and "분류 모르는 목적지 → 외부로 봄" in page
+
+
+def test_tool_and_operation_settings_in_plain_words(client):
+    # 리뷰 P-2: 바뀐 설정 '새 값'이 "rules 항목 1개"로만 보였다 → 행동·도구 허용·금지도 사람 말로
+    from console import explain
+    op = explain.setting_lines("operation_policy", {"rules": [{"tools": ["google_workspace/*"], "deny": ["DELETE"]},
+                                                              {"tools": ["drive/*"], "allow": ["READ"], "allow_enforced": True}]})
+    assert op == ["google_workspace/* 도구: 삭제 금지", "drive/* 도구: 읽기만 허용 (그 밖의 행동 금지)"]
+    tool = explain.setting_lines("tool_policy", {"deny": ["shell_server/*"], "allow": [], "allow_enforced": False})
+    assert tool == ["금지 도구: shell_server/*", "허용 목록: 없음", "허용 목록 밖 도구: 막지 않음"]
+    login(client)
+    page = flat(client, "/policy")   # 기본 보기 = 바뀐 것만
+    assert "google_workspace/* 도구: 삭제 금지" in page
