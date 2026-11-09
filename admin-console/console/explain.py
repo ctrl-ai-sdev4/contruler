@@ -145,19 +145,39 @@ def setting_lines(key: str, value: Any) -> list[str] | None:
     return None
 
 
-# 허용된 보내기에서 데이터 이동 규칙이 안 걸린 이유 (규칙, 사유 코드) → 담당자 말. 표에 없으면 안 보임
-PASSED = {("TRJ-010", "NO_HELD_DATA_CARRIED"): "가진 기밀이 이 호출에 실렸다는 기록 없음",
-          ("AUTH-HB-050", "DESTINATION_PERMITTED"): "목적지가 금지 목록에 없음",
+# 허용된 보내기에서 데이터 이동 규칙이 안 걸린 이유 (규칙, 사유 코드) → 담당자 말.
+# PD rego의 not_match 사유 전부 (hb_050 · trj_010 · trj_080 · trj_030). None = 허용 판정에서는 나올 수 없거나 목적지 없음
+PASS_RULES = ("AUTH-HB-050", "TRJ-010", "TRJ-080", "TRJ-030")
+PASSED = {("AUTH-HB-050", "DESTINATION_PERMITTED"): "목적지가 금지 목록에 없음",
+          ("AUTH-HB-050", "DESTINATION_NOT_OBSERVED"): "목적지를 관측하지 못해 금지 목록과 비교 못 함",
+          ("TRJ-010", "NO_HELD_DATA_CARRIED"): "가진 기밀이 이 호출에 실렸다는 기록 없음",
+          ("TRJ-010", "MOVEMENT_PERMITTED"): "이 데이터 등급은 이 목적지로 보내도 되는 설정",
+          ("TRJ-010", "NO_DESTINATION"): None,
           ("TRJ-080", "EGRESS_ALREADY_OPEN"): "이 세션은 앞에서 이미 외부로 보냄 (첫 외부 전송 아님)",
-          ("TRJ-030", "NO_PRIOR_GRANT"): "앞서 권한을 열어 준 상대가 아님"}
+          ("TRJ-080", "CURRENT_EGRESS_INTERNAL"): "이번 호출은 사내로만 나감",
+          ("TRJ-080", "MOVEMENT_PERMITTED"): "이 데이터 등급은 이 목적지로 보내도 되는 설정",
+          ("TRJ-080", "SENSITIVITY_UNKNOWN_NOT_COUNTED"): "앞서 읽은 데이터 등급을 몰라 첫 외부 전송 검사에서 뺌",
+          ("TRJ-080", "SUPERSEDED_BY_TRJ_010"): None,
+          ("TRJ-080", "NO_DESTINATION"): None,
+          ("TRJ-030", "NO_PRIOR_GRANT"): "앞서 권한을 열어 준 상대가 아님",
+          ("TRJ-030", "NO_EXTERNAL_DESTINATION"): "외부 목적지가 아님"}
 
 
 def allow_reasons(row: dict[str, Any]) -> list[str]:
-    """목적지 있는 허용 판정: 왜 통과했나 한 줄씩 (PASSED 순서)."""
+    """목적지 있는 허용 판정: 데이터 이동 규칙이 왜 통과했나 한 줄씩 (규칙 순, 같은 문장은 한 번).
+    번역 없는 새 사유는 숨기지 않고 '(번역 없음) 규칙 코드'로 (PD에 사유가 늘면 여기도 추가)."""
     if row["decision"] != "ALLOW" or not row["destination_domains"]:
         return []
-    got = {(k, v.get("reason_code")) for k, v in row["rule_results"].items() if v.get("status") == "NOT_MATCH"}
-    return [text for key, text in PASSED.items() if key in got]
+    out: list[str] = []
+    for rid in PASS_RULES:
+        res = row["rule_results"].get(rid) or {}
+        if res.get("status") != "NOT_MATCH":
+            continue
+        key = (rid, res.get("reason_code"))
+        text = PASSED[key] if key in PASSED else f"(번역 없음) {rid} {key[1]}"
+        if text and text not in out:
+            out.append(text)
+    return out
 
 
 def short_name(row: dict[str, Any]) -> str:

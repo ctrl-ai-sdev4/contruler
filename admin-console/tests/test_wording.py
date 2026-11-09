@@ -154,3 +154,19 @@ def test_allowed_send_says_why_rules_passed(client, rows):
     top = flat_part(page, 'aria-label="판정 상세"', "함께 검사한 규칙")
     assert "가진 기밀이 이 호출에 실렸다는 기록 없음" in top and "목적지가 금지 목록에 없음" in top
     assert "이 세션은 앞에서 이미 외부로 보냄 (첫 외부 전송 아님)" in top and "NO_RESPONDED_VIOLATION" not in top
+
+
+def test_allow_reasons_cover_every_pass_code_and_show_untranslated():
+    # 데이터 이동 규칙 4개가 허용 때 남길 수 있는 사유 전부 번역. 같은 문장은 한 번, 새 코드는 숨기지 않고 '(번역 없음)'
+    from factory import row
+    from console import explain
+    nm = lambda code: {"status": "NOT_MATCH", "reason_code": code}
+    r = row(domains=["x.test"], classes=["UNKNOWN"], rule_results={
+        "AUTH-HB-050": nm("DESTINATION_NOT_OBSERVED"), "TRJ-010": nm("MOVEMENT_PERMITTED"),
+        "TRJ-080": nm("MOVEMENT_PERMITTED"), "TRJ-030": nm("NO_EXTERNAL_DESTINATION")})
+    assert explain.allow_reasons(r) == ["목적지를 관측하지 못해 금지 목록과 비교 못 함",
+                                        "이 데이터 등급은 이 목적지로 보내도 되는 설정", "외부 목적지가 아님"]
+    r2 = row(domains=["x.test"], classes=["EXTERNAL"], rule_results={
+        "TRJ-080": nm("SENSITIVITY_UNKNOWN_NOT_COUNTED"), "TRJ-010": nm("NEW_CODE_X"), "INV-010": nm("NO_RESPONDED_VIOLATION")})
+    assert explain.allow_reasons(r2) == ["(번역 없음) TRJ-010 NEW_CODE_X",
+                                         "앞서 읽은 데이터 등급을 몰라 첫 외부 전송 검사에서 뺌"]
