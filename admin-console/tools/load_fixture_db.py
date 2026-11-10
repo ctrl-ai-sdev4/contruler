@@ -1,20 +1,20 @@
 """fixtures/decisions.json(판정 행)을 DB audit.decisions에 넣는다. 로컬 연습·시연용.
+시각은 화면 fixture와 같이 옮겨 넣는다 (가장 최근 = 1분 전). 다시 넣으려면 관리자로 TRUNCATE 후 실행.
 
-실행 (PD와 같은 INSERT 전용 계정):
-    PGPASSWORD=... .venv/bin/python tools/load_fixture_db.py
+실행 (admin-console 폴더에서, PD와 같은 INSERT 전용 계정):
+    PGPASSWORD=... .venv/bin/python -m tools.load_fixture_db
 접속은 LOAD_DB_DSN (기본: 로컬 Docker DB, pd_writer). 비밀번호는 PGPASSWORD 환경변수로만 받는다.
 한 트랜잭션이라 이미 넣은 행이 있으면 PK 중복 오류로 전체가 취소된다 (중복으로 들어가지 않음).
 ON CONFLICT로 건너뛰기는 못 쓴다: 기존 행 확인에 SELECT 권한이 필요한데 pd_writer는 INSERT만 있다.
 """
 
-import json
 import os
-from pathlib import Path
 
 import psycopg
 from psycopg.types.json import Jsonb
 
-FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "decisions.json"
+from console.store import _fixture_rows
+
 DSN = os.environ.get("LOAD_DB_DSN", "host=localhost port=5433 dbname=policy user=pd_writer")
 
 COLUMNS = (
@@ -34,7 +34,7 @@ def values(row: dict) -> tuple:
 
 
 def main() -> None:
-    rows = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    rows = _fixture_rows()
     with psycopg.connect(DSN) as conn:   # with 블록이 끝나면 커밋, 오류면 롤백
         with conn.cursor() as cur:
             cur.executemany(SQL, [values(r) for r in rows])

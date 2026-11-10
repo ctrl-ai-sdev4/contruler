@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import threading
+import time
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from functools import cache, lru_cache
@@ -17,11 +18,17 @@ from itertools import groupby
 from pathlib import Path
 from typing import Any
 
+import psycopg
+from psycopg.rows import dict_row
+
 from console import explain, labels, policy_check, review
 
 FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "decisions.json"
 # 정책 버전·적용 기록 JSON이 있는 폴더. 기본은 fixtures/, 테스트·로컬 실험은 CONSOLE_DATA_DIR로 바꾼다
 DATA_DIR = Path(os.environ.get("CONSOLE_DATA_DIR") or FIXTURE.parent)
+# 판정 기록 DB (예: "host=... dbname=policy user=console_app"). 비밀번호는 PGPASSWORD로. 없으면 파일을 읽는다
+DB_DSN = os.environ.get("CONSOLE_DB_DSN")
+DB_TTL = 5   # 초
 KST = timezone(timedelta(hours=9))
 PERIODS = ("today", "24h", "7d", "30d")
 SESSION_FLAGS = ("needs_review", "all")
@@ -36,7 +43,10 @@ def _parse(ts: str) -> datetime:
 
 
 def _rows() -> tuple[dict[str, Any], ...]:
-    """DATA_DIR/decisions.jsonl이 있으면 그 기록(목데이터 또는 PD DECISION_AUDIT_PATH)을, 없으면 fixture를 읽는다."""
+    """CONSOLE_DB_DSN이 있으면 DB audit.decisions를, 아니면 DATA_DIR/decisions.jsonl(목데이터 또는
+    PD DECISION_AUDIT_PATH)을, 그것도 없으면 fixture를 읽는다."""
+    if DB_DSN:
+        return _db_rows(DB_DSN, int(time.monotonic() // DB_TTL))
     path = DATA_DIR / "decisions.jsonl"
     if path.exists():
         st = path.stat()
@@ -67,6 +77,15 @@ def _jsonl_rows(path: Path, _stamp: tuple[int, int]) -> tuple[tuple[dict[str, An
         except (ValueError, KeyError, TypeError, AttributeError):
             bad += 1
     return tuple(review.latest_per_evaluation(rows)), bad
+
+
+@lru_cache(maxsize=1)
+def _db_rows(dsn: str, _bucket: int) -> tuple[dict[str, Any], ...]:
+    """화면 하나가 _rows()를 여러 번 부르므로 DB_TTL초 안에는 한 번만 읽는다. 칸 모양(datetime·list·dict)은 psycopg가 맞춘다.
+    shortcut: 전체 행을 읽고 Python으로 거른다, 판정이 수만 행을 넘으면 기간 WHERE를 SQL로 내린다."""
+    with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=3) as conn:
+        rows = conn.execute("SELECT * FROM audit.decisions").fetchall()
+    return tuple(review.latest_per_evaluation(rows))
 
 
 @cache

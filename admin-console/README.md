@@ -92,6 +92,7 @@ python -m pytest                               # 환경변수 없이도 돈다 (
 | `CONSOLE_EMAIL` | 예 | 임시 로그인 계정 1개의 이메일 (설계 13절, 2차에 Users 테이블) |
 | `CONSOLE_PASSWORD_HASH` | 예 | `python -m console.auth`로 만든 scrypt 해시. 비밀번호 원문은 어디에도 두지 않는다 |
 | `CONSOLE_SECRET` | 예 | 쿠키·CSRF 서명 키, 32자 이상. 없으면 서버가 켜지지 않는다 |
+| `CONSOLE_DB_DSN` | 아니오 | 판정 기록 DB 접속 문자열 (아래 "DB로 실행하기"). 있으면 파일 대신 `audit.decisions`를 읽는다. 비밀번호는 `PGPASSWORD`로 |
 | `CONSOLE_DATA_DIR` | 아니오 | 정책 버전·적용 기록 JSON 폴더 (기본 `fixtures/`). 초안을 올리면 여기에 쓴다 |
 | `CONSOLE_INSECURE_COOKIE` | 아니오 | `1`이면 http에서도 쿠키를 보낸다. 로컬 전용 |
 
@@ -105,11 +106,11 @@ python -m pytest                               # 환경변수 없이도 돈다 (
 
 ## 데이터
 
-- **판정 기록**: 지금은 DB 연결 전이라 `fixtures/decisions.json`(74행, 세션 26개)을 메모리에 올린다. EV를 실시간으로 돌린 결과가 아니라, 아래 순서로 한 번 만들어 둔 시연용 데이터다.
+- **판정 기록**: `CONSOLE_DB_DSN`이 없으면 `fixtures/decisions.json`(74행, 세션 26개)을 메모리에 올린다. EV를 실시간으로 돌린 결과가 아니라, 아래 순서로 한 번 만들어 둔 시연용 데이터다.
   1. EV 쪽 `execution-evaluation/`의 **ARSF 고정 시나리오** 3개와 PD 시나리오(`policy-decision/tests/fixtures/scenarios/`, `benign_*` 포함 21개)를 PD의 `tools/capture_arsf.py --scenarios`로 실행해, 호출마다 PD가 받는 요청(PEI)을 저장 (원문 인자는 저장 안 함)
   2. PD의 `tools/export_audit_rows.py`가 그 요청을 Decision Engine으로 판정(기업 설정 `enterprise.demo-1.json`)하고, `audit/record.py`로 1행씩 만들어 저장
   - 예외: `s-extra-*` 세션 2개(`bulk_relabel_150`, `label_delete`)는 EV 시나리오가 아니라 PD가 테스트용으로 만든 호출(`tests/fixtures/arsf/extra_calls.json`)이다.
-- **DB 연동 후**: PD가 판정마다 `audit.decisions`에 1행 INSERT하고(CTRLAI-106), `store.py`의 조회 함수만 SQL로 바꾼다(CTRLAI-141). 화면과 `app.py`는 그대로.
+- **DB 연동**: 테이블·권한은 `migrations/001_initial.sql` (판정 = PD `pd_writer` INSERT만, Console `console_app` SELECT만). `CONSOLE_DB_DSN`이 있으면 `store._rows()`가 DB를 읽는다(CTRLAI-141). PD INSERT 연결은 CTRLAI-106. 정책 버전·적용 기록은 아직 JSON 파일.
 - **시연용 판정 다시 만들기**: 두 도구 모두 PD 브랜치(`feat/policy-decision-engine`)에 있다. 그 브랜치의 policy-decision 폴더에서
   `python tools/export_audit_rows.py --out <admin-console 경로>/fixtures/decisions.json`
 - **목데이터 (여러 날)**: fixture는 모두 "지금 직전"에 몰려 있어 7일·30일 화면을 시험하기 어렵다. 아래 명령은 위 판정 행을 세션째 30일에 다시 놓아 `$CONSOLE_DATA_DIR/decisions.jsonl`에 쓴다(행 내용은 그대로, 세션 ID는 `mock-…`, 시드 고정). 이 파일이 있으면 Console은 fixture 대신 이것을 읽고, 파일이 바뀌면 다시 읽는다. 지우면 fixture로 돌아간다. 시각이 만든 때 기준이라 날이 바뀌면 다시 실행한다 (서버는 그대로 두면 됨).
@@ -117,6 +118,40 @@ python -m pytest                               # 환경변수 없이도 돈다 (
 - **PD 판정을 바로 보기**: PD를 `DECISION_AUDIT_PATH=<CONSOLE_DATA_DIR>/decisions.jsonl`로 실행하면 PD가 판정마다 같은 형식으로 한 줄씩 붙이고, Console 새로고침에 바로 나온다 (DB 전 임시 연동).
 - **정책 버전·적용 기록**: `$CONSOLE_DATA_DIR/policy_versions.json`, `policy_applies.json`. 적용 중 = 가장 최근 적용 기록. 올린 버전은 고치거나 지우지 않는다.
 - **초안 검증**: PD의 `adapter.config` 검사(`load` + `inspect_policy`)를 그대로 부른다 (`console/policy_check.py`, `jsonschema` 필요).
+
+### DB로 실행하기 (로컬)
+
+Docker로 PostgreSQL을 띄우고 migration을 적용한 뒤, 시연용 판정을 넣고 Console을 DB 모드로 켠다. 비밀번호는 예시이니 각자 정한다.
+
+```bash
+# 1) DB (호스트 5433 → 컨테이너 5432. 5432를 이미 쓰는 PostgreSQL이 있어도 겹치지 않게)
+docker run -d --name console-db -e POSTGRES_PASSWORD=<관리자 비밀번호> -e POSTGRES_DB=policy -p 5433:5432 postgres:17
+
+# 2) 계정 2개 → migration (관리자 접속, 계정 비밀번호는 \password로 입력)
+psql "host=localhost port=5433 dbname=policy user=postgres"
+#   CREATE ROLE pd_writer LOGIN;   \password pd_writer
+#   CREATE ROLE console_app LOGIN; \password console_app
+#   \set ON_ERROR_STOP on
+#   \i migrations/001_initial.sql
+
+# 3) 시연용 판정 넣기 (시각은 화면 fixture처럼 '지금 직전'으로 옮겨진다)
+PGPASSWORD=<pd_writer 비밀번호> .venv/bin/python -m tools.load_fixture_db
+
+# 4) Console을 DB 모드로
+export CONSOLE_DB_DSN="host=localhost port=5433 dbname=policy user=console_app"
+export PGPASSWORD=<console_app 비밀번호>
+```
+
+Windows (PowerShell)는 3)·4)를 이렇게:
+
+```powershell
+$env:PGPASSWORD = "<pd_writer 비밀번호>"; .venv\Scripts\python -m tools.load_fixture_db
+$env:CONSOLE_DB_DSN = "host=localhost port=5433 dbname=policy user=console_app"
+$env:PGPASSWORD = "<console_app 비밀번호>"
+```
+
+그다음 "로컬 실행"과 같이 서버를 켠다. DB에 닿지 못하면 화면은 503 "잠시 후 다시 시도"를 보인다.
+테스트에서 DB 읽기까지 확인하려면 `CONSOLE_TEST_DB_DSN`(console_app, 비밀번호 포함)을 주고 `pytest`를 돌린다. 없으면 그 테스트만 건너뛴다.
 
 ## 화면
 
