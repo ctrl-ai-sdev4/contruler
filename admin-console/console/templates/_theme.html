@@ -1,0 +1,13 @@
+{# 그리기 전에 테마를 정해 깜빡임을 막는다. 고른 값이 없으면 OS 설정을 따른다 #}
+<script>
+(function () {
+  var saved = null;
+  try { saved = localStorage.getItem("theme"); } catch (e) {}
+  document.documentElement.dataset.theme = saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+})();
+function toggleTheme() {
+  var next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("theme", next); } catch (e) {}
+}
+</script>

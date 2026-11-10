@@ -1,0 +1,6 @@
+{#- Policy 보기 탭: 설정 · 버전 | 규칙 상태 (11-08 Coverage 메뉴를 Policy 안으로 합침). view = "settings" | "rules" -#}
+<nav class="seg" aria-label="Policy 보기">
+  {% for v, href, name in [("settings", "/policy", "설정 · 버전"), ("rules", "/policy/rules", "규칙 상태")] %}
+  <a {% if view == v %}class="on" {% endif %}href="{{ href }}" aria-current="{{ 'page' if view == v else 'false' }}">{{ name }}</a>
+  {% endfor %}
+</nav>
