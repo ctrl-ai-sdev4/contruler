@@ -179,6 +179,8 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 - `DECISION_AUDIT_PATH=<파일>`: 판정마다 JSONL 한 줄
 - `DECISION_AUDIT_DSN="host=... port=... dbname=policy user=pd_writer"` + `PGPASSWORD`: 판정마다 `audit.decisions`에 1행 INSERT (테이블·계정은 Admin Console `migrations/001_initial.sql`, `psycopg` 필요)
 
+Enterprise 설정을 Admin Console에서 적용한 버전으로 쓰려면 `DECISION_POLICY_DSN`(보통 위와 같은 값)을 준다. 시작할 때 가장 최근 적용 기록의 버전을 읽고(`DECISION_ENTERPRISE_PATH`보다 우선), 바꾸려면 재시작한다. 읽지 못하거나 적용 기록이 없거나 sha256이 맞지 않으면 NOT_READY다 (Core만으로 판정하지 않음, ADR-023).
+
 `capture_arsf.py`, `trace_scenario.py`와 live ARSF 통합 테스트는 `profiler.local_dev.classify_locally()`로
 `LOCAL_DEV` ProfileSet을 명시적으로 만든다. 운영 Static Profile Server 연동 검증은 별도다.
 

@@ -16,6 +16,7 @@ HTTP D1(server.py)은 PD 단독 테스트용이며 접수 확인만 돌려준다
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import logging
 import os
@@ -60,6 +61,8 @@ class Settings:
     audit_path: Path | None = None
     # 판정 기록 DB (Console migrations/001_initial.sql의 audit.decisions, INSERT 전용 계정). 비밀번호는 PGPASSWORD로
     audit_dsn: str = ""
+    # 적용 중 Enterprise 설정을 시작 때 DB(Console policy.*)에서 읽는다. 있으면 enterprise_path보다 우선. 바꾸려면 재시작
+    policy_dsn: str = ""
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -77,6 +80,7 @@ class Settings:
             max_body_bytes=int(env.get("DECISION_MAX_BODY_BYTES", 1024 * 1024)),
             audit_path=Path(audit) if audit else None,
             audit_dsn=env.get("DECISION_AUDIT_DSN", ""),
+            policy_dsn=env.get("DECISION_POLICY_DSN", ""),
         )
 
 
@@ -160,9 +164,11 @@ class DecisionService:
         except (OSError, ValueError, KeyError, TypeError) as e:
             log.error("Core Bundle 로드 실패: %s", e)
             self.core, checks["core_bundle"] = None, "LOAD_FAILED"
-        if s.enterprise_path is not None:
+        if s.policy_dsn and s.enterprise_path is not None:
+            log.warning("DECISION_POLICY_DSN이 있어 DECISION_ENTERPRISE_PATH는 쓰지 않음")
+        if s.policy_dsn or s.enterprise_path is not None:
             try:
-                self.enterprise = config.load(s.enterprise_path)
+                self.enterprise = self._db_enterprise() if s.policy_dsn else config.load(s.enterprise_path)
                 if not isinstance(self.enterprise.get("policy"), dict):
                     raise ValueError("policy 키 없음")
                 checks["enterprise_config"] = "OK"
@@ -200,6 +206,30 @@ class DecisionService:
         else:
             checks["policy_settings"] = "UNAVAILABLE"
         self.checks = checks
+
+    def _db_enterprise(self) -> dict[str, Any]:
+        """적용 중 버전의 설정. Console이 저장한 sha256과 다시 계산한 값이 다르면 쓰지 않는다 (설계 3-3)."""
+        cfg, stored = self._fetch_active_policy(self.settings.policy_dsn)
+        canonical = json.dumps(cfg, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+        if stored != "sha256:" + hashlib.sha256(canonical).hexdigest():
+            raise ValueError("정책 지문(sha256) 불일치")
+        return cfg
+
+    @staticmethod
+    def _fetch_active_policy(dsn: str) -> tuple[dict[str, Any], str]:
+        """적용 중 = 가장 최근 적용 기록의 버전 (되돌리기도 새 기록). DB 오류는 ValueError로 (로드 실패와 같게)."""
+        import psycopg   # DB를 쓸 때만 필요
+        try:
+            with psycopg.connect(dsn, connect_timeout=2) as conn:
+                row = conn.execute(
+                    "SELECT v.config, v.sha256 FROM policy.policy_applies a"
+                    " JOIN policy.enterprise_versions v ON v.version_no = a.to_version"
+                    " ORDER BY a.applied_at DESC, a.id DESC LIMIT 1").fetchone()
+        except psycopg.Error as e:
+            raise ValueError(f"DB 정책 읽기 실패: {e}") from e
+        if row is None:
+            raise ValueError("적용 기록 없음")
+        return row[0], row[1]
 
     @staticmethod
     def _ready(checks: dict[str, str]) -> bool:
