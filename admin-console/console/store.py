@@ -20,6 +20,7 @@ from typing import Any
 
 import psycopg
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 from console import explain, labels, policy_check, review
 
@@ -424,9 +425,33 @@ def _story(rows: list[dict[str, Any]], flows: list[dict[str, Any]]) -> dict[str,
             "inside": sum(1 for r in rows if r["destination_domains"] and not _outside(r))}
 
 
+POLICY_TABLES = {"policy_versions.json": "policy.enterprise_versions ORDER BY version_no",
+                 "policy_applies.json": "policy.policy_applies ORDER BY applied_at, id"}
+
+
 def _read(name: str) -> list[dict[str, Any]]:
+    """정책 버전·적용 기록. DB 모드면 테이블에서, 시각은 JSON 파일과 같은 ISO 문자열로 (읽는 쪽은 그대로)."""
+    if DB_DSN:
+        return _db_policy(DB_DSN, name, int(time.monotonic() // DB_TTL))
     path = DATA_DIR / name
     return json.loads(path.read_text()) if path.exists() else []
+
+
+@lru_cache(maxsize=4)
+def _db_policy(dsn: str, name: str, _bucket: int) -> list[dict[str, Any]]:
+    with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=3) as conn:
+        rows = conn.execute(f"SELECT * FROM {POLICY_TABLES[name]}").fetchall()
+    return [{k: v.isoformat() if isinstance(v, datetime) else v for k, v in r.items()} for r in rows]
+
+
+def _insert_version(v: dict[str, Any]) -> None:
+    """초안 1행 추가. 번호가 겹치면 PK가 막는다 (UniqueViolation)."""
+    with psycopg.connect(DB_DSN, connect_timeout=3) as conn:
+        conn.execute("INSERT INTO policy.enterprise_versions (version_no, config, sha256, core_version, validation,"
+                     " note, created_by, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                     (v["version_no"], Jsonb(v["config"]), v["sha256"], v["core_version"], Jsonb(v["validation"]),
+                      v["note"], v["created_by"], v["created_at"]))
+    _db_policy.cache_clear()   # 올린 초안이 다음 화면에 바로 보이게
 
 
 def _policy_version(v: dict[str, Any]) -> str:
@@ -580,7 +605,7 @@ def create_version(raw: bytes, *, note: str, by: str) -> dict[str, Any]:
     적용은 하지 않는다 (적용·되돌리기는 2차)."""
     if len(note) > NOTE_MAX:
         raise policy_check.PolicyError(f"메모는 {NOTE_MAX}자까지입니다")
-    # shortcut: 프로세스 안 잠금이라 서버 1개(worker 1개)에서만 번호가 안 겹친다. DB로 옮기면(CTRLAI-141) PK로 막음
+    # shortcut: 파일 모드는 프로세스 안 잠금이라 서버 1개(worker 1개)에서만 번호가 안 겹친다. DB 모드는 PK가 막는다
     with _write_lock:
         versions = _read("policy_versions.json")
         no = max((v["version_no"] for v in versions), default=0) + 1
@@ -590,7 +615,10 @@ def create_version(raw: bytes, *, note: str, by: str) -> dict[str, Any]:
              "core_version": report["bundle_version"],
              "validation": {"warnings": report["warnings"], "changes": [c["path"] for c in report["changes"]]},
              "note": note, "created_by": by, "created_at": datetime.now(timezone.utc).isoformat()}
-        _write("policy_versions.json", versions + [v])
+        if DB_DSN:
+            _insert_version(v)
+        else:
+            _write("policy_versions.json", versions + [v])
     return v
 
 
