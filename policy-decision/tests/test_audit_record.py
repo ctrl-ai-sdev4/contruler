@@ -71,3 +71,25 @@ def test_audit_write_failure_still_returns_the_decision(tmp_path):
         assert svc.decide_for_enforcement(step("gmail_normal", 0))["decision"] == "ALLOW"
     finally:
         svc.close()
+
+
+def test_service_inserts_the_same_row_into_the_db(monkeypatch):
+    svc = DecisionService(Settings(audit_dsn="host=db.invalid dbname=policy user=pd_writer"))
+    inserted = []
+    monkeypatch.setattr(svc, "_insert_audit", lambda dsn, row: inserted.append((dsn, row)))
+    try:
+        body = step("gmail_normal", 0)
+        result = svc.decide_for_enforcement(body)
+    finally:
+        svc.close()
+    assert inserted == [("host=db.invalid dbname=policy user=pd_writer",
+                         build_row(body["policy_evaluation_input"], result))]
+
+
+def test_db_down_still_returns_the_decision_and_logs(caplog):
+    svc = DecisionService(Settings(audit_dsn="host=127.0.0.1 port=1 dbname=policy user=pd_writer"))
+    try:
+        assert svc.decide_for_enforcement(step("gmail_normal", 0))["decision"] == "ALLOW"
+    finally:
+        svc.close()
+    assert "Audit 기록 실패" in caplog.text

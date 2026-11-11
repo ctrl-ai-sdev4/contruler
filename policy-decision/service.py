@@ -58,6 +58,8 @@ class Settings:
     max_cached_evaluations: int = 10_000
     # 판정 기록(audit/record.py 1행)을 한 줄씩 붙이는 JSONL 파일. 없으면 남기지 않는다
     audit_path: Path | None = None
+    # 판정 기록 DB (Console migrations/001_initial.sql의 audit.decisions, INSERT 전용 계정). 비밀번호는 PGPASSWORD로
+    audit_dsn: str = ""
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -74,6 +76,7 @@ class Settings:
             opa_queue_wait=float(env.get("DECISION_OPA_QUEUE_WAIT", 1.0)),
             max_body_bytes=int(env.get("DECISION_MAX_BODY_BYTES", 1024 * 1024)),
             audit_path=Path(audit) if audit else None,
+            audit_dsn=env.get("DECISION_AUDIT_DSN", ""),
         )
 
 
@@ -322,19 +325,35 @@ class DecisionService:
         return Outcome(202, {**ids, "status": "ACCEPTED"}, result)
 
     def _write_audit(self, pei: dict[str, Any], result: dict[str, Any]) -> None:
-        """판정 1건을 Audit 파일에 한 줄로 남긴다 (CTRLAI-88). 재시도는 _decide를 타지 않아 두 번 남지 않는다.
+        """판정 1건을 Audit 파일(DECISION_AUDIT_PATH)과 DB(DECISION_AUDIT_DSN)에 남긴다 (CTRLAI-88·106).
+        재시도는 _decide를 타지 않아 두 번 남지 않는다.
 
-        쓰기 실패는 로그만 남기고 판정은 그대로 낸다. 기록은 판정 근거가 아니다 (DB 연동 때 다시 정함, CTRLAI-106).
+        쓰기 실패는 로그만 남기고 판정은 그대로 낸다 (설계 1-3 ①안: 기록은 판정 근거가 아니다).
         """
-        path = self.settings.audit_path
-        if path is None:
+        path, dsn = self.settings.audit_path, self.settings.audit_dsn
+        if path is None and not dsn:
             return
         try:
-            line = json.dumps(record.build_row(pei, result), ensure_ascii=False)
-            with self._audit_lock, path.open("a", encoding="utf-8") as f:
-                f.write(line + "\n")
-        except (OSError, TypeError, ValueError, KeyError) as e:
+            row = record.build_row(pei, result)
+            if path is not None:
+                line = json.dumps(row, ensure_ascii=False)
+                with self._audit_lock, path.open("a", encoding="utf-8") as f:
+                    f.write(line + "\n")
+            if dsn:
+                self._insert_audit(dsn, row)
+        except Exception as e:   # DB 드라이버 오류까지: 기록 때문에 판정이 막히면 안 된다
             log.error("Audit 기록 실패 decision_id=%s: %s", result.get("decision_id"), e)
+
+    @staticmethod
+    def _insert_audit(dsn: str, row: dict[str, Any]) -> None:
+        """shortcut: 판정마다 새로 접속한다 (RDS에서는 판정당 수십 ms), 느려지면 커넥션 풀로 바꾼다."""
+        import psycopg   # DB 기록을 켤 때만 필요 (PD 기본 실행에 의존성을 늘리지 않음)
+        from psycopg.types.json import Jsonb
+        sql = (f"INSERT INTO audit.decisions ({', '.join(row)}) "
+               f"VALUES ({', '.join(['%s'] * len(row))})")
+        values = [Jsonb(v) if isinstance(v, dict) else v for v in row.values()]
+        with psycopg.connect(dsn, connect_timeout=2) as conn:
+            conn.execute(sql, values)
 
     def _error(self, code: str, message: str, ids: dict[str, Any]) -> Outcome:
         status, body = error_body(code, message, ids)
