@@ -1,33 +1,46 @@
-"""11-08 3차 critique: 차트 색 채도 · Decisions 1024px · Reports 패널 · Users · 상세 모달."""
+"""11-08 3차 critique: 차트 색 · Decisions 1024px · Reports 패널 · Users · 상세 모달."""
 
-import math
 import re
 from pathlib import Path
 
 STATIC = Path(__file__).resolve().parent.parent / "console" / "static"
 TOKENS = (STATIC / "tokens.css").read_text()
+APP_CSS = (STATIC / "app.css").read_text()
 
 
-def chroma(hex_: str) -> float:
-    """OKLCH 채도 (C)."""
-    def lin(c):
-        c /= 255
-        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-    r, g, b = (lin(int(hex_[i:i + 2], 16)) for i in (1, 3, 5))
-    l, m, s = ((0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3),
-               (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3),
-               (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3))
-    a = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s
-    bb = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
-    return math.hypot(a, bb)
+def _hex(name: str, css: str = TOKENS) -> str:
+    return re.search(r"--" + name + r":(#[0-9A-Fa-f]{6})", css).group(1).upper()
 
 
-# ---- 1. 차트 색(판정 4색 + 규칙 종류 4색)은 채도 0.145 이하: 규칙 종류·Top 6 막대·추세선이 튀지 않게
-def test_chart_colors_are_calm():
-    names = ["allow", "deny", "esc", "tf", "auth", "trj", "inv", "unc"]
-    found = {n: re.search(r"--c-" + n + r":(#[0-9A-Fa-f]{6})", TOKENS).group(1) for n in names}
-    loud = {n: round(chroma(c), 3) for n, c in found.items() if chroma(c) > 0.146}
-    assert not loud, loud
+# ---- 1. 판정 색 = SIEM 심각도 막대 (11-11 사용자 레퍼런스에서 픽셀로 뽑은 값). 채도 0.145 제한은 11-11에 뺐다.
+#      판정 색과 겹치지 않게: 규칙 종류 = 슬레이트 블루 단계, 행동 도넛 = 청록 단계(로고 민트 계열). 두 차트는 서로 다른 계열
+def test_chart_colors_follow_severity_palette():
+    want = {"c-deny": "#D3514B", "c-esc": "#E2B442", "c-allow": "#67B687", "c-tf": "#5B9BD5",
+            "c-auth": "#34506E", "c-trj": "#5A7896", "c-inv": "#8AA2BB", "c-unc": "#C3D0DD",
+            "c-r1": "#1F7A73", "c-r2": "#3E9C92", "c-r3": "#7CC0B7", "c-r4": "#B5DDD7", "c-r5": "#DDF0ED"}
+    assert {n: _hex(n) for n in want} == want
+
+
+def test_badge_text_and_backgrounds():
+    want = {"deny-ink": "#C0392F", "deny-bg": "#FCE9E7", "deny-line": "#F2BDB9", "deny-soft": "#FEF5F4",
+            "esc-ink": "#86600A", "esc-bg": "#FCF2D6", "allow-ink": "#237A4B", "allow-bg": "#E4F4EA",
+            "tf-ink": "#2F6FAE", "tf-bg": "#E6F0FA"}
+    assert {n: _hex(n) for n in want} == want
+    assert _hex("esc-line", APP_CSS) == "#F2DB9C" and _hex("esc-soft", APP_CSS) == "#FEFAEC"
+
+
+def test_report_paper_uses_same_badge_colors():
+    paper = re.search(r"\.rp-paper\{(.*?)\}", APP_CSS, re.S).group(1)
+    assert _hex("deny-ink", paper) == "#C0392F" and _hex("deny-bg", paper) == "#FCE9E7"
+    assert _hex("esc-ink", paper) == "#86600A" and _hex("esc-bg", paper) == "#FCF2D6"
+    assert _hex("allow-ink", paper) == "#237A4B"
+
+
+def test_dark_badge_text():
+    dark = TOKENS.split("data-theme=dark", 1)[1]
+    want = {"deny-ink": "#EE7B76", "esc-ink": "#E9C463", "allow-ink": "#7FCB9D", "tf-ink": "#8BB8E6",
+            "c-r4": "#1E5A55", "c-r5": "#16423F"}
+    assert {n: _hex(n, dark) for n in want} == want
 
 
 # ---- 2. Decisions 1200px 이하: 규칙 줄은 ID+태그만, 세션은 앞·뒤를 남기고 가운데 생략, 조건 필터 한 줄 줄이기
@@ -133,3 +146,22 @@ def test_unset_settings_as_code(client):
     whys = re.findall(r'<span class="pr-why[^"]*">(.*?)</span>\s*(?:<|$)', page, re.S)
     assert not any(CODE.search(re.sub(r"<code[^>]*>.*?</code>", "", w)) for w in whys)
     assert re.search(r'정책에 <code class="pr-code" title="[^"]+">[a-z_, ]+</code> 설정이 없어', page)
+
+
+# ---- 11-11 머리줄 고정: 모든 폭에서 위에 붙음. 이미 붙어 있던 목록·상세 머리·보고서 패널은 머리줄 높이만큼 아래에 붙음
+def test_header_sticks_and_other_sticky_parts_sit_below_it():
+    head = re.search(r"(?m)^header\.top\{(.*?)\}", APP_CSS).group(1)
+    assert "position:sticky" in head and "top:0" in head and "z-index:45" in head
+    assert re.search(r"\.v3 \.card\.ss-list\{position:sticky;top:calc\(var\(--hd-h\) \+ 20px\)", APP_CSS)
+    assert re.search(r"\.ss-head\{position:sticky;top:var\(--hd-h\)", APP_CSS)
+    assert re.search(r"\.rp-ex\{position:sticky;top:calc\(var\(--hd-h\) \+ 20px\)", APP_CSS)
+
+
+def test_header_not_sticky_on_mobile():
+    """모바일(≤760px)은 머리줄이 세 줄로 접혀 높아서 고정하지 않음 (11-11 사용자 결정)."""
+    assert re.search(r"@media \(max-width:760px\)\{header\.top\{position:static\}\}", APP_CSS)
+
+
+def test_no_overscroll_bounce_where_header_sticks():
+    """머리줄이 붙는 폭에서 위로 세게 올려도 머리줄 위로 흰 틈이 안 보이게 튕김을 끔. 모바일은 당겨서 새로고침 유지."""
+    assert re.search(r"@media \(min-width:761px\)\{html\{overscroll-behavior-y:none\}\}", APP_CSS)

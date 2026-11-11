@@ -9,23 +9,24 @@
   --pri:#0A1F44;--on-pri:#FFFFFF;--link:#2563EB;--link-h:#1D4ED8;--logo:#0A1F44;--mint:#18AA99;
   --mint-bg:#E2F8F4;--mint-ink:#00796B;--sel:#BEF4EC;--info-bg:#EAF1FF;
   /* 상태 (글자·배지용 = -ink, 바탕 = -bg) */
-  --deny-bg:#FFECEF;--deny-ink:#C2183A;--esc-bg:#FFF3DB;--esc-ink:#9A5800;
-  --allow-bg:#DEF7F2;--allow-ink:#0A7A68;--tf-bg:#ECEEFF;--tf-ink:#3F4BC4;
-  --deny-line:#F8C6CF;--deny-soft:#FFF6F7;
+  /* 11-11: SIEM 심각도 막대 계열 (사용자 레퍼런스). 노랑·초록·파랑 배지 글자는 읽히게 같은 계열의 진한 색 */
+  --deny-bg:#FCE9E7;--deny-ink:#C0392F;--esc-bg:#FCF2D6;--esc-ink:#86600A;
+  --allow-bg:#E4F4EA;--allow-ink:#237A4B;--tf-bg:#E6F0FA;--tf-ink:#2F6FAE;
+  --deny-line:#F2BDB9;--deny-soft:#FEF5F4;
   /* 선택한 줄 왼쪽 막대 · 같은 패턴 hover 테두리, 규칙 막대의 '통과' 칸 */
   --sel-ring:#5B8DEF;--pass:#C6EAE2;
-  /* 차트·점 (라이트·다크 같은 색). 판정 4색 + 규칙 종류 4색(AUTH·TRJ·INV·UNC) + 도넛 민트 단계.
-     11-08: 색상·밝기는 그대로, OKLCH 채도만 0.145 이하로 (test_polish4) */
-  --c-allow:#22A08F;--c-deny:#C9575E;--c-esc:#ECA538;--c-tf:#6C79D9;
-  --c-auth:#4871CA;--c-trj:#E07944;--c-inv:#9E65BF;--c-unc:#4591A1;
-  --c-r1:#0C9787;--c-r2:#39C6B5;--c-r3:#8CD9D0;--c-r4:#C4EFE8;--c-r5:#E3F7F3;
+  /* 차트·점 (라이트·다크 같은 색). 판정 4색 + 규칙 종류 4색(AUTH·TRJ·INV·UNC) + 행동 도넛 단계.
+     11-11: 판정 = 심각도 막대 색. 규칙 종류 = 슬레이트 블루, 도넛 = 청록(로고 민트 계열): 판정 색과도, 서로도 겹치지 않게 (test_polish4) */
+  --c-allow:#67B687;--c-deny:#D3514B;--c-esc:#E2B442;--c-tf:#5B9BD5;
+  --c-auth:#34506E;--c-trj:#5A7896;--c-inv:#8AA2BB;--c-unc:#C3D0DD;
+  --c-r1:#1F7A73;--c-r2:#3E9C92;--c-r3:#7CC0B7;--c-r4:#B5DDD7;--c-r5:#DDF0ED;
   /* 글자 크기 단계 (11-08). 화면에서는 이 7개만 쓴다: 축·작은 배지 → 보조 → 본문·표 → 카드 제목 → 구역 제목 → 큰 숫자 → hero 숫자 */
   --fs-cap:12px;--fs-meta:13px;--fs-body:14px;--fs-title:16px;--fs-h:20px;--fs-num:28px;--fs-hero:40px;
   /* 모서리: 막대·작은 표시 → 버튼·입력 → 카드 → 알약·원 */
   --r-mark:4px;--r-ctl:6px;--r-card:10px;--r-pill:999px;
-  /* 글꼴: Pretendard, 코드·규칙 ID만 고정폭 */
-  --font-sans:'Pretendard Variable',Pretendard,-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;
-  --font-mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace}
+  /* 글꼴: OS 기본 하나만 (코드·규칙 ID도 같은 글씨) */
+  --font-sans:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;
+  --font-mono:var(--font-sans)}
 /* 다크 모드: _theme.html이 data-theme을 정함. 인쇄는 항상 라이트 */
 @media screen{:root[data-theme=dark]{color-scheme:dark;
   /* 면·선·글자는 푸른 기 없는 검정 (11-07). 상태색·차트색·민트·링크는 그대로 */
@@ -34,9 +35,7 @@
   --ink-strong:#FFFFFF;--ink:#EDEDED;--ink2:#B3B3B3;--sub:#8A8A8A;--sub2:#808080;
   --pri:#1BBBA9;--on-pri:#06192F;--link:#7AA7FF;--link-h:#A3C2FF;--logo:#F5F5F5;
   --mint-bg:#0F3A37;--mint-ink:#4FD8C2;--sel:#1F5A52;--info-bg:#1F1F1F;
-  --deny-bg:#3B1822;--deny-ink:#FF8A9B;--esc-bg:#3A2A12;--esc-ink:#F7BA57;
-  --allow-bg:#0F3A35;--allow-ink:#4FD8C2;--tf-bg:#252A55;--tf-ink:#AAB2FF;
-  --deny-line:#6A2A38;--deny-soft:#2A161C;--sel-ring:#7AA7FF;--pass:#1F4A45;
-  --c-r4:#0B5A50;--c-r5:#0A443D}}
-/* Pretendard v1.3.9 (SIL OFL 1.1, fonts/Pretendard-LICENSE.txt). 외부 CDN 없이 같이 배포 */
-@font-face{font-family:'Pretendard Variable';src:url('/static/fonts/PretendardVariable.woff2') format('woff2-variations');font-weight:45 920;font-style:normal;font-display:swap}
+  --deny-bg:#3A1C1B;--deny-ink:#EE7B76;--esc-bg:#382E16;--esc-ink:#E9C463;
+  --allow-bg:#17362A;--allow-ink:#7FCB9D;--tf-bg:#1A2E44;--tf-ink:#8BB8E6;
+  --deny-line:#6A2826;--deny-soft:#2A1615;--sel-ring:#7AA7FF;--pass:#1F4A45;
+  --c-r4:#1E5A55;--c-r5:#16423F}}

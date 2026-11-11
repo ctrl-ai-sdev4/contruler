@@ -4,7 +4,7 @@
   --brand:var(--pri);--on-brand:var(--on-pri);--logo-ink:var(--logo);
   /* 목업에 없는 Console 전용 값 */
   --brand-hover:#1A3260;--brand-text:#0A1F44;--blue-bg2:#E8F1FE;--blue-line:#CFE0FC;
-  --esc-line:#FCE2AE;--esc-soft:#FFF7E8;--allow-line:#C5EBD9;--c-unk:#9C5A10}
+  --esc-line:#F2DB9C;--esc-soft:#FEFAEC;--allow-line:#C5EBD9;--c-unk:#9C5A10}
 @media screen{:root[data-theme=dark]{--brand-hover:#2EE3CC;--brand-text:#5EEAD4;--blue-bg2:#242424;--blue-line:#3A3A3A;
   --esc-line:#5A4220;--esc-soft:#2A2214;--allow-line:#1F5A40;--c-unk:#98602A}}
 *{box-sizing:border-box}
@@ -575,7 +575,7 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 .rp-l{align-self:flex-start;margin-top:8px;font-size:var(--fs-meta);color:var(--sub)}
 /* 종이: 다크 모드에서도 흰 종이 (PDF와 같게) → 종이 안에서는 라이트 값으로 되돌린다 (tokens.css :root와 같은 값) */
 .rp-paper{--card:#FFFFFF;--soft:#F6F8FC;--line:#E6EBF3;--line2:#EEF2F8;--line3:#DCE3EE;--ink-strong:#0A1F44;--ink:#13203B;
-  --ink2:#475571;--sub:#5E6A85;--deny-bg:#FFECEF;--deny-ink:#C2183A;--esc-bg:#FFF3DB;--esc-ink:#9A5800;--allow-ink:#0A7A68;
+  --ink2:#475571;--sub:#5E6A85;--deny-bg:#FCE9E7;--deny-ink:#C0392F;--esc-bg:#FCF2D6;--esc-ink:#86600A;--allow-ink:#237A4B;
   --mint-bg:#E2F8F4;--mint-ink:#00796B;--logo:#0A1F44;
   --link:#2563EB;--link-h:#1D4ED8;--blue:#2563EB;--blue-hover:#1D4ED8;   /* 링크는 a{color:var(--blue)}: 다크 값(#7AA7FF)이면 흰 종이에서 2.2:1 (11-08) */
   width:100%;max-width:794px;min-height:calc(min(794px,100%) * 1.414);display:flex;flex-direction:column;box-sizing:border-box;

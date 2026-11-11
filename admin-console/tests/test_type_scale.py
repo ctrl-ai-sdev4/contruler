@@ -28,3 +28,13 @@ def test_app_css_has_no_raw_radius():
 
 def test_hover_defined_once_in_tokens():
     assert "--hover:" not in APP
+
+
+def test_sans_font_is_os_default():
+    """11-10: 같이 넣은 Pretendard 대신 OS 기본 글씨체."""
+    assert "Pretendard" not in TOKENS
+
+
+def test_one_font_everywhere():
+    """11-10: ID·코드도 본문과 같은 글씨 (고정폭이 섞여 들쑥날쑥해 보임)."""
+    assert "--font-mono:var(--font-sans)" in TOKENS
