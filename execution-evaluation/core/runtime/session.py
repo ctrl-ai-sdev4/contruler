@@ -83,7 +83,7 @@ class Session:
         # DECISION_UNAVAILABLE and does not forward.
         key = gw.identify(event.tool, event.server)
         profile = gw.profiles[key]
-        observation = observe(event.as_call(), metadata, gw.config, gw.suppression)
+        observation = observe(event.as_call(), metadata, gw.config, gw.suppression_for(key[0]))
         rows = contain(profile, observation, gw.config)
         endpoints = gw._endpoints(self.last_step, self.last_identity, key, observation)
         edge = gw._edge(endpoints)
@@ -108,7 +108,7 @@ class Session:
         view = build_evaluation_input(
             self.state, observation=observation, arguments=event.arguments,
             profile=profile, tool=metadata, config=gw.config,
-            containment=rows, edge=edge, suppression=gw.suppression,
+            containment=rows, edge=edge, suppression=gw.suppression_for(key[0]),
             note=self.note, invariants=findings, recurrences=recurrences)
         verdict = decide(view, gw.policy, mode=gw.mode, overlay=overlay,
                          call={"server": profile.get("server"), "tool": event.tool,
@@ -117,7 +117,7 @@ class Session:
         # Read directly rather than out of the view: asking the view would
         # record a read nobody's policy made, and `not_considered_and_read` is
         # supposed to say what a rule asked for.
-        hosts, _ = destination_hosts(metadata, event.arguments, gw.config, gw.suppression)
+        hosts, _ = destination_hosts(metadata, event.arguments, gw.config, gw.suppression_for(key[0]))
         return {"index": self.index, "server": profile.get("server"),
                 "tool": event.tool, "verdict": verdict, "containment": rows,
                 "destination": hosts,
@@ -194,7 +194,8 @@ class Session:
         # record built by an older caller has none, and the trajectory says so.
         pre_evidence = record.pop("_pre_evidence", None)
         executed = execution == EXECUTED
-        result = read_result(raw_result, gw.config, event.arguments, gw.suppression,
+        result = read_result(raw_result, gw.config, event.arguments,
+                             gw.suppression_for(gw.identify(event.tool, event.server)[0]),
                              content_key=self.state.content_key
                              ) if executed and raw_result is not None else None
         # After the recurrence read, for the same reason the identity fold is:

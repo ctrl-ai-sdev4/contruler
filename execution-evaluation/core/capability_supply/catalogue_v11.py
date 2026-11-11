@@ -79,6 +79,12 @@ from .common import AXES, CORE_RESULT_REQUIRED, timestamp as _timestamp
 ACTIVE_ENDPOINT = "/v1/capability-profiles/catalogues/active"
 CATALOGUE_ENDPOINT = "/v1/capability-profiles/catalogues/"
 TOOL_ORIGIN_MCP = "MCP"
+#: 2026-11-11 (overlay E3): the Hermes built-in source, identified by agent_id
+#: (SPS `catalogue_service.active` / `models.ToolIdentity`). Same contract, other
+#: identity key: {tool_origin, agent_id, agent_version} instead of the MCP triple.
+TOOL_ORIGIN_BUILTIN = "HERMES_BUILTIN"
+_ID_KEY = {TOOL_ORIGIN_MCP: "mcp_server_id", TOOL_ORIGIN_BUILTIN: "agent_id"}
+_VERSION_KEY = {TOOL_ORIGIN_MCP: "mcp_server_version", TOOL_ORIGIN_BUILTIN: "agent_version"}
 #: The only profile schema this consumer reads; anything else is refused loudly.
 PROFILE_SCHEMA_VERSION = "1.1"
 SNAPSHOT_SCHEMA_VERSIONS_SUPPORTED = frozenset({"1.0"})
@@ -207,9 +213,18 @@ def _error_code(exc) -> str | None:
         return None
 
 
-def get_active(base_url: str, *, mcp_server_id: str, timeout: float = 10.0) -> dict:
-    query = urllib.parse.urlencode({"tool_origin": TOOL_ORIGIN_MCP,
-                                    "mcp_server_id": mcp_server_id})
+def _origin(tool_origin: str) -> str:
+    if tool_origin not in _ID_KEY:
+        raise ValueError(f"unsupported tool_origin {tool_origin!r}")
+    return tool_origin
+
+
+def get_active(base_url: str, *, mcp_server_id: str, timeout: float = 10.0,
+               tool_origin: str = TOOL_ORIGIN_MCP) -> dict:
+    """P9. `mcp_server_id` is the SOURCE id: the MCP server id, or -- with
+    tool_origin=HERMES_BUILTIN -- the agent_id (overlay E3)."""
+    origin = _origin(tool_origin)
+    query = urllib.parse.urlencode({"tool_origin": origin, _ID_KEY[origin]: mcp_server_id})
     return _get_json(base_url.rstrip("/") + ACTIVE_ENDPOINT + "?" + query,
                      timeout=timeout, what="ACTIVE catalogue lookup")
 
@@ -238,18 +253,22 @@ def _keys(obj: Any, required: frozenset, name: str) -> dict:
     return obj
 
 
-def _check_source(source: Any, mcp_server_id: str, name: str) -> dict:
-    """An MCP Source is {tool_origin, mcp_server_id, mcp_server_version} (the
+def _check_source(source: Any, mcp_server_id: str, name: str,
+                  tool_origin: str = TOOL_ORIGIN_MCP) -> dict:
+    """An MCP Source is {tool_origin, mcp_server_id, mcp_server_version}; a
+    Hermes built-in Source is {tool_origin, agent_id, agent_version} (the
     version may be null). Shape problems are InvalidResponse; a source for
-    another origin or server is a BindingMismatch -- the answer is not for
+    another origin or source id is a BindingMismatch -- the answer is not for
     what was asked."""
-    _keys(source, _MCP_SOURCE_KEYS, name)
-    if source["tool_origin"] != TOOL_ORIGIN_MCP:
-        raise BindingMismatch(f"{name}.tool_origin is not {TOOL_ORIGIN_MCP!r}")
-    if source["mcp_server_id"] != mcp_server_id:
-        raise BindingMismatch(f"{name}.mcp_server_id is not the requested MCP server")
-    if source["mcp_server_version"] is not None:
-        _nonempty_text(source["mcp_server_version"], f"{name}.mcp_server_version")
+    origin = _origin(tool_origin)
+    idk, vk = _ID_KEY[origin], _VERSION_KEY[origin]
+    _keys(source, frozenset({"tool_origin", idk, vk}), name)
+    if source["tool_origin"] != origin:
+        raise BindingMismatch(f"{name}.tool_origin is not {origin!r}")
+    if source[idk] != mcp_server_id:
+        raise BindingMismatch(f"{name}.{idk} is not the requested source")
+    if source[vk] is not None:
+        _nonempty_text(source[vk], f"{name}.{vk}")
     return source
 
 
@@ -260,7 +279,8 @@ def _positive_int(value: Any, name: str) -> int:
 
 
 def _check_catalogue_object(catalogue: Any, mcp_server_id: str, name: str,
-                            required: frozenset = _CATALOGUE_REQUIRED) -> dict:
+                            required: frozenset = _CATALOGUE_REQUIRED,
+                            tool_origin: str = TOOL_ORIGIN_MCP) -> dict:
     """One catalogue header (P9 answer or P8 `catalogue`): shape, supported
     versions, counts, and the requested origin/server. Identifiers are read
     as the server states them; none is recomputed."""
@@ -276,19 +296,22 @@ def _check_catalogue_object(catalogue: Any, mcp_server_id: str, name: str,
         raise InvalidResponse(f"{name}.snapshot_schema_version is not supported")
     _positive_int(catalogue["tool_count"], f"{name}.tool_count")
     _positive_int(catalogue["profile_count"], f"{name}.profile_count")
-    _check_source(catalogue["source"], mcp_server_id, f"{name}.source")
+    _check_source(catalogue["source"], mcp_server_id, f"{name}.source", tool_origin)
     return catalogue
 
 
-def accept_active(response: Mapping[str, Any], *, mcp_server_id: str) -> dict:
+def accept_active(response: Mapping[str, Any], *, mcp_server_id: str,
+                  tool_origin: str = TOOL_ORIGIN_MCP) -> dict:
     """The FLAT P9 answer, checked for shape and for being an ACTIVE catalogue
     of the requested origin/server; a detached copy of its binding (plus
     status) is returned."""
-    _check_catalogue_object(response, mcp_server_id, "P9 ACTIVE", required=_ACTIVE_REQUIRED)
+    origin = _origin(tool_origin)
+    _check_catalogue_object(response, mcp_server_id, "P9 ACTIVE", required=_ACTIVE_REQUIRED,
+                            tool_origin=origin)
     if response["status"] != "ACTIVE" or response["active"] is not True:
         raise InvalidResponse("P9 ACTIVE: status is not 'ACTIVE' / active is not true")
-    if response["tool_origin"] != TOOL_ORIGIN_MCP or response["source"]["tool_origin"] != TOOL_ORIGIN_MCP:
-        raise BindingMismatch(f"P9 ACTIVE: tool_origin is not {TOOL_ORIGIN_MCP!r}")
+    if response["tool_origin"] != origin or response["source"]["tool_origin"] != origin:
+        raise BindingMismatch(f"P9 ACTIVE: tool_origin is not {origin!r}")
     return copy.deepcopy({key: response[key] for key in (*CATALOGUE_BINDING_KEYS, "status")})
 
 
@@ -325,7 +348,7 @@ def _check_core(core: Any, mcp_server_id: str, name: str) -> dict:
 
 def _accept_profile(entry: Any, *, name: str, catalogue: Mapping[str, Any],
                     source: Mapping[str, Any], mcp_server_id: str,
-                    now: datetime) -> tuple[dict, dict, float | None]:
+                    now: datetime, tool_origin: str = TOOL_ORIGIN_MCP) -> tuple[dict, dict, float | None]:
     _keys(entry, frozenset({"profile", "integrity"}), f"{name}: profiles[] entry")
     profile = _keys(entry["profile"], _PROFILE_REQUIRED, f"{name}: profile")
     # The integrity block is carried as provenance: PEI/D1 publish the
@@ -340,14 +363,17 @@ def _accept_profile(entry: Any, *, name: str, catalogue: Mapping[str, Any],
         _nonempty_text(profile[key], f"{name}: profile.{key}")
     # -- identity and correspondence: is this the profile OF this tool, in
     #    THIS catalogue, for the requested server? (not: is it correct) ------
-    tool = _keys(profile["tool"], _PROFILE_TOOL_REQUIRED, f"{name}: profile.tool")
-    if tool["tool_origin"] != TOOL_ORIGIN_MCP:
-        raise BindingMismatch(f"{name}: profile.tool.tool_origin is not {TOOL_ORIGIN_MCP!r}")
-    if tool["mcp_server_id"] != mcp_server_id or tool["tool_name"] != name:
+    origin = _origin(tool_origin)
+    idk, vk = _ID_KEY[origin], _VERSION_KEY[origin]
+    tool = _keys(profile["tool"], frozenset({"tool_origin", idk, "tool_name"}), f"{name}: profile.tool")
+    if tool["tool_origin"] != origin:
+        raise BindingMismatch(f"{name}: profile.tool.tool_origin is not {origin!r}")
+    if tool[idk] != mcp_server_id or tool["tool_name"] != name:
         raise BindingMismatch(f"{name}: profile.tool names another tool identity")
-    if (tool.get("mcp_server_version") is not None
-            and tool["mcp_server_version"] != source["mcp_server_version"]):
-        raise BindingMismatch(f"{name}: profile.tool.mcp_server_version disagrees with the snapshot source")
+    if origin == TOOL_ORIGIN_BUILTIN and tool.get("mcp_server_id") is not None:
+        raise BindingMismatch(f"{name}: a built-in profile names an MCP server")
+    if tool.get(vk) is not None and tool[vk] != source[vk]:
+        raise BindingMismatch(f"{name}: profile.tool.{vk} disagrees with the snapshot source")
     for key in ("catalogue_id", "snapshot_id"):
         if profile[key] != catalogue[key]:
             raise BindingMismatch(f"{name}: profile.{key} names another catalogue/snapshot")
@@ -374,7 +400,8 @@ def _accept_profile(entry: Any, *, name: str, catalogue: Mapping[str, Any],
 
 
 def accept_catalogue(active: Mapping[str, Any], response: Mapping[str, Any], *,
-                     mcp_server_id: str, now: datetime | None = None) -> AcceptedCatalogue:
+                     mcp_server_id: str, now: datetime | None = None,
+                     tool_origin: str = TOOL_ORIGIN_MCP) -> AcceptedCatalogue:
     """Accept one P8 answer for use, against the ACTIVE catalogue it was fetched
     for. Raises a ProfileSupplyError subclass on the FIRST problem; nothing
     partial is ever returned. Static content is taken as served."""
@@ -383,7 +410,8 @@ def accept_catalogue(active: Mapping[str, Any], response: Mapping[str, Any], *,
           "catalogue fetch")
     if response["status"] != "CATALOGUE_FOUND":
         raise InvalidResponse("catalogue fetch: status is not 'CATALOGUE_FOUND'")
-    catalogue = _check_catalogue_object(response["catalogue"], mcp_server_id, "P8 catalogue")
+    catalogue = _check_catalogue_object(response["catalogue"], mcp_server_id, "P8 catalogue",
+                                        tool_origin=tool_origin)
     for key in CATALOGUE_BINDING_KEYS:
         if catalogue[key] != active[key]:
             raise CatalogueMismatch(f"P8 catalogue.{key} disagrees with the ACTIVE answer it was fetched for")
@@ -393,7 +421,7 @@ def accept_catalogue(active: Mapping[str, Any], response: Mapping[str, Any], *,
         raise InvalidResponse("snapshot.snapshot_schema_version is not supported")
     if snapshot["snapshot_id"] != catalogue["snapshot_id"]:
         raise CatalogueMismatch("snapshot.snapshot_id disagrees with the catalogue")
-    source = _check_source(snapshot["source"], mcp_server_id, "snapshot.source")
+    source = _check_source(snapshot["source"], mcp_server_id, "snapshot.source", tool_origin)
     if source != catalogue["source"]:
         raise CatalogueMismatch("snapshot.source disagrees with the catalogue source")
     tools = snapshot["tools"]
@@ -436,7 +464,7 @@ def accept_catalogue(active: Mapping[str, Any], response: Mapping[str, Any], *,
         name = tool["name"]
         core, ref, expiry = _accept_profile(
             by_name[name], name=name, catalogue=catalogue, source=source,
-            mcp_server_id=mcp_server_id, now=now)
+            mcp_server_id=mcp_server_id, now=now, tool_origin=tool_origin)
         entries.append(core)
         refs[name] = ref
         if expiry is not None:
@@ -456,7 +484,9 @@ def accept_catalogue(active: Mapping[str, Any], response: Mapping[str, Any], *,
 
 def fetch_accepted_catalogue(base_url: str, active: Mapping[str, Any], *,
                              mcp_server_id: str, timeout: float = 10.0,
-                             now: datetime | None = None) -> AcceptedCatalogue:
+                             now: datetime | None = None,
+                             tool_origin: str = TOOL_ORIGIN_MCP) -> AcceptedCatalogue:
     """P8 for the ACTIVE answer's catalogue_id -- and only that id."""
     response = get_catalogue(base_url, active["catalogue_id"], timeout=timeout)
-    return accept_catalogue(active, response, mcp_server_id=mcp_server_id, now=now)
+    return accept_catalogue(active, response, mcp_server_id=mcp_server_id, now=now,
+                            tool_origin=tool_origin)

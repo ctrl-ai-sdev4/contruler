@@ -119,6 +119,7 @@ def build_d1(record) -> dict:
         session_id=record.session_id,
         call_id=record.call_id,
         mcp_server_id=record.mcp_server_id,
+        tool_origin="built_in" if record.tool_origin == "built_in" else "mcp",
         tool_name=record.tool_name,
         profile_id=ref.get("profile_id"),
         profile_version=ref.get("profile_version"),
