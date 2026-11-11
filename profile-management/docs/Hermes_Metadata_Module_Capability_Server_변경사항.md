@@ -1,3 +1,5 @@
+> **Metadata 1.4 안내** — 아래는 1.3 변경 이력입니다. 1.4에서 추가한 identity·공급 연결·migration·신규 조회 계약은 최신 문서를 참고하세요. [설정·전환 안내](Metadata_직원별_분리_v1.4.md)
+
 # Hermes · Metadata Module · Capability Server 변경사항
 
 갱신일: 2026-11-06 · 자동 등록·공급

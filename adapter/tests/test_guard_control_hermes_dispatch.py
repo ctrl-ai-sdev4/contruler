@@ -94,10 +94,31 @@ class ScriptedArsf(BaseHTTPRequestHandler):
         if key in state['calls'] and state['calls'][key][0] != raw:
             return self._send(409, {'request_id': request['request_id'], 'status': 'FAILED',
                                     'error': {'code': 'IDEMPOTENCY_CONFLICT', 'retryable': False}})
+        new = key not in state['calls']
         _, evaluation_id = state['calls'].setdefault(key, (raw, f"eval-{len(state['calls']) + 1}"))
-        self._send(202, {'request_id': request['request_id'], 'evaluation_id': evaluation_id,
-                         'session_id': request['session_id'], 'call_id': request['call_id'],
-                         'status': 'RESOLVING_PROFILE', 'status_url': f'/v1/runtime/evaluations/{evaluation_id}'})
+        receipt = {'request_id': request['request_id'], 'evaluation_id': evaluation_id,
+                   'session_id': request['session_id'], 'call_id': request['call_id'],
+                   'status': 'RESOLVING_PROFILE', 'status_url': f'/v1/runtime/evaluations/{evaluation_id}',
+                   'state_epoch': state.setdefault('epoch', 'd' * 32)}
+        # Session continuity (2026-11-05): a start for a held session / a wrong epoch is FAILED.
+        continuity = request['context'].get('continuity') or {}
+        started = state.setdefault('started', {})   # key -> id(raw); follows `calls` (clearing = fresh server)
+        sessions = {k[0] for k, (r, _) in state['calls'].items() if started.get(k) == id(r)}
+        failure = None
+        if new:
+            if continuity.get('session_start') is True:
+                failure = {'code': 'SESSION_CONTINUITY_REQUIRED', 'retryable': False} \
+                    if request['session_id'] in sessions else None
+            elif request['session_id'] not in sessions or continuity.get('state_epoch') != state['epoch']:
+                failure = {'code': 'SESSION_CONTINUITY_LOST', 'retryable': False}
+            state.setdefault('receipts', {})[key] = failure
+            if failure is None:
+                started[key] = id(raw)
+        else:
+            failure = state.setdefault('receipts', {}).get(key)
+        if failure is not None:
+            receipt['status'], receipt['failure'] = 'FAILED', failure
+        self._send(202, receipt)
 
     def do_GET(self):
         state = self.server.state

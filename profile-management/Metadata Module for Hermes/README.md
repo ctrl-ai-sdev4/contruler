@@ -1,3 +1,5 @@
+> **Metadata 1.4 안내** — Bridge에 `identity={company_id, user_id, device_id}`를 전달하면 Delivery 1.1을 생성하고 Outbox·ACK에도 소유 정보를 유지합니다. 기존 1.0 Outbox에 임의로 소유자를 덧붙이지 않습니다. [설정·전환 안내](../docs/Metadata_직원별_분리_v1.4.md)
+
 # Hermes Metadata Module
 
 Hermes가 수집한 Tool Metadata와 연결 상태를 받아 **로컬 저장 → 서버 전송 → 실패 시 재시도**하는 Python 모듈입니다. Python 3.10 이상에서 동작하며 Module 자체에는 DB와 외부 패키지가 필요하지 않습니다.

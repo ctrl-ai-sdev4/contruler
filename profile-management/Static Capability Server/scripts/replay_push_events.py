@@ -16,6 +16,7 @@ from capability_server.push_storage import read
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input', type=Path, required=True)
+    parser.add_argument('--identity-scoped', action='store_true', help='Replay existing 1.1 events with their original owner; never relabel 1.0 events')
     parser.add_argument('--registrations', type=Path, default=Path('docs/push-registrations.example.json'))
     args = parser.parse_args()
     try:
@@ -23,7 +24,11 @@ def main():
         rows = data['events']
         if isinstance(rows, dict): rows = list(rows.values())
         events = sorted((row['request'] for row in rows), key=lambda e:e['source_sequence'])
-        store = PostgresPushStore(DatabaseSettings.load(), read(args.registrations,None), os.environ.get('CAPABILITY_PUSH_TOKEN'))
+        store_type = PostgresPushStore
+        if args.identity_scoped:
+            from capability_server.postgres_scoped_push import PostgresScopedPushStore
+            store_type = PostgresScopedPushStore
+        store = store_type(DatabaseSettings.load(), read(args.registrations,None), os.environ.get('CAPABILITY_PUSH_TOKEN'))
         for event in events:
             response = store.apply(event, event['event_type'])
             print(response['storage_backend'], response['result'], response['source_sequence'], response.get('tool_count'))

@@ -19,6 +19,7 @@ from pathlib import Path
 import sys
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -96,6 +97,26 @@ def legacy_9_key_body(request, evaluation_id, decision="ALLOW", directive="CONTI
             "block_reason": None, "failure": None}
 
 
+
+def continuity_check(state, request):
+    """What the real ARSF does at receipt (2026-11-05): compare the PRE's continuity
+    declaration with the sessions this (fake) generation holds. Returns a FAILED
+    receipt failure or None. `state["epoch"]` is the fake server's state_epoch and
+    `state["sessions"]` the sessions it holds (added when a start is accepted)."""
+    continuity = request["context"].get("continuity") or {}
+    # Held sessions follow the stored calls: a test that clears `calls` (a fresh
+    # server) thereby forgets its sessions too.
+    started = state.setdefault("started", {})           # key -> id(raw) of the call that started it
+    sessions = {key[0] for key, (raw, _) in state["calls"].items() if started.get(key) == id(raw)}
+    if continuity.get("session_start") is True:
+        if request["session_id"] in sessions:
+            return {"code": "SESSION_CONTINUITY_REQUIRED", "retryable": False}
+        return None
+    if request["session_id"] not in sessions or continuity.get("state_epoch") != state["epoch"]:
+        return {"code": "SESSION_CONTINUITY_LOST", "retryable": False}
+    return None
+
+
 class FakeArsf(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -111,7 +132,22 @@ class FakeArsf(BaseHTTPRequestHandler):
     def do_POST(self):
         state = self.server.state
         raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path.endswith("/result"):            # loop tests (2026-11-05): a minimal valid ACK
+            cb = json.loads(raw)
+            n = state["results"] = state.get("results", 0) + 1
+            return self._send(200, {"request_id": cb["request_id"], "evaluation_id": self.path.rsplit("/", 2)[-2],
+                                    "session_id": cb["session_id"], "call_id": cb["call_id"],
+                                    "status": "RESULT_RECORDED", "execution": cb["execution"],
+                                    "call_index": n - 1, "next_state_index": n,
+                                    "result_summary": {"result_present": cb["result"] is not None}})
         state["posts"].append(raw)
+        if state.get("intake_mode") == "drop_before":           # 2026-11-06: never reaches the store
+            state["intake_mode"] = None
+            self.close_connection = True
+            return
+        if state.get("intake_mode") == "502":
+            state["intake_mode"] = None
+            return self._send(502, {"status": "FAILED", "error": {"code": "BAD_GATEWAY", "retryable": True}})
         if state.get("intake_mode") == "503":
             return self._send(503, {"request_id": None, "status": "FAILED",
                                     "error": {"code": "STATE_STORE_UNAVAILABLE", "retryable": True}})
@@ -120,11 +156,27 @@ class FakeArsf(BaseHTTPRequestHandler):
         if key in state["calls"] and state["calls"][key][0] != raw:
             return self._send(409, {"request_id": request["request_id"], "status": "FAILED",
                                     "error": {"code": "IDEMPOTENCY_CONFLICT", "retryable": False}})
+        new = key not in state["calls"]
         _, evaluation_id = state["calls"].setdefault(key, (raw, f"eval-{len(state['calls']) + 1}"))
         receipt = {"request_id": request["request_id"], "evaluation_id": evaluation_id,
                    "session_id": request["session_id"], "call_id": request["call_id"],
                    "status": state.get("initial_status", "RESOLVING_PROFILE"),
-                   "status_url": f"/v1/runtime/evaluations/{evaluation_id}"}
+                   "status_url": f"/v1/runtime/evaluations/{evaluation_id}",
+                   "state_epoch": state.setdefault("epoch", "c" * 32)}
+        # Session continuity (2026-11-05), as the real ARSF does it at receipt.
+        failure = continuity_check(state, request) if new else state.setdefault("receipts", {}).get(key)
+        if new:
+            state.setdefault("receipts", {})[key] = failure
+            if failure is None and receipt["status"] != "FAILED":
+                state.setdefault("started", {})[key] = id(raw)
+        if failure is not None:
+            receipt["status"], receipt["failure"] = "FAILED", failure
+        drops = state.get("drop_receipts", 0)                   # 2026-11-06: stored, answer lost
+        if drops:
+            state["drop_receipts"] = drops - 1
+            state["dropped"] = state.get("dropped", 0) + 1
+            self.close_connection = True
+            return
         self._send(202, receipt)
 
     def do_GET(self):
@@ -221,7 +273,11 @@ class GuardControlTests(unittest.TestCase):
         context, callback = self.register()
         self.assertEqual(["ctrlai_execution_mode", "ctrlai_arsf_url", "ctrlai_arsf_timeout_seconds",
                           "ctrlai_control_token", "ctrlai_control_deadline_seconds",
-                          "ctrlai_control_poll_seconds"], context.queries)
+                          "ctrlai_control_poll_seconds",
+                          # guard loop (2026-11-03): read; absent -> loop off, behaviour unchanged
+                          "ctrlai_result_token", "ctrlai_result_deadline_seconds",
+                          "ctrlai_unknown_settle_seconds", "ctrlai_use_profile_identity"], context.queries)
+        self.assertIsNone(callback.links)
         self.assertEqual((3.0, 0.05, 5.0), (callback.settings.deadline, callback.settings.poll,
                                             callback.settings.endpoint.timeout))
         self.assertNotIn(TOKEN, callback.settings.describe())
@@ -571,6 +627,14 @@ class GuardControlTests(unittest.TestCase):
         self.assert_blocked(self.call(callback), "intake_evaluation_failed")
         self.assertEqual([], self.server.state["gets"])
 
+    def test_a_replayed_receipt_with_a_recorded_result_blocks_without_a_control_read(self):
+        """2026-11-05 (C10 review): the evaluation's one execution is already settled at ARSF."""
+        self.server.state["initial_status"] = "RESULT_RECORDED"
+        self.script(ready("ALLOW", "CONTINUE"))                          # the stored ALLOW is never read
+        _, callback = self.register()
+        self.assert_blocked(self.call(callback), "intake_already_settled")
+        self.assertEqual([], self.server.state["gets"])
+
     def test_built_in_tools_and_unidentified_mcp_names_block_without_http(self):
         _, callback = self.register()
         self.assert_blocked(self.call(callback, tool_name="terminal"), "intake_not_sent")
@@ -584,6 +648,177 @@ class GuardControlTests(unittest.TestCase):
         _, callback = self.register()
         self.stop_server()
         self.assert_blocked(self.call(callback), "intake_transport_failed")
+
+    # -- session continuity (2026-11-05, restart protection) ------------------
+
+    def test_after_an_arsf_restart_the_session_is_refused_without_a_control_read(self):
+        self.script(ready("ALLOW", "CONTINUE"))
+        _, callback = self.register()
+        self.assertIsNone(self.call(callback))                               # c1: S(0), ALLOW, continue
+        self.server.state["calls"].clear(); self.server.state["epoch"] = "n" * 32   # ARSF restarted
+        gets = len(self.server.state["gets"])
+        result = self.call(callback, call_id="call-2")
+        self.assert_blocked(result, "intake_continuity_lost")
+        self.assertIn("NOT recovered", result["message"])
+        self.assertNotIn("recovered.", result["message"].split("NOT recovered")[0])
+        self.assertEqual(gets, len(self.server.state["gets"]))               # the old ALLOW is not re-read
+        record = callback.store.lookup("session-1", "call-2")
+        self.assertEqual(("FAILED", "SESSION_CONTINUITY_LOST"), (record["status"], record["failure_code"]))
+        self.assertEqual("SESSION_CONTINUITY_LOST", callback.store.bindings.view("session-1")["lost"])
+        posts = len(self.server.state["posts"])
+        self.assert_blocked(self.call(callback, call_id="call-3"), "intake_continuity_lost")
+        self.assertEqual(posts, len(self.server.state["posts"]))             # not sent, no new ids
+        self.assertIsNone(self.call(callback, session_id="session-2"))       # a new session still works
+
+    def test_after_an_adapter_restart_the_session_is_refused_not_resumed(self):
+        self.script(ready("ALLOW", "CONTINUE"))
+        _, callback = self.register()
+        self.assertIsNone(self.call(callback))
+        _, reloaded = self.register()                                        # unload + register: empty memory
+        gets = len(self.server.state["gets"])
+        self.assert_blocked(self.call(reloaded, call_id="call-2"), "intake_continuity_lost")
+        self.assertEqual(gets, len(self.server.state["gets"]))
+        self.assertEqual("SESSION_CONTINUITY_REQUIRED",
+                         reloaded.store.lookup("session-1", "call-2")["failure_code"])
+
+    def test_with_the_loop_on_a_refused_call_is_not_executed_and_needs_no_callback(self):
+        self.script(ready("ALLOW", "CONTINUE"))
+        callback = control.make_control_router(f"http://127.0.0.1:{self.port}", TOKEN, deadline=3, poll=0.05,
+                                               result_token="result-" + TOKEN,
+                                               loop={"callback_deadline": 2, "settle": 1})
+        links = callback.links
+        self.addCleanup(links.close)
+        with patch.object(registry, "handler_gate", return_value=SimpleNamespace(registry_name=REGISTRY_NAME)):
+            self.assertIsNone(self.call(callback))
+        links.on_probe("enter", ("session-1", "call-1"), REGISTRY_NAME)
+        links.on_probe("return", ("session-1", "call-1"), REGISTRY_NAME)
+        links.on_post({"session_id": "session-1", "tool_call_id": "call-1", "status": "ok", "result": "x"})
+        self.server.state["calls"].clear(); self.server.state["epoch"] = "n" * 32   # ARSF restarted
+        self.assert_blocked(self.call(callback, call_id="call-2"), "intake_continuity_lost")
+        links.on_post({"session_id": "session-1", "tool_call_id": "call-2", "status": "blocked"})
+        view = links.lookup("session-1", "call-2")
+        self.assertEqual(("NOT_EXECUTED", "ADAPTER_PRE_BLOCK", "NOT_REQUIRED", "EVALUATION_FAILED_AT_RECEIPT",
+                          "intake_continuity_lost"),
+                         (view["execution"], view["execution_basis"], view["callback_state"],
+                          view["callback_reason"], view["control_outcome"]))
+        self.assert_blocked(self.call(callback, call_id="call-3"), "intake_continuity_lost")
+        links.on_post({"session_id": "session-1", "tool_call_id": "call-3", "status": "blocked"})
+        view = links.lookup("session-1", "call-3")
+        self.assertEqual(("NOT_EXECUTED", "NOT_REQUIRED", "NO_EVALUATION", None),
+                         (view["execution"], view["callback_state"], view["callback_reason"], view["evaluation_id"]))
+
+
+class ReceiptRecoveryTests(unittest.TestCase):
+    """2026-11-06 (E6): a PRE whose 202 answer is lost is re-sent with the SAME bytes inside the Hook's
+    deadline; when every attempt fails the call stays RECEIPT_UNRESOLVED and the session's next PRE
+    recovers and settles it (NOT_EXECUTED) before it is sent itself."""
+    setUp, stop_server, register, call = (GuardControlTests.setUp, GuardControlTests.stop_server,
+                                          GuardControlTests.register, GuardControlTests.call)
+    script, assert_blocked = GuardControlTests.script, GuardControlTests.assert_blocked
+
+    def loop_router(self, deadline=3):
+        callback = control.make_control_router(f"http://127.0.0.1:{self.port}", TOKEN, deadline=deadline, poll=0.05,
+                                               result_token="result-" + TOKEN,
+                                               loop={"callback_deadline": 2, "settle": 1})
+        self.addCleanup(callback.links.close)
+        return callback
+
+    def test_a_lost_receipt_is_recovered_inside_the_hook_with_the_same_bytes(self):
+        self.server.state["drop_receipts"] = 1
+        self.script(ready("ALLOW", "CONTINUE"))
+        _, callback = self.register()
+        self.assertIsNone(self.call(callback))                                  # ALLOW after the recovery
+        posts = self.server.state["posts"]
+        self.assertEqual(2, len(posts))
+        self.assertEqual(posts[0], posts[1])                                    # identical bytes, one request_id
+        record = callback.store.lookup("session-1", "call-1")
+        self.assertEqual((2, "eval-1", "accepted", True, "response_lost"),
+                         (record["attempts"], record["evaluation_id"], record["outcome"],
+                          record["receipt_uncertain"], None if record["transport_stage"] else "response_lost"))
+        self.assertEqual(1, len(self.server.state["calls"]))                    # one evaluation at ARSF
+
+    def test_a_send_dropped_before_the_store_is_re_sent_and_creates_one_evaluation(self):
+        self.server.state["intake_mode"] = "drop_before"
+        self.script(ready("ALLOW", "CONTINUE"))
+        _, callback = self.register()
+        self.assertIsNone(self.call(callback))
+        self.assertEqual(2, len(self.server.state["posts"]))
+        self.assertEqual(1, len(self.server.state["calls"]))
+        record = callback.store.lookup("session-1", "call-1")
+        # the connection closed after the send: this side cannot know the store was not reached
+        self.assertEqual((2, True), (record["attempts"], record["receipt_uncertain"]))
+
+    def test_a_connection_failure_is_re_sent_but_never_leaves_the_call_unresolved(self):
+        callback = self.loop_router()
+        self.stop_server()                                                      # nothing listens: connect_failed
+        self.assert_blocked(self.call(callback), "intake_transport_failed")
+        record = callback.store.lookup("session-1", "call-1")
+        self.assertEqual((4, False, "connect_failed"),
+                         (record["attempts"], record["receipt_uncertain"], record["transport_stage"]))
+        callback.links.on_post({"session_id": "session-1", "tool_call_id": "call-1", "status": "blocked"})
+        view = callback.links.lookup("session-1", "call-1")
+        self.assertEqual(("NOT_REQUIRED", "NO_EVALUATION"), (view["callback_state"], view["callback_reason"]))
+
+    def test_a_gateway_error_is_re_sent_but_an_explicit_refusal_is_not(self):
+        self.server.state["intake_mode"] = "502"
+        self.script(ready("ALLOW", "CONTINUE"))
+        _, callback = self.register()
+        self.assertIsNone(self.call(callback))
+        self.assertEqual(2, len(self.server.state["posts"]))
+        self.server.state["intake_mode"] = "503"
+        self.assert_blocked(self.call(callback, call_id="call-2"), "intake_rejected")
+        self.assertEqual(3, len(self.server.state["posts"]))                    # 503: one send, no retry
+
+    def test_every_attempt_lost_blocks_and_the_next_pre_recovers_then_proceeds(self):
+        self.server.state["drop_receipts"] = 99
+        self.script(ready("ALLOW", "CONTINUE"))
+        callback = self.loop_router()
+        links = callback.links
+        self.assert_blocked(self.call(callback), "intake_transport_failed")
+        self.assertEqual(4, len(self.server.state["posts"]))                    # first send + 3 re-sends
+        self.assertEqual(1, len({bytes(p) for p in self.server.state["posts"]}))
+        links.on_post({"session_id": "session-1", "tool_call_id": "call-1", "status": "blocked"})
+        view = links.lookup("session-1", "call-1")
+        self.assertEqual(("NOT_EXECUTED", "RECEIPT_UNRESOLVED", "RECEIPT_RESPONSE_LOST", None),
+                         (view["execution"], view["callback_state"], view["callback_reason"], view["evaluation_id"]))
+        self.assertEqual([], self.server.state["gets"])                         # no control read at all
+        # still unrecoverable: the next PRE re-sends (bounded), is refused, and is NOT sent itself
+        self.assert_blocked(self.call(callback, call_id="call-2"), "loop_session_unresolved")
+        self.assertEqual(7, len(self.server.state["posts"]))
+        self.assertEqual("RECEIPT_UNRESOLVED", links.lookup("session-1", "call-1")["callback_state"])
+        self.assertIsNone(callback.store.lookup("session-1", "call-2"))
+        # the answer gets through: the next PRE recovers call-1 (same evaluation, NOT_EXECUTED, ACK) then runs
+        self.server.state["drop_receipts"] = 0
+        with patch.object(registry, "handler_gate", return_value=SimpleNamespace(registry_name=REGISTRY_NAME)):
+            self.assertIsNone(self.call(callback, call_id="call-3"))
+        view = links.lookup("session-1", "call-1")
+        self.assertEqual(("eval-1", "NOT_EXECUTED", "ACKED", 4), (view["evaluation_id"], view["execution"],
+                                                                   view["callback_state"], view["receipt_attempts"]))
+        self.assertEqual(1, self.server.state["results"])                       # call-1's callback, applied once
+        self.assertEqual(["session-1", "call-1"], [callback.store.lookup("session-1", "call-1")[k]
+                                                  for k in ("session_id", "call_id")])
+        reads = [path for path, _ in self.server.state["gets"]]
+        self.assertEqual(1, len(reads))                                         # only call-3 read /control
+        self.assertIn("eval-2", reads[0])
+        self.assertEqual("c" * 32, callback.store.bindings.view("session-1")["state_epoch"])
+
+    def test_an_answer_naming_another_call_blocks_the_session_without_retry(self):
+        self.script(ready("ALLOW", "CONTINUE"))
+        callback = self.loop_router()
+        real_send = FakeArsf._send
+
+        def tampered(handler, status, body, **kw):
+            if status == 202 and isinstance(body, dict):
+                body = dict(body, call_id=body["call_id"] + "-other")
+            return real_send(handler, status, body, **kw)
+        with patch.object(FakeArsf, "_send", tampered):
+            self.assert_blocked(self.call(callback), "intake_transport_failed")
+        self.assertEqual(1, len(self.server.state["posts"]))                    # permanent: no re-send
+        callback.links.on_post({"session_id": "session-1", "tool_call_id": "call-1", "status": "blocked"})
+        view = callback.links.lookup("session-1", "call-1")
+        self.assertEqual(("FAILED", "RECEIPT_ID_MISMATCH"), (view["callback_state"], view["callback_reason"]))
+        self.assert_blocked(self.call(callback, call_id="call-2"), "loop_session_blocked")
+        self.assertEqual(1, len(self.server.state["posts"]))
 
 
 if __name__ == "__main__":

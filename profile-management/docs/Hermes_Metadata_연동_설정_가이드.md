@@ -1,3 +1,5 @@
+> **Metadata 1.4 안내** — 아래 본문은 기존 1.3 설정 안내입니다. 최신 Hermes는 ctrlai.identity가 필요하며, 1.4 서버는 migration 006과 --identity-scoped가 필요합니다. 기존 전역 metadata_push_state 설명과 추가 migration 불필요 문구는 1.3에만 해당합니다. [설정·전환 안내](Metadata_직원별_분리_v1.4.md)
+
 # Hermes Metadata 연동 설정 가이드
 
 갱신일: 2026-11-06 · 자동 등록·공급 방식
@@ -112,7 +114,7 @@ python -B -m capability_server --port 8000 --push-config docs/push-publishers.ex
 
 ## 6. 수정된 Hermes 실행
 
-Hermes PM 환경·모델·MCP 접속 설정을 먼저 준비한다. `Hermes_0.22.2/hermes-agent`에서:
+Hermes PM 환경·모델·MCP 접속 설정을 먼저 준비한다. 현재 이동된 소스 `C:\KISIA\CTRL+AI-Github\Hermes_0.22.2\hermes-agent`에서:
 
 ```powershell
 .\start-hermes-local.ps1 -ProfileDirectory 'C:/path/to/your/hermes-profile'

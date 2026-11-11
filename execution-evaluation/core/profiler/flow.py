@@ -80,8 +80,18 @@ def basis(earlier: dict, later: dict) -> tuple[str, list[str]]:
     pair in every trajectory reports AVAILABLE forever. It did, until a worked
     example whose handover was obvious said 0 carries.
     """
-    shared = sorted(returned_identities(earlier.get("result"))
-                    & input_identities(later["observation"]))
+    # 2026-11-04: an equal string is CARRIES only when the earlier report and
+    # this argument are established to be the same target
+    # (`profiler.identity_link`). An undetermined match is AVAILABLE: the path
+    # exists, and the handover was not seen.
+    from .identity_link import link, records_of
+
+    observation = earlier.get("observation") or {}
+    records: dict[str, list[dict]] = {}
+    for record in records_of(earlier.get("result"), observation, produced_at=0,
+                             by_tool=observation.get("tool") or "", by_server=None):
+        records.setdefault(record["value"], []).append(record)
+    shared = sorted(link(records, later["observation"])["established"])
     if shared:
         return CARRIES, shared
     return AVAILABLE, []

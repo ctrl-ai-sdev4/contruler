@@ -1,3 +1,5 @@
+> **Metadata 1.4 안내** — 1.4 identity-scoped 모드를 추가했습니다. `migrations/006_identity_scoped_push.sql`은 별도 적용하고, `--push-config ... --identity-scoped`로 실행합니다. 일반 CLI의 기존 모드는 보존되며 새 1.1 이벤트는 scoped 모드에서만 받습니다. [설정·전환 안내](../docs/Metadata_직원별_분리_v1.4.md)
+
 # CTRL+AI Static Capability Profile Server
 
 Tool Metadata를 받아 분류하고, Capability Profile을 저장해 Guard에 제공한다. Legacy MCP Profile Schema 1.0과 Snapshot/Catalogue Profile Schema 1.1을 지원한다. MCP 123개·Hermes 내장 83개는 개발 fixture의 개수이며 실제 수집 개수는 환경에 따라 달라진다.

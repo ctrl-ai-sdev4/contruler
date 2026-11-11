@@ -24,8 +24,11 @@ def main():
     parser.add_argument("--server-id", default=defaults.server_id)
     parser.add_argument("--mcp-server-version", default=None, help="Only set a version independently known to match the snapshot")
     parser.add_argument('--push-config', type=Path)
+    parser.add_argument('--identity-scoped', action='store_true', help='Require owner identity; PostgreSQL and migration 006 required')
     parser.add_argument('--push-store', type=Path, default=Path('work/push-server/state.json'))
     args = parser.parse_args()
+    if args.identity_scoped and (not args.push_config or args.fixture_repository or args.legacy_fixture):
+        parser.error("--identity-scoped requires --push-config and PostgreSQL catalogue mode")
     if args.legacy_fixture and not args.fixture_repository:
         parser.error("--legacy-fixture requires --fixture-repository")
     settings = Settings(catalogue_mode=not args.legacy_fixture, metadata_path=args.metadata,
@@ -41,13 +44,21 @@ def main():
         from .push import PushStore, PushCatalogueRepository
         from .push_storage import read
         registrations = read(args.push_config, None)
-        if settings.repository_backend == 'postgres':
+        if args.identity_scoped:
+            from .db_config import DatabaseSettings
+            from .postgres_scoped_push import PostgresScopedPushStore
+            from .scoped_service import IdentityCatalogueService
+            push = PostgresScopedPushStore(DatabaseSettings.load(), registrations, os.environ.get('CAPABILITY_PUSH_TOKEN'))
+            service = IdentityCatalogueService(push)
+        elif settings.repository_backend == 'postgres':
             from .db_config import DatabaseSettings
             from .postgres_push import PostgresPushStore, PostgresPushCatalogueRepository
             push = PostgresPushStore(DatabaseSettings.load(), registrations, os.environ.get('CAPABILITY_PUSH_TOKEN'))
         else:
             push = PushStore(args.push_store, registrations, os.environ.get('CAPABILITY_PUSH_TOKEN'))
-        if settings.catalogue_mode:
+        if args.identity_scoped:
+            pass  # Scoped service has no unowned fallback.
+        elif settings.catalogue_mode:
             wrapper = PostgresPushCatalogueRepository if settings.repository_backend == "postgres" else PushCatalogueRepository
             service.repository = wrapper(service.repository, push)
         else:

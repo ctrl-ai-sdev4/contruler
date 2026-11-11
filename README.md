@@ -108,3 +108,7 @@ PYTHONUTF8=1 python -m pytest tests -q
 - Commit Type 6종 및 Scope, 영어 Commit/PR 작성, Jira 이슈 키 표기, PR 설명·자율 리뷰, 테스트 원칙: **[CONTRIBUTING.md](CONTRIBUTING.md)** 참고
 
 이 문서는 프로젝트와 저장소의 진입점입니다. 미확정 세부 설계를 확정사항으로 해석하지 않으며, 설계 기준은 팀의 최신 상태·설계 문서를 따릅니다.
+
+## 로컬 통합 안내 (2026-11-11)
+
+수정된 Hermes와 main의 Adapter·Core를 함께 실행하는 설정 및 지원 범위는 [로컬 통합 안내](docs/LOCAL_INTEGRATION.md)를 참고합니다.

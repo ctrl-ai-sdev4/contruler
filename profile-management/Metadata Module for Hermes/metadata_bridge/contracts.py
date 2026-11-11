@@ -79,8 +79,12 @@ def validate_event(event):
     for field in ("event_id", "publisher_id", "publisher_epoch", "trigger"):
         if not isinstance(event.get(field), str) or not event[field].strip():
             raise ValueError("Missing event field: " + field)
-    if event.get("delivery_schema_version") != "1.0":
-        raise ValueError("Unsupported delivery schema")
+    version = event.get("delivery_schema_version")
+    if version == "1.1":
+        from .identity import validate_identity
+        validate_identity(event.get("identity"))
+    elif version != "1.0" or "identity" in event:
+        raise ValueError("Unsupported delivery schema or identity on legacy event")
     if type(event.get("source_sequence")) is not int or event["source_sequence"] < 1:
         raise ValueError("Invalid sequence")
     dt = datetime.fromisoformat(event["collected_at"].replace("Z", "+00:00"))
@@ -97,3 +101,15 @@ def validate_event(event):
         raise ValueError("Invalid status event")
     if "raw_metadata" in event or "raw_tools" in event:
         raise ValueError("Status is not an empty snapshot")
+
+
+def delivery_source_key(event):
+    if event.get("delivery_schema_version") == "1.1":
+        from .identity import FIELDS, validate_identity
+        owner = validate_identity(event.get("identity"))
+        return encode([*[owner[k] for k in FIELDS], source_key(event["source"])])
+    return source_key(event["source"])
+
+
+def delivery_event_key(event):
+    return encode([delivery_source_key(event), event["event_id"]]) if event.get("delivery_schema_version") == "1.1" else event["event_id"]

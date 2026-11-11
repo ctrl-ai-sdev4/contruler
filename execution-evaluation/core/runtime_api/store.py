@@ -197,7 +197,8 @@ class EvaluationStore:
         the same (session_id, call_id) already stored, and the ORIGINAL
         record is returned unchanged.
         """
-        key = (request["session_id"], request["call_id"])
+        from .owner_identity import session_key
+        key = (session_key(request["session_id"], request.get("context", {}).get("identity")), request["call_id"])
         canonical = canonical_body(request)
         body_hash = hashlib.sha256(canonical).hexdigest()
         with self._lock:

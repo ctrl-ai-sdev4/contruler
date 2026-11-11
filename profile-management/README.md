@@ -1,3 +1,5 @@
+> **Metadata 1.4 안내** — Metadata 1.4에서는 기업·직원·설치 identity 전송과 공급 연결별 PostgreSQL 상태·Catalogue 조회를 지원합니다. migration 006 적용과 `--identity-scoped` 실행이 필요합니다. [설정·전환 안내](docs/Metadata_직원별_분리_v1.4.md)
+
 # Capability / Profile Management
 
 Hermes에서 Tool 정보를 수집하고, Metadata Module을 통해 서버에 전달해 Capability Profile로 저장·조회하는 코드 모음입니다.
@@ -10,7 +12,7 @@ Hermes에서 Tool 정보를 수집하고, Metadata Module을 통해 서버에 �
 
 | 폴더 | 역할 | 안내 |
 | --- | --- | --- |
-| `Hermes_0.22.2/hermes-agent/` | Tool 정보와 연결 상태를 공급하도록 수정한 Hermes 전체 소스 | [Hermes 연동](Hermes_0.22.2/README.md) |
+| `../../Hermes_0.22.2/hermes-agent/` | 저장소 밖의 형제 폴더로 옮긴 수정 Hermes 소스 | [Hermes 연동](../../Hermes_0.22.2/README.md) |
 | `Metadata Module for Hermes/` | 전송 대기 저장, HTTP 전송, 재시도 | [Module README](Metadata%20Module%20for%20Hermes/README.md) |
 | `Static Capability Server/` | Metadata 수신·분류, PostgreSQL 저장, Profile 조회 | [Server README](Static%20Capability%20Server/README.md) |
 
@@ -75,3 +77,7 @@ Metadata는 Tool의 이름·설명·입력 형식 등입니다. 실제 업무용
 ## Git에 포함하는 범위
 
 소스·테스트·설정 예제·테스트 입력 JSON을 포함합니다. 실제 `.env`, 사용자 프로필, 전송 기록, 가상환경과 캐시는 제외합니다. Module의 `work/`, `data/demo/`는 실행 생성물입니다. Hermes 원본 라이선스와 저작권 표시는 유지합니다.
+
+## 로컬 통합 안내 (2026-11-11)
+
+수정된 Hermes와 main의 Adapter·Core를 함께 실행하는 설정 및 지원 범위는 [로컬 통합 안내](../docs/LOCAL_INTEGRATION.md)를 참고합니다.

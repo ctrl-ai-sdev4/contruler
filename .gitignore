@@ -55,3 +55,7 @@ Desktop.ini
 /profile-management/Hermes_0.22.2/hermes-agent/work/
 /profile-management/Metadata Module for Hermes/data/demo/
 /profile-management/Metadata Module for Hermes/work/
+
+# Generated Hermes local data
+/Hermes_0.22.2/hermes-agent/work/
+/Hermes_0.22.2/hermes-agent/.hermes/

@@ -54,6 +54,11 @@ class Settings:
     opa_queue_wait: float = 1.0
     max_body_bytes: int = 1024 * 1024
     max_cached_evaluations: int = 10_000
+    opa_url: str | None = None
+
+    @property
+    def opa_target(self) -> str:
+        return self.opa_url or self.opa_bin
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -64,6 +69,7 @@ class Settings:
             enterprise_path=Path(ent) if ent else None,
             api_token=env.get("DECISION_API_TOKEN", ""),
             opa_bin=env.get("DECISION_OPA_BIN", "opa"),
+            opa_url=env.get("DECISION_OPA_URL") or None,
             opa_timeout=float(env.get("DECISION_OPA_TIMEOUT", 2.0)),
             opa_concurrency=int(env.get("DECISION_OPA_CONCURRENCY", 4)),
             opa_queue_wait=float(env.get("DECISION_OPA_QUEUE_WAIT", 1.0)),
@@ -161,7 +167,7 @@ class DecisionService:
                 log.error("Enterprise 설정 로드 실패: %s", e)
                 self.enterprise, checks["enterprise_config"] = None, "LOAD_FAILED"
         try:
-            opa_client.version(s.opa_bin)
+            opa_client.version(s.opa_target)
         except opa_client.EvaluationUnavailable as e:
             log.error("OPA 점검 실패: %s", e)
             checks["opa"] = "UNAVAILABLE"
@@ -178,7 +184,7 @@ class DecisionService:
             self._policy_path = opa_client.write_data(merged)
             if checks["opa"] == "OK":
                 try:
-                    errors = opa_client.selection_errors(self._policy_path, s.opa_bin, timeout=10.0)
+                    errors = opa_client.selection_errors(self._policy_path, s.opa_target, timeout=10.0)
                 except opa_client.EvaluationUnavailable as e:
                     log.error("시작 시 점검 평가 실패: %s", e)
                     errors, checks["opa"] = [], "UNAVAILABLE"
@@ -200,7 +206,7 @@ class DecisionService:
         checks = dict(self.checks)
         if checks["opa"] == "OK":
             try:
-                opa_client.version(self.settings.opa_bin)
+                opa_client.version(self.settings.opa_target)
             except opa_client.EvaluationUnavailable:
                 checks["opa"] = "UNAVAILABLE"
         ready = self._ready(checks)
@@ -232,7 +238,9 @@ class DecisionService:
         if not self._ready(self.checks) or self._policy_path is None:
             return self._error("DECISION_SERVICE_UNAVAILABLE", "Decision Engine 준비 안 됨 (/readyz)", ids)
 
-        session_id, evaluation_id = ids["session_id"], ids["evaluation_id"]
+        from adapter.owner_identity import session_key
+        session_id = session_key(ids["session_id"], body["policy_evaluation_input"].get("identity"))
+        evaluation_id = ids["evaluation_id"]
         with self._session_lock(session_id):
             key = (session_id, evaluation_id)
             with self._guard:
@@ -247,10 +255,11 @@ class DecisionService:
                 self._put(self._evaluations, key, _Cached(pei_hash, outcome.body, outcome.result))
             return outcome
 
-    def result_for(self, session_id: str, call_id: str) -> dict[str, Any] | None:
+    def result_for(self, session_id: str, call_id: str, *, identity=None) -> dict[str, Any] | None:
         """(session_id, call_id)의 마지막 DecisionResult. 시험 확인용. 판단 경로에서는 쓰지 않는다 (재시도는 evaluation_id 캐시)."""
+        from adapter.owner_identity import session_key
         with self._guard:
-            r = self._results.get((session_id, call_id))
+            r = self._results.get((session_key(session_id, identity), call_id))
         return copy.deepcopy(r) if r is not None else None
 
     def decide_for_enforcement(self, body: Any) -> dict[str, Any]:
@@ -295,7 +304,7 @@ class DecisionService:
             # decision_history는 engine.decide가 history.lookup()으로 넣는다 (history를 항상 넘김)
             r = engine.decide(body, ctx=ctx, history=self.history, policy_data=policy_path,
                               allow_legacy=False, verify_digest=False,
-                              opa_timeout=self.settings.opa_timeout, opa_bin=self.settings.opa_bin)
+                              opa_timeout=self.settings.opa_timeout, opa_bin=self.settings.opa_target)
         finally:
             self._opa_slots.release()
 
@@ -304,7 +313,9 @@ class DecisionService:
                       session_id=ids["session_id"], call_id=ids["call_id"])
         result.setdefault("evaluation_digest", _digest(body))   # error 결과에도 키를 둔다 (5.1, 6절)
         if ids["session_id"] and ids["call_id"]:
-            self._put(self._results, (ids["session_id"], ids["call_id"]), result)   # 저장 키 (5.0)
+            from adapter.owner_identity import session_key
+            owner = body["policy_evaluation_input"].get("identity")
+            self._put(self._results, (session_key(ids["session_id"], owner), ids["call_id"]), result)   # 저장 키 (5.0)
         if result.get("decision") is None:
             status = r.get("http_status", 503)
             return Outcome(status, {**ids, "error": result["error"]}, result)

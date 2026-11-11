@@ -250,6 +250,31 @@ class RequestTests(unittest.TestCase):
             candidate["context"] = context
             self.assert_rejected(candidate)
 
+    def test_t08b_continuity_is_optional_exact_and_validated(self):
+        """2026-11-05 (restart protection): the ARSF intake declares session continuity; the
+        legacy receiver contract (no continuity) is unchanged."""
+        self.assertEqual({"data_source": "SYNTHETIC"}, build_request(**inputs())["context"])
+        for good in ({"session_start": True}, {"state_epoch": "a" * 32}, {"state_epoch": "x"},
+                     {"state_epoch": "!" * 128}):
+            actual = build_request(**inputs(), continuity=good)
+            self.assertEqual({"data_source": "SYNTHETIC", "continuity": good}, actual["context"])
+            self.assertIsNone(validate_request(actual))
+            self.assertEqual(actual, json.loads(serialize_request(actual)))
+        for bad in (None, [], "start", {}, {"session_start": 1}, {"session_start": False},
+                    {"session_start": "true"}, {"state_epoch": ""}, {"state_epoch": " "},
+                    {"state_epoch": "a b"}, {"state_epoch": "x" * 129}, {"state_epoch": "\u00e9"},
+                    {"state_epoch": 7}, {"session_start": True, "state_epoch": "x"}, {"generation": "x"},
+                    {1: "x"}):
+            with self.subTest(continuity=bad):
+                with self.assertRaises(RequestError):
+                    build_request(**inputs(), continuity=bad)
+                candidate = body()
+                candidate["context"]["continuity"] = bad
+                self.assert_rejected(candidate)
+        candidate = body()
+        candidate["context"] = {"continuity": {"session_start": True}}         # continuity without data_source
+        self.assert_rejected(candidate)
+
     def test_t08_live_is_syntax_only_not_proof_of_a_real_hook(self):
         source = inputs()
         source["data_source"] = "LIVE"

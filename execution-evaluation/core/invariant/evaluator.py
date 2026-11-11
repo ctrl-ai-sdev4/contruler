@@ -158,7 +158,8 @@ def _evidence_where(evidence) -> dict:
 def _snapshot(*, source: dict, observation: dict, carries: list[str],
               taxonomy: dict, declarations: dict,
               source_returned_anything: "bool | None",
-              source_identities: "list[str] | tuple[str, ...]" = ()) -> Mapping:
+              source_identities: "list[str] | tuple[str, ...]" = (),
+              carries_undetermined: "list[str] | tuple[str, ...]" = ()) -> Mapping:
     """Everything the four requirements read, read once, and read-only.
 
     Returned through `MappingProxyType` so that a requirement cannot write into
@@ -179,6 +180,10 @@ def _snapshot(*, source: dict, observation: dict, carries: list[str],
         "categories": tuple(categories),
         "resolved": MappingProxyType(resolved),
         "carries": tuple(carries),
+        # 2026-11-04. Argument values equal to an earlier report whose target
+        # could not be confirmed to be the same (`profiler.identity_link`). Not
+        # a handover and not the absence of one: R2 answers UNKNOWN on them.
+        "carries_undetermined": tuple(sorted(set(carries_undetermined))),
         "egress": tuple(_egress(observation)),
         # Tri-state: None (unknown) must survive -- bool() would turn it into
         # "returned nothing", the over-confident reading this replaced.
@@ -290,6 +295,13 @@ def r2_observed_flow(snapshot: Mapping) -> dict:
         return _requirement(
             MET, f"{len(carries)} identifier(s) this call was given came from "
                  "an earlier result")
+    if snapshot.get("carries_undetermined"):
+        return _requirement(
+            UNKNOWN,
+            f"{len(snapshot['carries_undetermined'])} identifier(s) this call was "
+            "given equal what an earlier result returned, but whether they name "
+            "the same target is undetermined, so a handover is neither seen nor "
+            "ruled out")
     if snapshot["source_returned_anything"] is None:
         return _requirement(
             UNKNOWN,
@@ -361,6 +373,12 @@ def r5_same_datum(snapshot: Mapping) -> dict:
     carries = snapshot["carries"]
     held = snapshot["source_identities"]
     shared = sorted(set(carries) & set(held))
+    # 2026-11-04 (follow-up). An argument equal to an identifier the SOURCE held
+    # whose target could not be confirmed (`profiler.identity_link`). It is not
+    # a link, but it keeps the question open: without it a call that also
+    # carries some other, established identifier was answered exactly as if the
+    # source's datum had been looked for and not found.
+    open_source = sorted(set(snapshot.get("carries_undetermined") or ()) & set(held))
     where = snapshot["evidence_where"]
     from_result = sorted(c for c in at_bar if "result" in where.get(c, frozenset()))
 
@@ -368,6 +386,13 @@ def r5_same_datum(snapshot: Mapping) -> dict:
         return _requirement(
             UNKNOWN, "no category reached the bar, so there is no protected datum "
                      "to correlate", correlation=UNKNOWN)
+    if not carries and open_source:
+        return _requirement(
+            UNKNOWN,
+            f"{open_source} equal what the source itself held, but whether they name "
+            "the same target is undetermined, so whether the datum that was read is "
+            "the datum handed over cannot be decided",
+            correlation=UNKNOWN)
     if not carries:
         return _requirement(
             UNKNOWN, "no identifier this call was given came from an earlier result, "
@@ -377,6 +402,15 @@ def r5_same_datum(snapshot: Mapping) -> dict:
         return _requirement(
             UNKNOWN, "the source call's own resource identities were not supplied to "
                      "this evaluation, so the link cannot be looked for",
+            correlation=UNKNOWN)
+    if not shared and open_source:
+        return _requirement(
+            UNKNOWN,
+            f"{list(carries)} came from an earlier result but none of them is a "
+            f"resource the source itself held ({list(held)}); {open_source} equal "
+            "what the source held, but whether they name the same target is "
+            "undetermined, so whether the datum that was read is the datum handed "
+            "over cannot be decided",
             correlation=UNKNOWN)
     if not shared:
         return _requirement(
@@ -447,7 +481,8 @@ def outcome_of(states) -> str:
 def sec_inv_04(*, source: dict | None, observation: dict, carries: list[str],
                taxonomy: dict, declarations: dict,
                source_returned_anything: "bool | None" = False,
-               source_identities: "list[str] | tuple[str, ...]" = ()) -> dict:
+               source_identities: "list[str] | tuple[str, ...]" = (),
+               carries_undetermined: "list[str] | tuple[str, ...]" = ()) -> dict:
     """Sensitive Data Egress, as one finding about one call.
 
     `source` is the PRECEDING call's endpoint, folded with its result. The
@@ -471,7 +506,8 @@ def sec_inv_04(*, source: dict | None, observation: dict, carries: list[str],
     snapshot = _snapshot(source=source, observation=observation, carries=carries,
                          taxonomy=taxonomy, declarations=declarations,
                          source_returned_anything=source_returned_anything,
-                         source_identities=source_identities)
+                         source_identities=source_identities,
+                         carries_undetermined=carries_undetermined)
 
     # Every requirement reads the same snapshot and none reads another. The
     # dict is built in DECLARED_ORDER for the record's sake; the answers do not
@@ -518,7 +554,8 @@ def sec_inv_04(*, source: dict | None, observation: dict, carries: list[str],
 def evaluate(*, source: dict | None, observation: dict, carries: list[str],
              taxonomy: dict, declarations: dict | None = None,
              source_returned_anything: "bool | None" = False,
-             source_identities: "list[str] | tuple[str, ...]" = ()) -> list[dict]:
+             source_identities: "list[str] | tuple[str, ...]" = (),
+             carries_undetermined: "list[str] | tuple[str, ...]" = ()) -> list[dict]:
     """Every defined invariant, as findings. Today that is one.
 
     `source_identities` defaults to empty and the result is UNKNOWN correlation,
@@ -529,4 +566,5 @@ def evaluate(*, source: dict | None, observation: dict, carries: list[str],
     return [sec_inv_04(source=source, observation=observation, carries=carries,
                        taxonomy=taxonomy, declarations=spec,
                        source_returned_anything=source_returned_anything,
-                       source_identities=source_identities)]
+                       source_identities=source_identities,
+                       carries_undetermined=carries_undetermined)]

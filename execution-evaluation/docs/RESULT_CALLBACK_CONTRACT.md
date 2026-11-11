@@ -7,6 +7,10 @@
 
 ## 0. 현재 사실 (2026-10-20 코드 기준)
 
+> 2026-11-03 갱신: Adapter `guard_control` 모드에 결과 쓰기 토큰(`ctrlai_result_token`)을 설정하면
+> 생산자(Adapter guard loop)가 동작한다. 실행 상태 근거는 Handler 진입·종료 관측(HandlerProbe)이며
+> 계약 필드는 바뀌지 않았다. 상세는 `adapter/CHANGELOG.md` 2026-11-03 항목. 아래 표는 작성 당시 기록이다.
+
 | 구성요소 | 확인된 사실 | 근거 |
 |---|---|---|
 | Adapter | `pre_tool_call` Hook **하나만** 등록. 실행 후 Hook·결과 수신·ARSF callback 코드 없음 | `adapter/hermes_plugin/ctrlai_adapter/plugin.yaml` `provides_hooks`, `__init__.py` `register()` |
@@ -70,6 +74,12 @@ Content-Type: application/json
   3. `get_gmail_thread_content(include_analysis=True)`: `{"result": {"content", "analysis"}}`,
      `{"content", "analysis"}`, 또는 그 JSON 문자열
   4. MCP `TextContent` 블록 목록 `[{"type": "text", "text": "…"}]`
+  5. (2026-11-03 추가) Hermes MCP Registry handler가 돌려주는 **JSON 문자열**
+     `"{\"result\": \"<텍스트>\"}"` — Hermes d923a5eb `tools/mcp_tool_handlers._render_call_tool_result`가
+     `json.dumps({"result": text})`를 반환하고, 이 문자열이 그대로 `post_tool_call`의 `result`가 된다.
+     디코드한 객체의 키가 정확히 `{"result"}`이고 값이 텍스트(또는 3의 thread 형식)일 때만 그 텍스트로
+     읽는다. 다른 키가 붙은 문자열(`structuredContent`, `_meta` 등)은 이전처럼 원문 그대로 읽는다.
+     이전에는 이 문자열을 원문으로 읽어 JSON 이스케이프가 식별자에 붙었다(`message-A\n`).
 - 식별자는 `Message ID:`·`Thread ID:` 같은 **라벨 텍스트**에서만 학습한다. 맨 JSON
   `{"id": "…"}`는 식별자로 읽지 않는다.
 - **현재 지원 형식이 아닌 것**(보내면 이전처럼 평탄화되어 식별자가 깨질 수 있음): 전체

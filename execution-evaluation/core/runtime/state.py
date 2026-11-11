@@ -25,6 +25,7 @@ from profiler.sensitivity import level_of
 from profiler.content import recurrences as token_recurrences
 from profiler.content import digests_of
 from profiler.flow import input_identities, returned_identities
+from profiler import identity_link
 from profiler.runtime import axis_keys
 
 from evidence.field import (INFERRED, NO_EVIDENCE, OBSERVED, SRC_DEFAULT, Field,
@@ -151,6 +152,12 @@ class RuntimeState:
         self._taxonomy_full = taxonomy or {}
         self.calls: list[CallRecord] = []
         self.held: dict[str, HeldIdentity] = {}
+        #: 2026-11-04. Every report of a held value, oldest first: what the result
+        #: called it and which target the reporting call named
+        #: (`profiler.identity_link`). `held` above is unchanged -- the first
+        #: producer, for PRODUCED and held_identities -- and these records only
+        #: decide whether an argument is the SAME target, i.e. CARRIES.
+        self.held_records: dict[str, list[dict]] = {}
         self.capability: dict[str, set[str]] = {axis: set() for axis in ACCUMULATED_AXES}
 
         # EXACT_TOKEN_RECURRENCE. The key is this trajectory's and nothing
@@ -206,6 +213,10 @@ class RuntimeState:
             self.held.setdefault(value, HeldIdentity(
                 value=value, produced_at=call.index, by_tool=call.tool,
                 by_server=call.server))
+        for record in identity_link.records_of(
+                call.result, call.observation, produced_at=call.index,
+                by_tool=call.tool, by_server=call.server):
+            self.held_records.setdefault(record["value"], []).append(record)
         for entry in ((call.result or {}).get("content_digests") or []):
             self._result_tokens.setdefault(
                 entry["digest"], {"index": call.index, "tool": call.tool,
@@ -411,6 +422,21 @@ class RuntimeState:
             })
         return out
 
+    def _link(self, observation: dict) -> dict:
+        """`identity_link.link` over this state's records (2026-11-04).
+
+        A record kept by a caller that wrote `held` directly and no record (an
+        older test double) is read as an UNSCOPED report of its value, which is
+        exactly what the string match assumed before.
+        """
+        records = dict(self.held_records)
+        for value, held in self.held.items():
+            if value not in records:
+                records[value] = [{"value": value, "kind": None, "shape": None,
+                                   "context": {}, "produced_at": held.produced_at,
+                                   "by_tool": held.by_tool, "by_server": held.by_server}]
+        return identity_link.link(records, observation)
+
     def consumed_by(self, observation: dict) -> list[str]:
         """Identities this call was given that an earlier call had produced.
 
@@ -418,17 +444,37 @@ class RuntimeState:
         basis. The gateway cannot tell the two apart: seeing an earlier result's
         identifier in a later call's arguments is the whole of both. The record
         says so rather than implying two independent confirmations.
+
+        2026-11-04: an equal string is not enough. Only values whose link to an
+        earlier report is ESTABLISHED are returned (`profiler.identity_link`);
+        the others are `undetermined_for()`.
         """
-        return sorted(input_identities(observation) & set(self.held))
+        return sorted(self._link(observation)["established"])
+
+    def undetermined_for(self, observation: dict) -> dict[str, list[dict]]:
+        """Argument values equal to an earlier report whose target could not be
+        confirmed to be the same, with the reason per report. Never CARRIES,
+        never evidence that nothing was carried."""
+        return self._link(observation)["undetermined"]
 
     def produced_so_far(self) -> list[str]:
         return sorted(self.held)
 
-    def _origin_of(self, value: str) -> dict:
-        """One `provenance.carries_origin` entry: the HeldIdentity, as recorded."""
-        held = self.held[value]
-        return {"value": held.value, "produced_at": held.produced_at,
-                "by_tool": held.by_tool, "by_server": held.by_server}
+    def _origin_of(self, value: str, observation: dict | None = None) -> dict:
+        """One `provenance.carries_origin` entry.
+
+        The earliest EXECUTED report whose link to this argument is ESTABLISHED
+        (2026-11-04). With one report, or when the first report establishes it,
+        that is the HeldIdentity `advance()` recorded, as before.
+        """
+        record = (self._link(observation)["established"].get(value)
+                  if observation is not None else None)
+        if record is None:
+            held = self.held[value]
+            return {"value": held.value, "produced_at": held.produced_at,
+                    "by_tool": held.by_tool, "by_server": held.by_server}
+        return {"value": record["value"], "produced_at": record["produced_at"],
+                "by_tool": record["by_tool"], "by_server": record["by_server"]}
 
     # -- namespaces for the evaluation input --------------------------------
 
@@ -525,7 +571,14 @@ class RuntimeState:
         than forgotten. Per contract 5.4 their emptiness produces nothing on its
         own.
         """
-        consumed = self.consumed_by(observation)
+        link = self._link(observation)
+        consumed = sorted(link["established"])
+        # 2026-11-04. Equal strings whose target could not be confirmed to be the
+        # same. Never put into CARRIES and never reported as `nothing matched`:
+        # when they are all there is, the three fields say NO_EVIDENCE with the
+        # reason, the same answer as an earlier result that was never read.
+        undetermined = link["undetermined"]
+        undetermined_note = identity_link.undetermined_text(undetermined)
         produced = self.produced_so_far()
         # PHASE 9D: EXECUTED calls, not attempts. The guard's own sentence is
         # "nothing could have been handed over", and a call that never reached a
@@ -562,7 +615,8 @@ class RuntimeState:
             why = (f"no argument of this call matches an identifier an earlier result "
                    f"returned that this gateway read, but call(s) {unread} ran or may "
                    "have run without their result being read, so a handover from them "
-                   "is not ruled out")
+                   "is not ruled out"
+                   + (f"; and {undetermined_note}" if undetermined else ""))
             fields = {name: missing(why) for name in ("CONSUMED", "CARRIES", "carries_origin")}
             fields["PRODUCED"] = (
                 Field(value=produced, state=OBSERVED, source=self.data_source,
@@ -577,6 +631,18 @@ class RuntimeState:
                 fields[name] = missing(unobservable)
             fields["recurrences"] = self._recurrences_field(recurrences)
             return fields
+        if undetermined and not consumed:
+            why = ("no argument of this call is established as an identifier an earlier "
+                   f"result returned for the same target: {undetermined_note}. A "
+                   "handover is neither seen nor ruled out")
+            fields = {name: missing(why) for name in ("CONSUMED", "CARRIES", "carries_origin")}
+            fields["PRODUCED"] = Field(
+                value=produced, state=OBSERVED, source=self.data_source,
+                read="identifiers the calls before this one returned")
+            for name, unobservable in UNOBSERVABLE_RELATIONS.items():
+                fields[name] = missing(unobservable)
+            fields["recurrences"] = self._recurrences_field(recurrences)
+            return fields
         unread_note = (f"; call(s) {unread} ran or may have run without their result "
                        "being read, so this is what was seen, not necessarily all"
                        if unread else "")
@@ -584,7 +650,8 @@ class RuntimeState:
             "an identifier an earlier result made available is an argument of this call"
             if consumed else
             "no argument of this call matches an identifier an earlier result returned"
-        ) + unread_note
+        ) + (f"; besides, {undetermined_note}, so it is not listed" if undetermined else "") \
+            + unread_note
         fields: dict[str, Field] = {
             "CONSUMED": Field(value=consumed, state=OBSERVED, source=self.data_source,
                               read=carries_read),
@@ -596,17 +663,19 @@ class RuntimeState:
             # independent confirmations of a handover.
             "CARRIES": Field(value=consumed, state=OBSERVED, source=self.data_source,
                              read=carries_read + " (the flow graph's CARRIES basis)"),
-            # EV request 2 (PROPOSED). The HeldIdentity behind each CARRIES entry,
-            # in CARRIES order, exactly as `advance()` recorded it: the first
-            # EXECUTED call whose result returned that identifier. Nothing is
-            # re-read here, and a held identifier this call did not carry is
-            # not listed.
+            # EV request 2 (PROPOSED). The report behind each CARRIES entry, in
+            # CARRIES order, as `advance()` recorded it: the earliest EXECUTED
+            # call whose report of that identifier is ESTABLISHED for this
+            # argument (2026-11-04; the first producer whenever that one is).
+            # Nothing is re-read here, and a held identifier this call did not
+            # carry is not listed.
             "carries_origin": Field(
-                value=[self._origin_of(value) for value in consumed],
+                value=[self._origin_of(value, observation) for value in consumed],
                 state=OBSERVED, source=self.data_source,
                 read="for each CARRIES identifier, in CARRIES order, the call whose "
-                     "EXECUTED result first made it available, as recorded when it "
-                     "was held; `produced_at` is that call's `state.trajectory[]."
+                     "EXECUTED result first made it available for this argument's "
+                     "target, as recorded when it was held; `produced_at` is that "
+                     "call's `state.trajectory[]."
                      "index`, and `by_server` is null when the call was recorded "
                      "without a server. It names the call that returned the "
                      "identifier; a reading recorded for that call's result "

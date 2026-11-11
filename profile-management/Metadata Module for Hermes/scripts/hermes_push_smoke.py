@@ -12,13 +12,13 @@ def main():
     parser.add_argument("--hermes-root", type=Path, required=True)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    profile = root/"work/hermes-smoke-profile"
+    profile = root/"work/hermes-smoke-profile-v1.4"
     profile.mkdir(parents=True, exist_ok=True)
     os.environ["HERMES_HOME"] = str(profile)
     sys.path.insert(0, str(args.hermes_root.resolve()))
     from hermes_cli.config import atomic_config_write
     from tools import metadata_push as push
-    config = {"metadata_push": {"enabled": True, "module_dir": str(root), "mode": "json",
+    config = {"ctrlai": {"identity": {"company_id":"smoke-company", "user_id":"smoke-user", "device_id":"smoke-install"}}, "metadata_push": {"enabled": True, "module_dir": str(root), "mode": "json",
               "publisher_id": "fixture-publisher", "publisher_epoch": "fixture-epoch-1",
               "agent_id": "fixture-hermes", "agent_version": "0.22.2",
               "mcp_sources": {"google_workspace": "google_workspace"}}}

@@ -105,6 +105,18 @@ def as_text(result: Any) -> str:
             content = _thread_analysis_content(decoded)
             if content is not None:
                 return content
+            # Hermes' MCP Registry handler returns json.dumps({"result": <text>})
+            # (tools/mcp_tool_handlers._render_call_tool_result) and that STRING
+            # is the post_tool_call result the Adapter forwards unchanged. Read
+            # it as its text (or as the thread form inside it); any other key
+            # set keeps the old raw-string reading. (2026-11-03, guard loop)
+            if isinstance(decoded, dict) and set(decoded) == {"result"}:
+                inner = decoded["result"]
+                if isinstance(inner, str):
+                    return inner
+                content = _thread_analysis_content(inner)
+                if content is not None:
+                    return content
         return result
     if isinstance(result, list) and result and all(map(_is_text_block, result)):
         return "\n".join(as_text(block["text"]) for block in result)

@@ -268,6 +268,12 @@ def prepare_sources(stack, *, receiver_port=None, pytest_mode=False):
 
     modules = {
         'tools': stub('tools', package=True),
+        # This suite isolates execution dispatch. The local Hermes fork also
+        # imports its metadata bridge; exercise that separate path in its own
+        # tests, without enabling filesystem/network workers in this harness.
+        'tools.metadata_push': stub('tools.metadata_push',
+                                    capture_builtins=lambda *a, **k: None,
+                                    start=lambda *a, **k: None),
         'agent': stub('agent', package=True),
         'agent.i18n': stub('agent.i18n', t=lambda key, **kwargs: key),
         'hermes_cli': stub('hermes_cli', package=True),
@@ -683,9 +689,11 @@ class AllowHermesDispatchTests(unittest.TestCase):
             return 'once'
 
         # Test-only injection: the real router never supplies input_callback.
+        # CTRLAI-48 passes tool_name/arguments (and resume ids) as keywords;
+        # the seam must forward them or the product fails closed on TypeError.
         with patch.object(self.allow, '_terminal_escalate_poc',
-                          side_effect=lambda result, ids: original_poc(
-                              result, ids, input_callback=input_callback)), \
+                          side_effect=lambda result, ids, **kw: original_poc(
+                              result, ids, input_callback=input_callback, **kw)), \
                 patch.object(self.model_tools, '_execute_tool',
                              side_effect=lambda *a, **k: forbidden('once entered execution')) as execution:
             result = self.invoke_dispatch()
@@ -698,7 +706,10 @@ class AllowHermesDispatchTests(unittest.TestCase):
         self.assertEqual(0, received['dispatch_count'])
         self.assertIs(False, received['allow_session'])
         self.assertIs(False, received['allow_permanent'])
-        self.assertIn('NOT run', received['command'])
+        # Static notice (README): once may run only through the resume wrapper;
+        # without a wrapper (this harness) every outcome still blocks.
+        self.assertEqual('CONTRULER: Allow once may run this Tool after validation.',
+                         received['command'])
         self.assertEqual(self.allow._INPUT_POC_NOTICE, received['command'])
         self.assertEqual(self.policy_results[0]['message'],
                          json.loads(received['description'].split('\n\n', 1)[1]))
@@ -772,7 +783,7 @@ class AllowHermesDispatchTests(unittest.TestCase):
         self.assertEqual(1, len(input_calls))
         command, description, session, permanent, phase, handlers, dispatch_count = input_calls[0]
         self.assertEqual(self.allow._INPUT_POC_NOTICE, command)
-        self.assertIn('NOT run', command)
+        self.assertEqual('CONTRULER: Allow once may run this Tool after validation.', command)
         self.assertLessEqual(len(command), 70)
         self.assertIs(session, False)
         self.assertIs(permanent, False)
@@ -804,8 +815,8 @@ class AllowHermesDispatchTests(unittest.TestCase):
             return 'once'
 
         with patch.object(self.human_wait, 'time', SimpleNamespace(monotonic=lambda: clock.now)), \
-                patch.object(self.allow, '_terminal_escalate_poc', side_effect=lambda result, ids:
-                             original_poc(result, ids, input_callback=callback)):
+                patch.object(self.allow, '_terminal_escalate_poc', side_effect=lambda result, ids, **kw:
+                             original_poc(result, ids, input_callback=callback, **kw)):
             result = self.invoke_dispatch()
             completed = self.human_wait.human_wait_seconds()
         self.assertEqual('host_approval_session', host_key)

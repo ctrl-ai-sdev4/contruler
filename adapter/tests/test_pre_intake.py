@@ -81,11 +81,29 @@ class FakeArsf(BaseHTTPRequestHandler):
         if key in state["calls"] and state["calls"][key][0] != raw:
             return self._send(409, {"request_id": request["request_id"], "status": "FAILED",
                                     "error": {"code": "IDEMPOTENCY_CONFLICT", "retryable": False}})
+        new = key not in state["calls"]
         raw_stored, evaluation_id = state["calls"].setdefault(key, (raw, f"eval-{len(state['calls']) + 1}"))
         status = state.get("initial_status", "RESOLVING_PROFILE")
         receipt = {"request_id": request["request_id"], "evaluation_id": evaluation_id,
                    "session_id": request["session_id"], "call_id": request["call_id"],
-                   "status": status, "status_url": "https://attacker.invalid/never-followed"}
+                   "status": status, "status_url": "https://attacker.invalid/never-followed",
+                   "state_epoch": state["epoch"]}
+        failure = continuity_check(state, request) if new else state.get("receipts", {}).get(key)
+        if mode == "failed_supply" and failure is None:   # FAILED at receipt for a non-continuity reason
+            failure = {"code": "PROFILE_SUPPLY_UNCONFIGURED", "retryable": False}
+        if new:
+            state.setdefault("receipts", {})[key] = failure
+            if failure is None and status != "FAILED":
+                state.setdefault("started", {})[key] = id(raw)     # the session now exists server-side
+        if failure is not None:
+            receipt["status"], receipt["failure"] = "FAILED", failure
+        if mode == "no_epoch":
+            del receipt["state_epoch"]
+        if mode == "other_epoch_accepted":          # a non-conforming server: accepts, other generation
+            receipt["state_epoch"] = "x" * 32
+            receipt.pop("failure", None); receipt["status"] = status
+        if mode == "failure_on_ok":
+            receipt["failure"] = {"code": "X", "retryable": False}
         if mode == "wrong_ids":
             receipt["request_id"] = "other-request"
         if mode == "extra_key":
@@ -112,10 +130,30 @@ class FakeArsf(BaseHTTPRequestHandler):
         self._send(200, view)
 
 
+
+def continuity_check(state, request):
+    """What the real ARSF does at receipt (2026-11-05): compare the PRE's continuity
+    declaration with the sessions this (fake) generation holds. Returns a FAILED
+    receipt failure or None. `state["epoch"]` is the fake server's state_epoch and
+    `state["sessions"]` the sessions it holds (added when a start is accepted)."""
+    continuity = request["context"].get("continuity") or {}
+    # Held sessions follow the stored calls: a test that clears `calls` (a fresh
+    # server) thereby forgets its sessions too.
+    started = state.setdefault("started", {})           # key -> id(raw) of the call that started it
+    sessions = {key[0] for key, (raw, _) in state["calls"].items() if started.get(key) == id(raw)}
+    if continuity.get("session_start") is True:
+        if request["session_id"] in sessions:
+            return {"code": "SESSION_CONTINUITY_REQUIRED", "retryable": False}
+        return None
+    if request["session_id"] not in sessions or continuity.get("state_epoch") != state["epoch"]:
+        return {"code": "SESSION_CONTINUITY_LOST", "retryable": False}
+    return None
+
+
 class PreIntakeTests(unittest.TestCase):
     def setUp(self):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), FakeArsf)
-        self.server.state = {"posts": [], "gets": [], "calls": {}}
+        self.server.state = {"posts": [], "gets": [], "calls": {}, "epoch": "e" * 32}
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.stop_server)
         self.port = self.server.server_address[1]
@@ -223,7 +261,8 @@ class PreIntakeTests(unittest.TestCase):
         sent = json.loads(self.server.state["posts"][0])
         self.assertEqual({"origin": "mcp", "tool_name": "list_things", "mcp_server_id": "fixture-srv"},
                          sent["tool"])
-        self.assertEqual(("session-1", "call-1", {"max_results": 1}, {"data_source": "LIVE"}),
+        self.assertEqual(("session-1", "call-1", {"max_results": 1},
+                          {"data_source": "LIVE", "continuity": {"session_start": True}}),
                          (sent["session_id"], sent["call_id"], sent["arguments"], sent["context"]))
         self.identity.assert_called_once_with(REGISTRY_NAME)
         record = callback.store.lookup("session-1", "call-1")
@@ -343,6 +382,130 @@ class PreIntakeTests(unittest.TestCase):
         adapter.register(context)
         self.assertEqual(["ctrlai_execution_mode", "ctrlai_guard_port"], context.queries)
         self.assertEqual([], self.server.state["posts"])
+
+
+class ContinuityTests(PreIntakeTests):
+    """Session continuity (2026-11-05): what this side declares, binds and refuses."""
+
+    def sent(self, index):
+        return json.loads(self.server.state["posts"][index])
+
+    def restart_server(self):
+        """What an ARSF restart leaves behind: a new generation, no sessions, no evaluations."""
+        self.server.state["calls"].clear()
+        self.server.state["epoch"] = "n" * 32
+
+    def test_first_call_declares_a_start_later_calls_declare_the_bound_epoch(self):
+        _, callback = self.register()
+        self.assert_blocked(self.call(callback), "accepted")
+        self.assertEqual({"session_start": True}, self.sent(0)["context"]["continuity"])
+        self.assertEqual("e" * 32, callback.store.lookup("session-1", "call-1")["receipt_epoch"])
+        self.assertEqual({"session_id": "session-1", "state_epoch": "e" * 32, "lost": None},
+                         callback.store.bindings.view("session-1"))
+        self.assert_blocked(self.call(callback, call_id="call-2"), "accepted")
+        self.assertEqual({"state_epoch": "e" * 32}, self.sent(1)["context"]["continuity"])
+        # Another session is independent: its own start, its own binding.
+        self.assert_blocked(self.call(callback, session_id="session-2"), "accepted")
+        self.assertEqual({"session_start": True}, self.sent(2)["context"]["continuity"])
+        self.assertEqual(2, len(callback.store.bindings))
+
+    def test_a_repeat_of_the_first_call_resends_its_original_start_declaration(self):
+        _, callback = self.register()
+        self.assert_blocked(self.call(callback), "accepted")
+        self.assert_blocked(self.call(callback, call_id="call-2"), "accepted")   # the session is bound now
+        self.assert_blocked(self.call(callback), "accepted")                     # repeat of call-1
+        posts = self.server.state["posts"]
+        self.assertEqual(posts[0], posts[2])     # same bytes: continuity is not part of the call's input
+        self.assertEqual({"session_start": True}, self.sent(2)["context"]["continuity"])
+        self.assertEqual({"session_start": True}, callback.store.lookup("session-1", "call-1")["continuity"])
+
+    def test_after_a_server_restart_the_session_is_refused_and_nothing_more_is_sent(self):
+        _, callback = self.register()
+        self.assert_blocked(self.call(callback), "accepted")
+        self.restart_server()
+        self.assert_blocked(self.call(callback, call_id="call-2"), "continuity_lost")
+        record = callback.store.lookup("session-1", "call-2")
+        self.assertEqual(("FAILED", "SESSION_CONTINUITY_LOST", "continuity_lost", "n" * 32),
+                         (record["status"], record["failure_code"], record["outcome"], record["receipt_epoch"]))
+        self.assertEqual({"state_epoch": "e" * 32}, self.sent(1)["context"]["continuity"])   # the old binding
+        # Marked lost, bound epoch kept (never refreshed to the new generation's):
+        self.assertEqual({"session_id": "session-1", "state_epoch": "e" * 32, "lost": "SESSION_CONTINUITY_LOST"},
+                         callback.store.bindings.view("session-1"))
+        self.assert_blocked(self.call(callback, call_id="call-3"), "continuity_lost")
+        self.assertEqual(2, len(self.server.state["posts"]))                 # call-3 was not sent
+        self.assertIsNone(callback.store.lookup("session-1", "call-3"))      # no record, no new ids
+        # A NEW session on the restarted server works (an explicit new session_id).
+        self.assert_blocked(self.call(callback, session_id="session-2"), "accepted")
+        self.assertEqual({"session_start": True}, self.sent(2)["context"]["continuity"])
+        self.assertEqual("n" * 32, callback.store.bindings.view("session-2")["state_epoch"])
+
+    def test_after_an_adapter_restart_an_existing_session_is_refused_not_resumed(self):
+        _, callback = self.register()
+        self.assert_blocked(self.call(callback), "accepted")
+        _, reloaded = self.register()                 # new store, new bindings: the server keeps the session
+        self.assert_blocked(self.call(reloaded, call_id="call-2"), "continuity_lost")
+        self.assertEqual({"session_start": True}, self.sent(1)["context"]["continuity"])
+        record = reloaded.store.lookup("session-1", "call-2")
+        self.assertEqual("SESSION_CONTINUITY_REQUIRED", record["failure_code"])
+        self.assertEqual({"session_id": "session-1", "state_epoch": None, "lost": "SESSION_CONTINUITY_REQUIRED"},
+                         reloaded.store.bindings.view("session-1"))
+        self.assert_blocked(self.call(reloaded, call_id="call-3"), "continuity_lost")
+        self.assertEqual(2, len(self.server.state["posts"]))
+
+    def test_an_accepted_receipt_from_another_generation_is_not_followed(self):
+        _, callback = self.register()
+        self.assert_blocked(self.call(callback), "accepted")
+        self.server.state["mode"] = "other_epoch_accepted"
+        self.assert_blocked(self.call(callback, call_id="call-2"), "continuity_lost")
+        record = callback.store.lookup("session-1", "call-2")
+        self.assertEqual(("RESOLVING_PROFILE", None, "x" * 32), (record["status"], record["failure_code"],
+                                                                 record["receipt_epoch"]))
+        self.assertEqual({"session_id": "session-1", "state_epoch": "e" * 32, "lost": "EPOCH_MISMATCH"},
+                         callback.store.bindings.view("session-1"))
+        self.server.state["mode"] = "normal"
+        self.assert_blocked(self.call(callback, call_id="call-3"), "continuity_lost")
+        self.assertEqual(2, len(self.server.state["posts"]))
+
+    def test_a_receipt_without_the_epoch_or_with_a_failure_on_a_live_status_is_refused(self):
+        _, callback = self.register()
+        for mode in ("no_epoch", "failure_on_ok"):
+            with self.subTest(mode=mode):
+                self.server.state["mode"] = mode
+                self.assert_blocked(self.call(callback, session_id=mode), "transport_failed")
+                self.assertEqual({"session_id": mode, "state_epoch": None, "lost": None},
+                                 callback.store.bindings.view(mode))            # nothing bound, nothing lost
+        self.server.state["mode"] = "normal"
+        # Not bound, so the next call of such a session is a start again; the (real or fake) server
+        # that DID create the session then refuses it -- fail-closed, never a silent rebind.
+        self.assert_blocked(self.call(callback, session_id="no_epoch", call_id="later"), "continuity_lost")
+        self.assertEqual({"session_start": True}, self.sent(2)["context"]["continuity"])
+        self.assertEqual("SESSION_CONTINUITY_REQUIRED", callback.store.lookup("no_epoch", "later")["failure_code"])
+
+    def test_a_failed_receipt_for_another_reason_is_not_a_continuity_refusal_and_binds_nothing(self):
+        self.server.state["mode"] = "failed_supply"
+        _, callback = self.register()
+        self.assert_blocked(self.call(callback), "evaluation_failed")
+        record = callback.store.lookup("session-1", "call-1")
+        self.assertEqual("PROFILE_SUPPLY_UNCONFIGURED", record["failure_code"])
+        self.assertEqual({"session_id": "session-1", "state_epoch": None, "lost": None},
+                         callback.store.bindings.view("session-1"))
+        self.server.state["mode"] = "normal"
+        self.assert_blocked(self.call(callback, call_id="call-2"), "accepted")
+        self.assertEqual({"session_start": True}, self.sent(1)["context"]["continuity"])
+
+    def test_bindings_are_made_once_lost_for_good_and_bounded(self):
+        b = intake.SessionBindings(max_entries=2)
+        self.assertTrue(b.bind("s1", "e1"))
+        self.assertFalse(b.bind("s1", "e2"))                  # never rebound
+        self.assertEqual(("e1", None), b.lookup("s1"))
+        b.mark_lost("s1", "SESSION_CONTINUITY_LOST")
+        b.mark_lost("s1", "OTHER")                            # first reason kept
+        self.assertEqual(("e1", "SESSION_CONTINUITY_LOST"), b.lookup("s1"))
+        self.assertFalse(b.bind("s1", "e3"))                  # lost stays lost
+        b.bind("s2", "e1"); b.bind("s3", "e1")                # s1 evicted (oldest)
+        self.assertEqual((None, None), b.lookup("s1"))
+        self.assertEqual((1, 1, 2), (b.evictions, b.lost_count, len(b)))
+        self.assertNotIn("arguments", json.dumps(b.view("s2")))
 
 
 if __name__ == "__main__":

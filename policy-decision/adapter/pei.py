@@ -139,6 +139,12 @@ def _from_d1(body: dict[str, Any]) -> DecisionRequest:
             f"지원하지 않는 schema_version: {pei['schema_version']!r}",
             code="EVALUATION_VERSION_MISMATCH")
     normalized = dict(pei)
+    if "identity" in pei:
+        from .owner_identity import validate_identity
+        try:
+            normalized["identity"] = validate_identity(pei["identity"])
+        except (ValueError, UnicodeError):
+            raise InvalidEvaluationInput("identity 형식 오류") from None
     normalized["tool"] = _tool(pei["tool"])
     normalized["evidence_view"] = _check_evidence_view(pei["evidence_view"])
     return DecisionRequest(

@@ -52,7 +52,7 @@ from typing import Mapping
 
 from capability_supply.catalogue_v11 import (AcceptedCatalogue,
                                              fetch_accepted_catalogue,
-                                             get_active, accept_active)
+                                             get_active, accept_active, check_owner)
 from capability_supply.errors import (BindingMismatch, CatalogueMismatch,
                                       CatalogueUnavailable, ExpiredProfile,
                                       IncompleteCatalogue, IntegrityMismatch,
@@ -276,22 +276,27 @@ class CatalogueSupplier:
 
     def _run_guarded(self, store, evaluation_id, server_id, tool_name) -> None:
         reused = False
+        identity = store.get(evaluation_id).request.get("context", {}).get("identity")
+        options = {"identity": identity} if identity is not None else {}
+        cache_server = (tuple(identity[k] for k in ("company_id", "user_id", "device_id")), server_id) if identity is not None else server_id
         try:
-            active = accept_active(
-                get_active(self.base_url, mcp_server_id=server_id, timeout=self.timeout),
-                mcp_server_id=server_id)
-            catalogue = self._cached(server_id, active)
+            active_response = get_active(self.base_url, mcp_server_id=server_id, timeout=self.timeout, **options)
+            check_owner(active_response, identity)
+            active = accept_active(active_response, mcp_server_id=server_id)
+            if identity is not None:
+                active["source_connection_id"] = active_response.get("source_connection_id")
+            catalogue = self._cached(cache_server, active)
             if catalogue is not None:
                 reused = True
-                until = self._catalogue_cache_until(server_id, catalogue)
+                until = self._catalogue_cache_until(cache_server, catalogue)
             else:
                 # P8 for the catalogue_id ACTIVE named -- the pin. Whatever
                 # ACTIVE becomes meanwhile, this record uses this id only.
                 catalogue = fetch_accepted_catalogue(self.base_url, active,
                                                      mcp_server_id=server_id,
-                                                     timeout=self.timeout)
+                                                     timeout=self.timeout, **options)
                 until = self._valid_until(catalogue)
-                self._store(server_id, catalogue, until)
+                self._store(cache_server, catalogue, until)
         except ProfileSupplyError as exc:
             for cls, (code, retryable) in FAILURE_CODES:
                 if isinstance(exc, cls):

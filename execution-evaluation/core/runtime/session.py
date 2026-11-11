@@ -92,6 +92,8 @@ class Session:
             source=endpoints[0] if endpoints else None,
             observation=observation,
             carries=self.state.consumed_by(observation),
+            # 2026-11-04: equal strings whose target was not confirmed (R2 UNKNOWN).
+            carries_undetermined=sorted(self.state.undetermined_for(observation)),
             taxonomy=gw.config.taxonomy,
             declarations=gw.invariants,
             source_returned_anything=source_returned_anything(self.last_step),

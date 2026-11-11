@@ -56,7 +56,7 @@ def hermes():
 def _pre_body(tool, n=0):
     return {"request_id": f"req-bi-{n}", "session_id": f"sess-bi-{n}", "call_id": "c",
             "tool": tool, "arguments": {"command": "ls"},
-            "context": {"data_source": "SYNTHETIC"}}
+            "context": {"data_source": "SYNTHETIC", "continuity": {"session_start": True}}}
 
 
 # ---------------------------------------------------------- current contract

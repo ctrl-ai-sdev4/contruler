@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hermes_plugin"))
 adapter = importlib.import_module("ctrlai_adapter")
 allow = importlib.import_module("ctrlai_adapter.allow_hook")
 trial = importlib.import_module("ctrlai_adapter.g3_trial")
-BLOCK = {"action": "block", "message": "CTRL+AI policy check did not permit continuation."}
+BLOCK = {"action": "block", "message": "CONTRULER policy check did not permit continuation."}
 
 
 def fixture():

@@ -20,6 +20,33 @@ different input is a local conflict: nothing is sent and nothing is overwritten.
 The store is bounded (entries and bytes); when full, the oldest entry is evicted,
 after which a repeat of that evicted call would carry a new request_id and be
 refused by ARSF (409) -- a documented development-store limit.
+
+Session continuity (2026-11-05, restart protection). ARSF keeps a session's
+S(t) in process memory; after an ARSF restart it cannot tell this session from
+a new one by itself. So every PRE declares `context.continuity`: the FIRST
+call of a session this process knows nothing about declares
+{"session_start": true}; the 202 receipt carries ARSF's `state_epoch` (the
+generation of its session registry) and the session is BOUND to it here
+(`IntakeStore.bindings`); every later PRE of the session declares
+{"state_epoch": <bound>}. ARSF refuses, before any evaluation, a declaration
+that contradicts what it holds (receipt status FAILED with
+SESSION_CONTINUITY_LOST / SESSION_CONTINUITY_REQUIRED). This side then marks
+the session LOST: nothing more is sent for it, every later call blocks with
+`continuity_lost`, the binding is never refreshed to the server's new epoch,
+no new session_id is made, and no record is re-attached. A new session is a
+new Hermes session_id. Nothing here recovers state; it refuses to pretend.
+
+Receipt recovery (2026-11-06, E6). When the PRE reached ARSF but its 202
+answer did not reach this side (send_failed, response_timeout, response_lost,
+response_structure, or an HTTP 500/502/504 from a proxy), the record is marked
+`receipt_uncertain`: ARSF may hold an evaluation this side never learned the
+id of. The caller (guard_control / guard_loop) may then RE-SEND THE SAME STORED
+BYTES (`resend_pre_request`): ARSF's idempotent replay returns the original
+evaluation_id, and `_check_receipt` refuses any other id. A `connect_failed`
+or an explicit non-202 answer (4xx, 503) never left a stored receipt behind
+this side's knowledge, so those are "not received" and are not re-sent.
+Nothing here retries by itself; every re-send is driven by a Hook within its
+own deadline.
 """
 
 from collections import OrderedDict
@@ -45,7 +72,13 @@ logger = logging.getLogger(__name__)
 _PATH = "/v1/runtime/evaluations"
 _IDS = ("request_id", "session_id", "call_id")
 _RECEIPT_KEYS = frozenset({"request_id", "evaluation_id", "session_id", "call_id",
-                           "status", "status_url"})
+                           "status", "status_url", "state_epoch"})
+#: Only a FAILED receipt may add `failure` {code, retryable} (2026-11-05).
+_RECEIPT_FAILURE_KEYS = frozenset({"code", "retryable"})
+_MAX_EPOCH_LENGTH = 128
+_MAX_BINDINGS = 4096
+#: ARSF receipt failure codes that mean "this session's continuity is refused".
+CONTINUITY_CODES = frozenset({"SESSION_CONTINUITY_LOST", "SESSION_CONTINUITY_REQUIRED"})
 _MAX_RESPONSE_BYTES = 16 * 1024
 _MAX_REQUEST_BYTES = 256 * 1024
 _MAX_ENTRIES = 256
@@ -62,6 +95,20 @@ OUTCOME_REJECTED = "rejected"                   # non-202 HTTP answer
 OUTCOME_TRANSPORT_FAILED = "transport_failed"   # connect/send/timeout/bad answer
 OUTCOME_CONFLICT = "conflict"                   # same call, different input
 OUTCOME_NOT_SENT = "not_sent"                   # identity/request/config refused
+#: The session's continuity is not confirmed (2026-11-05): ARSF refused it, the
+#: receipt's epoch is not the one this session is bound to, or the session was
+#: already marked lost (then nothing is sent). Never cleared; a new session is a
+#: new session_id.
+OUTCOME_CONTINUITY_LOST = "continuity_lost"
+#: Transport stages after which ARSF MAY have stored the request (the answer, not the
+#: request, was lost); `connect_failed` is not one of them. A 202 body refused for its
+#: structure counts too (the receipt existed; only its reading failed).
+UNCERTAIN_STAGES = frozenset({"send_failed", "response_timeout", "response_lost", "response_structure"})
+#: Non-202 statuses after which the request may still have been stored upstream of a proxy.
+UNCERTAIN_HTTP = frozenset({500, 502, 504})
+#: A 202 whose ids / evaluation_id do not match the sent request is not retried: the
+#: answering server does not describe this call.
+PERMANENT_STAGES = frozenset({"id_mismatch"})
 
 _MESSAGE = ("CTRL+AI PRE intake trial: Tool not executed (ARSF receipt/PEI is not an "
             "execution decision; no Decision Engine verdict was obtained). intake=%s")
@@ -160,6 +207,11 @@ class IntakeRecord:
     __slots__ = ("session_id", "call_id", "request_id", "payload", "input_hash",
                  "evaluation_id", "status", "failure_code", "outcome", "http_status",
                  "updated_at", "attempts",
+                 # 2026-11-06 receipt recovery: the last transport failure stage, and whether
+                 # ANY send may have been stored by ARSF without this side seeing the receipt
+                 "transport_stage", "receipt_uncertain",
+                 # 2026-11-05: what this call declared and what the receipt said
+                 "continuity", "receipt_epoch",
                  # guard_control mode only (None in pre_intake): the control result
                  # this Hook acted on, kept for the next stage (PRE<->POST linking,
                  # result callback, approval / revision workflows) -- never logged,
@@ -181,6 +233,10 @@ class IntakeRecord:
         self.http_status = None
         self.updated_at = None
         self.attempts = 0
+        self.transport_stage = None
+        self.receipt_uncertain = False
+        self.continuity = None
+        self.receipt_epoch = None
         self.control_status = None
         self.control_decision = None
         self.control_directive = None
@@ -198,7 +254,9 @@ class IntakeRecord:
                 "request_id": self.request_id, "evaluation_id": self.evaluation_id,
                 "status": self.status, "failure_code": self.failure_code,
                 "outcome": self.outcome, "http_status": self.http_status,
-                "attempts": self.attempts, "updated_at": self.updated_at}
+                "attempts": self.attempts, "updated_at": self.updated_at,
+                "continuity": copy.deepcopy(self.continuity), "receipt_epoch": self.receipt_epoch,
+                "transport_stage": self.transport_stage, "receipt_uncertain": self.receipt_uncertain}
 
     def control_view(self):
         """The control result this record acted on (guard_control mode). message /
@@ -216,22 +274,82 @@ class IntakeRecord:
 
 
 def _input_hash(request):
-    """Hash of the logical input (everything but request_id), canonical JSON."""
+    """Hash of the logical input (everything but request_id and the continuity
+    declaration), canonical JSON. Continuity is this process's binding state at
+    the time of the FIRST send, not part of the call: a repeat of the same call
+    re-sends the ORIGINAL bytes with the declaration they carried (2026-11-05)."""
     body = {key: request[key] for key in request if key != "request_id"}
+    body["context"] = {key: value for key, value in request["context"].items() if key != "continuity"}
     return hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False,
                                      separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+class SessionBindings:
+    """session_id -> the ARSF state_epoch the session is bound to, and whether its
+    continuity was LOST (2026-11-05). Process-local, bounded (oldest evicted; an
+    evicted bound session declares a session start next and is refused by ARSF
+    -- fail-closed, counted). A binding is made once, from the first accepted
+    receipt of the session's start, and is never refreshed to another epoch."""
+
+    def __init__(self, *, max_entries=_MAX_BINDINGS):
+        self._lock = threading.Lock()
+        self._entries = OrderedDict()           # session_id -> [epoch, lost]
+        self.max_entries = max_entries
+        self.evictions = 0
+        self.lost_count = 0
+
+    def lookup(self, session_id):
+        """(epoch or None, lost reason or None)."""
+        with self._lock:
+            entry = self._entries.get(session_id)
+            return (None, None) if entry is None else (entry[0], entry[1])
+
+    def bind(self, session_id, epoch):
+        """Bind once. False when the session is already bound (to anything)."""
+        with self._lock:
+            if session_id in self._entries:
+                return False
+            while len(self._entries) >= self.max_entries:
+                self._entries.popitem(last=False)
+                self.evictions += 1
+            self._entries[session_id] = [epoch, None]
+            return True
+
+    def mark_lost(self, session_id, reason):
+        """Permanent for this process. Keeps the epoch it was bound to (if any)."""
+        with self._lock:
+            entry = self._entries.get(session_id)
+            if entry is None:
+                while len(self._entries) >= self.max_entries:
+                    self._entries.popitem(last=False)
+                    self.evictions += 1
+                entry = self._entries[session_id] = [None, None]
+            if entry[1] is None:
+                entry[1] = reason
+                self.lost_count += 1
+
+    def view(self, session_id):
+        epoch, lost = self.lookup(session_id)
+        return {"session_id": session_id, "state_epoch": epoch, "lost": lost}
+
+    def __len__(self):
+        with self._lock:
+            return len(self._entries)
 
 
 class IntakeStore:
     """Bounded in-memory receipts keyed by (session_id, call_id); process-local."""
 
-    def __init__(self, *, max_entries=_MAX_ENTRIES, max_bytes=_MAX_STORE_BYTES):
+    def __init__(self, *, max_entries=_MAX_ENTRIES, max_bytes=_MAX_STORE_BYTES, owner_identity=None):
+        from .owner_identity import validate_identity
+        self.owner_identity = validate_identity(owner_identity) if owner_identity is not None else None
         self._lock = threading.Lock()
         self._records = OrderedDict()
         self._bytes = 0
         self.max_entries = max_entries
         self.max_bytes = max_bytes
         self.evictions = 0
+        self.bindings = SessionBindings()
 
     def reserve(self, request):
         """Return (record, conflict). Reuses the stored record for an identical
@@ -360,56 +478,113 @@ def _exchange(endpoint, method, path, payload=None, *, headers=None, timeout=Non
 
 
 def _check_receipt(body, record):
-    """The 202 body must echo the sent ids exactly and carry a safe evaluation_id."""
-    if set(body) != _RECEIPT_KEYS:
+    """The 202 body must echo the sent ids exactly, carry a safe evaluation_id and the
+    server's state_epoch; only a FAILED receipt may add `failure` {code, retryable}.
+    Returns (evaluation_id, status, state_epoch, failure code or None)."""
+    keys = set(body)
+    failure_code = None
+    if "failure" in keys:
+        failure = body["failure"]
+        if (body.get("status") != "FAILED" or type(failure) is not dict
+                or set(failure) != _RECEIPT_FAILURE_KEYS or type(failure["code"]) is not str
+                or not failure["code"].strip() or len(failure["code"]) > 64
+                or type(failure["retryable"]) is not bool):
+            raise IntakeTransportError("response_structure", http_status=202)
+        failure_code = failure["code"]
+        keys.discard("failure")
+    if keys != _RECEIPT_KEYS:
         raise IntakeTransportError("response_structure", http_status=202)
     for name in _IDS:
         value = body[name]
         if type(value) is not str or value != getattr(record, name):
             raise IntakeTransportError("id_mismatch", http_status=202)
-    evaluation_id, status = body["evaluation_id"], body["status"]
+    evaluation_id, status, epoch = body["evaluation_id"], body["status"], body["state_epoch"]
     if type(evaluation_id) is not str or not _EVALUATION_ID.match(evaluation_id):
         raise IntakeTransportError("response_structure", http_status=202)
     if type(status) is not str or not status.strip() or type(body["status_url"]) is not str:
         raise IntakeTransportError("response_structure", http_status=202)
+    if (type(epoch) is not str or not epoch or len(epoch) > _MAX_EPOCH_LENGTH or not epoch.isascii()
+            or not epoch.isprintable() or any(c.isspace() for c in epoch)):
+        raise IntakeTransportError("response_structure", http_status=202)
     if record.evaluation_id is not None and record.evaluation_id != evaluation_id:
         # A replay of the same bytes must keep the original evaluation.
         raise IntakeTransportError("id_mismatch", http_status=202)
-    return evaluation_id, status
+    return evaluation_id, status, epoch, failure_code
 
 
-def send_pre_request(endpoint, record):
+def send_pre_request(endpoint, record, *, timeout=None):
     """POST the stored bytes once; classify the answer and update the record.
 
     Returns the outcome label. `status_url` is read for shape only and never
     followed. Any non-202 answer is `rejected` with its HTTP status kept.
+    `timeout` caps this exchange's socket timeout (never above the endpoint's).
+    A repeat sends exactly `record.payload` again: same request_id, same ids,
+    same arguments, same continuity declaration.
     """
     record.attempts += 1
     record.updated_at = time.time()
+    record.transport_stage = None
     try:
-        status, body = _exchange(endpoint, "POST", _PATH, record.payload)
+        status, body = _exchange(endpoint, "POST", _PATH, record.payload,
+                                 **({} if timeout is None else {"timeout": timeout}))
     except IntakeTransportError as exc:
         record.outcome, record.http_status = OUTCOME_TRANSPORT_FAILED, exc.http_status
+        record.transport_stage = exc.stage
+        if exc.stage in UNCERTAIN_STAGES:
+            record.receipt_uncertain = True
         logger.info("CTRL+AI PRE intake: transport failed at %s (http=%s)", exc.stage, exc.http_status)
         return record.outcome
     record.http_status = status
     if status != 202:
         record.outcome = OUTCOME_REJECTED
+        if status in UNCERTAIN_HTTP:
+            record.receipt_uncertain = True
         code = body.get("error", {}).get("code") if type(body.get("error")) is dict else None
         record.failure_code = code if type(code) is str and len(code) <= 64 else None
         logger.info("CTRL+AI PRE intake: ARSF answered HTTP %s (code=%s)", status, record.failure_code)
         return record.outcome
     try:
-        evaluation_id, state = _check_receipt(body, record)
+        evaluation_id, state, epoch, failure_code = _check_receipt(body, record)
     except IntakeTransportError as exc:
         record.outcome = OUTCOME_TRANSPORT_FAILED
+        record.transport_stage = exc.stage
+        record.receipt_uncertain = True       # a 202 came back: ARSF stored something for this call
         logger.info("CTRL+AI PRE intake: 202 body refused (%s)", exc.stage)
         return record.outcome
-    record.evaluation_id, record.status = evaluation_id, state
+    record.evaluation_id, record.status, record.receipt_epoch = evaluation_id, state, epoch
+    record.failure_code = failure_code
     record.outcome = OUTCOME_EVALUATION_FAILED if state == "FAILED" else OUTCOME_ACCEPTED
-    logger.info("CTRL+AI PRE intake: receipt evaluation=%s status=%s outcome=%s",
-                evaluation_id, state, record.outcome)
+    logger.info("CTRL+AI PRE intake: receipt evaluation=%s status=%s outcome=%s failure=%s",
+                evaluation_id, state, record.outcome, failure_code)
     return record.outcome
+
+
+def receipt_retry_class(record):
+    """How the LAST send of this record ended, for a caller deciding whether to re-send:
+    "retry"     -- transport failure (incl. a refused 202 body) or an HTTP 500/502/504:
+                   the same bytes may be sent again (an idempotent replay at ARSF);
+    "permanent" -- the answer named another call / evaluation (id_mismatch) or ARSF
+                   answered an explicit HTTP status (4xx, 503 "no new evaluation
+                   accepted", ...): never re-sent by this side;
+    None        -- the record holds an accepted (or FAILED) receipt: nothing to recover."""
+    if record.outcome == OUTCOME_TRANSPORT_FAILED:
+        return "permanent" if record.transport_stage in PERMANENT_STAGES else "retry"
+    if record.outcome == OUTCOME_REJECTED:
+        return "retry" if record.http_status in UNCERTAIN_HTTP else "permanent"
+    return None
+
+
+def resend_pre_request(endpoint, bindings, record, *, timeout=None):
+    """Re-send the ORIGINAL bytes of a record whose receipt was never confirmed, then apply the
+    session-continuity rules exactly as the first send did (bind once / mark lost; never rebind).
+    Returns the outcome label. Nothing is rebuilt: no new request_id, no new declaration."""
+    continuity = record.continuity or {}
+    bound_epoch = continuity.get("state_epoch") if type(continuity) is dict else None
+    if bindings.lookup(record.session_id)[1] is not None:
+        record.outcome = OUTCOME_CONTINUITY_LOST      # marked lost meanwhile: send nothing more
+        return record.outcome
+    outcome = send_pre_request(endpoint, record, timeout=timeout)
+    return _apply_continuity(bindings, record.session_id, bound_epoch, record, outcome)
 
 
 def fetch_evaluation_status(endpoint, store, session_id, call_id):
@@ -464,18 +639,56 @@ def intake_mcp_call(*, registry_name, session_id, tool_call_id, args, endpoint, 
         return OUTCOME_NOT_SENT, None
     for value in names:
         value.encode("utf-8")
+    # Session continuity (module doc): declare a start for a session this process
+    # has no binding for, the bound epoch otherwise; send NOTHING for a lost one.
+    bindings = store.bindings
+    bound_epoch, lost = bindings.lookup(session_id) if type(session_id) is str else (None, None)
+    if lost is not None:
+        logger.info("CTRL+AI PRE intake: session continuity lost earlier (%s); not sent", lost)
+        return OUTCOME_CONTINUITY_LOST, None
+    continuity = {"state_epoch": bound_epoch} if bound_epoch is not None else {"session_start": True}
     request = build_request(
         session_id=session_id, call_id=tool_call_id,
         tool={"origin": "mcp", "tool_name": identity.original_tool_name,
               "mcp_server_id": identity.server_name},
-        arguments=args, data_source="LIVE",
+        arguments=args, data_source="LIVE", continuity=continuity,
+        **({"identity": store.owner_identity} if store.owner_identity is not None else {}),
     )
     validate_request(request)
     record, conflict = store.reserve(request)
     if conflict:
         logger.info("CTRL+AI PRE intake: same session/call with a different input; not sent")
         return OUTCOME_CONFLICT, None
-    return send_pre_request(endpoint, record), record
+    if record.continuity is None:
+        record.continuity = dict(request["context"]["continuity"])   # a repeat keeps the first declaration
+    outcome = send_pre_request(endpoint, record)
+    return _apply_continuity(bindings, session_id, bound_epoch, record, outcome), record
+
+
+def _apply_continuity(bindings, session_id, bound_epoch, record, outcome):
+    """After the receipt: bind a started session once; mark the session lost when ARSF
+    refused its continuity or answered from another generation. Never rebinds."""
+    if outcome not in (OUTCOME_ACCEPTED, OUTCOME_EVALUATION_FAILED):
+        return outcome                      # nothing was accepted; no binding decision
+    if record.status == "FAILED" and record.failure_code in CONTINUITY_CODES:
+        bindings.mark_lost(session_id, record.failure_code)
+        record.outcome = OUTCOME_CONTINUITY_LOST
+        logger.info("CTRL+AI PRE intake: session continuity refused by ARSF (%s) evaluation=%s",
+                    record.failure_code, record.evaluation_id)
+        return record.outcome
+    if bound_epoch is not None:
+        if record.receipt_epoch != bound_epoch:
+            # Another generation answered a PRE bound to the old one. Even an
+            # accepted receipt is not followed: the binding is not refreshed.
+            bindings.mark_lost(session_id, "EPOCH_MISMATCH")
+            record.outcome = OUTCOME_CONTINUITY_LOST
+            logger.info("CTRL+AI PRE intake: receipt epoch differs from the session binding; "
+                        "session marked lost evaluation=%s", record.evaluation_id)
+            return record.outcome
+        return outcome
+    if record.status != "FAILED":
+        bindings.bind(session_id, record.receipt_epoch)
+    return outcome
 
 
 def run_mcp_intake(*, registry_name, session_id, tool_call_id, args, endpoint, store):

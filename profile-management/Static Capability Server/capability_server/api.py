@@ -44,33 +44,54 @@ def create_http_server(service, host="127.0.0.1", port=8000, push=None):
             self._send(status, {"request_id": request_id, "status": code,
                                 "error": {"code": code, "message": message, "retryable": False}})
 
+        def _query_context(self, url):
+            query = parse_qs(url.query, keep_blank_values=True)
+            if any(len(v) != 1 for v in query.values()):
+                raise InvalidRequest("Query parameters must be unique.")
+            query = {k: v[0] for k, v in query.items()}
+            if hasattr(service, "for_identity"):
+                from .identity import FIELDS
+                owner = {k: query.pop(k) for k in FIELDS if k in query}
+                target = service.for_identity(owner, query.pop("source_connection_id", None))
+                return target, query
+            if any(k in query for k in ("company_id", "user_id", "device_id", "source_connection_id")):
+                raise InvalidRequest("This server is not running in identity-scoped mode.")
+            return service, query
+
         def do_GET(self):
             try:
                 url = urlsplit(self.path)
                 path = url.path
                 prefix = "/v1/capability-profiles/catalogues/"
+                target, query = (service, {}) if path in {"/healthz", "/readyz"} else self._query_context(url)
                 if path == "/v1/tool-metadata/state" and push is not None:
                     push.authenticate(self.headers.get("Authorization"))
-                    with push.lock:
-                        self._send(200, push.state())
+                    if hasattr(push, "state_for_identity"):
+                        if query:
+                            raise InvalidRequest("Unsupported state query fields.")
+                        self._send(200, push.state_for_identity(target.identity, target.repository.cid))
+                    else:
+                        with push.lock:
+                            self._send(200, push.state())
                 elif path == "/healthz":
                     self._send(200, {"status": "UP"})
                 elif path == "/readyz":
                     status, body = service.readiness()
                     self._send(status, body)
-                elif path == prefix + "active" and hasattr(service, "active"):
-                    query = parse_qs(url.query, keep_blank_values=True)
-                    if any(len(v) != 1 for v in query.values()):
-                        raise InvalidRequest("Query parameters must be unique.")
-                    self._send(200, service.active({k: v[0] for k, v in query.items()}))
-                elif path.startswith(prefix) and hasattr(service, "catalogue"):
-                    self._send(200, service.catalogue(unquote(path[len(prefix):])))
-                elif hasattr(service, "version") and path.startswith("/v1/capability-profiles/"):
+                elif path == prefix + "active" and hasattr(target, "active"):
+                    self._send(200, target.active(query))
+                elif path.startswith(prefix) and hasattr(target, "catalogue"):
+                    if query:
+                        raise InvalidRequest("Unsupported Catalogue query fields.")
+                    self._send(200, target.catalogue(unquote(path[len(prefix):])))
+                elif hasattr(target, "version") and path.startswith("/v1/capability-profiles/"):
                     parts = path.split("/")
                     if len(parts) != 6 or parts[4] != "versions":
                         self._error(404, "ENDPOINT_NOT_FOUND", "Endpoint not found.")
                     else:
-                        self._send(200, service.version(unquote(parts[3]), unquote(parts[5])))
+                        if query:
+                            raise InvalidRequest("Unsupported Profile query fields.")
+                        self._send(200, target.version(unquote(parts[3]), unquote(parts[5])))
                 else:
                     self._error(404, "ENDPOINT_NOT_FOUND", "Endpoint not found.")
             except ServerError as exc:
@@ -118,12 +139,18 @@ def create_http_server(service, host="127.0.0.1", port=8000, push=None):
                 if is_push:
                     self._send(200, push.apply(body, push_paths[self.path]))
                     return
+                target = service
+                if hasattr(service, "for_identity"):
+                    if not isinstance(body, dict):
+                        raise InvalidRequest("A JSON object is required.")
+                    target = service.for_identity(body.get("identity"), body.get("source_connection_id"))
+                    body = {k: v for k, v in body.items() if k not in {"identity", "source_connection_id"}}
                 if self.path == BATCH_ENDPOINT:
                     request = BatchResolveRequest.from_request(body)
-                    self._send(200, service.batch_resolve(request))
+                    self._send(200, target.batch_resolve(request))
                 else:
                     request = ResolveRequest.from_request(body)
-                    self._send(200, service.resolve(request))
+                    self._send(200, target.resolve(request))
             except ServerError as exc:
                 if exc.status >= 500:
                     LOG.exception("Profile resolve failed: %s", exc.cause_code or exc.code)

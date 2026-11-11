@@ -3,6 +3,9 @@
   "publishers": {
     "hermes-local-test": {
       "publisher_epoch": "local-test-epoch-1"
+    },
+    "hermes-test-002": {
+      "publisher_epoch": "test-002-epoch-1"
     }
   }
 }

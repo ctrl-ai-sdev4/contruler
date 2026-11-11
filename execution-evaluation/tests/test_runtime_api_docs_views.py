@@ -225,8 +225,9 @@ def test_docs_on_through_the_environment_too(monkeypatch):
 # ------------------------------------- the API itself is not affected
 
 def _strip(body):
+    # state_epoch is per process generation (two apps = two generations).
     return {k: v for k, v in body.items()
-            if k not in ("evaluation_id", "status_url", "received_at")}
+            if k not in ("evaluation_id", "status_url", "received_at", "state_epoch")}
 
 
 def test_the_api_answers_the_same_with_docs_on_and_off():

@@ -285,12 +285,14 @@ def test_real_allow_continues_with_pd_ids_and_policy_kept(mock, pd_env, opened):
     body = h.control_read(eid).json()
     assert (body["control_status"], body["failure"], body["evaluation_id"]) == ("READY", None, eid)
     pd = h.control.get(eid).pd
-    # schema 1.0: EN's ALLOW result + the two trace ids of THIS call's PD result
+    # schema 1.0: EN's ALLOW result from its common entry, trace ids EN's own (= this call's PD ids)
     assert body["result"] == {"tool_call": {"request_id": "req-s-allow-c1", "session_id": "s-allow",
                                             "call_id": "c1"},
                               "decision_id": pd["decision_id"], "evaluation_id": eid,
                               "decision": "ALLOW", "directive": "CONTINUE"}
-    assert h.control.get(eid).en["supplemented_from_pd_result"] == ["decision_id", "evaluation_id"]
+    en = h.control.get(eid).en
+    assert en["entry"] == "build_adapter_result" and en["result"] == body["result"]
+    assert "supplemented_from_pd_result" not in en
     assert pd["decision"] == "ALLOW" and pd["decision_id"].startswith("dec-")
     assert pd["request_id"] == "req-s-allow-c1" and pd["evaluation_id"] == eid
     assert (pd["reason_code"], pd["matched_rule_ids"], pd["policy_version"]) == \
@@ -328,8 +330,9 @@ def test_the_policy_is_pds_not_ours_core_only_allows_the_same_call(mock, pd_env,
 
 @needs_opa
 def test_real_escalate_is_served_as_request_user_decision(mock, pd_env, opened):
-    """Schema 1.0 (2026-11-02): EV calls EN's ESCALATE builder (the same Decision ->
-    builder mapping as PD's enforce.py) and serves its result; never BLOCK/DENY."""
+    """Schema 1.0 (2026-11-02): EV hands PD's DecisionResult to EN's common entry
+    build_adapter_result (EN picks its ESCALATE builder, 2026-11-03) and serves its
+    result; never BLOCK/DENY."""
     source = opened()
     h = H(mock.url, source=source)
     eid, c = _pre_control(h, "s-esc", "batch_modify_gmail_message_labels")
@@ -338,7 +341,7 @@ def test_real_escalate_is_served_as_request_user_decision(mock, pd_env, opened):
     rec = h.control.get(eid)
     assert body["result"]["message"]["title"] and body["result"] == rec.en["result"]
     assert body["result"]["decision_id"] == rec.pd["decision_id"] and body["result"]["evaluation_id"] == eid
-    assert rec.en["builder"] == "build_escalate_adapter_result" and rec.en["supplemented_from_pd_result"] == []
+    assert rec.en["entry"] == "build_adapter_result" and "supplemented_from_pd_result" not in rec.en
     pd = h.control.get(eid).pd
     assert pd["decision"] == "ESCALATE" and pd["reason_code"] == "ACTION_CANDIDATES_PARTIALLY_FORBIDDEN"
 

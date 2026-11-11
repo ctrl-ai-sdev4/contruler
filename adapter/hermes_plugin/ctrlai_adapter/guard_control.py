@@ -46,17 +46,48 @@ The control token is trusted Plugin configuration, held in this closure only;
 it is never logged and never written back to Hermes. It is NOT the ARSF PEI
 read token nor the result callback token (the server refuses a shared value).
 
-Not here: the result callback, POST consumption, session serialization,
-user approval / resume, revision requests to the agent. The IntakeRecord keeps
-the control result (`control_view()`) for those stages.
+Guard loop (2026-11-03): when a result write token is configured, the router
+also admits each call to its session's order, links it to its execution
+observation and sends ARSF's result callback (guard_loop.py). Still not here:
+user approval / resume, revision requests to the agent.
+
+Receipt recovery (2026-11-06, E6): when the PRE send fails in a way that
+leaves it unknown whether ARSF stored the request (the answer was lost), the
+Hook re-sends the SAME stored bytes within its remaining overall deadline
+(bounded attempts, growing pauses). A recovered receipt continues the normal
+flow (control read, one execution at most); when the deadline runs out the
+Hook still blocks, and with the loop on the call is held RECEIPT_UNRESOLVED
+so the session's next PRE first recovers and settles it (guard_loop.py). An
+explicit refusal or an answer for another call is never retried.
+
+Execution gate (2026-11-07, X1/X1_B): with the loop on, a verified
+ALLOW/CONTINUE no longer just returns None. The verified entry's Handler
+wrapper (hermes_registry.handler_gate) and the call's ONE execution permit
+(guard_loop.LinkTable.permitted) are obtained first; only then does the Hook
+continue. The wrapper calls the Handler only for a call holding that permit,
+so a Hermes dispatcher that ignores this Hook's block (or skips it) cannot
+run the Handler. Every Hook also (re)wraps all native-MCP entries first
+(guard_registered_mcp_entries).
+
+Cancellation (2026-11-08): with the loop on, the Hook checks for this call's
+cancellation (Hermes' POST cancelled/timeout for it, or Hermes' stop bit on
+this thread -- guard_loop.LinkTable.cancellation) after its session admitted
+it and before the PRE is sent, between /control reads, and when the permit
+would be issued. A cancelled call is blocked (`cancelled`, NOT_EXECUTED); a
+call Hermes abandoned before it reached its session is refused in `admit`
+(`loop_cancelled_before_pre`, nothing sent). An ALLOW read after the
+cancellation is never used. Without the loop (no result token) only the stop
+bit is checked, once, before a verified ALLOW is returned.
 """
 import copy
 import logging
 import math
+import sys
 import time
 
 from .pre_intake import (ArsfEndpoint, IntakeConfigError, IntakeStore, IntakeTransportError,
-                         OUTCOME_ACCEPTED, OUTCOME_NOT_SENT, _PATH, _exchange, intake_mcp_call)
+                         OUTCOME_ACCEPTED, OUTCOME_CONTINUITY_LOST, OUTCOME_NOT_SENT, _PATH, _exchange,
+                         intake_mcp_call, receipt_retry_class, resend_pre_request)
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +104,10 @@ _FAILURE_KEYS = frozenset({"code", "retryable", "stage"})
 _STAGES = ("evaluation", "decision", "enforcement")
 _DEFAULT_DEADLINE = 10.0
 _DEFAULT_POLL = 0.25
+#: 2026-11-06 receipt recovery inside the Hook: re-sends after the FIRST send (same bytes),
+#: and the first pause between them (doubling, capped); all within the overall deadline.
+_RECEIPT_RESENDS = 3
+_RECEIPT_RESEND_PAUSE = 0.1
 _MAX_TOKEN_LENGTH = 512
 
 #: Control outcome labels (local diagnostics, not server codes). Only these
@@ -90,6 +125,41 @@ CONTROL_TRANSPORT_FAILED = "transport_failed"  # connect/send/timeout/bad answer
 CONTROL_STRUCTURE = "structure"               # keys/ids/pairs/result not as contracted
 CONTROL_VERSION = "unsupported_version"       # control_schema_version missing or not "1.0"
 CONTROL_INTAKE = "intake_"                    # prefix: intake outcome (not_sent, conflict, rejected, ...)
+#: intake_continuity_lost (2026-11-05): ARSF no longer holds (or never held) the state this
+#: session is bound to, so its continuity cannot be confirmed. Nothing was executed, nothing
+#: was recovered, no new session was started on the caller's behalf (pre_intake module doc).
+CONTROL_CONTINUITY_LOST = CONTROL_INTAKE + OUTCOME_CONTINUITY_LOST
+#: The receipt says a result is ALREADY RECORDED for this evaluation (a replayed PRE for a call whose
+#: one execution was settled). Its stored control result is never read again as permission (2026-11-05).
+OUTCOME_ALREADY_SETTLED = "already_settled"
+#: guard loop (2026-11-03): this call was not sent because of its session's order
+#: (session_order_timeout, session_blocked, duplicate_call, link_capacity, ...)
+LOOP_SESSION = "loop_"
+#: ALLOW/CONTINUE was read, but the Handler probe could not be installed on the
+#: verified entry, so the execution could not be observed -> not executed.
+LOOP_OBSERVATION_UNAVAILABLE = "loop_observation_unavailable"
+#: 2026-11-07 execution gate: ALLOW/CONTINUE was read but the call's one-time execution permit
+#: could not be issued (deadline passed, a POST already arrived, session blocked / continuity
+#: lost, ids or arguments not bindable) -> not executed.
+LOOP_PERMIT_REFUSED = "loop_execution_permit_refused"
+#: 2026-11-08: the call was cancelled (Hermes' POST cancelled/timeout for it, or Hermes' stop bit on the
+#: Hook's thread) before its Handler -> not executed. An ALLOW read after that is not used.
+CONTROL_CANCELLED = "cancelled"
+
+
+def _thread_stop_requested():
+    """2026-11-09: Hermes' stop bit for THIS thread (tools.interrupt.is_interrupted(), set by
+    AIAgent.interrupt()), for the loop-less ALLOW path. The module is taken from sys.modules only:
+    nothing is imported and no file is read on the Tool path (the 2026-11-08 version imported
+    guard_loop here). True only when Hermes says so."""
+    module = sys.modules.get("tools.interrupt")
+    check = getattr(module, "is_interrupted", None) if module is not None else None
+    if not callable(check):
+        return False
+    try:
+        return check() is True
+    except Exception:
+        return False
 
 _MESSAGE = ("CTRL+AI guard control: Tool not executed (no verified ALLOW/CONTINUE control "
             "result for this call). control=%s")
@@ -104,6 +174,11 @@ _MESSAGES = {
         "CTRL+AI guard control: Tool not executed (the control result requires a revised "
         "call; this Adapter has no revision workflow yet, so no revision was requested and "
         "the arguments were not changed). control=%s"),
+    CONTROL_CONTINUITY_LOST: (
+        "CTRL+AI guard control: Tool not executed (the evaluation server does not hold the "
+        "session state this session is bound to -- its continuity could not be confirmed and "
+        "was NOT recovered; the session stays blocked, and a new session must be started "
+        "explicitly). control=%s"),
 }
 
 
@@ -270,17 +345,23 @@ def _record_control(record, body, outcome, http_status=None):
         record.http_status = http_status
 
 
-def read_control(settings, record, *, deadline_at, sleep=time.sleep, clock=time.monotonic):
+def read_control(settings, record, *, deadline_at, sleep=time.sleep, clock=time.monotonic, cancelled=None):
     """Poll the control result until READY/FAILED or the deadline. Returns the outcome label.
 
     Every exchange's socket timeout is capped by the remaining budget, and the
     pause between PENDING reads never exceeds it either, so the Hook returns by
-    `deadline_at` plus at most one socket operation.
+    `deadline_at` plus at most one socket operation. `cancelled` (2026-11-08): a callable
+    asked before every read; True ends the wait with CONTROL_CANCELLED (no further read).
     """
     path = f"{_PATH}/{record.evaluation_id}/control"
     headers = {"Authorization": f"Bearer {settings.token}"}
     reads = 0
     while True:
+        if cancelled is not None and cancelled():
+            _record_control(record, None, CONTROL_CANCELLED)
+            logger.info("CTRL+AI guard control: call cancelled while reading control (reads=%d) evaluation=%s",
+                        reads, record.evaluation_id)
+            return CONTROL_CANCELLED
         remaining = deadline_at - clock()
         if remaining <= 0:
             _record_control(record, None, CONTROL_TIMEOUT)
@@ -318,42 +399,157 @@ def read_control(settings, record, *, deadline_at, sleep=time.sleep, clock=time.
         return outcome
 
 
+def _resend_within_deadline(settings, store, record, deadline_at, *, sleep, clock):
+    """Receipt recovery inside the Hook (2026-11-06): the first send of this record ended without a
+    usable receipt in a way that may be transient (transport failure, refused 202 body, 5xx/503).
+    Re-send the SAME stored bytes up to _RECEIPT_RESENDS times, each inside the remaining overall
+    deadline (socket timeout capped by it), with growing pauses; stop at the first accepted / FAILED
+    receipt, at an explicit refusal, or when the budget is spent. Returns the latest outcome."""
+    outcome, delay = record.outcome, _RECEIPT_RESEND_PAUSE
+    for _ in range(_RECEIPT_RESENDS):
+        remaining = deadline_at - clock()
+        if remaining <= delay + 0.05:
+            break
+        sleep(delay)
+        delay = min(delay * 2, 1.0)
+        remaining = deadline_at - clock()
+        if remaining <= 0.05:
+            break
+        outcome = resend_pre_request(settings.endpoint, store.bindings, record, timeout=remaining)
+        logger.info("CTRL+AI guard control: PRE re-sent (attempt %d) -> %s evaluation=%s",
+                    record.attempts, outcome, record.evaluation_id)
+        if record.evaluation_id is not None or receipt_retry_class(record) != "retry":
+            break
+    return outcome
+
+
 def run_guard_control(*, registry_name, session_id, tool_call_id, args, settings, store,
-                      sleep=time.sleep, clock=time.monotonic):
-    """PRE intake + control read; None ONLY on a verified ALLOW/CONTINUE. Never dispatches a Tool."""
+                      sleep=time.sleep, clock=time.monotonic, links=None):
+    """PRE intake + control read; None ONLY on a verified ALLOW/CONTINUE. Never dispatches a Tool.
+
+    With `links` (guard loop, 2026-11-03) the call is first admitted to its
+    session's order -- the previous call's result callback must be ACKed (or
+    not required) -- inside the same overall deadline; every block is recorded
+    as NOT_EXECUTED for that exact call, and an ALLOW continues only once the
+    Handler probe is installed on the verified entry.
+    """
     deadline_at = clock() + settings.deadline
+    link = None
+    if links is not None:
+        try:
+            link, refused = links.admit(session_id, tool_call_id, registry_name, deadline_at)
+        except (Exception, SystemExit):
+            link, refused = None, "admit_failed"
+        if link is None:
+            # Nothing was sent to ARSF: the session's previous state stays the one
+            # ARSF holds; this call is not executed.
+            return _block(LOOP_SESSION + refused)
+
+    def cancelled():
+        """2026-11-08: this call's cancellation (POST cancelled/timeout or the thread's stop bit)."""
+        if link is None:
+            return False
+        try:
+            return links.cancellation(link) is not None
+        except (Exception, SystemExit):
+            return False
+
+    def blocked(outcome, record=None):
+        if link is not None:
+            try:
+                links.control_blocked(link, outcome, record)
+            except (Exception, SystemExit):
+                pass        # still a block; the record stays undecided -> session waits
+        return _block(outcome)
+
+    if cancelled():
+        # cancelled after its session admitted it, before the PRE: nothing is sent to ARSF
+        return blocked(CONTROL_CANCELLED)
     try:
         outcome, record = intake_mcp_call(
             registry_name=registry_name, session_id=session_id, tool_call_id=tool_call_id,
             args=args, endpoint=settings.endpoint, store=store)
+        if record is not None and record.evaluation_id is None and receipt_retry_class(record) == "retry":
+            outcome = _resend_within_deadline(settings, store, record, deadline_at, sleep=sleep, clock=clock)
     except (Exception, SystemExit):
-        return _block(CONTROL_INTAKE + OUTCOME_NOT_SENT)
+        return blocked(CONTROL_INTAKE + OUTCOME_NOT_SENT)
     if record is None or outcome != OUTCOME_ACCEPTED or record.evaluation_id is None:
         # Nothing accepted (or the receipt already says FAILED): no control read.
-        return _block(CONTROL_INTAKE + outcome)
+        return blocked(CONTROL_INTAKE + outcome, record)
+    if record.status == "RESULT_RECORDED":
+        # A replayed PRE whose evaluation already holds a recorded result: that result settled the
+        # ONE execution this evaluation may authorize. The stored ALLOW is not permission for a
+        # second dispatch of the same (session_id, call_id); no control read, no execution.
+        return blocked(CONTROL_INTAKE + OUTCOME_ALREADY_SETTLED, record)
     try:
-        control = read_control(settings, record, deadline_at=deadline_at, sleep=sleep, clock=clock)
+        control = read_control(settings, record, deadline_at=deadline_at, sleep=sleep, clock=clock,
+                               cancelled=cancelled if link is not None else None)
     except (Exception, SystemExit):
         _record_control(record, None, CONTROL_TRANSPORT_FAILED)
-        return _block(CONTROL_TRANSPORT_FAILED)
+        return blocked(CONTROL_TRANSPORT_FAILED, record)
     if control == CONTROL_ALLOW and record.control_outcome == CONTROL_ALLOW \
             and record.control_decision == "ALLOW" and record.control_directive == "CONTINUE":
+        if link is None:
+            if _thread_stop_requested():
+                return _block(CONTROL_CANCELLED)          # 2026-11-08: stop requested before the ALLOW returns
+            return None
+        try:
+            from .hermes_registry import handler_gate, observe_registered_mcp_identity
+            gate = handler_gate(observe_registered_mcp_identity(registry_name))
+        except (Exception, SystemExit):
+            gate = None
+        if gate is None:
+            # Without the probe this call's execution could not be observed (nor gated).
+            return blocked(LOOP_OBSERVATION_UNAVAILABLE, record)
+        try:
+            links.permitted(link, record, gate=gate, deadline_at=deadline_at)
+        except (Exception, SystemExit) as exc:
+            # PermitRefused or anything unexpected: no permit, so the call cannot run
+            if getattr(exc, "reason", None) == "CANCELLED":
+                return blocked(CONTROL_CANCELLED, record)
+            return blocked(LOOP_PERMIT_REFUSED, record)
         return None
-    return _block(control)
+    return blocked(control, record)
 
 
 def make_control_router(url, token, *, timeout=None, deadline=_DEFAULT_DEADLINE, poll=_DEFAULT_POLL,
-                        store=None, g3_disabled=lambda: True):
-    """Validate trusted settings once; return a Hook callback or None if refused."""
+                        store=None, g3_disabled=lambda: True, result_token=None, loop=None, owner_identity=None):
+    """Validate trusted settings once; return a Hook callback or None if refused.
+
+    `result_token` (guard loop, 2026-11-03) turns on the loop: per-session order,
+    PRE<->execution linking and the ARSF result callback (guard_loop.py). `loop`
+    holds optional LoopSettings keywords. Without it the mode behaves as before.
+    """
     try:
         settings = ControlSettings(url, token, timeout=timeout, deadline=deadline, poll=poll)
     except IntakeConfigError as exc:
         logger.info("CTRL+AI guard control: setting refused (%s)", exc)
         return None
-    store = IntakeStore() if store is None else store
+    links = None
+    if result_token is not None:
+        from .guard_loop import LinkTable, LoopConfigError, LoopSettings
+        try:
+            loop_settings = LoopSettings(result_token, control_token=token, **(loop or {}))
+        except (LoopConfigError, TypeError) as exc:
+            logger.info("CTRL+AI guard loop: setting refused (%s)", exc)
+            return None
+    store = IntakeStore(owner_identity=owner_identity) if store is None else store
+    if owner_identity is not None and store.owner_identity != owner_identity:
+        raise ValueError("IntakeStore identity mismatch")
+    if result_token is not None:
+        # receipt recovery (2026-11-06) applies this store's session-continuity bindings
+        links = LinkTable(settings.endpoint, loop_settings, bindings=store.bindings)
+        logger.info("CTRL+AI guard loop: configured %s", loop_settings.describe())
     logger.info("CTRL+AI guard control: configured %s", settings.describe())
 
     def control_router(**payload):
+        if links is not None:
+            try:
+                # 2026-11-07: (re)wrap every native-MCP entry before anything else
+                from .hermes_registry import guard_registered_mcp_entries
+                guard_registered_mcp_entries()
+            except (Exception, SystemExit):
+                pass        # an unwrapped entry is reported by the gate stats, never continued here
         try:
             from . import adapter_entry
             adapter_entry(**{key: payload[key] for key in (
@@ -371,11 +567,12 @@ def make_control_router(url, token, *, timeout=None, deadline=_DEFAULT_DEADLINE,
             return run_guard_control(
                 registry_name=tool_name, session_id=payload.get("session_id"),
                 tool_call_id=payload.get("tool_call_id"), args=payload.get("args"),
-                settings=settings, store=store)
+                settings=settings, store=store, links=links)
         except (Exception, SystemExit):
             return _block(CONTROL_INTAKE + OUTCOME_NOT_SENT)
 
     control_router.settings = settings
     control_router.endpoint = settings.endpoint
     control_router.store = store
+    control_router.links = links
     return control_router

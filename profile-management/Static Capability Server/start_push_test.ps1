@@ -1,5 +1,6 @@
 param(
     [int]$Port = 8000,
+    [switch]$LegacyUnscoped,
     [string]$ProfileDirectory = $(if ($env:HERMES_HOME) { $env:HERMES_HOME } else { Join-Path $env:LOCALAPPDATA 'hermes' }),
     [string]$PushConfig = (Join-Path $PSScriptRoot 'docs/push-publishers.example.json')
 )
@@ -15,5 +16,7 @@ $python = Join-Path $PSScriptRoot '.venv/Scripts/python.exe'
 if (-not (Test-Path -LiteralPath $python)) { $python = (Get-Command python -ErrorAction Stop).Source }
 Push-Location -LiteralPath $PSScriptRoot
 try {
-    & $python -B -m capability_server --port $Port --push-config $PushConfig
+    $modeArgs = @()
+    if (-not $LegacyUnscoped) { $modeArgs += '--identity-scoped' }
+    & $python -B -m capability_server --port $Port --push-config $PushConfig @modeArgs
 } finally { Pop-Location }

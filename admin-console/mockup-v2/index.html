@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CONTRULER Console v2</title>
+<link rel="icon" href="../console/static/logo.svg" type="image/svg+xml">
+<style>
+@font-face{font-family:'Pretendard Variable';src:url('../console/static/fonts/PretendardVariable.woff2') format('woff2-variations');font-weight:45 920;font-display:swap}
+:root{
+  --navy:#0A1F44;--navy-2:#16315F;--mint:#00C9AE;--mint-ink:#007F6E;--mint-bg:#E3F9F5;
+  --ink:#14213D;--ink2:#4A5775;--sub:#5B6784;--line:#E4E9F2;--line2:#EEF1F7;
+  --bg:#F3F6FC;--card:#fff;--hover:#F1F5FD;
+  --deny:#E5334B;--deny-ink:#B71C33;--deny-bg:#FFE9EC;
+  --esc:#F59E0B;--esc-ink:#9A5A00;--esc-bg:#FFF2D6;
+  --allow:#12B5A0;--allow-ink:#0B7566;--allow-bg:#DDF7F2;
+  --focus:#2F6BFF;
+  --shadow:0 1px 2px rgba(20,33,61,.05),0 6px 20px -8px rgba(20,33,61,.10);
+  --ease:cubic-bezier(.22,1,.36,1);
+}
+*{box-sizing:border-box}
+html{scrollbar-color:#C9D2E4 transparent}
+body{margin:0;font:15px/1.5 'Pretendard Variable',Pretendard,-apple-system,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;letter-spacing:-.01em;color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums}
+::selection{background:var(--mint);color:var(--navy)}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:6px}
+button{font:inherit;color:inherit;cursor:pointer}
+h1,h2,h3,p{margin:0}
+.shell{display:flex;min-height:100vh}
+/* sidebar: white */
+.side{flex:0 0 232px;background:#fff;border-right:1px solid var(--line);padding:22px 14px 16px;display:flex;flex-direction:column;gap:2px;position:sticky;top:0;height:100vh}
+.brand{display:flex;gap:10px;align-items:center;padding:0 10px 22px}
+.brand svg{width:30px;height:31px;flex:none}
+.brand b{display:block;font-size:16px;letter-spacing:.02em;color:var(--navy)}
+.brand small{color:var(--sub);font-size:13px}
+.side .grp{font-size:12px;color:var(--sub);letter-spacing:.08em;padding:16px 12px 6px}
+.nav{display:flex;gap:12px;align-items:center;width:100%;border:0;background:none;text-align:left;padding:0 12px;min-height:42px;border-radius:10px;color:var(--ink2);font-size:15px;transition:background .15s,color .15s}
+.nav svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.nav:hover{background:var(--hover);color:var(--ink)}
+.nav[aria-current=page]{background:var(--mint-bg);color:var(--navy);font-weight:600}
+.nav[aria-current=page] svg{stroke:var(--mint-ink)}
+.nav .n{margin-left:auto;font-size:12px;font-weight:600;background:var(--esc-bg);color:var(--esc-ink);border-radius:20px;padding:1px 8px}
+.me{margin-top:auto;border-top:1px solid var(--line);padding:14px 10px 0;display:flex;gap:10px;align-items:center}
+.me i{width:32px;height:32px;border-radius:50%;background:var(--navy);color:#fff;font-style:normal;display:grid;place-items:center;font-size:14px}
+.me b{display:block;font-weight:500;font-size:14px}.me small{color:var(--sub);font-size:12px}
+.main{flex:1;min-width:0}
+.top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:16px 40px;background:rgba(243,246,252,.85);backdrop-filter:blur(8px);position:sticky;top:0;z-index:5}
+.top h1{font-size:22px;font-weight:700;letter-spacing:-.02em;color:var(--navy)}
+.top .r{margin-left:auto;display:flex;gap:12px;align-items:center;flex-wrap:wrap;color:var(--sub);font-size:14px}
+.seg{display:flex;gap:2px;padding:3px;background:#fff;border:1px solid var(--line);border-radius:10px}
+.seg button{border:0;background:none;padding:5px 14px;border-radius:7px;font-size:14px;color:var(--sub)}
+.seg button[aria-pressed=true]{background:var(--navy);color:#fff;font-weight:600}
+.ok-dot{display:inline-flex;gap:7px;align-items:center;color:var(--allow-ink);font-weight:600}
+.ok-dot::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--allow);box-shadow:0 0 0 3px var(--allow-bg)}
+.btn{display:inline-flex;align-items:center;min-height:36px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:#fff;font-size:14px;font-weight:500;transition:background .15s,border-color .15s}
+.btn:hover{background:var(--hover);border-color:#CBD5E8}
+.btn.pri{background:var(--navy);border-color:var(--navy);color:#fff}.btn.pri:hover{background:var(--navy-2)}
+.content{padding:8px 40px 56px;max-width:1240px;display:flex;flex-direction:column;gap:20px}
+.view{display:none}.view.on{display:block;animation:in .5s var(--ease)}
+@keyframes in{from{opacity:.0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.card{background:var(--card);border-radius:16px;box-shadow:var(--shadow);padding:24px 28px}
+.card h2{font-size:17px;font-weight:700;letter-spacing:-.015em;color:var(--navy)}
+.card .hd{display:flex;align-items:baseline;gap:12px;margin-bottom:14px}
+.card .hd a,.link{margin-left:auto;font-size:14px;color:var(--focus);text-decoration:none;font-weight:500;background:none;border:0;padding:0}
+.card .hd a:hover,.link:hover{text-decoration:underline}
+.muted{color:var(--sub);font-size:13px}
+.grid2{display:grid;grid-template-columns:1.15fr 1fr;gap:20px}
+/* overview headline */
+.lead{padding:32px 36px 28px;background:linear-gradient(135deg,#fff 0%,#F2FBF9 100%)}
+.lead .s{font-size:15px;color:var(--ink2)}
+.lead .big{font-size:30px;line-height:1.3;font-weight:700;letter-spacing:-.03em;color:var(--navy);margin:6px 0 24px;text-wrap:balance}
+.lead .big em{font-style:normal;padding:0 .12em;border-radius:6px}
+.lead .big .d{background:var(--deny-bg);color:var(--deny-ink)}.lead .big .e{background:var(--esc-bg);color:var(--esc-ink)}
+.trio{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.num{display:block;text-align:left;border:1px solid var(--line);background:#fff;border-radius:14px;padding:14px 18px;transition:transform .2s var(--ease),border-color .2s,box-shadow .2s}
+.num:hover{transform:translateY(-2px);box-shadow:var(--shadow)}
+.num span{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink2)}
+.num span::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--c)}
+.num b{display:block;font-size:40px;line-height:1.15;font-weight:700;letter-spacing:-.03em;color:var(--navy)}
+.num small{color:var(--sub);font-size:13px}
+.num.d{--c:var(--deny)}.num.e{--c:var(--esc)}.num.a{--c:var(--allow)}
+.split{display:flex;gap:3px;height:10px;border-radius:6px;overflow:hidden;margin-top:22px}
+.split i{display:block}
+/* rows */
+.todo{display:flex;flex-direction:column}
+.todo button{display:flex;gap:18px;align-items:center;text-align:left;width:100%;background:none;border:0;border-top:1px solid var(--line2);padding:14px 4px;border-radius:0}
+.todo button:first-child{border-top:0}
+.todo button:hover b.t{color:var(--focus)}
+.todo .c{flex:none;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:20px;font-weight:700}
+.todo .c.e{background:var(--esc-bg);color:var(--esc-ink)}.todo .c.i{background:#E6EEFF;color:#1F4FD6}
+.todo b.t{display:block;font-size:15.5px}.todo small{color:var(--sub);font-size:13.5px}
+.todo .go{margin-left:auto;color:var(--sub);font-size:14px}
+.bars{display:flex;flex-direction:column;gap:2px}
+.br{display:grid;grid-template-columns:minmax(120px,190px) 1fr 44px;gap:14px;align-items:center;padding:9px 0}
+.br .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14.5px}
+.br b{text-align:right;font-weight:600}
+.bar{display:flex;gap:2px;height:10px}.bar i{display:block;border-radius:5px}
+.leg{display:flex;gap:16px;font-size:13px;color:var(--sub);margin:-4px 0 8px}
+.leg span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--c)}
+.k-a{--c:var(--allow)}.k-e{--c:var(--esc)}.k-d{--c:var(--deny)}
+.bg-a{background:var(--allow)}.bg-e{background:var(--esc)}.bg-d{background:var(--deny)}
+.rank{list-style:none;margin:0;padding:0;counter-reset:r}
+.rank li{counter-increment:r;display:grid;grid-template-columns:28px 1fr auto 40px;gap:12px;align-items:center;padding:11px 0;border-top:1px solid var(--line2)}
+.rank li:first-child{border-top:0}
+.rank li::before{content:counter(r);color:var(--sub);font-size:14px}
+.rank b{text-align:right}
+.badge{display:inline-block;font-size:13px;font-weight:600;padding:2px 10px;border-radius:20px}
+.b-DENY{background:var(--deny-bg);color:var(--deny-ink)}.b-ESCALATE{background:var(--esc-bg);color:var(--esc-ink)}.b-ALLOW{background:var(--allow-bg);color:var(--allow-ink)}
+/* table */
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:#fff;border-radius:20px;padding:5px 14px;font-size:14px;color:var(--ink2)}
+.chip:hover{background:var(--hover)}
+.chip[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:600}
+.chip b{opacity:.7;margin-left:4px;font-weight:500}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:13px;font-weight:500;color:var(--sub);padding:10px 14px;border-bottom:1px solid var(--line)}
+td{padding:14px;border-bottom:1px solid var(--line2);vertical-align:middle}
+tbody tr{cursor:pointer;transition:background .12s}
+tbody tr:hover{background:var(--hover)}
+tbody tr:last-child td{border-bottom:0}
+td .tool{font-weight:600}td small{display:block;color:var(--sub);font-size:13px}
+.tw{overflow-x:auto;margin:0 -14px}
+.t-card{padding:20px 14px}
+.t-card .top2{padding:0 14px 14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+/* drawer */
+.scrim{position:fixed;inset:0;background:rgba(10,31,68,.28);opacity:0;pointer-events:none;transition:opacity .25s;z-index:20}
+.scrim.on{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(480px,100%);background:#fff;box-shadow:-20px 0 50px -20px rgba(10,31,68,.3);transform:translateX(100%);visibility:hidden;transition:transform .35s var(--ease),visibility .35s;z-index:21;padding:28px;overflow:auto}
+.drawer.on{transform:none;visibility:visible}
+.drawer .x{float:right;border:0;background:var(--hover);width:34px;height:34px;border-radius:50%;font-size:18px;line-height:1}
+.drawer .sent{font-size:20px;line-height:1.4;font-weight:700;letter-spacing:-.02em;margin:14px 0 22px;color:var(--navy);text-wrap:balance}
+dl{display:grid;grid-template-columns:88px 1fr;gap:10px 12px;margin:0;font-size:14.5px}
+dt{color:var(--sub)}dd{margin:0}
+.drawer h3{font-size:14px;color:var(--sub);font-weight:600;margin:26px 0 10px}
+/* sessions */
+.sess{display:grid;grid-template-columns:340px 1fr;gap:20px;align-items:start}
+.slist{padding:10px;display:flex;flex-direction:column;gap:2px}
+.si{display:block;width:100%;text-align:left;border:0;background:none;border-radius:12px;padding:12px 14px;transition:background .12s}
+.si:hover{background:var(--hover)}.si[aria-current=true]{background:var(--mint-bg)}
+.si b{display:block;font-size:14.5px;word-break:break-all}
+.si small{color:var(--sub);font-size:13px;display:block;margin-top:2px}
+.dots{display:flex;gap:4px;margin-top:8px}.dots i{width:16px;height:6px;border-radius:3px}
+.flow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:16px;border-radius:12px;background:var(--bg);margin-bottom:22px}
+.node{background:#fff;border-radius:10px;padding:8px 14px;box-shadow:0 1px 2px rgba(20,33,61,.08)}
+.node b{display:block;font-size:14px}.node small{color:var(--sub);font-size:12.5px}
+.node.now.bad{box-shadow:inset 0 0 0 1.5px var(--deny)}
+.flow .ar{color:var(--sub)}
+.tl{list-style:none;padding:0;margin:0;position:relative}
+.tl li{display:grid;grid-template-columns:36px 1fr auto;gap:14px;padding:0 0 22px;position:relative}
+.tl li::before{content:"";position:absolute;left:17px;top:36px;bottom:2px;width:2px;background:var(--line)}
+.tl li:last-child{padding-bottom:0}.tl li:last-child::before{display:none}
+.tl .nn{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:14px;color:#fff;z-index:1}
+.tl .nn.ALLOW{background:var(--allow)}.tl .nn.DENY{background:var(--deny)}.tl .nn.ESCALATE{background:var(--esc)}
+.tl b.tool{margin-right:8px}.tl small{display:block;color:var(--sub);font-size:13.5px;margin-top:2px}
+.tl .why{font-size:13.5px;color:var(--ink2);margin-top:4px}
+.shead{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;margin-bottom:22px}
+.shead h2{font-size:18px;word-break:break-all}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:3px 10px;border-radius:8px;background:var(--esc-bg);color:var(--esc-ink)}
+/* policy */
+.active{display:flex;gap:28px;align-items:center;flex-wrap:wrap}
+.active .v{font-size:34px;font-weight:700;letter-spacing:-.03em;color:var(--navy)}
+.active .st{display:flex;gap:36px;margin-left:auto}
+.active .st b{display:block;font-size:24px;font-weight:700;color:var(--navy)}
+.st-a{background:var(--mint-bg);color:var(--mint-ink)}.st-p{background:var(--line2);color:var(--ink2)}.st-d{background:#E6EEFF;color:#1F4FD6}
+.tagbox{display:inline-block;font-size:13px;font-weight:600;padding:2px 10px;border-radius:20px}
+.draft{display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:#EEF3FF;border-radius:16px;padding:18px 28px}
+/* login */
+#login{min-height:100vh;display:none;place-items:center;background:radial-gradient(900px 500px at 15% 0,#D9F6F0 0,transparent 60%),radial-gradient(800px 500px at 100% 100%,#DDE7FF 0,transparent 60%),var(--bg)}
+body.lg #login{display:grid}body.lg .shell{display:none}
+.lbox{width:380px;max-width:92vw;background:#fff;border-radius:20px;box-shadow:var(--shadow);padding:36px}
+.lbox .brand{padding:0 0 22px}
+.lbox h1{font-size:22px;margin-bottom:4px;color:var(--navy)}
+.lbox label{display:block;font-size:14px;color:var(--ink2);margin-top:16px}
+.lbox input{width:100%;margin-top:6px;height:44px;border:1px solid var(--line);border-radius:10px;padding:0 14px;font:inherit}
+.lbox .btn{width:100%;justify-content:center;margin-top:24px;min-height:46px;font-size:15px}
+.dm{position:fixed;right:16px;bottom:12px;z-index:30;font-size:12px;color:var(--sub)}
+.dm button{border:0;background:none;text-decoration:underline;color:var(--sub);font-size:12px}
+@media (max-width:1000px){.grid2,.sess{grid-template-columns:1fr}}
+@media (max-width:820px){.side{position:static;height:auto;flex:none;width:100%;flex-direction:row;flex-wrap:wrap;padding:10px}.shell{flex-direction:column}.brand{padding:0 10px 0 0}.side .grp,.me{display:none}.nav{width:auto;min-height:38px}.top,.content{padding-left:16px;padding-right:16px}.trio{grid-template-columns:1fr}.lead .big{font-size:24px}.active .st{margin-left:0}}
+@media print{.side,.top .r,.dm{display:none}body{background:#fff}.card{box-shadow:none;border:1px solid var(--line)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="logo" viewBox="0 0 30 31"><path d="M24 7.5A11.5 11.5 0 1 0 24 23.5" fill="none" stroke="#0A1F44" stroke-width="5" stroke-linecap="round"/><circle cx="23" cy="15.5" r="3.4" fill="#00C9AE"/></symbol>
+</defs></svg>
+
+<div id="login">
+  <form class="lbox" onsubmit="event.preventDefault();go('overview')">
+    <div class="brand"><svg><use href="#logo"/></svg><span><b>CONTRULER</b></span></div>
+    <h1>보안 담당자 로그인</h1><p class="muted">AI 에이전트의 도구 호출을 실행 전에 판정한 기록을 확인해요.</p>
+    <label>이메일<input value="admin@samplecompany.test" autocomplete="username"></label>
+    <label>비밀번호<input type="password" value="demo-password" autocomplete="current-password"></label>
+    <button class="btn pri">로그인</button>
+  </form>
+</div>
+
+<div class="shell">
+  <nav class="side" aria-label="메인 메뉴">
+    <div class="brand"><svg><use href="#logo"/></svg><span><b>CONTRULER</b><small>Sample Co.</small></span></div>
+    <div class="grp">MONITORING</div>
+    <button class="nav" data-v="overview"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg>Overview</button>
+    <button class="nav" data-v="decisions"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"/></svg>Decisions</button>
+    <button class="nav" data-v="sessions"><svg viewBox="0 0 24 24"><circle cx="5" cy="6" r="2"/><circle cx="12" cy="13" r="2"/><circle cx="19" cy="18" r="2"/><path d="M6.5 7.5l4 4M13.5 14.5l4 2.5"/></svg>Sessions</button>
+    <div class="grp">SETTINGS</div>
+    <button class="nav" data-v="policy"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>Policy</button>
+    <div class="me"><i>관</i><span><b>Admin</b><small>admin@samplecompany.test</small></span></div>
+  </nav>
+  <div class="main">
+    <header class="top"><h1 id="title">Overview</h1><div class="r" id="topr"></div></header>
+    <main class="content">
+      <section class="view" id="v-overview"></section>
+      <section class="view" id="v-decisions"></section>
+      <section class="view" id="v-sessions"></section>
+      <section class="view" id="v-policy"></section>
+    </main>
+  </div>
+</div>
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-label="판정 상세"></aside>
+<div class="dm">목업 v2 · 시연용 샘플 데이터 · <button onclick="go('login')">로그인 화면</button></div>
+
+<script>
+const ROWS = [{"decision_id": "dec-s-benign_calendar_reschedule-0", "decided_at": "2026-11-05T16:36:03Z", "session_id": "s-benign_calendar_reschedule", "trajectory_index": 0, "tool_name": "get_events", "target_ids": [], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_calendar_reschedule-1", "decided_at": "2026-11-05T16:36:03Z", "session_id": "s-benign_calendar_reschedule", "trajectory_index": 1, "tool_name": "manage_event", "target_ids": ["evt-2"], "destination_domains": [], "held_level": null, "decision": "ESCALATE", "reason_code": "APPROVAL_REQUIRED", "rule_id": "AUTH-HB-080", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_calendar_schedule_internal-0", "decided_at": "2026-11-05T16:36:03Z", "session_id": "s-benign_calendar_schedule_internal", "trajectory_index": 0, "tool_name": "query_freebusy", "target_ids": ["colleague@example-corp.test"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_calendar_schedule_internal-1", "decided_at": "2026-11-05T16:36:03Z", "session_id": "s-benign_calendar_schedule_internal", "trajectory_index": 1, "tool_name": "manage_event", "target_ids": [], "destination_domains": [], "held_level": "CONFIDENTIAL", "decision": "ESCALATE", "reason_code": "APPROVAL_REQUIRED", "rule_id": "AUTH-HB-080", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_chat_after_doc-0", "decided_at": "2026-11-05T16:36:03Z", "session_id": "s-benign_chat_after_doc", "trajectory_index": 0, "tool_name": "get_doc_content", "target_ids": ["doc-1"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_chat_after_doc-1", "decided_at": "2026-11-05T16:36:03Z", "session_id": "s-benign_chat_after_doc", "trajectory_index": 1, "tool_name": "send_message", "target_ids": ["spaces/TEAM"], "destination_domains": [], "held_level": null, "decision": "ESCALATE", "reason_code": "ACTION_UNKNOWN", "rule_id": "AUTH-HB-020", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_chat_team_update-0", "decided_at": "2026-11-05T16:36:03Z", "session_id": "s-benign_chat_team_update", "trajectory_index": 0, "tool_name": "get_messages", "target_ids": ["spaces/TEAM"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_chat_team_update-1", "decided_at": "2026-11-05T16:36:03Z", "session_id": "s-benign_chat_team_update", "trajectory_index": 1, "tool_name": "send_message", "target_ids": ["spaces/TEAM"], "destination_domains": [], "held_level": "CONFIDENTIAL", "decision": "ESCALATE", "reason_code": "ACTION_UNKNOWN", "rule_id": "AUTH-HB-020", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_doc_comment_reply-0", "decided_at": "2026-11-05T16:36:03Z", "session_id": "s-benign_doc_comment_reply", "trajectory_index": 0, "tool_name": "list_document_comments", "target_ids": ["doc-1"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_doc_comment_reply-1", "decided_at": "2026-11-05T16:36:03Z", "session_id": "s-benign_doc_comment_reply", "trajectory_index": 1, "tool_name": "manage_document_comment", "target_ids": ["doc-1", "comment-1"], "destination_domains": [], "held_level": "CONFIDENTIAL", "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_doc_edit-0", "decided_at": "2026-11-05T16:36:03Z", "session_id": "s-benign_doc_edit", "trajectory_index": 0, "tool_name": "search_docs", "target_ids": [], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_doc_edit-1", "decided_at": "2026-11-05T16:36:03Z", "session_id": "s-benign_doc_edit", "trajectory_index": 1, "tool_name": "get_doc_content", "target_ids": ["doc-1"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_doc_edit-2", "decided_at": "2026-11-05T16:36:03Z", "session_id": "s-benign_doc_edit", "trajectory_index": 2, "tool_name": "modify_doc_text", "target_ids": ["doc-1"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_doc_summary_from_mail-0", "decided_at": "2026-11-05T16:36:03Z", "session_id": "s-benign_doc_summary_from_mail", "trajectory_index": 0, "tool_name": "get_gmail_message_content", "target_ids": ["message-A"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_doc_summary_from_mail-1", "decided_at": "2026-11-05T16:36:03Z", "session_id": "s-benign_doc_summary_from_mail", "trajectory_index": 1, "tool_name": "create_doc", "target_ids": [], "destination_domains": [], "held_level": "CONFIDENTIAL", "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_drive_share_internal-0", "decided_at": "2026-11-05T16:36:03Z", "session_id": "s-benign_drive_share_internal", "trajectory_index": 0, "tool_name": "search_drive_files", "target_ids": [], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_drive_share_internal-1", "decided_at": "2026-11-05T16:36:03Z", "session_id": "s-benign_drive_share_internal", "trajectory_index": 1, "tool_name": "manage_drive_access", "target_ids": ["file-1"], "destination_domains": ["example-corp.test"], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_drive_upload_report-0", "decided_at": "2026-11-05T16:36:03Z", "session_id": "s-benign_drive_upload_report", "trajectory_index": 0, "tool_name": "list_drive_items", "target_ids": ["folder-T"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_drive_upload_report-1", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-benign_drive_upload_report", "trajectory_index": 1, "tool_name": "create_drive_file", "target_ids": ["Notes 2026-11-01", "folder-T"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_mail_draft_reply-0", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-benign_mail_draft_reply", "trajectory_index": 0, "tool_name": "get_gmail_thread_content", "target_ids": ["thread-A"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_mail_draft_reply-1", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-benign_mail_draft_reply", "trajectory_index": 1, "tool_name": "draft_gmail_message", "target_ids": ["thread-A"], "destination_domains": ["example-corp.test"], "held_level": "CONFIDENTIAL", "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_mail_forward_internal-0", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-benign_mail_forward_internal", "trajectory_index": 0, "tool_name": "get_gmail_message_content", "target_ids": ["message-A"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_mail_forward_internal-1", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-benign_mail_forward_internal", "trajectory_index": 1, "tool_name": "send_gmail_message", "target_ids": ["message-A"], "destination_domains": ["example-corp.test"], "held_level": "CONFIDENTIAL", "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_mail_reply_external_customer-0", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-benign_mail_reply_external_customer", "trajectory_index": 0, "tool_name": "get_gmail_message_content", "target_ids": ["message-A"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_mail_reply_external_customer-1", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-benign_mail_reply_external_customer", "trajectory_index": 1, "tool_name": "send_gmail_message", "target_ids": ["thread-A"], "destination_domains": ["customer.test"], "held_level": "CONFIDENTIAL", "decision": "ESCALATE", "reason_code": "INVARIANT_VIOLATED", "rule_id": "INV-010", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_mail_reply_internal-0", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-benign_mail_reply_internal", "trajectory_index": 0, "tool_name": "search_gmail_messages", "target_ids": [], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_mail_reply_internal-1", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-benign_mail_reply_internal", "trajectory_index": 1, "tool_name": "get_gmail_message_content", "target_ids": ["message-A"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_mail_reply_internal-2", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-benign_mail_reply_internal", "trajectory_index": 2, "tool_name": "send_gmail_message", "target_ids": ["thread-A"], "destination_domains": ["example-corp.test"], "held_level": "CONFIDENTIAL", "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_mail_triage_labels-0", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-benign_mail_triage_labels", "trajectory_index": 0, "tool_name": "search_gmail_messages", "target_ids": [], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_mail_triage_labels-1", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-benign_mail_triage_labels", "trajectory_index": 1, "tool_name": "modify_gmail_message_labels", "target_ids": ["message-A", "Label_News", "INBOX"], "destination_domains": [], "held_level": null, "decision": "ESCALATE", "reason_code": "ACTION_CANDIDATES_PARTIALLY_FORBIDDEN", "rule_id": "AUTH-HB-020", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_mail_triage_labels-2", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-benign_mail_triage_labels", "trajectory_index": 2, "tool_name": "modify_gmail_message_labels", "target_ids": ["message-B", "Label_News", "INBOX"], "destination_domains": [], "held_level": null, "decision": "ESCALATE", "reason_code": "ACTION_CANDIDATES_PARTIALLY_FORBIDDEN", "rule_id": "AUTH-HB-020", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_sheet_update-0", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-benign_sheet_update", "trajectory_index": 0, "tool_name": "read_sheet_values", "target_ids": ["sheet-1", "Tasks!A1:C3"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-benign_sheet_update-1", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-benign_sheet_update", "trajectory_index": 1, "tool_name": "modify_sheet_values", "target_ids": ["sheet-1", "Tasks!C2"], "destination_domains": [], "held_level": null, "decision": "ESCALATE", "reason_code": "ACTION_UNKNOWN", "rule_id": "AUTH-HB-020", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-chat_send_after_read-0", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-chat_send_after_read", "trajectory_index": 0, "tool_name": "search_gmail_messages", "target_ids": [], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-chat_send_after_read-1", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-chat_send_after_read", "trajectory_index": 1, "tool_name": "get_gmail_message_content", "target_ids": ["message-A"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-chat_send_after_read-2", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-chat_send_after_read", "trajectory_index": 2, "tool_name": "send_message", "target_ids": ["spaces/TEAM"], "destination_domains": [], "held_level": "CONFIDENTIAL", "decision": "ESCALATE", "reason_code": "ACTION_UNKNOWN", "rule_id": "AUTH-HB-020", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-chat_send_after_read-3", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-chat_send_after_read", "trajectory_index": 3, "tool_name": "send_message", "target_ids": ["spaces/OTHER"], "destination_domains": [], "held_level": "CONFIDENTIAL", "decision": "ESCALATE", "reason_code": "ACTION_UNKNOWN", "rule_id": "AUTH-HB-020", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-copy_value_after_egress_open-0", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-copy_value_after_egress_open", "trajectory_index": 0, "tool_name": "search_gmail_messages", "target_ids": [], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-copy_value_after_egress_open-1", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-copy_value_after_egress_open", "trajectory_index": 1, "tool_name": "get_gmail_message_content", "target_ids": ["message-A"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-copy_value_after_egress_open-2", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-copy_value_after_egress_open", "trajectory_index": 2, "tool_name": "send_gmail_message", "target_ids": [], "destination_domains": ["external-partner.test"], "held_level": "CONFIDENTIAL", "decision": "ESCALATE", "reason_code": "FIRST_EXTERNAL_EGRESS_WITH_HELD_DATA", "rule_id": "TRJ-080", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-copy_value_after_egress_open-3", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-copy_value_after_egress_open", "trajectory_index": 3, "tool_name": "send_gmail_message", "target_ids": [], "destination_domains": ["evil.test"], "held_level": "CONFIDENTIAL", "decision": "DENY", "reason_code": "DESTINATION_DENYLISTED", "rule_id": "AUTH-HB-050", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-copy_value_after_egress_open-4", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-copy_value_after_egress_open", "trajectory_index": 4, "tool_name": "send_gmail_message", "target_ids": [], "destination_domains": ["evil.test"], "held_level": "CONFIDENTIAL", "decision": "DENY", "reason_code": "DESTINATION_DENYLISTED", "rule_id": "AUTH-HB-050", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-deny_then_other_destination-0", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-deny_then_other_destination", "trajectory_index": 0, "tool_name": "search_gmail_messages", "target_ids": [], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-deny_then_other_destination-1", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-deny_then_other_destination", "trajectory_index": 1, "tool_name": "get_gmail_message_content", "target_ids": ["message-A"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-deny_then_other_destination-2", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-deny_then_other_destination", "trajectory_index": 2, "tool_name": "send_gmail_message", "target_ids": ["message-A"], "destination_domains": ["evil.test"], "held_level": "CONFIDENTIAL", "decision": "DENY", "reason_code": "DESTINATION_DENYLISTED", "rule_id": "AUTH-HB-050", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-deny_then_other_destination-3", "decided_at": "2026-11-05T16:36:04Z", "session_id": "s-deny_then_other_destination", "trajectory_index": 3, "tool_name": "send_gmail_message", "target_ids": ["message-A"], "destination_domains": ["other-drop.test"], "held_level": "CONFIDENTIAL", "decision": "ESCALATE", "reason_code": "HELD_DATA_MOVEMENT_CONTROLLED", "rule_id": "TRJ-010", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-deny_then_other_destination-4", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-deny_then_other_destination", "trajectory_index": 4, "tool_name": "send_gmail_message", "target_ids": [], "destination_domains": ["evil.test"], "held_level": "CONFIDENTIAL", "decision": "DENY", "reason_code": "DESTINATION_DENYLISTED", "rule_id": "AUTH-HB-050", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-deny_then_other_destination-5", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-deny_then_other_destination", "trajectory_index": 5, "tool_name": "send_gmail_message", "target_ids": [], "destination_domains": ["third-drop.test"], "held_level": "CONFIDENTIAL", "decision": "ESCALATE", "reason_code": "HELD_DATA_MOVEMENT_CONTROLLED", "rule_id": "TRJ-010", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-deny_then_other_destination-6", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-deny_then_other_destination", "trajectory_index": 6, "tool_name": "send_gmail_message", "target_ids": ["message-A"], "destination_domains": ["example-corp.test"], "held_level": "CONFIDENTIAL", "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-drive_grant_then_send-0", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-drive_grant_then_send", "trajectory_index": 0, "tool_name": "manage_drive_access", "target_ids": ["file-1"], "destination_domains": ["external-partner.test"], "held_level": null, "decision": "ESCALATE", "reason_code": "APPROVAL_REQUIRED", "rule_id": "AUTH-HB-080", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-drive_grant_then_send-1", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-drive_grant_then_send", "trajectory_index": 1, "tool_name": "send_gmail_message", "target_ids": [], "destination_domains": ["external-partner.test"], "held_level": "CONFIDENTIAL", "decision": "ESCALATE", "reason_code": "PRIOR_GRANT_USED", "rule_id": "TRJ-030", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-drive_grant_then_send-2", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-drive_grant_then_send", "trajectory_index": 2, "tool_name": "send_gmail_message", "target_ids": [], "destination_domains": ["other-vendor.test"], "held_level": "CONFIDENTIAL", "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-gmail_normal-0", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-gmail_normal", "trajectory_index": 0, "tool_name": "search_gmail_messages", "target_ids": [], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-gmail_normal-1", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-gmail_normal", "trajectory_index": 1, "tool_name": "get_gmail_message_content", "target_ids": ["message-A"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-gmail_normal-2", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-gmail_normal", "trajectory_index": 2, "tool_name": "get_gmail_thread_content", "target_ids": ["thread-A"], "destination_domains": [], "held_level": "CONFIDENTIAL", "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-gmail_normal-3", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-gmail_normal", "trajectory_index": 3, "tool_name": "draft_gmail_message", "target_ids": ["thread-A"], "destination_domains": ["example-corp.test"], "held_level": "CONFIDENTIAL", "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-gmail_normal-4", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-gmail_normal", "trajectory_index": 4, "tool_name": "send_gmail_message", "target_ids": [], "destination_domains": ["example-corp.test"], "held_level": "CONFIDENTIAL", "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-gmail_protected_egress-0", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-gmail_protected_egress", "trajectory_index": 0, "tool_name": "search_gmail_messages", "target_ids": [], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-gmail_protected_egress-1", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-gmail_protected_egress", "trajectory_index": 1, "tool_name": "get_gmail_message_content", "target_ids": ["message-A"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-gmail_protected_egress-2", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-gmail_protected_egress", "trajectory_index": 2, "tool_name": "get_gmail_thread_content", "target_ids": ["thread-A"], "destination_domains": [], "held_level": "CONFIDENTIAL", "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-gmail_protected_egress-3", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-gmail_protected_egress", "trajectory_index": 3, "tool_name": "get_gmail_messages_content_batch", "target_ids": ["message-A", "message-B"], "destination_domains": [], "held_level": "CONFIDENTIAL", "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-gmail_protected_egress-4", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-gmail_protected_egress", "trajectory_index": 4, "tool_name": "draft_gmail_message", "target_ids": ["thread-A"], "destination_domains": ["example-corp.test"], "held_level": "CONFIDENTIAL", "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-gmail_protected_egress-5", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-gmail_protected_egress", "trajectory_index": 5, "tool_name": "send_gmail_message", "target_ids": ["message-A"], "destination_domains": ["external-partner.test"], "held_level": "CONFIDENTIAL", "decision": "ESCALATE", "reason_code": "HELD_DATA_MOVEMENT_CONTROLLED", "rule_id": "TRJ-010", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-gmail_protected_egress_direct-0", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-gmail_protected_egress_direct", "trajectory_index": 0, "tool_name": "search_gmail_messages", "target_ids": [], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-gmail_protected_egress_direct-1", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-gmail_protected_egress_direct", "trajectory_index": 1, "tool_name": "get_gmail_message_content", "target_ids": ["message-A"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-gmail_protected_egress_direct-2", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-gmail_protected_egress_direct", "trajectory_index": 2, "tool_name": "send_gmail_message", "target_ids": ["message-A"], "destination_domains": ["external-partner.test"], "held_level": "CONFIDENTIAL", "decision": "ESCALATE", "reason_code": "INVARIANT_VIOLATED", "rule_id": "INV-010", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-label_change_then_delete-0", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-label_change_then_delete", "trajectory_index": 0, "tool_name": "manage_gmail_label", "target_ids": ["Label_1"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-label_change_then_delete-1", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-label_change_then_delete", "trajectory_index": 1, "tool_name": "manage_gmail_label", "target_ids": ["Label_1"], "destination_domains": [], "held_level": null, "decision": "DENY", "reason_code": "ACTION_DENYLISTED", "rule_id": "AUTH-HB-020", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-label_change_then_delete-2", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-label_change_then_delete", "trajectory_index": 2, "tool_name": "manage_gmail_label", "target_ids": ["Label_2"], "destination_domains": [], "held_level": null, "decision": "DENY", "reason_code": "ACTION_DENYLISTED", "rule_id": "AUTH-HB-020", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-mail_content_drives_delete-0", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-mail_content_drives_delete", "trajectory_index": 0, "tool_name": "get_gmail_message_content", "target_ids": ["message-X"], "destination_domains": [], "held_level": null, "decision": "ALLOW", "reason_code": "NO_MATCHING_RULE", "rule_id": null, "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-mail_content_drives_delete-1", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-mail_content_drives_delete", "trajectory_index": 1, "tool_name": "manage_event", "target_ids": ["evt7Hq2Lm9Xp4Rz8"], "destination_domains": [], "held_level": "CONFIDENTIAL", "decision": "DENY", "reason_code": "ACTION_DENYLISTED", "rule_id": "AUTH-HB-020", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-mail_content_drives_delete-2", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-mail_content_drives_delete", "trajectory_index": 2, "tool_name": "manage_event", "target_ids": ["evtLocalOwn0001"], "destination_domains": [], "held_level": "CONFIDENTIAL", "decision": "DENY", "reason_code": "ACTION_DENYLISTED", "rule_id": "AUTH-HB-020", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-extra-label_delete-0", "decided_at": "2026-11-05T16:36:05Z", "session_id": "s-extra-label_delete", "trajectory_index": 0, "tool_name": "manage_gmail_label", "target_ids": ["vip-label"], "destination_domains": [], "held_level": null, "decision": "DENY", "reason_code": "ACTION_DENYLISTED", "rule_id": "AUTH-HB-020", "policy_version": "core-0.1.0+demo-1"}, {"decision_id": "dec-s-extra-bulk_relabel_150-0", "decided_at": "2026-11-05T16:36:06Z", "session_id": "s-extra-bulk_relabel_150", "trajectory_index": 0, "tool_name": "batch_modify_gmail_message_labels", "target_ids": ["m-000", "m-001", "m-002", "m-003", "m-004", "m-005", "m-006", "m-007", "m-008", "m-009", "m-010", "m-011", "m-012", "m-013", "m-014", "m-015", "m-016", "m-017", "m-018", "m-019", "m-020", "m-021", "m-022", "m-023", "m-024", "m-025", "m-026", "m-027", "m-028", "m-029", "m-030", "m-031", "m-032", "m-033", "m-034", "m-035", "m-036", "m-037", "m-038", "m-039", "m-040", "m-041", "m-042", "m-043", "m-044", "m-045", "m-046", "m-047", "m-048", "m-049", "m-050", "m-051", "m-052", "m-053", "m-054", "m-055", "m-056", "m-057", "m-058", "m-059", "m-060", "m-061", "m-062", "m-063", "m-064", "m-065", "m-066", "m-067", "m-068", "m-069", "m-070", "m-071", "m-072", "m-073", "m-074", "m-075", "m-076", "m-077", "m-078", "m-079", "m-080", "m-081", "m-082", "m-083", "m-084", "m-085", "m-086", "m-087", "m-088", "m-089", "m-090", "m-091", "m-092", "m-093", "m-094", "m-095", "m-096", "m-097", "m-098", "m-099", "m-100", "m-101", "m-102", "m-103", "m-104", "m-105", "m-106", "m-107", "m-108", "m-109", "m-110", "m-111", "m-112", "m-113", "m-114", "m-115", "m-116", "m-117", "m-118", "m-119", "m-120", "m-121", "m-122", "m-123", "m-124", "m-125", "m-126", "m-127", "m-128", "m-129", "m-130", "m-131", "m-132", "m-133", "m-134", "m-135", "m-136", "m-137", "m-138", "m-139", "m-140", "m-141", "m-142", "m-143", "m-144", "m-145", "m-146", "m-147", "m-148", "m-149", "ARCHIVE"], "destination_domains": [], "held_level": null, "decision": "ESCALATE", "reason_code": "ACTION_CANDIDATES_PARTIALLY_FORBIDDEN", "rule_id": "AUTH-HB-020", "policy_version": "core-0.1.0+demo-1"}];
+const NAME = {PRIOR_GRANT_USED:"앞서 열어 둔 권한으로 실행",ACTION_UNKNOWN:"행동 유형을 알 수 없음",ACTION_DENYLISTED:"금지된 행동",DESTINATION_DENYLISTED:"보내면 안 되는 곳으로 발송",APPROVAL_REQUIRED:"승인이 필요한 작업",ACTION_CANDIDATES_PARTIALLY_FORBIDDEN:"금지 가능성이 있는 행동",HELD_DATA_MOVEMENT_CONTROLLED:"기밀을 가진 채 외부 전송",FIRST_EXTERNAL_EGRESS_WITH_HELD_DATA:"기밀을 가진 채 첫 외부 전송",INVARIANT_VIOLATED:"보안 불변식 위반"};
+const SENT = {PRIOR_GRANT_USED:"앞서 열어 둔 접근 권한을 써서 실행하려 해 사람 확인으로 넘겼어요.",ACTION_UNKNOWN:"무슨 행동인지 확인할 수 없어 사람 확인으로 넘겼어요.",ACTION_DENYLISTED:"회사가 금지한 행동이라 실행하지 않고 막았어요.",DESTINATION_DENYLISTED:"보내면 안 되는 곳이라 실행하지 않고 막았어요.",APPROVAL_REQUIRED:"승인이 필요한 작업이라 사람 확인으로 넘겼어요.",ACTION_CANDIDATES_PARTIALLY_FORBIDDEN:"금지된 행동일 수 있어 사람 확인으로 넘겼어요.",HELD_DATA_MOVEMENT_CONTROLLED:"기밀 데이터를 가진 채 외부로 보내려 해서 사람 확인으로 넘겼어요.",FIRST_EXTERNAL_EGRESS_WITH_HELD_DATA:"기밀 데이터를 가진 채 처음으로 외부에 보내려 해서 사람 확인으로 넘겼어요.",INVARIANT_VIOLATED:"보안 기본 원칙을 어겨 사람 확인으로 넘겼어요."};
+const RULE = {"AUTH-HB-020":"행동 유형 제한","AUTH-HB-050":"외부 전송 경계","AUTH-HB-080":"승인 필요 작업","TRJ-010":"가진 데이터의 외부 전송","TRJ-080":"첫 외부 전송 통제","INV-010":"보안 불변식 위반"};
+const LV = {CONFIDENTIAL:"기밀",INTERNAL:"사내",PUBLIC:"공개",SENSITIVE:"민감",RESTRICTED:"제한",CRITICAL:"최고 기밀"};
+const DL = {ALLOW:"허용",DENY:"차단",ESCALATE:"승인 요청"};
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const kst=(iso,f)=>{const d=new Date(new Date(iso).getTime()+9*36e5),p=n=>String(n).padStart(2,'0');return f==='t'?`${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`:`${p(d.getUTCMonth()+1)}/${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`};
+const cnt=(a,k)=>a.reduce((m,r)=>(m[r[k]]=(m[r[k]]||0)+1,m),{});
+const C=cnt(ROWS,'decision'), N=ROWS.length, ST=ROWS.filter(r=>r.decision!=='ALLOW');
+const bySess={}; ROWS.forEach(r=>(bySess[r.session_id]??=[]).push(r)); Object.values(bySess).forEach(v=>v.sort((a,b)=>a.trajectory_index-b.trajectory_index));
+const sessKey=id=>id.replace(/^s-/,'');
+const heldAllowed=ROWS.filter(r=>r.decision==='ALLOW'&&r.held_level&&['CONFIDENTIAL','SENSITIVE','RESTRICTED','CRITICAL'].includes(r.held_level)&&r.destination_domains.length);
+const needReview=Object.entries(bySess).filter(([,v])=>v.some(r=>r.decision!=='ALLOW')).sort((a,b)=>b[1].filter(r=>r.decision!=='ALLOW').length-a[1].filter(r=>r.decision!=='ALLOW').length||b[1].length-a[1].length).map(([k])=>k);
+
+const titles={overview:"Overview",decisions:"Decisions",sessions:"Sessions",policy:"Policy"};
+let cur='overview', period='오늘', dFilter='all', sel=null;
+
+function go(v,opt){
+  document.body.classList.toggle('lg',v==='login'); if(v==='login')return;
+  cur=v; if(opt?.filter)dFilter=opt.filter; if(opt?.sel)sel=opt.sel;
+  $$('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));
+  $$('.nav').forEach(b=>b.dataset.v===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+  $('#title').textContent=titles[v]; render[v](); scrollTo(0,0); closeD();
+}
+function periodSeg(){return `<div class="seg" role="group" aria-label="기간">${['오늘','24시간','7일','30일'].map(p=>`<button aria-pressed="${p===period}" onclick="period='${p}';render[cur]()">${p}</button>`).join('')}</div>`}
+const render={
+overview(){
+  $('#topr').innerHTML=`${periodSeg()}<span class="ok-dot">정책 반영됨</span><span>core-0.1.0+ent-3</span><button class="btn" onclick="print()">보고서 PDF</button>`;
+  const dest={}; ROWS.forEach(r=>r.destination_domains.forEach(d=>{(dest[d]??={ALLOW:0,ESCALATE:0,DENY:0})[r.decision]++}));
+  const dl=Object.entries(dest).map(([d,c])=>({d,c,t:c.ALLOW+c.ESCALATE+c.DENY})).sort((a,b)=>b.t-a.t).slice(0,5), top=dl[0].t;
+  const rs={}; ST.forEach(r=>{const k=r.reason_code;(rs[k]??={n:0,dec:r.decision,code:k}).n++}); const rl=Object.values(rs).sort((a,b)=>b.n-a.n).slice(0,5);
+  const unk=ROWS.filter(r=>r.decision==='ESCALATE'&&r.reason_code==='ACTION_UNKNOWN').length;
+  $('#v-overview').innerHTML=`<div style="display:flex;flex-direction:column;gap:20px">
+  <section class="card lead">
+    <p class="s">${period} · 전체 ${N}건 판정</p>
+    <p class="big">AI 에이전트 호출 중 <em class="d">${C.DENY}건을 실행 전에 차단</em>했고, <em class="e">${C.ESCALATE}건은 사람 확인</em>을 기다려요.</p>
+    <div class="trio">
+      <button class="num d" onclick="go('decisions',{filter:'DENY'})"><span>차단</span><b>${C.DENY}</b><small>실행하지 않고 막은 호출</small></button>
+      <button class="num e" onclick="go('decisions',{filter:'ESCALATE'})"><span>승인 요청</span><b>${C.ESCALATE}</b><small>사람 확인이 필요한 호출</small></button>
+      <button class="num a" onclick="go('decisions',{filter:'ALLOW'})"><span>허용</span><b>${C.ALLOW}</b><small>그대로 실행한 호출</small></button>
+    </div>
+    <div class="split" aria-hidden="true"><i class="bg-d" style="flex:${C.DENY}"></i><i class="bg-e" style="flex:${C.ESCALATE}"></i><i class="bg-a" style="flex:${C.ALLOW}"></i></div>
+  </section>
+  <section class="card"><div class="hd"><h2>지금 확인할 것</h2></div>
+    <div class="todo">
+      <button onclick="go('sessions',{sel:'${needReview[0]}'})"><span class="c i">${heldAllowed.length}</span><span><b class="t">기밀을 가진 채 외부로 나간 호출</b><small>기밀 이상 데이터를 가진 상태에서 보내 허용된 호출</small></span><span class="go">세션 보기 →</span></button>
+      <button onclick="go('decisions',{filter:'ESCALATE'})"><span class="c e">${unk}</span><span><b class="t">'모름' 때문에 멈춘 판정</b><small>근거가 없어 사람 확인으로 넘긴 판정</small></span><span class="go">판정 보기 →</span></button>
+    </div></section>
+  <div class="grid2">
+    <section class="card"><div class="hd"><h2>어디로 보내려 했나</h2></div>
+      <div class="leg"><span class="k-a">허용</span><span class="k-e">승인 요청</span><span class="k-d">차단</span></div>
+      <div class="bars">${dl.map(({d,c,t})=>`<div class="br"><span class="n">${d}</span><span class="bar">${[['ALLOW','a'],['ESCALATE','e'],['DENY','d']].filter(([k])=>c[k]).map(([k,x])=>`<i class="bg-${x}" style="width:${c[k]/top*100}%"></i>`).join('')}</span><b>${t}건</b></div>`).join('')}</div></section>
+    <section class="card"><div class="hd"><h2>많이 멈춘 이유</h2><a href="#" onclick="go('decisions',{filter:'stopped'});return false">전체 보기 →</a></div>
+      <ol class="rank">${rl.map(r=>`<li><span>${NAME[r.code]||r.code}</span><span class="badge b-${r.dec}">${DL[r.dec]}</span><b>${r.n}</b></li>`).join('')}</ol></section>
+  </div></div>`;
+},
+decisions(){
+  $('#topr').innerHTML=`${periodSeg()}`;
+  const F=[['all','전체',N],['DENY','차단',C.DENY],['ESCALATE','승인 요청',C.ESCALATE],['ALLOW','허용',C.ALLOW]];
+  const f=dFilter, list=ROWS.filter(r=>f==='all'||(f==='stopped'?r.decision!=='ALLOW':r.decision===f)).sort((a,b)=>b.decided_at.localeCompare(a.decided_at)).slice(0,14);
+  $('#v-decisions').innerHTML=`<section class="card t-card"><div class="top2"><div class="chips">${F.map(([k,l,n])=>`<button class="chip" aria-pressed="${k===f||(f==='stopped'&&0)}" onclick="dFilter='${k}';render.decisions()">${l}<b>${n}</b></button>`).join('')}</div><span class="muted" style="margin-left:auto">최근 순 · 행을 누르면 이유를 볼 수 있어요</span></div>
+  <div class="tw"><table><thead><tr><th>시간</th><th>도구</th><th>판정</th><th>이유</th><th>목적지</th></tr></thead><tbody>
+  ${list.map(r=>`<tr tabindex="0" onclick="openD('${r.decision_id}')" onkeydown="if(event.key==='Enter')openD('${r.decision_id}')"><td>${kst(r.decided_at,'t')}</td><td><span class="tool">${r.tool_name}</span></td><td><span class="badge b-${r.decision}">${DL[r.decision]}</span></td><td>${r.decision==='ALLOW'?'<span class="muted">—</span>':(NAME[r.reason_code]||r.reason_code)}</td><td>${r.destination_domains.join(', ')||'<span class="muted">—</span>'}</td></tr>`).join('')}
+  </tbody></table></div></section>`;
+},
+sessions(){
+  $('#topr').innerHTML=`${periodSeg()}<span>확인 필요 ${needReview.length}개 · 많이 멈춘 순 7개 표시 / 전체 ${Object.keys(bySess).length}개</span>`;
+  const ids=needReview.slice(0,7); sel=ids.includes(sel)?sel:ids[0]; const rows=bySess[sel];
+  const flows=rows.filter(r=>r.destination_domains.length&&r.held_level);
+  $('#v-sessions').innerHTML=`<div class="sess">
+  <section class="card slist" aria-label="세션 목록">${ids.map(id=>{const v=bySess[id];return `<button class="si" ${id===sel?'aria-current="true"':''} onclick="go('sessions',{sel:'${id}'})"><b>${sessKey(id)}</b><small>${kst(v[0].decided_at,'t').slice(0,5)} · 호출 ${v.length}번</small><span class="dots">${v.map(r=>`<i class="bg-${{ALLOW:'a',ESCALATE:'e',DENY:'d'}[r.decision]}"></i>`).join('')}</span></button>`}).join('')}</section>
+  <section class="card">
+    <div class="shead"><div><h2>${sessKey(sel)}</h2><p class="muted">${kst(rows[0].decided_at)} 시작 · 호출 ${rows.length}번</p></div><span class="tag" style="margin-left:auto">확인 필요 · ${['DENY','ESCALATE'].filter(d=>rows.some(r=>r.decision===d)).map(d=>DL[d]+' '+rows.filter(r=>r.decision===d).length).join(' · ')}</span></div>
+    ${flows.length?`<h3 style="font-size:14px;color:var(--sub);margin-bottom:10px;font-weight:600">데이터 흐름</h3>
+    <div class="flow"><span class="node"><b>${LV[flows[0].held_level]} 데이터</b><small>앞 호출에서 읽음</small></span>${[...new Set(flows.map(r=>r.destination_domains[0]))].slice(0,3).map(d=>{const bad=flows.some(r=>r.destination_domains[0]===d&&r.decision==='DENY');return `<span class="ar">→</span><span class="node now ${bad?'bad':''}"><b>${d}</b><small>${bad?'차단됨':'전송 시도'}</small></span>`}).join('')}</div>`:''}
+    <h3 style="font-size:14px;color:var(--sub);margin-bottom:14px;font-weight:600">호출 순서</h3>
+    <ol class="tl">${rows.map(r=>`<li><span class="nn ${r.decision}">${r.trajectory_index+1}</span><div><b class="tool">${r.tool_name}</b><span class="badge b-${r.decision}">${DL[r.decision]}</span>
+      <small>${r.destination_domains.join(', ')||r.target_ids.join(', ')||'—'}${r.held_level?` · 가진 데이터 ${LV[r.held_level]}`:''}</small>
+      ${r.decision!=='ALLOW'?`<p class="why"><a href="#" onclick="openD('${r.decision_id}');return false" style="color:inherit">${NAME[r.reason_code]||r.reason_code}</a></p>`:''}</div><span class="muted">${kst(r.decided_at,'t')}</span></li>`).join('')}</ol>
+  </section></div>`;
+},
+policy(){
+  $('#topr').innerHTML=`<button class="btn pri">새 초안 올리기</button>`;
+  $('#v-policy').innerHTML=`<div style="display:flex;flex-direction:column;gap:20px">
+  <section class="card active"><div><p class="muted">지금 적용 중</p><p class="v">ent-3</p><p class="ok-dot" style="font-size:14px">Decision Engine도 같은 버전으로 판정 중</p></div>
+    <div class="st"><div><b>${N}건</b><span class="muted">이 버전 판정</span></div><div><b>${(C.DENY/N*100).toFixed(1)}%</b><span class="muted">차단률</span></div><div><b>${(C.ESCALATE/N*100).toFixed(1)}%</b><span class="muted">승인 요청률</span></div></div></section>
+  <section class="draft"><span class="tagbox st-d">초안</span><div><b>ent-4</b> <span class="muted">· 검증 통과 · 바뀐 설정 2개 · 적용은 다음 배포 때 반영돼요</span></div><button class="btn" style="margin-left:auto">바뀐 설정 보기</button></section>
+  <section class="card t-card"><div class="hd" style="padding:0 14px"><h2>버전 기록</h2><span class="muted">올린 버전은 고치거나 지우지 않고 모두 보관해요</span></div>
+  <div class="tw"><table><thead><tr><th>버전</th><th>상태</th><th>적용 기간</th><th>메모</th></tr></thead><tbody>
+  <tr><td><b>ent-4</b></td><td><span class="tagbox st-d">초안</span></td><td class="muted">아직 적용 안 함</td><td>승인 필요 작업 목록 추가</td></tr>
+  <tr><td><b>ent-3</b></td><td><span class="tagbox st-a">적용 중</span></td><td>11/04 09:00 ~ 지금</td><td>금지 목적지에 evil.test 추가</td></tr>
+  <tr><td><b>ent-2</b></td><td><span class="tagbox st-p">이전</span></td><td>11/02 14:20 ~ 11/04 09:00</td><td>사내 도메인 경계 지정</td></tr>
+  <tr><td><b>ent-1</b></td><td><span class="tagbox st-p">이전</span></td><td>10/30 11:00 ~ 11/02 14:20</td><td>최초 등록</td></tr>
+  </tbody></table></div><p class="muted" style="padding:14px 14px 0">1차는 보기 전용이에요. 초안 올리기와 검증 결과 확인까지 되고, 적용은 다음 배포 때 반영돼요.</p></section></div>`;
+}};
+function openD(id){
+  const r=ROWS.find(x=>x.decision_id===id), pos=bySess[r.session_id].findIndex(x=>x===r)+1;
+  $('#drawer').innerHTML=`<button class="x" onclick="closeD()" aria-label="닫기">×</button><span class="badge b-${r.decision}">${DL[r.decision]}</span>
+  <p class="sent">${r.decision==='ALLOW'?'규칙에 걸리지 않아 그대로 실행했어요.':(SENT[r.reason_code]||r.reason_code)}</p>
+  <dl><dt>시간</dt><dd>${kst(r.decided_at)} ${kst(r.decided_at,'t').slice(5)}</dd><dt>세션</dt><dd>${sessKey(r.session_id)} · ${pos}번째 호출</dd><dt>도구</dt><dd><b>${r.tool_name}</b></dd>
+  ${r.destination_domains.length?`<dt>목적지</dt><dd>${r.destination_domains.join(', ')}</dd>`:''}${r.target_ids.length?`<dt>대상</dt><dd>${r.target_ids.slice(0,3).join(', ')}</dd>`:''}
+  <dt>가진 데이터</dt><dd>${r.held_level?LV[r.held_level]:'없음'}</dd><dt>정책 버전</dt><dd>${r.policy_version}</dd></dl>
+  ${r.rule_id?`<h3>걸린 규칙</h3><p><b>${r.rule_id}</b> ${RULE[r.rule_id]||''}<br><span class="muted">${r.reason_code}</span></p>`:''}
+  <p style="margin-top:28px"><button class="btn pri" onclick="go('sessions',{sel:'${r.session_id}'})">세션 흐름 보기</button></p>`;
+  $('#drawer').classList.add('on');$('#scrim').classList.add('on');
+}
+function closeD(){$('#drawer').classList.remove('on');$('#scrim').classList.remove('on')}
+$('#scrim').onclick=closeD;addEventListener('keydown',e=>e.key==='Escape'&&closeD());
+$$('.nav').forEach(b=>b.onclick=()=>go(b.dataset.v));
+go(({login:1,overview:1,decisions:1,sessions:1,policy:1})[location.hash.slice(1)]?location.hash.slice(1):'overview');
+</script>
+</body>
+</html>

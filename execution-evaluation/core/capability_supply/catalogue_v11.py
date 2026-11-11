@@ -207,17 +207,30 @@ def _error_code(exc) -> str | None:
         return None
 
 
-def get_active(base_url: str, *, mcp_server_id: str, timeout: float = 10.0) -> dict:
+def _owner_query(identity):
+    if identity is None:
+        return {}
+    from runtime_api.owner_identity import validate_identity
+    return validate_identity(identity)
+
+
+def check_owner(response, identity):
+    if identity is not None and response.get("identity") != _owner_query(identity):
+        raise CatalogueMismatch("catalogue owner differs from requested identity")
+
+
+def get_active(base_url: str, *, mcp_server_id: str, timeout: float = 10.0, identity=None) -> dict:
     query = urllib.parse.urlencode({"tool_origin": TOOL_ORIGIN_MCP,
-                                    "mcp_server_id": mcp_server_id})
+                                    "mcp_server_id": mcp_server_id, **_owner_query(identity)})
     return _get_json(base_url.rstrip("/") + ACTIVE_ENDPOINT + "?" + query,
                      timeout=timeout, what="ACTIVE catalogue lookup")
 
 
-def get_catalogue(base_url: str, catalogue_id: str, *, timeout: float = 10.0) -> dict:
+def get_catalogue(base_url: str, catalogue_id: str, *, timeout: float = 10.0, identity=None) -> dict:
     _nonempty_text(catalogue_id, "catalogue_id")
     return _get_json(base_url.rstrip("/") + CATALOGUE_ENDPOINT
-                     + urllib.parse.quote(catalogue_id, safe=""),
+                     + urllib.parse.quote(catalogue_id, safe="")
+                     + (("?" + urllib.parse.urlencode(_owner_query(identity))) if identity is not None else ""),
                      timeout=timeout, what="catalogue fetch")
 
 
@@ -456,7 +469,11 @@ def accept_catalogue(active: Mapping[str, Any], response: Mapping[str, Any], *,
 
 def fetch_accepted_catalogue(base_url: str, active: Mapping[str, Any], *,
                              mcp_server_id: str, timeout: float = 10.0,
-                             now: datetime | None = None) -> AcceptedCatalogue:
+                             now: datetime | None = None, identity=None) -> AcceptedCatalogue:
     """P8 for the ACTIVE answer's catalogue_id -- and only that id."""
-    response = get_catalogue(base_url, active["catalogue_id"], timeout=timeout)
+    options = {"identity": identity} if identity is not None else {}
+    response = get_catalogue(base_url, active["catalogue_id"], timeout=timeout, **options)
+    check_owner(response, identity)
+    if identity is not None and response.get("source_connection_id") != active.get("source_connection_id"):
+        raise CatalogueMismatch("source connection changed between ACTIVE and catalogue")
     return accept_catalogue(active, response, mcp_server_id=mcp_server_id, now=now)

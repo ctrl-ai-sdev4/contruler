@@ -1,3 +1,5 @@
+> **Metadata 1.4 안내** — 1.4 추가: 소유 identity 전달, 공급 연결별 상태/ACK/Catalogue 저장·조회와 migration 006. 운영 DB 적용 및 외부 Guard 연결은 별도입니다. 아래 1.3 검증 이력과 구분합니다. [설정·전환 안내](Metadata_직원별_분리_v1.4.md)
+
 # Capability Server 진행현황
 
 갱신일: 2026-11-06

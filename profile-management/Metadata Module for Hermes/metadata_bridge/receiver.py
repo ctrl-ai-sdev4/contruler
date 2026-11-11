@@ -1,7 +1,7 @@
 """JSON-only reference receiver, not a classifier or production Capability Server."""
 import threading
 from pathlib import Path
-from .contracts import digest, source_key, validate_event
+from .contracts import digest, validate_event, delivery_source_key, delivery_event_key
 from .storage import read, write
 from .publisher import DeliveryError
 
@@ -13,7 +13,8 @@ class JsonReceiver:
         self.lock = threading.RLock()
 
     def send(self, event):
-        key = source_key(event["source"])
+        key = delivery_source_key(event)
+        event_key = delivery_event_key(event)
         snapshot = validate_event(event)
         with self.lock:
             state = read(self.path, {"format_version": 1, "events": {}, "sources": {}, "snapshots": {}})
@@ -27,7 +28,7 @@ class JsonReceiver:
                 owner = state.get("registrations", {}).get(key)
                 if owner is None:
                     for record in state["events"].values():
-                        if source_key(record["request"]["source"]) == key:
+                        if delivery_source_key(record["request"]) == key:
                             request = record["request"]
                             owner = [request["publisher_id"], request["publisher_epoch"]]
                             break
@@ -35,7 +36,7 @@ class JsonReceiver:
                     raise DeliveryError("SOURCE_OWNER_CONFLICT", False)
                 state.setdefault("registrations", {})[key] = list(identity)
             fingerprint = digest(event)
-            existing = state["events"].get(event["event_id"])
+            existing = state["events"].get(event_key)
             if existing:
                 if existing["fingerprint"] != fingerprint:
                     raise DeliveryError("EVENT_ID_CONFLICT", False)
@@ -58,6 +59,11 @@ class JsonReceiver:
                         "source_sequence": event["source_sequence"], "result": result,
                         "metadata_hash": source_state.get("metadata_hash"), "tool_count": source_state.get("tool_count", 0)}
             state["sources"][key] = source_state
-            state["events"][event["event_id"]] = {"fingerprint": fingerprint, "response": response, "request": event}
+            if event.get("delivery_schema_version") == "1.1":
+                import uuid
+                response.update(identity=dict(event["identity"]), publisher_id=event["publisher_id"],
+                                publisher_epoch=event["publisher_epoch"],
+                                source_connection_id=str(uuid.uuid5(uuid.NAMESPACE_URL, key)))
+            state["events"][event_key] = {"fingerprint": fingerprint, "response": response, "request": event}
             write(self.path, state)
             return response

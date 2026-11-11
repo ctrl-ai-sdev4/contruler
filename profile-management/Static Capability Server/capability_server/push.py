@@ -51,6 +51,8 @@ class PushStore:
         write(self.path, state)
 
     def apply(self, event, expected_type):
+        if isinstance(event, dict) and event.get('delivery_schema_version') == '1.1' and not getattr(self, 'identity_scoped', False):
+            raise PushError('SCOPED_MODE_REQUIRED', 409)
         try:
             if event['event_type'] != expected_type:
                 raise ValueError("Wrong endpoint")

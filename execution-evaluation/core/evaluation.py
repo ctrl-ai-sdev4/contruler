@@ -319,6 +319,8 @@ class Evaluator:
             source=endpoints[0] if endpoints else None,
             observation=observation,
             carries=carries,
+            # 2026-11-04: equal strings whose target was not confirmed (R2 UNKNOWN).
+            carries_undetermined=sorted(s.state.undetermined_for(observation)),
             taxonomy=gw.config.taxonomy,
             declarations=gw.invariants,
             source_returned_anything=source_returned_anything(s.last_step),

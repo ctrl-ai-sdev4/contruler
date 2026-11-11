@@ -401,7 +401,7 @@ class AllowHookTests(unittest.TestCase):
             with patch("builtins.__import__", side_effect=fail_import):
                 result = self.call()
                 self.assertEqual({"action": "block",
-                                  "message": "CTRL+AI policy check did not permit continuation."}, result)
+                                  "message": "CONTRULER policy check did not permit continuation."}, result)
                 self.assertTrue(result["message"])
         self.observer.assert_not_called()
         self.sender.assert_not_called()
@@ -411,7 +411,7 @@ class AllowHookTests(unittest.TestCase):
             self.observer.side_effect = error
             result = self.call()
             self.assertEqual({"action": "block",
-                              "message": "CTRL+AI policy check did not permit continuation."}, result)
+                              "message": "CONTRULER policy check did not permit continuation."}, result)
             self.assertTrue(result["message"])
         self.sender.assert_not_called()
 
@@ -419,7 +419,7 @@ class AllowHookTests(unittest.TestCase):
         with patch.object(allow, "run_terminal_allow", side_effect=RuntimeError("SYNTHETIC_PRIVATE_VALUE")):
             result = self.call()
             self.assertEqual({"action": "block",
-                              "message": "CTRL+AI policy check did not permit continuation."}, result)
+                              "message": "CONTRULER policy check did not permit continuation."}, result)
             self.assertTrue(result["message"])
         self.observer.assert_called_once()
         self.sender.assert_not_called()

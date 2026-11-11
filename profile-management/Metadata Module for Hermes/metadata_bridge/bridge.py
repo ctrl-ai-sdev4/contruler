@@ -9,14 +9,21 @@ from .contracts import normalize, source_key, validate_event
 
 class Bridge:
     """Single process owner. Receipt means local persistence, not server completion."""
-    def __init__(self, directory, publisher_id, publisher_epoch, max_events=10000, max_bytes=32*1024*1024):
+    def __init__(self, directory, publisher_id, publisher_epoch, max_events=10000, max_bytes=32*1024*1024, *, identity=None):
+        from .identity import validate_identity
+        self.identity = validate_identity(identity) if identity is not None else None
         self.path = Path(directory) / "outbox.json"
         self.publisher_id, self.epoch = publisher_id, publisher_epoch
         self.max_events, self.max_bytes = max_events, max_bytes
         self.lock = threading.RLock()
         self.delivery_lock = threading.Lock()
         if self.path.exists():
-            for row in self._read()["events"]:
+            stored = self._read()
+            if stored.get("sources") and stored.get("identity") != self.identity:
+                raise ValueError("Stored owner changed; preserve the old outbox and start an explicit new installation")
+            for row in stored["events"]:
+                if row["request"].get("identity") != self.identity:
+                    raise ValueError("Stored event owner changed; explicit migration required")
                 request = row["request"]
                 if (request["publisher_id"], request["publisher_epoch"]) != (publisher_id, publisher_epoch):
                     raise ValueError("Stored publisher identity changed; explicit migration required")
@@ -46,10 +53,13 @@ class Bridge:
                 raise ValueError("Epoch changed; explicit migration required")
             if type(generation) is not int or generation <= previous["generation"]:
                 raise ValueError("Collection generation must increase for every source event")
-            event = {"delivery_schema_version": "1.0", "event_id": str(uuid.uuid4()),
+            event = {"delivery_schema_version": "1.1" if self.identity is not None else "1.0", "event_id": str(uuid.uuid4()),
                      "publisher_id": self.publisher_id, "publisher_epoch": self.epoch,
                      "source_sequence": previous["sequence"]+1, "source": source,
                      "trigger": trigger, "collected_at": collected_at or datetime.now(timezone.utc).isoformat(), **fields}
+            if self.identity is not None:
+                event["identity"] = dict(self.identity)
+                state["identity"] = dict(self.identity)
             event = copy.deepcopy(event)
             validate_event(event)
             state["sources"][key] = {"sequence": event["source_sequence"], "generation": generation, "epoch": self.epoch}
@@ -88,6 +98,12 @@ class Bridge:
             reply = publisher.send(copy.deepcopy(event))
             if any(reply.get(k) != event[k] for k in ("event_id", "source", "source_sequence")):
                 raise ValueError("Response binding mismatch")
+            if event.get("delivery_schema_version") == "1.1":
+                from .identity import connection_id
+                if any(reply.get(k) != event[k] for k in ("identity", "publisher_id", "publisher_epoch")):
+                    raise ValueError("Owner acknowledgement mismatch")
+                if connection_id(reply.get("source_connection_id")) is None:
+                    raise ValueError("Missing source connection acknowledgement")
             if reply.get("result") not in {"APPLIED", "NO_CHANGE"}:
                 raise ValueError("Response is not a completed acknowledgement")
             row.update(state="ACKNOWLEDGED", response=reply, last_error=None)

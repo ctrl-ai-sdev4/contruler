@@ -52,7 +52,7 @@ class PostgresCatalogueRepository:
                 raise ProfileValidationError('Stored Catalogue failed binding validation.') from None
         return cat
 
-    def save_catalogue(self, catalogue: dict, *, connection=None, reactivate=False) -> dict:
+    def save_catalogue(self, catalogue: dict, *, connection=None, reactivate=False, activate=True) -> dict:
         try:
             validate_catalogue(catalogue)
             cat, source = catalogue, catalogue['source']
@@ -60,10 +60,10 @@ class PostgresCatalogueRepository:
                 connection.row_factory = dict_row
                 # Same-source writers serialize idempotency and activation together.
                 connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))',
-                                   ('catalogue:' + ':'.join(source_key(source)),))
+                                   (('catalogue:' + ':'.join(source_key(source))) if activate else ('catalogue-content:' + cat['catalogue_id']),))
                 existing = self._load(connection, cat['catalogue_id'])
                 if existing is not None:
-                    if reactivate:
+                    if reactivate and activate:
                         if existing['status'] not in {'ACTIVE', 'INACTIVE'}:
                             raise ValueError('Cannot reactivate an unpublished Catalogue')
                         validate_catalogue(existing)
@@ -100,6 +100,8 @@ class PostgresCatalogueRepository:
                     validate_catalogue(saved)
                 except (KeyError, TypeError, ValueError):
                     raise ProfileValidationError('Persisted Catalogue is incomplete or incorrectly bound.') from None
+                if not activate:
+                    return saved
                 connection.execute('''UPDATE public.capability_catalogues c SET status = 'INACTIVE'
                     FROM public.metadata_snapshots s WHERE c.snapshot_id = s.snapshot_id AND c.status = 'ACTIVE'
                     AND s.tool_origin = %s AND COALESCE(s.mcp_server_id, s.agent_id) = %s''', source_key(source))

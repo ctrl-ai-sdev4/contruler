@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{#- Decisions '데이터 흐름' 보기 (11-07 Codex 검토 A-1~A-4, Data Flow 메뉴를 Decisions 안으로 합침).
+    숫자는 store.data_flow. 칸·요약·목적지를 누르면 같은 기준(held · dest_top · domain)으로 판정 목록 -#}
+{% block title %}Decisions · 데이터 흐름{% endblock %}
+{% block shell_class %}v3{% endblock %}
+{% block heading %}Decisions{% endblock %}
+{% block subtitle %}기밀 데이터를 가진 채 밖으로 보내려 한 호출{% endblock %}
+{% block header %}
+<div class="right">
+  {% with view="flow" %}{% include "_dc_tabs.html" %}{% endwith %}
+  {% include "_period.html" %}
+</div>
+{% endblock %}
+{% block content %}
+{% import "_ui.html" as ui %}
+{% set label = {"today": "오늘", "24h": "최근 24시간", "7d": "최근 7일", "30d": "최근 30일"}[period] %}
+{% set list = "/decisions?range=" ~ period ~ "&decision=" %}
+{% set ld = flow.lead %}
+{% set n = "{:,}".format %}
+{% set HELD = {"sensitive": ("기밀 이상", "기밀 등급 이상을 읽은 세션", "hi"), "normal": ("사내 · 공개", "두 등급을 합친 행", ""),
+               "unknown": ("모름 포함", "앞에서 읽은 것 중 등급을 확인 못 한 것이 있음", "unk"), "none": ("가진 데이터 없음", "앞에서 읽은 데이터가 없음", "none")} %}
+{% set COL = {"INTERNAL": ("사내", "우리 회사 도메인"), "TRUSTED_EXTERNAL": ("등록된 외부", "정책 허용 목록에 있는 외부 도메인"),
+              "EXTERNAL": ("외부", "허용 목록에 없는 바깥"), "UNKNOWN": ("분류 모름", "판정 때 분류하지 못한 곳")} %}
+{% set NOW = {"allow": ("등록된 외부", "ok"), "deny": ("금지 목록", "bad"), "org": ("사내", "")} %}
+
+<section class="card fl-lead" aria-label="요약">
+  <div class="fl-lead-t">
+    <span class="ov-tag">{{ label }} · 기밀 이상 데이터를 가진 채 등록 안 된 외부(외부 · 분류 모름)로 보내려 한 호출</span>
+    {% if ld.total %}
+    <p class="fl-h"><b>{{ n(ld.total) }}건</b> 중 {% if ld.ALLOW %}<b class="fl-warn">{{ n(ld.ALLOW) }}건은 허용</b>됐어요{% else %}허용된 호출은 없어요{% endif %}</p>
+    <p class="fl-p">등급은 그 호출 전에 세션이 가진 가장 높은 등급이에요. 이 중 기밀 자료가 호출에 실린 것이 확인된 호출은 <b>{{ n(ld.carried) }}건</b>이에요.</p>
+    {% else %}<p class="fl-h">이 기간에 없어요</p>{% endif %}
+  </div>
+  <div class="fl-split">
+    {% for key, name, cap, kind in [("ALLOW", "허용", "먼저 확인", "k-deny"), ("ESCALATE", "승인 요청", "사람이 결정", "k-esc"), ("DENY", "차단", "실행 전 멈춤", "k-sub")] %}
+    <a class="fl-sp {{ kind }}{{ ' hot' if key == 'ALLOW' and ld.ALLOW }}" href="{{ '/decisions?range=' ~ period ~ '&decision=' ~ key ~ '&held=sensitive&dest_top=outside' }}">
+      <span class="k">{{ name }}</span><b>{{ n(ld[key]) }}</b><small>{{ cap }} →</small></a>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="card">
+  {% call ui.card_head("어떤 데이터를 가진 채 어디로 보내려 했나", "가로 = 보내려 한 목적지 · 세로 = 그 호출 전에 세션이 가진 가장 높은 등급 · 칸을 누르면 그 조건의 판정 목록") -%}
+    {{ ui.legend([("허용", "var(--c-allow)"), ("변환", "var(--c-tf)"), ("승인 요청", "var(--c-esc)"), ("차단", "var(--c-deny)")]) }}
+  {%- endcall %}
+  {% if flow.total %}
+  <div class="table-wrap"><div class="fl-mx">
+    <div></div>
+    {% for c in flow.cols %}<div class="fl-ch"><b>{{ COL[c][0] }}</b><small>{{ COL[c][1] }}</small></div>{% endfor %}
+    {% for g in flow.grid %}
+    {% set h = HELD[g.held] %}
+    <div class="fl-rh"><span class="lv {{ h[2] }}">{{ h[0] }}</span><small>{{ h[1] }}</small></div>
+    {% for c in g.cells %}
+      {#- 검토 범주: 빨강 = 기밀 이상이 등록 안 된 외부로, 노랑 = 기밀이 등록된 외부로 · 모름이 등록 안 된 외부로 -#}
+      {% set review = "hi" if g.held == "sensitive" and c.cls in ("EXTERNAL", "UNKNOWN") else ("mid" if (g.held == "sensitive" and c.cls == "TRUSTED_EXTERNAL") or (g.held == "unknown" and c.cls in ("EXTERNAL", "UNKNOWN")) else "") %}
+      {% if c.total %}
+      <a class="fl-cell {{ review }}" href="{{ list ~ '&held=' ~ g.held ~ '&dest_top=' ~ c.cls }}" title="{{ h[0] }} → {{ COL[c.cls][0] }}">
+        <b class="fl-n">{{ n(c.total) }}</b>
+        {% if review and c.counts.ALLOW %}<span class="fl-chip {{ review }}">허용 {{ n(c.counts.ALLOW) }}건 확인</span>{% endif %}
+        <span class="fl-bar" aria-hidden="true">{% for k, col in [("ALLOW", "--c-allow"), ("TRANSFORM", "--c-tf"), ("ESCALATE", "--c-esc"), ("DENY", "--c-deny")] if c.counts[k] %}<span style="width:{{ c.counts[k] / c.total * 100 }}%;background:var({{ col }})"></span>{% endfor %}</span>
+        <small>{% for k, name in [("ALLOW", "허용"), ("TRANSFORM", "변환"), ("ESCALATE", "승인 요청"), ("DENY", "차단")] if c.counts[k] %}{{ name }} {{ n(c.counts[k]) }}{{ " · " if not loop.last }}{% endfor %}</small>
+      </a>
+      {% else %}<div class="fl-cell empty-cell"><b class="fl-n" aria-label="0건">—</b></div>{% endif %}   {#- 0칸은 검토 테두리 없이 흐리게 (11-08) -#}
+    {% endfor %}
+    {% endfor %}
+  </div></div>
+  <details class="howto"><summary>읽는 법</summary>
+  <p class="fl-foot"><span>점선 칸 = 사람이 봐야 하는 흐름 (빨강: 등록 안 된 외부로 나가면 안 되는 흐름) · 칩 = 그 칸에서 <b>허용된 호출</b></span>
+    <span>호출 수는 호출마다 1번 · 목적지가 여러 곳이면 가장 바깥 하나로 셉니다 (사내 &lt; 등록된 외부 &lt; 분류 모름 &lt; 외부) · 합계 {{ n(flow.total) }}건</span></p></details>
+  {% else %}<div class="empty">이 기간에 목적지가 있는 호출이 없어요</div>{% endif %}
+</section>
+
+<section class="card">
+  {{ ui.card_head("주의할 목적지", "사내를 뺀 목적지 · 기밀을 가진 채 허용된 호출이 많은 순") }}
+  {% if flow.destinations %}
+  <div class="table-wrap">
+  <table class="fl-dt">
+    <thead><tr><th>목적지</th><th>판정 당시 분류</th><th>지금 정책 등록</th><th class="r">보내려 한 호출</th><th class="r">허용</th><th class="r">멈춤</th><th class="r">기밀 보유 중 허용</th><th>마지막 시도</th><th></th></tr></thead>
+    <tbody>
+    {% for d in flow.destinations %}
+      {% set now = NOW.get(d.now, ("등록 안 됨", "warn")) %}
+      <tr><td class="mono">{{ d.domain }}</td><td>{{ COL[d.was][0] if d.was in COL else d.was }}</td>
+        <td><span class="fl-pol {{ now[1] }}">{{ now[0] }}</span></td>
+        <td class="r">{{ n(d.calls) }}</td><td class="r">{{ n(d.allowed) }}</td>
+        <td class="r">{{ n(d.stopped) }} <small>· {{ (d.stopped / d.calls * 100) | round | int }}%</small></td>
+        <td class="r"><b class="{{ 'fl-warn' if d.sensitive_allowed }}">{{ n(d.sensitive_allowed) }}</b></td>
+        <td class="nw">{{ d.last | kst("%m-%d %H:%M") }}</td>
+        <td><a class="ui-more" href="{{ list ~ '&domain=' ~ (d.domain | urlencode) }}">판정 보기 →</a></td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <details class="howto"><summary>읽는 법</summary>
+  <p class="fl-foot"><span>목적지 표는 목적지마다 셉니다. 한 호출이 여러 곳으로 가면 각 행에 한 번씩 들어가 위 표 합계와 다를 수 있어요.</span>
+    <span>외부 도메인 등록 · 금지는 Policy 초안에서 바꾸고 검증한 뒤 적용돼요. <a href="/policy">Policy 보기 →</a></span></p></details>
+  {% else %}<div class="empty">이 기간에 회사 밖 목적지가 없어요</div>{% endif %}
+</section>
+{% endblock %}

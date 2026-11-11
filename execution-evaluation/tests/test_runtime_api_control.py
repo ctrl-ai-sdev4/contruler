@@ -63,11 +63,36 @@ class H:
                                             control=self.control, control_auth_token=control_token),
                                  raise_server_exceptions=True)
 
-    def pre(self, session, call_id, tool="list_gmail_labels", arguments=None, *, request_id=None):
+    # Session continuity (2026-11-05): what a correct Adapter does -- the first
+    # PRE of a session declares a start, later PREs carry the epoch from that
+    # start's receipt, and a replay keeps the bytes it first sent.
+    def _continuity(self, session, call_id):
+        # Lazily created: subclasses may build their own __init__.
+        continuities = self.__dict__.setdefault("_continuities", {})
+        epochs = self.__dict__.setdefault("_epochs", {})
+        key = (session, call_id)
+        if key not in continuities:
+            epoch = epochs.get(session)
+            continuities[key] = ({"state_epoch": epoch} if epoch is not None
+                                 else {"session_start": True})
+        return continuities[key]
+
+    def _bind(self, session, receipt):
+        epochs = self.__dict__.setdefault("_epochs", {})
+        if (receipt.get("status") != "FAILED" and session not in epochs
+                and isinstance(receipt.get("state_epoch"), str)):
+            epochs[session] = receipt["state_epoch"]
+
+    def pre(self, session, call_id, tool="list_gmail_labels", arguments=None, *, request_id=None, continuity=None):
         body = {"request_id": request_id or f"req-{session}-{call_id}", "session_id": session, "call_id": call_id,
                 "tool": {"origin": "mcp", "tool_name": tool, "mcp_server_id": syn.SERVER_ID},
-                "arguments": arguments or {"user_google_email": ME}, "context": {"data_source": "SYNTHETIC"}}
-        return self.client.post(ENDPOINT, content=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+                "arguments": arguments or {"user_google_email": ME},
+                "context": {"data_source": "SYNTHETIC",
+                            "continuity": continuity or self._continuity(session, call_id)}}
+        r = self.client.post(ENDPOINT, content=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        if r.status_code == 202:
+            self._bind(session, r.json())
+        return r
 
     def control_read(self, eid, token=CONTROL_TOKEN):
         headers = {"Authorization": f"Bearer {token}"} if token is not None else {}
@@ -126,11 +151,11 @@ def test_each_decision_maps_through_the_real_enforcement_module(mock, decision, 
     # the ORIGINAL decision is kept server-side too (never rewritten as DENY)
     rec = h.control.get(eid)
     assert rec.pd["decision"] == decision and rec.decision == decision
-    # EN's own result is kept apart from the served one; ALLOW/DENY ids came from PD's result
-    assert rec.en["builder"] == {"ESCALATE": "build_escalate_adapter_result",
-                                 "TRANSFORM": "build_transform_adapter_result"}.get(decision, "build_allow_deny_result")
-    assert rec.en["supplemented_from_pd_result"] == ([] if extra else ["decision_id", "evaluation_id"])
-    assert ("decision_id" in rec.en["result"]) is bool(extra)
+    # EN's own result is kept apart from the served one. EV hands the PD result to EN's
+    # common entry (EN picks the builder); every Decision's trace ids are EN's own.
+    assert rec.en["entry"] == "build_adapter_result"
+    assert "supplemented_from_pd_result" not in rec.en
+    assert rec.en["result"] == expected and rec.en["result"] is not body["result"]
     assert h.source.calls == 1 and h.control.computations == 1
 
 
@@ -151,15 +176,17 @@ def test_en_refuses_incomplete_escalate_transform_and_nothing_is_served(mock, pd
     assert c["failure"] == {"code": "DECISION_LINK_ERROR", "retryable": False, "stage": "enforcement"}
 
 
-def test_allow_without_a_pd_decision_id_is_not_served(mock):
-    """ALLOW/DENY take their trace ids from the same call's PD result; without a
-    decision_id there is no normal result (never generated)."""
-    h = H(mock.url, choose=lambda d1: {"decision": "ALLOW", "decision_id": None})
+@pytest.mark.parametrize("decision", ["ALLOW", "DENY"])
+def test_allow_deny_without_a_pd_decision_id_is_not_served(mock, decision):
+    """EN's common entry requires the trace ids for ALLOW/DENY too (EN 0879ff6): no
+    decision_id -> EN DecisionLinkError -> FAILED; nothing is generated or taken from
+    elsewhere."""
+    h = H(mock.url, choose=lambda d1: {"decision": decision, "decision_id": None})
     eid = h.pre("s1", "c1").json()["evaluation_id"]
     c = h.control_read(eid).json()
     assert c["control_status"] == "FAILED" and c["result"] is None
-    assert c["failure"]["code"] == "DECISION_CORRELATION_MISMATCH"
-    assert h.control.get(eid).en["rejected"] == "pd_result has no decision_id"
+    assert c["failure"] == {"code": "DECISION_LINK_ERROR", "retryable": False, "stage": "enforcement"}
+    assert h.control.get(eid).en is None
 
 
 def test_repeated_reads_return_the_same_result_without_recomputing(mock):
@@ -223,7 +250,7 @@ def test_no_decision_is_requested_before_pei_ready(mock, monkeypatch):
                                    control=ControlCoordinator(source), control_auth_token=CONTROL_TOKEN))
     body = {"request_id": "req-x", "session_id": "s", "call_id": "c",
             "tool": {"origin": "mcp", "tool_name": "list_gmail_labels", "mcp_server_id": syn.SERVER_ID},
-            "arguments": {}, "context": {"data_source": "SYNTHETIC"}}
+            "arguments": {}, "context": {"data_source": "SYNTHETIC", "continuity": {"session_start": True}}}
     r = client.post(ENDPOINT, content=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
     eid = r.json()["evaluation_id"]
     assert client.get(f"{ENDPOINT}/{eid}").json()["status"] in ("RECEIVED", "RESOLVING_PROFILE")
@@ -263,7 +290,8 @@ def test_the_default_app_has_no_decision_source(mock):
                                    control_auth_token=CONTROL_TOKEN))
     body = {"request_id": "req-d", "session_id": "sd", "call_id": "cd",
             "tool": {"origin": "mcp", "tool_name": "list_gmail_labels", "mcp_server_id": syn.SERVER_ID},
-            "arguments": {"user_google_email": ME}, "context": {"data_source": "SYNTHETIC"}}
+            "arguments": {"user_google_email": ME},
+            "context": {"data_source": "SYNTHETIC", "continuity": {"session_start": True}}}
     eid = client.post(ENDPOINT, content=json.dumps(body).encode(), headers={"Content-Type": "application/json"}).json()["evaluation_id"]
     c = client.get(f"{ENDPOINT}/{eid}/control", headers={"Authorization": f"Bearer {CONTROL_TOKEN}"}).json()
     assert c["control_status"] == "FAILED" and c["failure"]["code"] == "DECISION_SOURCE_UNCONFIGURED"
@@ -275,7 +303,7 @@ def test_the_default_app_has_no_decision_source(mock):
     (lambda d1: (_ for _ in ()).throw(RuntimeError("boom")), "DECISION_SOURCE_ERROR", "decision"),
     (lambda d1: {"decision": "ALLOW", "request_id": "someone-elses-request"}, "DECISION_LINK_ERROR", "enforcement"),
     (lambda d1: {"decision": "ALLOW", "call_id": "another-call"}, "DECISION_CORRELATION_MISMATCH", "decision"),
-    (lambda d1: {"decision": "MAYBE"}, "DECISION_LINK_ERROR", "enforcement"),
+    (lambda d1: {"decision": "MAYBE"}, "ENFORCEMENT_RESULT_INVALID", "enforcement"),   # EN UnsupportedEnforcementDecision
     (lambda d1: {"decision": "ALLOW", "error": {"code": "x"}}, "DECISION_LINK_ERROR", "enforcement"),
 ], ids=["pd_error_object", "source_timeout", "source_exception", "request_id_mismatch",
         "call_id_mismatch", "unsupported_decision", "decision_with_error"])
