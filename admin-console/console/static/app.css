@@ -211,7 +211,7 @@ pre{font-family:var(--font-mono);white-space:pre-wrap;word-break:break-all;font-
 .ui-bars .t{background:var(--c-tf)}.ui-bars .e{background:var(--c-esc)}.ui-bars .d{background:var(--c-deny)}
 .ui-bars .col:hover span,.ui-bars .col:focus-visible span{filter:brightness(.9)}
 .ui-bars .col:focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:var(--r-mark)}
-.ui-bars .x{display:flex;gap:5px;font-size:var(--fs-cap);color:var(--sub)}.ui-bars .x span{flex:1 1 0;white-space:nowrap;text-align:center}
+.ui-bars .x{display:flex;gap:5px;font-size:var(--fs-cap);color:var(--sub)}.ui-bars .x span{flex:1 1 0;min-width:0;white-space:nowrap;text-align:center}   /* min-width:0 = 30일 칸이 글자 폭보다 좁아도 줄지 않아 화면이 옆으로 밀리는 것 막음 */
 .ui-donut{flex:1 1 auto;display:flex;flex-wrap:wrap;align-items:center;gap:22px;margin:0}
 .ui-donut .ring{position:relative;width:150px;height:150px;flex:none}
 .ui-donut .ring svg{width:100%;height:100%;display:block}
@@ -293,6 +293,7 @@ select.sel:hover,label.sel:hover{background-color:var(--bg)}
 label.sel{display:inline-flex;align-items:center;gap:6px;padding:0 12px;color:var(--sub);cursor:text}
 label.sel input{width:110px;border:0;background:none;font:inherit;font-weight:600;color:var(--ink);outline:none}
 .tog{position:relative;display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 12px;border:1px solid var(--line3);border-radius:var(--r-ctl);background:var(--card);font-size:var(--fs-body);color:var(--ink2);cursor:pointer}
+.tog-grp{display:inline-flex;flex-wrap:wrap;gap:8px}
 .tog input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
 .tog i{width:14px;height:14px;border:1.5px solid var(--line3);border-radius:var(--r-mark);display:inline-flex;align-items:center;justify-content:center}
 .tog:has(input:checked){background:var(--soft);color:var(--ink);font-weight:600;border-color:var(--pri)}
@@ -634,8 +635,8 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 .rp-tc .avg{position:absolute;left:0;right:0;border-top:1.5px dashed var(--ink2)}
 .rp-tc .avg i{position:absolute;left:0;top:-18px;font-style:normal;font-size:var(--fs-cap);color:var(--ink2);background:var(--card);padding:0 4px}
 .rp-tx{display:flex;gap:14px;padding:6px 4px 0}
-.rp-tx div{flex:1;text-align:center;font-size:var(--fs-cap);color:var(--sub);line-height:1.4}
-.rp-tx .pv{display:inline-block;margin-top:3px;padding:0 6px;border-radius:var(--r-mark);background:var(--mint-bg);color:var(--mint-ink);font-weight:700;font-size:var(--fs-cap)}
+.rp-tx div{flex:1;min-width:0;text-align:center;font-size:var(--fs-cap);color:var(--sub);line-height:1.4}
+.rp-tx .pv{display:inline-block;max-width:100%;overflow-wrap:anywhere;margin-top:3px;padding:0 6px;border-radius:var(--r-mark);background:var(--mint-bg);color:var(--mint-ink);font-weight:700;font-size:var(--fs-cap)}
 .rp-lgd{display:flex;gap:14px;margin-top:8px;font-size:var(--fs-cap);color:var(--ink2)}
 .rp-lgd i{display:inline-block;width:8px;height:8px;border-radius:var(--r-mark);margin-right:5px}
 .rp-lgd i.d{background:var(--c-deny)}.rp-lgd i.e{background:var(--c-esc)}
@@ -687,7 +688,7 @@ a.fm{color:inherit;text-decoration:none;border-radius:var(--r-ctl)}a.fm:hover .t
 /* 한글이 단어 중간에서 끊기지 않게 (긴 영문·ID는 넘치지 않게 따로 끊음) */
 main{word-break:keep-all;overflow-wrap:break-word}
 
-@media (max-width:760px){.rp-cv{padding:32px 24px}.rp-cv-top{flex-direction:column}.rp-cv-mid{margin-top:56px}.rp-cv-title{font-size:var(--fs-num)}.rp-cm{grid-template-columns:84px minmax(0,1fr);gap:12px}.rp-pb{padding:28px 20px 24px}.rp-pages{overflow-x:auto;align-items:stretch}.rp-paper{min-width:0}}
+@media (max-width:760px){.rp-cv{padding:32px 24px}.rp-cv-top{flex-direction:column}.rp-cv-mid{margin-top:56px}.rp-cv-title{font-size:var(--fs-num)}.rp-cm{grid-template-columns:84px minmax(0,1fr);gap:12px}.rp-pb{padding:28px 20px 24px}.rp-pages{overflow-x:auto;align-items:stretch}.rp-tc,.rp-tx{gap:4px}.rp-tx-end{display:none}.rp-tx .pv{padding:0 3px}.rp-paper{min-width:0}}
 
 /* Decisions '데이터 흐름' 보기 (fl-*, 11-07) */
 .v3 .card.fl-lead{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px;align-items:center}

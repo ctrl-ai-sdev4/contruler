@@ -150,7 +150,7 @@ def test_tool_filter_is_autocomplete_input_and_table_link(client):
     assert '<select name="tool_name"' not in page
     assert 'name="tool_name" list="tool-options"' in page and '<datalist id="tool-options">' in page
     assert 'href="?range=today&amp;tool_name=send_gmail_message"' in page
-    assert "조건에 맞는 판정이 없습니다" in client.get("/decisions?tool_name=send_gmail").text   # 정확히 같은 이름만
+    assert "조건에 맞는 판정이 없어요" in client.get("/decisions?tool_name=send_gmail").text   # 정확히 같은 이름만
 
 
 def test_sessions_layout(client):

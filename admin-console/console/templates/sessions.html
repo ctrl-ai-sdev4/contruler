@@ -36,7 +36,7 @@
         {%- elif s.held_internal %}<span class="ss-note">· 기밀 사내 이동</span>{% endif %}</span>
       <span class="ss-c">{{ counts(s.counts) }}</span>
     </a>
-    {% else %}<div class="empty">조건에 맞는 세션이 없습니다.</div>{% endfor %}
+    {% else %}<div class="empty">조건에 맞는 세션이 없어요.</div>{% endfor %}
     {# 더 보기 = 같은 목록을 50개 더 길게 (고른 세션 유지). #ss-new = 새로 붙은 첫 줄로 목록만 스크롤 #}
     {% if page.more and page.n < LIST_MAX %}<div class="ss-more"><a class="btn" href="{{ qs(query, n=page.n + STEP, selected=detail.session_id if detail else None) }}#ss-new">더 보기 <span class="ss-mc">{{ page["items"] | length }} / {{ "{:,}".format(page.matched) }}</span></a></div>
     {% elif page.more %}<p class="ss-more ss-cap">최대 {{ "{:,}".format(LIST_MAX) }}개까지 보여요 · 검색으로 좁혀 주세요</p>{% endif %}
