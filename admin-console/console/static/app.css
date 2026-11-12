@@ -266,9 +266,8 @@ pre{font-family:var(--font-mono);white-space:pre-wrap;word-break:break-all;font-
 .ov-note{margin:4px 0 0;font-size:var(--fs-meta);color:var(--sub)}
 /* 판정 범위 3줄 + 신뢰 지표 3줄: 카드 대신 조용한 목록 (11-08, 범위는 11-12). 이름 · 값 한 줄, 설명은 아래 */
 .ov-facts{flex:0 1 560px;min-width:0;display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,auto);grid-template-columns:minmax(0,220fr) minmax(0,300fr)}
-.ov-facts.one{flex-basis:300px;grid-template-columns:minmax(0,1fr)}   /* 판정이 없으면 신뢰 지표만 */
 .ov-facts .cell{display:flex;min-width:0;padding-left:28px;border-left:1px solid var(--line)}
-.ov-facts:not(.one) .cell:nth-child(-n+3){padding-right:28px}
+.ov-facts .cell:nth-child(-n+3){padding-right:28px}
 .ov-item{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;align-content:center;gap:0 12px;padding:8px 0;color:var(--ink);text-decoration:none}
 .ov-facts .cell:not(:nth-child(3n+1)) .ov-item{border-top:1px solid var(--line2)}
 .ov-item>span:first-child{font-size:var(--fs-meta);color:var(--ink2)}

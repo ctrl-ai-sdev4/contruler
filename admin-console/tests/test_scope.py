@@ -30,7 +30,9 @@ def test_overview_shows_scope_between_lead_and_proof(client):
     assert 'href="/sessions?range=7d"' in side and 'href="/decisions/flow?range=7d"' in side   # 숫자에서 근거로
 
 
-def test_scope_is_hidden_without_decisions(client, rows):
+def test_scope_shows_dash_without_decisions(client, rows):
     login(client)
     page = client.get("/").text
-    assert "에이전트 세션" not in page and "판정 근거 남김" in page
+    side = page[page.index('class="ov-facts"'):page.index("ov-kpis")]
+    for n in ("에이전트 세션", "도구", "회사 밖 목적지"):
+        assert re.search(rf"<span>{n}</span><b>—</b>", side)
