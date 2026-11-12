@@ -62,3 +62,48 @@ def test_invalid_profile_identity_registers_blocking_hook(monkeypatch):
     assert ctx.hooks[0][1] is ctrlai_adapter._on_router_block
     for close in ctx.unload_callbacks:
         close()
+
+
+def test_builtin_and_mcp_share_frozen_owner_and_session_binding(monkeypatch):
+    import json
+    from ctrlai_adapter import pre_intake as intake, hermes_registry as registry
+    owner = dict(OWNER)
+    store = intake.IntakeStore(owner_identity=owner)
+    endpoint = intake.ArsfEndpoint("http://127.0.0.1:8200")
+    builtin = registry.BuiltinIdentityObservation(True, "matched_at_lookup", "read_file", "file", "scope")
+    monkeypatch.setattr(registry, "observe_builtin_identity", lambda name: builtin)
+    # Sender sets a realistic successful receipt; there is no network or database here.
+    def accepted(endpoint, record):
+        record.receipt_epoch = "a" * 32
+        record.status = "RECEIVED"
+        return intake.OUTCOME_ACCEPTED
+    monkeypatch.setattr(intake, "send_pre_request", accepted)
+    _, first = intake.intake_builtin_call(tool_name="read_file", agent_id="hermes-local-agent",
+        session_id="session", tool_call_id="builtin-call", args={}, endpoint=endpoint, store=store)
+    owner["user_id"] = "different-user"
+    assert json.loads(first.payload)["context"]["identity"] == OWNER
+    assert json.loads(first.payload)["tool"]["agent_id"] == "hermes-local-agent"
+    # Both origins use the shared builder, frozen owner and the bound generation.
+    _, second = intake._send_intake(tool={"origin": "mcp", "tool_name": "read", "mcp_server_id": "notion"},
+        session_id="session", tool_call_id="mcp-call", args={}, endpoint=endpoint, store=store)
+    assert json.loads(second.payload)["context"]["identity"] == OWNER
+    assert json.loads(second.payload)["context"]["continuity"] == {"state_epoch": "a" * 32}
+
+
+@pytest.mark.parametrize("code", ["SESSION_STATE_MISSING", "SESSION_STATE_INCONSISTENT", "SESSION_CLOSED"])
+def test_db_continuity_failure_never_starts_another_builtin_state(monkeypatch, code):
+    from ctrlai_adapter import pre_intake as intake
+    store = intake.IntakeStore(owner_identity=OWNER)
+    endpoint = intake.ArsfEndpoint("http://127.0.0.1:8200")
+    def refused(endpoint, record):
+        record.status = "FAILED"
+        record.failure_code = code
+        return intake.OUTCOME_EVALUATION_FAILED
+    monkeypatch.setattr(intake, "send_pre_request", refused)
+    params = dict(tool={"origin": "built_in", "tool_name": "read_file", "agent_id": "hermes-local-agent"},
+                  session_id="session", args={}, endpoint=endpoint, store=store)
+    outcome, _ = intake._send_intake(tool_call_id="first", **params)
+    assert outcome == intake.OUTCOME_CONTINUITY_LOST
+    outcome, record = intake._send_intake(tool_call_id="second", **params)
+    assert outcome == intake.OUTCOME_CONTINUITY_LOST
+    assert record is None

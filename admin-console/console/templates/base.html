@@ -10,7 +10,7 @@
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/tokens.css">
-<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/app.css?v={{ static_css_version }}">
 {% include "_theme.html" %}
 <script src="/static/tip.js" defer></script>
 </head>
@@ -21,12 +21,13 @@
     <div class="brand">
       {% include "_logo.html" %}
       {# shortcut: 1차는 고객 하나라 고정 글자. 2차 Users 때 로그인 계정의 회사로 바꿈 (설계 7·13절) #}
-      <span><b>CONTRULER</b><small>Sample Co.</small></span>
+      <span><b>CONTRULER</b><small>{{ company_id }}</small></span>
     </div>
     <div class="group">MONITORING</div>
     <a href="/" class="{{ 'on' if active == 'overview' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg>Overview</a>
     <a href="/decisions" class="{{ 'on' if active == 'decisions' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"/></svg>Decisions</a>
     <a href="/sessions" class="{{ 'on' if active == 'sessions' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="12" cy="13" r="2"/><circle cx="19" cy="18" r="2"/><path d="M6.5 7.5l4 4M13.5 14.5l4 2.5"/></svg>Sessions</a>
+    {% if db_mode %}<a href="/runtime" class="{{ 'on' if active == 'runtime' }}">Runtime 상태</a>{% endif %}
     <div class="group">SETTINGS</div>
     <a href="/policy" class="{{ 'on' if active == 'policy' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>Policy</a>
     <a href="/users" class="{{ 'on' if active == 'users' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.9.7 3.1 2.4 3.5 5.2"/></svg>Users</a>
@@ -52,7 +53,9 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>
       </button>
     </header>
-    <main class="content">{% block content %}{% endblock %}</main>
+    <main class="content">
+      {% if db_mode %}<p class="muted">실제 DB · {{ company_id }} · 판정은 실행 완료를 뜻하지 않습니다. 상세 지표는 미수집 항목이 있을 수 있습니다. <a href="/runtime">반영 상태 확인</a></p>{% endif %}
+      {% block content %}{% endblock %}</main>
   </div>
 </div>
 <script>

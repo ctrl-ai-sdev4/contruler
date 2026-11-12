@@ -1,0 +1,36 @@
+# Merge into the actual Hermes profile config.yaml; preserve model/MCP/other plugins.
+ctrlai:
+  identity:
+    company_id: company-01
+    user_id: REPLACE_WITH_EMPLOYEE_ID
+    device_id: REPLACE_WITH_INSTALLATION_ID
+
+metadata_push:
+  enabled: true
+  module_dir: REPLACE_WITH_ABSOLUTE_METADATA_MODULE_PATH
+  mode: http
+  base_url: http://127.0.0.1:18000
+  token_secret: CAPABILITY_PUSH_TOKEN
+  publisher_id: REPLACE_WITH_UNIQUE_PUBLISHER_ID
+  publisher_epoch: generation-001
+  agent_id: hermes-local-agent
+  agent_version: '0.22.2'
+  # mcp_sources is optional; connected MCPs are supplied automatically.
+
+plugins:
+  enabled: [ctrlai_adapter]  # Preserve other enabled plugins.
+  entries:
+    ctrlai_adapter:
+      settings:
+        ctrlai_execution_mode: guard_control
+        ctrlai_arsf_url: http://127.0.0.1:8200
+        ctrlai_use_profile_identity: true
+        # Actual tokens are required here, not .env key names.
+        # Put real values only in the local profile outside Git.
+        ctrlai_control_token: REPLACE_WITH_CONTROL_TOKEN
+        ctrlai_result_token: REPLACE_WITH_RESULT_TOKEN
+        ctrlai_builtin_agent_id: hermes-local-agent
+        # Optional rollout restriction:
+        # ctrlai_builtin_tools: [read_file]
+        # Optional local receipt directory; use an absolute path outside Git:
+        # ctrlai_receipt_dir: REPLACE_WITH_ABSOLUTE_RECEIPT_DIRECTORY

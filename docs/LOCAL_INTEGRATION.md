@@ -1,5 +1,7 @@
 # Hermes · Core · Capability 로컬 통합
 
+> Runtime PostgreSQL 저장 경로를 추가했다. 현재 실행 중인 메모리 서버를 자동 전환하지 않으며, 새 schema 적용 후 DB 설정을 명시하여 재시작해야 한다. [Runtime DB 전환 안내](RUNTIME_POSTGRES_MIGRATION.md) 참고. Hermes를 저장소 안으로 옮긴 현재 소스 경로는 `C:\KISIA\CTRL+AI-Github\contruler\Hermes_0.22.2\hermes-agent`다. 아래 과거 경로를 사용하는 명령은 새 위치로 바꿔 실행한다.
+
 기준일: 2026-11-11. 기존 Metadata/Capability 1.4를 보존하고, 별도로 받은 main의 Adapter·EV·PD·EN 코드를 현재 작업 폴더에 반영한 구성이다. Git 병합·커밋·Push 작업은 수행하지 않았다.
 
 ## 1. 폴더와 실행 흐름

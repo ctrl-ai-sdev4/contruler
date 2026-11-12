@@ -217,10 +217,17 @@ def parse_and_validate(raw: bytes, content_type: str | None) -> dict:
     expected = {"origin", "tool_name"}
     if origin == "mcp":
         expected.add("mcp_server_id")
+    elif "agent_id" in tool:
+        # 2026-11-11 (overlay E3): a built-in tool MAY name the agent whose
+        # built-in source it belongs to (SPS HERMES_BUILTIN agent_id). Nothing
+        # else is accepted: mcp_server_id stays forbidden for built_in.
+        expected.add("agent_id")
     _exact_fields(tool, expected, "tool")
     _text(tool["tool_name"], "tool.tool_name")
     if origin == "mcp":
         _text(tool["mcp_server_id"], "tool.mcp_server_id")
+    elif "agent_id" in tool:
+        _text(tool["agent_id"], "tool.agent_id")
 
     if type(body["arguments"]) is not dict:
         raise _invalid("arguments", "expected_object")

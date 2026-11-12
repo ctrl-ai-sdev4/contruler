@@ -28,8 +28,8 @@
     </div>
     {% for s in page["items"] %}
     {% if period != "today" and (loop.first or loop.previtem.day != s.day) %}<div class="ss-day">{{ L.day(s.day, page.today) }}<span>세션 {{ "{:,}".format(page.day_counts[s.day]) }}개</span></div>{% endif %}
-    <a class="ss-item {{ 'on' if detail and detail.session_id == s.session_id }}" href="{{ qs(query, selected=s.session_id) }}"{% if detail and detail.session_id == s.session_id %} aria-current="true"{% endif %}>
-      <span class="ss-r"><b class="ss-id">{{ s.session_id }}</b><span class="ss-t">{{ s.started_at | kst("%H:%M") }}–{{ s.ended_at | kst("%H:%M") }} · 호출 {{ s.call_count }}번</span></span>
+    <a class="ss-item {{ 'on' if detail and detail.session_ref == s.session_ref }}" href="{{ qs(query, selected=s.session_ref) }}"{% if detail and detail.session_ref == s.session_ref %} aria-current="true"{% endif %}>
+      <span class="ss-r"><b class="ss-id">{{ s.session_id }}</b><span class="ss-t">{{ s.started_at | kst("%H:%M") }}–{{ s.ended_at | kst("%H:%M") }} · 호출 {{ s.call_count }}번{% if db_mode %} · {{ s.user_id }} / {{ s.device_id }}{% endif %}</span></span>
       <span class="ss-tags">{{ lv(s.max_held_level, s.held_unknown, "가진 데이터 ") }}
         {%- if s.external_destinations %}<span class="ss-ext">회사 밖 {{ s.external_destinations | length }}곳</span>{% endif %}
         {%- if "held_sensitive_out" in s.review_reasons %}<span class="ss-ext">· 기밀 가진 채 회사 밖 전송</span>
@@ -38,18 +38,18 @@
     </a>
     {% else %}<div class="empty">조건에 맞는 세션이 없습니다.</div>{% endfor %}
     {# 더 보기 = 같은 목록을 50개 더 길게 (고른 세션 유지). #ss-new = 새로 붙은 첫 줄로 목록만 스크롤 #}
-    {% if page.more and page.n < LIST_MAX %}<div class="ss-more"><a class="btn" href="{{ qs(query, n=page.n + STEP, selected=detail.session_id if detail else None) }}#ss-new">더 보기 <span class="ss-mc">{{ page["items"] | length }} / {{ "{:,}".format(page.matched) }}</span></a></div>
+    {% if page.more and page.n < LIST_MAX %}<div class="ss-more"><a class="btn" href="{{ qs(query, n=page.n + STEP, selected=detail.session_ref if detail else None) }}#ss-new">더 보기 <span class="ss-mc">{{ page["items"] | length }} / {{ "{:,}".format(page.matched) }}</span></a></div>
     {% elif page.more %}<p class="ss-more ss-cap">최대 {{ "{:,}".format(LIST_MAX) }}개까지 보여요 · 검색으로 좁혀 주세요</p>{% endif %}
   </section>
 
   <section class="ss-detail" aria-label="세션 상세">
   {% if detail %}{% set s = detail %}
     <header class="ss-head">
-      <div><h2 class="ss-hid">{{ s.session_id }}</h2>
+      <div><h2 class="ss-hid">{{ s.session_id }}</h2>{% if db_mode %}<p>{{ s.user_id }} · {{ s.device_id }}</p>{% endif %}
         <div class="ss-sub">{{ s.started_at | kst("%m/%d %H:%M") }}–{{ s.ended_at | kst("%H:%M") }} · 정책 {{ s.rows | map(attribute="policy_version") | unique | join(", ") }}</div></div>
       <div class="ss-hr">
         {% if s.review_reasons %}<span class="ss-rv">확인 필요</span>{% endif %}
-        <a class="btn" href="/sessions/{{ s.session_id | urlencode }}.json">JSON 내려받기</a>
+        <a class="btn" href="/sessions/{{ s.get("session_ref", s.session_id) | urlencode }}.json">JSON 내려받기</a>
       </div>
     </header>
 

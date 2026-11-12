@@ -157,7 +157,7 @@ class PDModules:
         self.origins = {name: _origin(sys.modules[name]) for name in PD_MODULES}
 
     def describe(self) -> dict:
-        return {name: str(Path(origin).resolve().relative_to(self.root))
+        return {name: Path(origin).resolve().relative_to(self.root).as_posix()
                 for name, origin in self.origins.items()}
 
 

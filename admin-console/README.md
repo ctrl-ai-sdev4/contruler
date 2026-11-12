@@ -1,5 +1,7 @@
 # Contruler Console (Admin Console)
 
+> 2026-11-11 업데이트: 실제 Runtime PostgreSQL 판정 조회, 직원·기기별 세션 분리, 회사 정책 DB 저장·적용·되돌리기를 추가했다. [DB 실행·연동 안내](docs/POSTGRES.md)를 먼저 확인한다. 아래 기존 JSON/fixture 실행은 `CONSOLE_BACKEND=demo` 시연 모드다. `CONSOLE_BACKEND=postgres`에서는 DB 실패 시 샘플로 대체하지 않는다.
+
 고객 보안 관리자가 Agent의 Tool 판정 기록을 보고(Overview·Decisions·Sessions), 회사 정책 초안을 올려 PD 규칙으로 검증받는 화면.
 서버 렌더링(FastAPI + Jinja2), 브라우저 쪽 JS 라이브러리 없음.
 

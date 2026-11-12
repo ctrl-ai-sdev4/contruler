@@ -17,7 +17,7 @@ from tools.registry import ToolRegistry
 
 IDENTITY = {"company_id": "test-company", "user_id": "test-employee", "device_id": "test-install"}
 
-MODULE_DIR = Path(__file__).resolve().parents[3].parent / "Metadata Module for Hermes"
+MODULE_DIR = Path(__file__).resolve().parents[4] / "profile-management" / "Metadata Module for Hermes"
 
 
 @pytest.fixture

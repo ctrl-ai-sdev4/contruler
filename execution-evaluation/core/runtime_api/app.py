@@ -35,6 +35,7 @@ from starlette.concurrency import run_in_threadpool
 from . import docs_views
 from . import openapi_docs as docs
 from .d1 import D1ContextError, build_d1
+from .receipt import build_receipt
 from .engine import EvaluationEngine, ResultRejected, engine_from_environment
 from .store import (EvaluationStore, IdempotencyConflict, StoreFull,
                     UnknownEvaluation)
@@ -131,7 +132,8 @@ def create_app(store: EvaluationStore | None = None,
                control: ControlCoordinator | None = None,
                control_auth_token: str | None = None,
                enable_evaluation: bool = True,
-               enable_docs: bool | None = None) -> FastAPI:
+               enable_docs: bool | None = None,
+               state_environ=None) -> FastAPI:
     import os
     store = store if store is not None else EvaluationStore()
     # The control coordinator (runtime_api/control.py): Decision source +
@@ -145,6 +147,10 @@ def create_app(store: EvaluationStore | None = None,
     # legacy.
     supplier = supplier if supplier is not None else supplier_from_environment()
     engine = engine if engine is not None else engine_from_environment()
+    from .postgres_backend import configure
+    store, engine, supplier, control, state_db = configure(
+        os.environ if state_environ is None else state_environ,
+        store, engine, supplier, control)
     # P1 hands every PROFILE_READY record to P2's engine, unless evaluation is
     # disabled (supply-only mode, used by the P1-layer tests).
     if enable_evaluation:
@@ -195,6 +201,38 @@ def create_app(store: EvaluationStore | None = None,
     app.state.supplier = supplier
     app.state.engine = engine
     app.state.control = control
+    app.state.state_db = state_db
+    app.state.state_backend = 'postgres' if state_db is not None else 'memory'
+    if state_db is not None:
+        from contextlib import asynccontextmanager
+
+        @asynccontextmanager
+        async def runtime_lifespan(application):
+            supplier.start()
+            try:
+                yield
+            finally:
+                await run_in_threadpool(supplier.close)
+
+        app.router.lifespan_context = runtime_lifespan
+    from .postgres_db import StateUnavailable
+    from .state_codec import SnapshotError
+
+    async def state_failure(request, exc):
+        return _error(503, 'STATE_STORE_UNAVAILABLE',
+                      'Runtime state could not be loaded or committed', retryable=True)
+
+    async def snapshot_failure(request, exc):
+        return _error(409, 'STATE_SNAPSHOT_UNSUPPORTED',
+                      'Runtime snapshot is not compatible with this server')
+
+    async def session_failure(request, exc):
+        return _error(409, exc.code, 'Runtime session state cannot be continued')
+
+    app.add_exception_handler(StateUnavailable, state_failure)
+    app.add_exception_handler(SnapshotError, snapshot_failure)
+    from .session_lifecycle import SessionStateError
+    app.add_exception_handler(SessionStateError, session_failure)
 
     @app.get("/healthz", response_model=None, **docs.HEALTH_DOC)
     def healthz() -> dict:
@@ -226,12 +264,16 @@ def create_app(store: EvaluationStore | None = None,
         registry_state = engine.session_registry.state
         if store.accepting_new():
             return JSONResponse({"status": "READY",
+                                 **({'state_backend': 'postgres', 'runtime_schema_version': state_db.MIGRATIONS[-1][0]}
+                                    if state_db is not None else {}),
                                  "dependencies": {"evaluation_store": "READY",
                                                   "profile_supply": supply_state,
                                                   "decision_source": source_state,
                                                   "session_registry": registry_state}})
         return JSONResponse(
             {"status": "NOT_READY",
+             **({'state_backend': 'postgres', 'runtime_schema_version': state_db.MIGRATIONS[-1][0]}
+                if state_db is not None else {}),
              "dependencies": {"evaluation_store": "SATURATED",
                               "profile_supply": supply_state,
                               "decision_source": source_state,
@@ -249,7 +291,7 @@ def create_app(store: EvaluationStore | None = None,
             logger.info("rejected PRE request: %s (%s)", exc.code, exc)
             return _error(exc.http_status, exc.code, str(exc))
         try:
-            record, created = store.receive(body)
+            record, created = await run_in_threadpool(store.receive, body)
         except IdempotencyConflict as exc:
             logger.info("idempotency conflict: session/call already received "
                         "with a different body")
@@ -259,27 +301,27 @@ def create_app(store: EvaluationStore | None = None,
             logger.warning("evaluation store full: new PRE request refused")
             return _error(503, "STATE_STORE_UNAVAILABLE", str(exc),
                           request_id=body["request_id"])
-        if created:
+        if created and record.status != 'FAILED':
             # Session continuity (2026-11-05): a declaration that contradicts
             # the state held here is refused NOW -- no supply job, no PEI, no
             # Decision -- and the receipt says why. The same decision is taken
             # again, atomically with session creation, before any evaluation
             # (engine.on_profile_ready), so this is a fast path, not the guard.
             from .owner_identity import session_key
-            problem = engine.continuity_problem(
+            problem = await run_in_threadpool(engine.continuity_problem,
                 session_key(
                     body["session_id"], body["context"].get("identity")),
                 body["context"]["continuity"])
             if problem is not None:
-                store.fail_evaluation(record.evaluation_id, problem)
-                record = store.get(record.evaluation_id)
+                await run_in_threadpool(store.fail_evaluation, record.evaluation_id, problem)
+                record = await run_in_threadpool(store.get, record.evaluation_id)
                 logger.warning("PRE refused: evaluation %s (FAILED, %s)",
                                record.evaluation_id, problem)
             else:
                 # Exactly one supply job per stored record. A replay returns
                 # the original record (created=False) and never reaches this.
                 supplier.dispatch(store, record)
-                record = store.get(record.evaluation_id)
+                record = await run_in_threadpool(store.get, record.evaluation_id)
         # Server-made values only: evaluation_id, status, created/replayed.
         # Tool names, MCP server ids and every other caller-supplied string
         # stay out of the log -- they can carry anything, newlines included.
@@ -296,7 +338,8 @@ def create_app(store: EvaluationStore | None = None,
             # The generation that answered. A caller binds a session to it
             # from the receipt of that session's start and declares it on
             # every later PRE; it is never re-fetched or re-bound.
-            "state_epoch": engine.state_epoch,
+            "state_epoch": await run_in_threadpool(engine.epoch_for, record)
+                           if hasattr(engine, 'epoch_for') else engine.state_epoch,
         }
         if record.status == "FAILED" and record.failure is not None:
             # Only a FAILED receipt carries its code (value-free), so the
@@ -421,6 +464,28 @@ def create_app(store: EvaluationStore | None = None,
                     body["control_status"],
                     f", {result['decision']}/{result['directive']}" if result else "")
         return JSONResponse(body, headers={"Cache-Control": "no-store"})
+
+    @app.get(ENDPOINT + "/{evaluation_id}/receipt", response_model=None,
+             include_in_schema=False)
+    def receipt_read(evaluation_id: str, request: Request) -> JSONResponse:
+        # 2026-11-12 capability receipt (runtime_api/receipt.py): ids, source,
+        # profile, S(t) as the D1 carried it (labels and counts only), PD/EN,
+        # settlement. Same token and order as /control (auth before lookup);
+        # it never triggers the Decision and carries no argument or result.
+        if control_auth_token is None:
+            return _error(503, "CONTROL_ENDPOINT_DISABLED",
+                          "the control endpoint is not enabled; configure an "
+                          "internal auth token to turn it on")
+        if not _bearer_ok(request, control_auth_token):
+            return _error(401, "UNAUTHORIZED",
+                          "a valid bearer token is required for receipt access")
+        try:
+            record = store.get(evaluation_id)
+        except UnknownEvaluation:
+            return _error(404, "EVALUATION_NOT_FOUND",
+                          "no evaluation with that id")
+        return JSONResponse(build_receipt(record, control.get(evaluation_id)),
+                            headers={"Cache-Control": "no-store"})
 
     @app.post(ENDPOINT + "/{evaluation_id}/result", response_model=None,
               **docs.RESULT_DOC)

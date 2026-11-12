@@ -485,6 +485,11 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 .pc-mut{display:block;margin-top:3px;font-size:var(--fs-meta);color:var(--sub)}
 .pc-hash{display:block;margin-top:3px;font-family:var(--font-mono);font-size:var(--fs-meta);color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pc-foot{margin:0;padding:12px 16px;border-top:1px solid var(--line);font-size:var(--fs-meta);color:var(--sub)}
+.policy-apply-form{display:flex;flex-direction:column;align-items:stretch;gap:14px;padding:20px 24px;border-top:1px solid var(--line);min-width:0}
+.policy-apply-form label{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:var(--fs-body);font-weight:500}
+.policy-apply-form select,.policy-apply-form textarea{box-sizing:border-box;width:100%;min-width:0;max-width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line3);border-radius:var(--r-ctl);color:var(--ink);background:var(--card)}
+.policy-apply-form textarea{resize:vertical}
+.policy-apply-form .btn{align-self:flex-start}
 /* 설정 항목: 묶음 머리 줄 · 접힌 값(요약) ↔ 펼친 JSON */
 .v3 .pc-tb tr.pc-gh td{padding:10px 16px 6px;background:none;border-bottom:0;font-size:var(--fs-meta);font-weight:700;letter-spacing:.02em;color:var(--sub)}
 .v3 .pc-tb tr.pc-gh:not(:first-child) td{padding-top:20px;border-top:1px solid var(--line)}

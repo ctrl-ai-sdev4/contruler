@@ -384,8 +384,12 @@ class LinkTable:
     """Per-process link records, per-session ordering and the result callback sender."""
 
     def __init__(self, endpoint, settings, *, clock=time.monotonic, sleep=time.sleep, bindings=None,
-                 stop_requested=hermes_thread_stop_requested):
+                 stop_requested=hermes_thread_stop_requested, receipt_sink=None):
         self.endpoint = endpoint
+        #: 2026-11-12: callable(LinkRecord) for every settled call (receipts.ReceiptLog.submit_record,
+        #: called under this table's lock: it copies the ids/states and only enqueues). None: no receipts.
+        self.receipt_sink = receipt_sink
+        self.receipt_log = None                 # the owner of receipt_sink, closed by the Plugin unload
         #: 2026-11-08: callable -> True/False/None, Hermes' stop request for the calling thread
         self.stop_requested = stop_requested
         self.settings = settings
@@ -507,6 +511,11 @@ class LinkTable:
         elif state == CB_FAILED:
             self._blocked.setdefault(record.session_id, "CALLBACK_" + reason)
             self._count("failed")
+        if self.receipt_sink is not None and (state in _SETTLED or state == CB_FAILED):
+            try:
+                self.receipt_sink(record)               # receipts.ReceiptLog.submit_record: no I/O here
+            except Exception:
+                self._count("receipt_errors")
         self._cond.notify_all()
 
     # --------------------------------------------------------------- ordering

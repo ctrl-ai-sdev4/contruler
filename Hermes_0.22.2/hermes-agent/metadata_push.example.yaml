@@ -8,9 +8,10 @@ ctrlai:
 # Merge this section into the intended profile config.yaml. Disabled by default.
 metadata_push:
   enabled: false
-  module_dir: 'C:/KISIA/CTRL+AI-Github/contruler/profile-management/Metadata Module for Hermes'
+  # Set an absolute path computed from YOUR clone; YAML does not expand $repo.
+  module_dir: 'REPLACE_WITH_ABSOLUTE_METADATA_MODULE_PATH'
   mode: http
-  base_url: http://127.0.0.1:8000
+  base_url: http://127.0.0.1:18000
   token_secret: CAPABILITY_PUSH_TOKEN
   publisher_id: hermes-local-test
   publisher_epoch: local-test-epoch-1

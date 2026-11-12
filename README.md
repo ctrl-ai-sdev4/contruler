@@ -1,5 +1,7 @@
 # CTRL+AI
 
+> **Runtime DB 이관 (2026-11-11):** Core의 세션 상태·실행 대기·PD 이력·결과 ACK를 PostgreSQL에 보존하는 backend와 Migration 001을 추가했습니다. [적용·실행 안내](docs/RUNTIME_POSTGRES_MIGRATION.md)를 참고하세요. 기존 메모리 서버는 재시작 전까지 자동 전환되지 않습니다.
+
 KISIA **S-개발자 4기**에서 4인 팀으로 진행하는 **업무용 AI Agent의 Tool 실행 평가 및 통제** 프로젝트입니다.
 
 > **명칭 및 범위:** 이 저장소는 CTRL+AI 프로젝트의 코드를 관리합니다. `guard`는 GitHub Repository 이름입니다. 프로젝트 설계 설명을 유지하고, 저장소 구성과 Metadata 공급 연동 안내는 2026-11-05 기준으로 갱신했습니다.

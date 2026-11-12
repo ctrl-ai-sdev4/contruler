@@ -22,6 +22,7 @@ import threading
 import uuid
 import weakref
 from collections import OrderedDict
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -119,8 +120,11 @@ def error_body(code: str, message: str, ids: dict[str, Any]) -> tuple[int, dict[
 
 
 class DecisionService:
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, *, persistence=None):
         self.settings = settings
+        self.persistence = persistence
+        self._decision_context = ContextVar('pd_context_' + str(id(self)), default=None)
+        self._decision_policy_path = ContextVar('pd_policy_' + str(id(self)), default=None)
         self.history = DecisionHistory()
         self._opa_slots = threading.BoundedSemaphore(settings.opa_concurrency)
         self._guard = threading.Lock()                      # 아래 dict들 보호
@@ -235,6 +239,12 @@ class DecisionService:
         except (TypeError, ValueError) as e:
             # parse_request는 JSON 값인지 보지 않는다. 같은 프로세스 호출은 datetime 등을 넣을 수 있다
             return self._error("INVALID_EVALUATION_INPUT", f"policy_evaluation_input이 JSON 값이 아님: {e}", ids)
+        if self.persistence is not None:
+            return self.persistence.evaluate(self, body, ids, pei_hash)
+        return self._evaluate_memory(body, ids, pei_hash)
+
+    def _evaluate_memory(self, body, ids, pei_hash):
+        """Original single-process computation; durable adapters own its commit."""
         if not self._ready(self.checks) or self._policy_path is None:
             return self._error("DECISION_SERVICE_UNAVAILABLE", "Decision Engine 준비 안 됨 (/readyz)", ids)
 
@@ -257,6 +267,8 @@ class DecisionService:
 
     def result_for(self, session_id: str, call_id: str, *, identity=None) -> dict[str, Any] | None:
         """(session_id, call_id)의 마지막 DecisionResult. 시험 확인용. 판단 경로에서는 쓰지 않는다 (재시도는 evaluation_id 캐시)."""
+        if self.persistence is not None:
+            return self.persistence.result_for(session_id, call_id, identity=identity)
         from adapter.owner_identity import session_key
         with self._guard:
             r = self._results.get((session_key(session_id, identity), call_id))
@@ -290,13 +302,13 @@ class DecisionService:
 
     def _decide(self, body: dict[str, Any], ids: dict[str, Any]) -> Outcome:
         # 한 번만 읽는다. None을 engine에 넘기면 engine이 Core만으로 결합해 Enterprise 통제가 빠진다 (close() 경합)
-        policy_path = self._policy_path
+        policy_path = self._decision_policy_path.get() or self._policy_path
         if policy_path is None:
             return self._error("DECISION_SERVICE_UNAVAILABLE", "Decision Engine 종료됨 (close)", ids)
         if not self._opa_slots.acquire(timeout=self.settings.opa_queue_wait):
             return self._error("DECISION_SERVICE_UNAVAILABLE", "동시 평가 한도 초과", ids)
         try:
-            ctx = {
+            ctx = copy.deepcopy(self._decision_context.get()) or {
                 "evaluated_at": response._now(),
                 "approvals": copy.deepcopy(APPROVALS_NOT_PROVIDED),
                 "authorization": copy.deepcopy(AUTHORIZATION_NOT_PROVIDED),

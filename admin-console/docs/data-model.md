@@ -1,5 +1,7 @@
 # 데이터
 
+> PostgreSQL 실제 구현은 [POSTGRES.md](POSTGRES.md)와 `migrations/001_console.sql`이 기준이다. 아래는 초기 JSON·3테이블 설계 기록이다. 현재 회사 복합 키, runtime_status·backlog, summary JSONB, 불변 제약·동시 적용 검사가 추가되어 있다.
+
 DB 설계(테이블·DDL·권한)는 Notion 12절. 지금은 같은 모양의 JSON 파일을 쓴다.
 
 ## ERD (1차 테이블 3개)

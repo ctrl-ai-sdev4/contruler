@@ -68,7 +68,7 @@ class D1Context:
     evaluation_id: str
     session_id: str
     call_id: str
-    mcp_server_id: str
+    mcp_server_id: str | None
     tool_name: str
     profile_id: str
     profile_version: str
@@ -86,11 +86,21 @@ class D1Context:
     #: A digest computed by the caller under an AGREED byte rule, or None.
     #: This module never computes one.
     evaluation_digest: str | None = None
+    #: 2026-11-11 (overlay E3): "mcp" (default; the tool block is exactly as
+    #: before) or "built_in" -- then mcp_server_id is None and the tool block
+    #: says origin built_in, which PD maps to "builtin/<tool_name>".
+    tool_origin: str = "mcp"
 
     def __post_init__(self) -> None:
+        if self.tool_origin not in ("mcp", "built_in"):
+            raise D1ContextError("tool_origin must be 'mcp' or 'built_in'")
+        if self.tool_origin == "built_in" and self.mcp_server_id is not None:
+            raise D1ContextError("a built_in tool carries no mcp_server_id")
         for name in ("request_id", "evaluation_id", "session_id", "call_id",
                      "mcp_server_id", "tool_name", "profile_id",
                      "profile_version", "schema_version"):
+            if name == "mcp_server_id" and self.tool_origin == "built_in":
+                continue
             value = getattr(self, name)
             if not isinstance(value, str) or not value:
                 raise D1ContextError(
@@ -156,8 +166,9 @@ def to_d1(fields: Sequence[Mapping[str, Any]], context: D1Context) -> dict:
         "evaluation_id": context.evaluation_id,
         "session_id": context.session_id,
         "call_id": context.call_id,
-        "tool": {"mcp_server_id": context.mcp_server_id,
-                 "tool_name": context.tool_name},
+        "tool": ({"mcp_server_id": context.mcp_server_id, "tool_name": context.tool_name}
+                 if context.tool_origin == "mcp" else
+                 {"origin": "built_in", "mcp_server_id": None, "tool_name": context.tool_name}),
         "static_profile_ref": {"profile_id": context.profile_id,
                                "profile_version": context.profile_version},
         "evidence_view": evidence_view_of(fields),

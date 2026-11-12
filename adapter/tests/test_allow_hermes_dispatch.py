@@ -28,6 +28,7 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
+import sysconfig
 import threading
 from types import FunctionType, ModuleType, SimpleNamespace
 import unittest
@@ -73,6 +74,7 @@ HERMES_MODULES = (
 )
 ADAPTER_MODULES = (
     'allow_hook', 'hermes_registry', 'terminal_identity', 'request', 'policy_transport', 'terminal_resume',
+    'owner_identity',
 )
 
 
@@ -173,8 +175,7 @@ class SourceAllowlist(importlib.abc.MetaPathFinder):
 def install_io_guard(sources, *, receiver_port=None):
     allowed_sources = {path.resolve() for path in sources.values()}
     allowed_sources.add(Path(__file__).resolve())
-    stdlib = (Path(sys.base_prefix) / 'lib' /
-              f'python{sys.version_info.major}.{sys.version_info.minor}').resolve()
+    stdlib = Path(sysconfig.get_path('stdlib')).resolve()
 
     def code_read_allowed(value):
         if not isinstance(value, (str, bytes, os.PathLike)):

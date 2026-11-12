@@ -1,4 +1,6 @@
-> **Metadata 1.4 안내** — Metadata Push 활성화 시 현재 Profile의 `ctrlai.identity` 세 ID가 필요합니다. 공통 읽기 함수 `ctrlai_identity.load_ctrlai_identity()`를 추가했습니다. [설정·전환 안내](../contruler/profile-management/docs/Metadata_직원별_분리_v1.4.md)
+> 클론 후 로컬 실행은 [팀원 설치 가이드](../docs/LOCAL_CLONE_SETUP.md)를 먼저 참고하세요. Core·Capability는 Python, OPA만 Docker로 실행하는 구성입니다.
+
+> **Metadata 1.4 안내** — Metadata Push 활성화 시 현재 Profile의 `ctrlai.identity` 세 ID가 필요합니다. 공통 읽기 함수 `ctrlai_identity.load_ctrlai_identity()`를 추가했습니다. [설정·전환 안내](../profile-management/docs/Metadata_직원별_분리_v1.4.md)
 
 # CTRL+AI Metadata 연동용 Hermes
 
@@ -6,7 +8,7 @@
 
 ## 자동 공급 변경 (2026-11-06)
 
-`metadata_push.mcp_sources`가 없어도 연결된 모든 MCP를 공급합니다. 기본 출처는 MCP 설정 이름이며 기존 매핑은 이름 유지용 선택 설정입니다. `{}`도 전체 MCP 공급을 의미합니다. 서버는 발행자 기반 자동 등록 파일로 실행해야 합니다. [현재 설정·변경·검증 안내](../contruler/profile-management/docs/README.md)를 참고하세요.
+`metadata_push.mcp_sources`가 없어도 연결된 모든 MCP를 공급합니다. 기본 출처는 MCP 설정 이름이며 기존 매핑은 이름 유지용 선택 설정입니다. `{}`도 전체 MCP 공급을 의미합니다. 서버는 발행자 기반 자동 등록 파일로 실행해야 합니다. [현재 설정·변경·검증 안내](../profile-management/docs/README.md)를 참고하세요.
 
 ## 수정한 기능
 
@@ -24,7 +26,7 @@
 ## 설정과 실행
 
 1. Hermes의 기존 설치·모델 설정을 준비합니다. 소스 개발 환경은 `hermes-agent/`의 `activate.ps1` 또는 `activate`와 PM 안내를 따릅니다. Hermes 의존성을 임의 pip 설치로 바꾸지 않습니다.
-2. [전체 실행 안내](../contruler/profile-management/README.md)의 `metadata_push` 설정을 실제 프로필 `config.yaml`에 병합합니다. `module_dir`는 같은 저장소의 `Metadata Module for Hermes` 절대 경로입니다.
+2. [전체 실행 안내](../profile-management/README.md)의 `metadata_push` 설정을 실제 프로필 `config.yaml`에 병합합니다. `module_dir`는 같은 저장소의 `Metadata Module for Hermes` 절대 경로입니다.
 3. HTTP 모드에서는 Capability Server를 먼저 실행하고, 프로필의 Secret에 Push 토큰을 준비합니다.
 4. `hermes-agent/`에서 아래 스크립트로 현재 소스를 실행합니다. 기존 프로필과 PM 실행 환경이 필요합니다.
 
@@ -49,5 +51,5 @@ Module은 Hermes 안에서 로드됩니다. 수집 시 전송할 내용을 프�
 
 ## Core 로컬 연결
 
-현재 소스 위치는 `C:\KISIA\CTRL+AI-Github\Hermes_0.22.2\hermes-agent`입니다.
-Adapter 플러그인 설치와 Core 실행은 [로컬 통합 안내](../contruler/docs/LOCAL_INTEGRATION.md)를 참고합니다.
+현재 소스 위치는 `<클론한 저장소>/Hermes_0.22.2/hermes-agent`입니다.
+Adapter 플러그인 설치와 Core 실행은 [로컬 통합 안내](../docs/LOCAL_INTEGRATION.md)를 참고합니다.

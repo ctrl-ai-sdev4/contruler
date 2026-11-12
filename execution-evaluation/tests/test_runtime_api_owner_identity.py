@@ -96,3 +96,38 @@ def test_strict_mode_rejects_missing_identity(monkeypatch):
     request = body(OWNERS[0])
     del request["context"]["identity"]
     assert TestClient(create_app()).post("/v1/runtime/evaluations", json=request).status_code == 400
+
+
+def test_builtin_supply_keeps_owner_in_both_queries_and_separates_cache(monkeypatch):
+    import urllib.parse
+    import capability_supply.catalogue_v11 as transport
+    from test_builtin_supply_overlay import builtin_catalogue, AGENT
+    raw = builtin_catalogue()
+    calls = []
+    def get_json(url, **kwargs):
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+        owner = {k:query[k][0] for k in ("company_id","user_id","device_id")}
+        assert owner in OWNERS
+        active = urllib.parse.urlsplit(url).path.endswith("/active")
+        if active:
+            assert query["tool_origin"] == ["HERMES_BUILTIN"]
+            assert query["agent_id"] == [AGENT]
+            assert "mcp_server_id" not in query
+        calls.append((active,owner["user_id"]))
+        response = copy.deepcopy(raw["active"] if active else raw["p8"])
+        response.update(identity=owner, source_connection_id="connection-"+owner["user_id"])
+        return response
+    monkeypatch.setattr(transport, "_get_json", get_json)
+    store = EvaluationStore()
+    supplier = CatalogueSupplier("http://127.0.0.1", synchronous=True, builtin_agent_id=AGENT)
+    client = TestClient(create_app(store, supplier=supplier))
+    for owner in OWNERS:
+        request = body(owner)
+        request["tool"] = dict(origin="built_in",tool_name="read_file",agent_id=AGENT)
+        request["arguments"] = {"path":"example.txt"}
+        reply = client.post("/v1/runtime/evaluations",json=request)
+        assert reply.status_code == 202, reply.text
+        record = store.get(reply.json()["evaluation_id"])
+        assert record.status == "PEI_READY", record.failure
+        assert build_d1(record)["policy_evaluation_input"]["identity"] == owner
+    assert calls == [(True,"emp-001"),(False,"emp-001"),(True,"emp-002"),(False,"emp-002")]

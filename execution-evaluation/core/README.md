@@ -1,3 +1,5 @@
+> **2026-11-12 후속 Core 통합:** 내장 Tool 공급·다중 출처 세션·서버 영수증을 Runtime DB에 연결했습니다. 이 문서의 이전 보류 사항과 구분하며, 최신 범위·저장 형식 2·적용 조건은 [Core 통합 기록](../../docs/CORE_MAIN_SYNC.md)을 확인하세요. Docker 재빌드·실제 Profile 변경은 아직 실행하지 않았습니다.
+
 # ARSF Runtime API 서버 안내
 
 이 문서는 `core/runtime_api/`의 **ARSF Runtime API 개발 서버**에 관한 상세 기준 문서다.
@@ -485,6 +487,17 @@ RECEIVED → RESOLVING_PROFILE → PROFILE_READY → EVALUATING → PEI_READY �
 - 세션마다 `S(t)`를 가진 Evaluator 하나, 미해결 호출 하나. 결과 callback 전의 같은 세션 다음 호출은
   `SESSION_BUSY`. callback 뒤의 호출은 같은 Evaluator의 `S(t+1)`로 평가된다. MCP 서버·metadata
   해시·프로필 버전 집합·`data_source` 주장이 세션과 다르면 `SESSION_CONTEXT_MISMATCH`.
+- **다중 출처 세션(2026-11-12 제품 반영).** `ARSF_MULTI_SOURCE_SESSIONS=on`(허용 값 `on`/`off`, `1`/`0`,
+  `true`/`false`, `yes`/`no`, 미설정 = off, 그 밖의 값은 시작 시 `ValueError`)이면 한 세션이 여러 출처(MCP 서버,
+  Hermes 내장 agent)를 가진다. 출처마다 처음 받은 catalogue에 고정(`pins`)되고, `S(t)`(trajectory, 보유 ID,
+  capability)는 세션에 하나다. 새 출처는 미해결 호출이 없을 때만 추가되고(`SESSION_BUSY` 순서 그대로), 이미 고정된
+  출처의 ACTIVE가 바뀌면 그 출처 호출만 `SESSION_CATALOGUE_CHANGED`. 프로필 조회 키는 `(출처, Tool 이름)`이라
+  서로 다른 서버의 같은 이름 Tool이 섞이지 않고, 관측·목적지·결과 읽기의 corpus suppression도 출처별이다.
+  꺼져 있으면 이전 규칙(한 세션 한 서버)과 같다. 팀원 배포 설정은 `on`이다.
+- **내장 Tool 공급.** `ARSF_BUILTIN_AGENT_ID=<agent id>`가 설정되고 PRE의 `tool.agent_id`가 같을 때만
+  `tool_origin=HERMES_BUILTIN&agent_id=…`로 P9·P8 공급을 받는다. 미설정·불일치·미기재면 이전과 같이
+  `UNSUPPORTED_TOOL_ORIGIN`(SPS 호출 없음). 내장 Tool D1의 tool 블록은 `{"origin":"built_in","mcp_server_id":null,…}`,
+  MCP D1은 이전과 바이트까지 같다.
 - 상한: 세션 `ARSF_MAX_SESSIONS`(기본 1000, 초과 `SESSION_CAPACITY`), 세션당 호출
   `ARSF_MAX_SESSION_CALLS`(기본 1000, 초과 `SESSION_TRAJECTORY_LIMIT`). 세션은 만료·퇴거·영속되지 않는다.
 - **세션 연속성(2026-11-05, 재시작 보호).** 세션 상태는 프로세스 메모리뿐이므로, 재시작한 서버는 혼자서는

@@ -36,7 +36,7 @@
 {% include "_paper_logo.html" %}
 {%- endmacro %}
 {% macro head() -%}
-<div class="rp-head"><div class="b">{{ logo("rp-lg-s") }}CONTRULER · {{ kind }}</div><div>Sample Co. · {{ span }}</div></div>
+<div class="rp-head"><div class="b">{{ logo("rp-lg-s") }}CONTRULER · {{ kind }}</div><div>{{ company_id }} · {{ span }}</div></div>
 {%- endmacro %}
 {#- 변화: 판정·멈춤은 %, 나머지는 건수 차이. 오르면 up(붉은색) -#}
 {% macro change(k, pct) -%}

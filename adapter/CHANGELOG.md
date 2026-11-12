@@ -4,6 +4,71 @@ Adapter의 제품 코드·문서·회귀 테스트 변경과 생성·수정·삭
 
 ## Unreleased
 
+### 2026-11-12 b — 팀원 설치 안내, 설치 점검, 호출별·세션 영수증
+
+#### 이유
+
+팀원이 평소 `hermes chat`을 쓴 뒤 "이 세션이 실제로 통제됐는지"를 스스로 확인할 수단이 없었습니다. 실행 근거(SPS 프로필, 직전 상태, PD 규칙, EN 지시, 정산)는 시험 관측기에만 있었습니다. 설치 안내도 저장소 밖 문서와 개발자 경로에 의존했습니다.
+
+#### 변경 파일과 동작
+
+- 새 `hermes_plugin/ctrlai_adapter/receipts.py`: `ctrlai_receipt_dir` 설정 시 guard loop가 정산한 호출마다 `<세션>.jsonl`에 한 줄(세션·호출·요청·평가 ID, Registry 이름, PRE의 출처, 통제 결과·결정·지시, Handler 진입·종료, POST 상태, 실행·미실행, 정산 상태·ACK). 인자·결과·토큰·주소는 쓰지 않습니다. 쓰기는 데몬 스레드 하나가 하며, 큐가 차거나 I/O 오류면 그 줄만 버리고 셉니다(호출 경로를 막지 않음). 파일 0600, 폴더 0700.
+- 수정 `guard_loop.py`: `LinkTable(receipt_sink=)`. `_settle`이 ACKED·NOT_REQUIRED·FAILED에서 sink를 부름(sink는 복사·enqueue만, I/O 없음). sink 예외는 `receipt_errors`로 세고 무시.
+- 수정 `guard_control.py`: `make_control_router(receipt_dir=)`. loop가 없거나 경로가 잘못되면 router 거부(다른 설정과 같은 fail closed).
+- 수정 `__init__.py`: guard_control에서 `ctrlai_receipt_dir`를 읽음. unload가 영수증 큐를 비우고 스레드를 멈춤.
+- 새 `tools/ctrlai_receipt.py`: 로컬 영수증과 ARSF `GET /v1/runtime/evaluations/{id}/receipt`(EV 같은 날 추가, control 토큰)를 `evaluation_id`로 잇고, 각 호출이 다음 평가의 `state.trajectory`에 남긴 행(미실행 이력 / 반환 민감도)을 보여 줌. 서버 영수증은 세션 옆 `.server.json`(0600)에 캐시. 토큰은 출력·저장하지 않음.
+- 새 `tools/ctrlai_install_check.py`: 읽기 전용 설치 점검(Hermes 홈·프로필, 소스 커밋, 패치 3개 ORIGINAL/PATCHED/OTHER, 설치 파일 = 저장소, 활성화, 설정, MCP 이름 = SPS source id, `/healthz`·`/readyz`).
+- 새 `docs/TEAM_INSTALL.md`(공식 진입점), `docs/TEAM_ACCEPTANCE_TEST.md`. README 맨 위에 진입점 연결, 설정 표·파일 목록·시험 표 갱신.
+- 새 시험 `tests/test_receipts.py`(8), `tests/test_receipt_tool.py`(5), `tests/test_install_check.py`(5). 수정 `tests/test_guard_control.py`(읽는 설정 키 1개 추가).
+
+#### 영향 모드·호환성
+
+- `ctrlai_receipt_dir`가 없으면 동작·파일 쓰기가 없습니다(기존 dispatch 하네스의 쓰기 금지 시험 그대로).
+- `pre_intake`, `policy`, `allow_hook`은 변경 없음.
+
+#### 검증
+
+- 클라우드 Python 3.13: 새 시험 18개 통과. 전체 수치는 이번 차례 보고에 기록.
+- 실제 HTTP 결합(REPRODUCED, 클라우드): 실제 EV 앱(uvicorn, 합성 SPS·합성 Decision source·실제 EN) + Adapter LinkTable·PRE·control 읽기 + 영수증 도구로 3호출 세션(ALLOW→DENY→ALLOW)을 만들어, 호출별 PD 규칙·EN 지시·Handler 진입·ACK와 "미실행 이력 전달" 줄을 확인.
+- 미검증: 실제 `hermes chat`에서의 영수증(팀원 인수 시험).
+
+### 2026-11-12 — Hermes 내장 Tool 통제(guard_control): 일반 식별, 실행 게이트, 정산
+
+#### 이유
+
+guard_control은 native MCP만 보냈고 내장 Tool(`read_file` 등)은 전송 없이 막았습니다. 팀원 배포 목표는 모델이 고른 내장 Tool도 실행 전에 Contruler가 판단하고, 그 정산이 같은 세션의 다음 평가(MCP 포함)로 이어지는 것입니다. M3 시험 overlay가 이 경로를 `read_file` 한 개와 합성 파일 경로로 확인했고, 이번에 고정 목록·경로 제한·시험 접속 정보 없이 제품에 옮겼습니다. EV 쪽 다중 출처 세션은 d887fdf2입니다.
+
+#### 변경 파일과 동작
+
+- 수정 `hermes_plugin/ctrlai_adapter/hermes_registry.py`
+  - 새 `observe_builtin_identity`, `builtin_handler_gate`, `guard_registered_builtin_entries(names=None)`, `_builtin_reference_of`, `_pin`, `agent_runtime_tool_names`.
+  - 내장 Tool은 Registry entry로만 식별합니다. 조건: Handler(또는 이 모듈의 probe 안 원본)가 같은 Hermes `tools/` 디렉터리의 적재된 `tools.*` 모듈 함수이고, globals가 그 모듈, 모듈의 `registry`가 같은 Registry. 처음 본 Handler를 (scope, 이름)에 고정하고 바뀌면 거부합니다.
+  - agent loop·provider가 실행하는 Tool(`memory`, `todo_list`, `clarify`, `delegate_task` 등)과 Plugin Tool은 제외합니다.
+  - `uninstall_handler_probes`가 고정도 지웁니다. 기존 `observe_loaded_builtin_identity`(allow_hook)는 이 모듈의 probe를 원본 대신 받아들입니다.
+- 수정 `hermes_plugin/ctrlai_adapter/guard_control.py`
+  - `make_control_router(builtin_agent_id=, builtin_tools=)`, `_builtin_settings`. loop 필요, 잘못된 설정은 router 거부(모든 Tool 차단 콜백 유지).
+  - router: `mcp__`가 아닌 통제 대상 이름 → `run_guard_control(builtin_agent_id=…)`. 그 밖의 내장 이름은 이전처럼 전송 없이 차단. 매 Hook에서 `guard_registered_builtin_entries`.
+  - `run_guard_control`: 내장은 `intake_builtin_call`과 `builtin_handler_gate`. 순서·통제 조회·permit·정산은 MCP와 같은 코드.
+- 수정 `hermes_plugin/ctrlai_adapter/pre_intake.py`: `intake_builtin_call`. MCP와 내장이 공유하는 `_send_intake`로 연속성·예약·전송을 묶음(MCP 경로 동작은 기존 시험으로 확인).
+- 수정 `hermes_plugin/ctrlai_adapter/request.py`: 내장 요청의 선택 `agent_id`.
+- 수정 `hermes_plugin/ctrlai_adapter/__init__.py`: `ctrlai_builtin_agent_id`, `ctrlai_builtin_tools`를 guard_control에서만 읽음.
+- 새 `docs/BUILTIN_TOOL_CONTROL.md`: 설정, `agent_id` 출처, 식별 규칙, 호출 경로, M3 시험 전용 동작과의 구분.
+- 새 `tests/test_builtin_control_units.py`(27), `tests/test_builtin_control_hermes_dispatch.py`(20, 단독 실행). 수정 `tests/test_guard_control.py`(읽는 설정 키 2개).
+- README: guard_control 설정 표, 파일 목록, 시험 명령, 문제 해결 행.
+
+#### 영향 모드·호환성
+
+- `ctrlai_builtin_agent_id`가 없으면 동작이 같습니다.
+- 켜면 내장 Handler가 probe로 감싸집니다. 다른 Plugin이 Hook 없이 직접 dispatch한 내장 Tool은 실행되지 않습니다.
+- `pre_intake`, `policy`, `allow_hook`은 변경이 없습니다.
+- 서버: `ARSF_BUILTIN_AGENT_ID`가 같은 값이어야 하고, 내장·MCP를 한 세션에 섞으려면 `ARSF_MULTI_SOURCE_SESSIONS=on`.
+
+#### 검증
+
+- 클라우드 Python 3.13 전체 adapter pytest: 반영 전 628 passed / 121 skipped → 반영 후 655 passed / 141 skipped(새 27 통과, 단독 실행 파일 20은 pytest에서 skip).
+- 단독 Hermes dispatch(d923a5eb 소스): 새 `test_builtin_control_hermes_dispatch` 20 OK. `test_guard_loop_hermes_dispatch` 15 OK(skip 4), `test_guard_control_hermes_dispatch` 16 OK(skip 5), `test_execution_guard_hermes_dispatch` 33 OK — 반영 전과 같음. `test_allow_hermes_dispatch`는 3.13에서 반영 전후 같은 29 실패(2026-11-09 항목의 3.14와 같은 시험 guard 원인으로 보임, 3.12 확인 대상).
+- 미검증: Ubuntu1 Python 3.12, 실제 `hermes chat`(실제 LLM·실제 Contruler)에서의 내장 Tool 통제.
+
 ### 2026-11-09 — 취소 확인의 loop 없는 경로: Tool 경로에서 모듈 import 제거(guard_control)
 
 #### 원인

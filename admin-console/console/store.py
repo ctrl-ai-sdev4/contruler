@@ -18,6 +18,31 @@ from pathlib import Path
 from typing import Any
 
 from console import explain, labels, policy_check, review
+from console import database
+from contextvars import ContextVar
+
+_request_cache = ContextVar('console_request_rows', default=None)
+
+
+def _db_rows(**filters):
+    from console.postgres_repository import Repository
+    cache = _request_cache.get()
+    key = tuple(sorted(filters.items()))
+    if cache is not None and key in cache:
+        return cache[key]
+    rows = Repository().rows(**filters)
+    if cache is not None:
+        cache[key] = rows
+    return rows
+
+
+def _session_key(row):
+    return row.get('session_ref') or row['session_id']
+
+
+def _held_unknown(rows):
+    values=[r.get('held_unknown') for r in rows]
+    return True if True in values else None if None in values else False
 
 FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "decisions.json"
 # 정책 버전·적용 기록 JSON이 있는 폴더. 기본은 fixtures/, 테스트·로컬 실험은 CONSOLE_DATA_DIR로 바꾼다
@@ -37,6 +62,8 @@ def _parse(ts: str) -> datetime:
 
 def _rows() -> tuple[dict[str, Any], ...]:
     """DATA_DIR/decisions.jsonl이 있으면 그 기록(목데이터 또는 PD DECISION_AUDIT_PATH)을, 없으면 fixture를 읽는다."""
+    if database.enabled():
+        return _db_rows()
     path = DATA_DIR / "decisions.jsonl"
     if path.exists():
         st = path.stat()
@@ -46,6 +73,8 @@ def _rows() -> tuple[dict[str, Any], ...]:
 
 def unreadable_lines() -> int:
     """판정 기록에서 읽지 못하고 건너뛴 줄 수 (Overview에 보여 준다). fixture는 0."""
+    if database.enabled():
+        return 0
     path = DATA_DIR / "decisions.jsonl"
     if not path.exists():
         return 0
@@ -94,19 +123,23 @@ def since(period: str, now: datetime | None = None) -> datetime:
 
 def _in_period(period: str) -> list[dict[str, Any]]:
     start = since(period)
+    if database.enabled():
+        return list(_db_rows(start=start))
     return sorted((r for r in _rows() if r["decided_at"] >= start), key=lambda r: r["decided_at"], reverse=True)
 
 
 def _found(r: dict[str, Any], q: str) -> bool:
     """검색 1칸: 세션 ID · 목적지 도메인 · 대상 ID 중 하나에 들어 있으면 (부분 일치, 대소문자 무시)."""
     q = q.lower()
-    return any(q in v.lower() for v in [r["session_id"], *r["destination_domains"], *r["target_ids"]])
+    return any(q in v.lower() for v in [r["session_id"], r.get('user_id') or '',r.get('device_id') or '',*r["destination_domains"], *r["target_ids"]])
 
 
 def held_group(r: dict[str, Any]) -> str:
     """호출 전 데이터 등급 묶음. 모르는 결과가 섞이면 낮은 등급으로 치지 않는다 (labels.held와 같은 기준)."""
     if labels.is_sensitive(r["held_level"]):
         return "sensitive"
+    if r.get('held_unknown') is None and r.get('summary_status'):
+        return 'unknown'
     if r["held_unknown"]:
         return "unknown"
     return "normal" if r["held_level"] else "none"
@@ -154,7 +187,7 @@ def _match(r: dict[str, Any], decision: str | None, fail_closed: bool | None, re
             and (not reason_code or r["reason_code"] == reason_code)
             and (not rule_id or r["rule_id"] == rule_id)
             and (not tool_name or r["tool_name"] == tool_name)
-            and (not session_id or r["session_id"] == session_id)
+            and (not session_id or _session_key(r) == session_id)
             and (has_unknown is None or review.unknown_escalated(r) == has_unknown)
             and (not q or _found(r, q))
             and (not dest_class or dest_class in r["destination_classes"])
@@ -273,7 +306,7 @@ def _rules(r: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def get_decision(decision_id: str) -> dict[str, Any] | None:
-    r = next((r for r in _rows() if r["decision_id"] == decision_id), None)
+    r = next((r for r in (_db_rows(decision_id=decision_id) if database.enabled() else _rows()) if r["decision_id"] == decision_id), None)
     if r is None:
         return None
     return {**with_explanation(r),
@@ -284,7 +317,7 @@ def get_decision(decision_id: str) -> dict[str, Any] | None:
             "missing": explain.missing_inputs(r),
             "allow_reasons": explain.allow_reasons(r),
             "checked": _checked(r),
-            "flows": _flows(r, [p for p in _rows() if p["session_id"] == r["session_id"]]),
+            "flows": _flows(r, list(_db_rows(session=_session_key(r))) if database.enabled() else [p for p in _rows() if _session_key(p) == _session_key(r)]),
             "policy_version_no": version_no(r["policy_version"])}
 
 
@@ -311,7 +344,7 @@ def patterns(decision_id: str, period: str) -> list[dict[str, Any]]:
     if r is None:
         return []
     stopped = [x for x in _in_period(period) if x["decision"] in STOPPED]
-    out = [("session", r["session_id"], lambda x: x["session_id"] == r["session_id"])]
+    out = [("session", _session_key(r), lambda x: _session_key(x) == _session_key(r))]
     if r["destination_domains"]:
         dest = r["destination_domains"][0]
         out.append(("destination", dest, lambda x: dest.lower() in (d.lower() for d in x["destination_domains"])))
@@ -327,6 +360,9 @@ def _session(rows: list[dict[str, Any]]) -> dict[str, Any]:
     known = [r["held_level"] for r in rows if r["held_level"]]
     return {
         "session_id": rows[0]["session_id"],
+        "session_ref": _session_key(rows[0]),
+        "company_id": rows[0].get('company_id'),
+        "user_id": rows[0].get('user_id'), "device_id": rows[0].get('device_id'),
         "started_at": min(r["decided_at"] for r in rows),
         "ended_at": max(r["decided_at"] for r in rows),
         "call_count": len(rows),
@@ -334,7 +370,7 @@ def _session(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "tool_sequence": [r["tool_name"] for r in rows],
         "path": [(tool, len(list(run))) for tool, run in groupby(r["tool_name"] for r in rows)],   # 연속 같은 도구는 ×N
         "max_held_level": max(known, key=labels.level_rank) if known else None,
-        "held_unknown": any(r["held_unknown"] for r in rows),
+        "held_unknown": _held_unknown(rows),
         "review_reasons": review.review_reasons(rows),
         # 참고: 기밀을 사내로만 보낸 허용 호출이 있음 (확인 필요는 아님)
         "held_internal": any(review.held_sensitive_allowed(r) and not review.held_sensitive_out(r) for r in rows),
@@ -346,7 +382,7 @@ def _session(rows: list[dict[str, Any]]) -> dict[str, Any]:
 def _sessions(period: str) -> list[dict[str, Any]]:
     by_id: dict[str, list] = defaultdict(list)
     for r in _in_period(period):
-        by_id[r["session_id"]].append(r)
+        by_id[_session_key(r)].append(r)
     return sorted((_session(rows) for rows in by_id.values()), key=lambda s: s["ended_at"], reverse=True)
 
 
@@ -371,7 +407,7 @@ def _outside(r: dict[str, Any]) -> bool:
 
 
 def get_session(session_id: str) -> dict[str, Any] | None:
-    rows = [r for r in _rows() if r["session_id"] == session_id]
+    rows = list(_db_rows(session=session_id)) if database.enabled() else [r for r in _rows() if _session_key(r) == session_id]
     if not rows:
         return None
     s = _session(rows)
@@ -406,6 +442,9 @@ def _story(rows: list[dict[str, Any]], flows: list[dict[str, Any]]) -> dict[str,
 
 
 def _read(name: str) -> list[dict[str, Any]]:
+    if database.enabled():
+        from console.postgres_repository import Repository
+        return Repository().policy_rows(name)
     path = DATA_DIR / name
     return json.loads(path.read_text()) if path.exists() else []
 
@@ -417,7 +456,24 @@ def _policy_version(v: dict[str, Any]) -> str:
 
 def _applies() -> list[dict[str, Any]]:
     return sorted(({**a, "applied_at": _parse(a["applied_at"])} for a in _read("policy_applies.json")),
-                  key=lambda a: (a["applied_at"], a["id"]))
+                  key=lambda a: a['id'] if database.enabled() else (a["applied_at"], a["id"]))
+
+
+def _policy_observation(row, state):
+    """Compare only decisions eligible for the current apply; old pinned contexts are valid."""
+    if not state['active_version']:
+        return None
+    if 'policy_apply_id' in row:
+        binding=row['policy_apply_id']
+        if binding is None:
+            return None if row['decided_at'] < state['applied_at'] else 'UNVERIFIED'
+        if binding > state['apply_id']:
+            return 'UNVERIFIED'
+        if binding < state['apply_id']:
+            return 'PREVIOUS_CONTEXT'
+    elif row['decided_at'] < state['applied_at']:
+        return None
+    return 'MATCH' if row['policy_version']==state['active_version'] else 'MISMATCH'
 
 
 def policy_state() -> dict[str, Any]:
@@ -425,13 +481,27 @@ def policy_state() -> dict[str, Any]:
     versions = {v["version_no"]: v for v in _read("policy_versions.json")}
     applies = _applies()
     active = versions.get(applies[-1]["to_version"]) if applies else None
-    latest = max(_rows(), key=lambda r: r["decided_at"], default=None)
-    return {"active_version": _policy_version(active) if active else None,
+    rows = _rows()
+    latest = max(rows, key=lambda r: r["decided_at"], default=None)
+    state = {"active_version": _policy_version(active) if active else None,
+            "apply_id": applies[-1]['id'] if applies else 0,
             "active_label": active["config"]["policy"].get("enterprise_version") if active else None,
             "active_no": active["version_no"] if active else None,
             "applied_at": applies[-1]["applied_at"] if active else None,
             "latest_decision_version": latest["policy_version"] if latest else None,
             "last_decided_at": latest["decided_at"] if latest else None}
+    observed=[(r,_policy_observation(r,state)) for r in rows]
+    current=max((r for r,status in observed if status in ('MATCH','MISMATCH')),
+                key=lambda r:r['decided_at'],default=None)
+    unverified=max((r for r,status in observed if status=='UNVERIFIED'),
+                   key=lambda r:r['decided_at'],default=None)
+    evidence=current or unverified
+    status=('NO_TARGET' if not active else _policy_observation(current,state) if current else
+            'UNVERIFIED' if unverified else 'WAITING')
+    state.update(verification_status=status,
+                 observed_version=evidence['policy_version'] if evidence else None,
+                 observed_at=evidence['decided_at'] if evidence else None)
+    return state
 
 
 def list_versions() -> list[dict[str, Any]]:
@@ -561,6 +631,9 @@ def create_version(raw: bytes, *, note: str, by: str) -> dict[str, Any]:
     적용은 하지 않는다 (적용·되돌리기는 2차)."""
     if len(note) > NOTE_MAX:
         raise policy_check.PolicyError(f"메모는 {NOTE_MAX}자까지입니다")
+    if database.enabled():
+        from console.postgres_repository import Repository
+        return Repository().create_version(raw, note=note, by=by)
     # shortcut: 프로세스 안 잠금이라 서버 1개(worker 1개)에서만 번호가 안 겹친다. DB로 옮기면(CTRLAI-141) PK로 막음
     with _write_lock:
         versions = _read("policy_versions.json")
@@ -643,7 +716,7 @@ def overview(period: str = "today") -> dict[str, Any]:
             "held_sensitive_carried": sum(review.held_sensitive_out(r) and bool(r["carried_ids"]) for r in rows),
             "unknown_escalated": sum(review.unknown_escalated(r) for r in rows),
             # shortcut: '적용 후 (DE 확인 주기×2) 안의 판정 제외'는 확인 주기가 정해지면 추가 (설계 6.2·11절)
-            "policy_version_mismatch": sum(r["policy_version"] != state["active_version"] for r in rows),
+            "policy_version_mismatch": sum(_policy_observation(r,state)=='MISMATCH' for r in rows),
             "needs_review_sessions": sum(bool(s["review_reasons"]) for s in _sessions(period)),
             # 판단 불가가 많은 규칙: 근거 입력이 들어오지 않는 신호 (Reports · 규칙 상태와 같은 기준)
             "indeterminate_rules": (heavy := indeterminate_heavy(rows)),
@@ -777,7 +850,7 @@ def _sensitive_out(r: dict[str, Any]) -> bool:
 def _by_session(rows) -> dict[str, list[dict[str, Any]]]:
     out: dict[str, list] = defaultdict(list)
     for r in rows:
-        out[r["session_id"]].append(r)
+        out[_session_key(r)].append(r)
     return out
 
 
@@ -867,7 +940,7 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
         groups[risk_key(r)].append(r)
     prev_n = Counter(risk_key(r) for r in prev_rows if r["decision"] in STOPPED)
     top = sorted(({"rule_id": k[0], "domain": k[1], "n": len(g), "prev": prev_n[k],
-                   "sessions": len({r["session_id"] for r in g}), "name": explain.short_name(g[0]),
+                   "sessions": len({_session_key(r) for r in g}), "name": explain.short_name(g[0]),
                    "decision": Counter(r["decision"] for r in g).most_common(1)[0][0]}
                   for k, g in groups.items()), key=lambda x: (-x["n"], x["rule_id"] or "", x["domain"] or ""))[:5]
 
@@ -882,11 +955,11 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
         n = sum(r["decision"] in STOPPED for r in rs)
         if retried or out or n:
             known = [r["held_level"] for r in rs if r["held_level"]]
-            sess.append({"session_id": sid, "last_at": max(r["decided_at"] for r in rs), "retried": retried,
+            sess.append({"session_id": rs[0]['session_id'], "session_ref": sid, "last_at": max(r["decided_at"] for r in rs), "retried": retried,
                          "retries": sum(r["tool_name"] == retried for r in rs[blocked + 1:]) if retried else 0,
                          "sensitive_out": out, "stopped": n,
                          "held": labels.held(max(known, key=labels.level_rank) if known else None,
-                                             any(r["held_unknown"] for r in rs))})
+                                             _held_unknown(rs))})
     sess.sort(key=lambda s: (not s["retried"], not s["sensitive_out"], -s["stopped"], -s["last_at"].timestamp()))
 
     # 처음 나타난 목적지·도구
@@ -913,7 +986,7 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
         if _outside(r):
             for d in r["destination_domains"]:
                 leak[d].append(r)
-    leaks = sorted(({"domain": d, "n": len(g), "sessions": len({r["session_id"] for r in g}),
+    leaks = sorted(({"domain": d, "n": len(g), "sessions": len({_session_key(r) for r in g}),
                      "classes": sorted({c for r in g for c in r["destination_classes"]}),
                      "levels": Counter(r["held_level"] for r in g)} for d, g in leak.items()),
                    key=lambda x: (-x["n"], x["domain"]))

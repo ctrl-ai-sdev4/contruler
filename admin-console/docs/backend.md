@@ -1,5 +1,7 @@
 # 백엔드
 
+> 2026-11-11: PostgreSQL mode, `GET /runtime`, `POST /policy/apply` 추가. DB 모드의 세션 URL은 회사·직원·기기·세션을 함께 식별하는 `session_ref`를 사용한다. 상세 설정·실행·정책 고정 계약은 [POSTGRES.md](POSTGRES.md) 참고.
+
 ## 주소
 
 | 주소 | 조건 | 비고 |

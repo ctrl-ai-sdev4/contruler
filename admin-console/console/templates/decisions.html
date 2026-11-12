@@ -100,7 +100,7 @@
           <span class="dc {{ 'ext' if 'EXTERNAL' in r.destination_classes or 'UNKNOWN' in r.destination_classes }}">{{ L.join(r.destination_classes, L.DEST_CLASS) }}</span>
         {%- else %}<span class="none">보내는 호출 아님</span>{% endif %}</span></td>
       <td class="c-tool"><a class="toollink" href="{{ qs(query, tool_name=r.tool_name, n=None, selected=None) }}" title="{{ r.tool_name }} · 이 도구만 보기">{{ r.tool_name }}</a></td>
-      <td><a class="ses" href="/sessions?flag=all&range={{ period }}&selected={{ r.session_id | urlencode }}&focus={{ r.decision_id | urlencode }}" title="{{ r.session_id }}">
+      <td><a class="ses" href="/sessions?flag=all&range={{ period }}&selected={{ r.get("session_ref", r.session_id) | urlencode }}&focus={{ r.decision_id | urlencode }}" title="{{ r.session_id }}">
         {#- 좁으면 가운데만 말줄임: 앞 10자(번호)와 끝 5자(이름 끝)는 항상 보임. 둘 다 있어야 세션이 구분됨 -#}
         {%- set sid = r.session_id %}{% if sid | length > 15 %}<span class="h">{{ sid[:10] }}</span><span class="m">{{ sid[10:-5] }}</span><span class="t">{{ sid[-5:] }}</span>
         {%- else %}<span class="h">{{ sid }}</span>{% endif %}</a>
