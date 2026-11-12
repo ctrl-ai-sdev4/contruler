@@ -64,10 +64,13 @@ def observe_loaded_builtin_identity(tool_name):
         with registry._lock:
             scope = registry.current_scope_key()
             entry = registry.get_entry(tool_name, scope=scope)
+            # 2026-11-11: this Adapter's own execution gate around the
+            # reference Handler (builtin_handler_gate) is the same registration; any other wrapper is not.
             if (type(scope) is not str or not scope.strip() or type(entry) is not entry_type
                     or type(entry.name) is not str or entry.name != tool_name
                     or type(entry.toolset) is not str or entry.toolset != toolset
-                    or entry.handler is not reference or entry.is_async is not False):
+                    or (entry.handler is not reference and _probe_original(entry.handler) is not reference)
+                    or entry.is_async is not False):
                 return BuiltinIdentityObservation(False, "registration_mismatch")
             scope.encode("utf-8")
             return BuiltinIdentityObservation(True, "matched_at_lookup", tool_name, toolset, scope)
@@ -545,6 +548,214 @@ def handler_gate(identity):
         return None
 
 
+#: 2026-11-12 (product): Tools Hermes runs INSIDE the agent loop or through a provider object, never
+#: through the Registry Handler this module gates (agent/inline_tool_executors.INLINE_TOOL_EXECUTORS,
+#: model_tools._AGENT_LOOP_TOOLS, agent/agent_runtime_helpers.AGENT_RUNTIME_POST_HOOK_TOOL_NAMES of
+#: Hermes d923a5eb). A probe on their Registry entry would not stop them, so they are never treated
+#: as controllable built-ins (their PRE is not sent; guard_control blocks them as before). The loaded
+#: Hermes tables are read too (no import) and only ADD names.
+AGENT_RUNTIME_TOOL_NAMES = frozenset({
+    "todo_list", "message_agent", "session_search", "memory", "clarify", "read_terminal",
+    "desktop_preview", "drive_preview", "annotate_preview", "read_window_below", "gui_tour",
+    "set_theme", "setup_beat", "manage_connections", "manage_catalog", "setup_mcp", "delegate_task",
+})
+_AGENT_RUNTIME_TABLES = (("agent.inline_tool_executors", "INLINE_TOOL_EXECUTORS"),
+                         ("model_tools", "_AGENT_LOOP_TOOLS"),
+                         ("agent.agent_runtime_helpers", "AGENT_RUNTIME_POST_HOOK_TOOL_NAMES"))
+_BUILTIN_PINS = {}        # (scope, tool name) -> the Handler first verified for it (strong refs)
+_BUILTIN_PIN_LOCK = threading.Lock()
+_BUILTIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
+
+
+def agent_runtime_tool_names():
+    """AGENT_RUNTIME_TOOL_NAMES plus whatever the loaded Hermes tables name (never imports)."""
+    names = set(AGENT_RUNTIME_TOOL_NAMES)
+    for module_name, attr in _AGENT_RUNTIME_TABLES:
+        try:
+            namespace = _loaded_namespace(module_name)
+            value = namespace.get(attr) if namespace is not None else None
+            if isinstance(value, (dict, set, frozenset, tuple, list)):
+                names.update(name for name in value if type(name) is str)
+        except Exception:
+            continue
+    return frozenset(names)
+
+
+def _registry_parts(registry_ns):
+    if registry_ns is None:
+        return None
+    registry, registry_type = registry_ns.get("registry"), registry_ns.get("ToolRegistry")
+    entry_type = registry_ns.get("ToolEntry")
+    if (not isinstance(registry_type, type) or type(registry) is not registry_type
+            or not isinstance(entry_type, type)):
+        return None
+    return registry, entry_type
+
+
+def _tools_package_dir(registry_ns):
+    import os
+    path = registry_ns.get("__file__")
+    if type(path) is not str or not path:
+        return None
+    return os.path.dirname(os.path.realpath(path))
+
+
+def _builtin_reference_of(name, entry, registry, entry_type, registry_ns, runtime_names):
+    """The verified built-in Handler of `entry` (the function itself, never this module's probe), or a
+    reason string. Caller holds the Registry lock. Generic for EVERY Registry-dispatched Hermes
+    built-in (2026-11-12), not a fixed list:
+
+    - the name is not a native-MCP name (`mcp__...`) and not an agent-loop / provider Tool;
+    - the entry is this Registry's ToolEntry, sync, with a non-MCP toolset;
+    - the Handler (or the original inside this module's probe) is a plain function whose defining
+      module is a LOADED `tools.*` module of the SAME Hermes source directory as tools.registry,
+      whose globals are that module's namespace and whose `registry` is this Registry -- a plugin or
+      any other module's callable is not a built-in;
+    - names in BUILTIN_SPECS must additionally be the spec'd module function (stricter, unchanged).
+    Model input never reaches this decision: only the Registry name the Hook was called for."""
+    import os
+    if type(name) is not str or not _BUILTIN_NAME.fullmatch(name) or name.startswith("mcp__"):
+        return "unsupported_name"
+    if name in runtime_names:
+        return "agent_runtime_tool"
+    if (type(entry) is not entry_type or entry.name != name or type(entry.toolset) is not str
+            or not entry.toolset or entry.toolset.startswith("mcp-") or entry.is_async is not False):
+        return "registration_mismatch"
+    handler = entry.handler
+    original = _probe_original(handler)
+    reference = original if original is not None else handler
+    if type(reference) is not FunctionType:
+        return "handler_not_a_function"
+    module_name = reference.__module__
+    if type(module_name) is not str or not module_name.startswith("tools.") or module_name == "tools.registry":
+        return "handler_not_a_builtin_module"
+    tool_ns = _loaded_namespace(module_name)
+    tools_dir = _tools_package_dir(registry_ns)
+    module_path = tool_ns.get("__file__") if tool_ns is not None else None
+    if (tool_ns is None or reference.__globals__ is not tool_ns or tool_ns.get("registry") is not registry
+            or tools_dir is None or type(module_path) is not str
+            or not os.path.realpath(module_path).startswith(tools_dir + os.sep)):
+        return "handler_not_a_builtin_module"
+    spec = BUILTIN_SPECS.get(name)
+    if spec is not None and (entry.toolset != spec[0] or module_name != spec[1]
+                             or tool_ns.get(spec[2]) is not reference):
+        return "registration_mismatch"
+    return reference
+
+
+def _pin(scope, name, reference):
+    """True when `reference` is the Handler first verified for (scope, name) -- pinned now if new.
+    A later, different built-in function under the same name is refused (fail closed)."""
+    with _BUILTIN_PIN_LOCK:
+        held = _BUILTIN_PINS.get((scope, name))
+        if held is None:
+            _BUILTIN_PINS[(scope, name)] = reference
+            return True
+        return held is reference
+
+
+def observe_builtin_identity(tool_name):
+    """Generic built-in identity (2026-11-12): matched only for a Registry-dispatched Hermes built-in
+    whose current-scope Handler passes `_builtin_reference_of` and is the Handler pinned for that name.
+    No import, discovery or Handler execution."""
+    try:
+        registry_ns = _loaded_namespace("tools.registry")
+        parts = _registry_parts(registry_ns)
+        if parts is None:
+            return BuiltinIdentityObservation(False, "hermes_modules_unavailable")
+        registry, entry_type = parts
+        runtime_names = agent_runtime_tool_names()
+        with registry._lock:
+            scope = registry.current_scope_key()
+            if type(scope) is not str or not scope.strip():
+                return BuiltinIdentityObservation(False, "registration_mismatch")
+            entry = registry.get_entry(tool_name, scope=scope) if type(tool_name) is str else None
+            reference = _builtin_reference_of(tool_name, entry, registry, entry_type, registry_ns, runtime_names)
+            if type(reference) is str:
+                return BuiltinIdentityObservation(False, reference)
+            if not _pin(scope, tool_name, reference):
+                return BuiltinIdentityObservation(False, "handler_changed")
+            scope.encode("utf-8")
+            return BuiltinIdentityObservation(True, "matched_at_lookup", tool_name, entry.toolset, scope)
+    except Exception:
+        return BuiltinIdentityObservation(False, "registry_read_failed")
+
+
+def builtin_handler_gate(identity):
+    """The HandlerProbe on the built-in entry `identity` (a matched BuiltinIdentityObservation)
+    names -- installed now if needed -- or None. Idempotent.
+
+    Under the Registry lock: same scope, same name and toolset, and the Handler (or this module's
+    probe around it) is still the pinned built-in function. Any doubt -> None, nothing changed. The
+    probe is the same execution gate as for MCP entries: only a call holding this Adapter's one-time
+    permit calls the original."""
+    try:
+        if type(identity) is not BuiltinIdentityObservation or identity.matches_at_lookup is not True:
+            return None
+        registry_ns = _loaded_namespace("tools.registry")
+        parts = _registry_parts(registry_ns)
+        if parts is None:
+            return None
+        registry, entry_type = parts
+        runtime_names = agent_runtime_tool_names()
+        with registry._lock:
+            if registry.current_scope_key() != identity.scope:
+                return None
+            entry = registry.get_entry(identity.tool_name, scope=identity.scope)
+            reference = _builtin_reference_of(identity.tool_name, entry, registry, entry_type, registry_ns,
+                                              runtime_names)
+            if type(reference) is str or entry.toolset != identity.toolset:
+                return None
+            with _BUILTIN_PIN_LOCK:
+                if _BUILTIN_PINS.get((identity.scope, identity.tool_name)) is not reference:
+                    return None
+            handler = entry.handler
+            if _probe_original(handler) is reference:
+                return handler                     # already ours: never wrap twice
+            if handler is not reference:
+                return None
+            return _wrap(entry, handler)
+    except Exception:
+        return None
+
+
+def guard_registered_builtin_entries(names=None):
+    """Wrap the current-scope built-in entries this Adapter controls -- `names` (a set) or, when None,
+    EVERY Registry-dispatched built-in that passes `_builtin_reference_of` -- whose Handler is not yet
+    this module's probe. Returns the number wrapped now; never raises.
+
+    A wrapped built-in can run only with this Adapter's one-time permit, so a dispatch that skips
+    the Hook (another plugin, Hermes code calling the Registry directly) is refused, not run. An entry
+    whose Handler fails the check is NOT wrapped here and no PRE identity matches it, so the Hook
+    blocks it (no permit is ever issued)."""
+    try:
+        registry_ns = _loaded_namespace("tools.registry")
+        parts = _registry_parts(registry_ns)
+        if parts is None:
+            return 0
+        registry, entry_type = parts
+        runtime_names = agent_runtime_tool_names()
+        wrapped = 0
+        with registry._lock:
+            scope = registry.current_scope_key()
+            if names is None:
+                candidates = [(getattr(entry, "name", None), entry) for entry in registry.get_all_entries()]
+            else:
+                candidates = [(name, registry.get_entry(name, scope=scope)) for name in sorted(
+                    n for n in names if type(n) is str)]
+            for name, entry in candidates:
+                reference = _builtin_reference_of(name, entry, registry, entry_type, registry_ns, runtime_names)
+                if type(reference) is str or entry.handler is not reference:
+                    continue
+                if not _pin(scope, name, reference):
+                    continue
+                _wrap(entry, reference)
+                wrapped += 1
+        return wrapped
+    except Exception:
+        return 0
+
+
 def install_handler_probe(identity) -> bool:
     """Back-compat: True iff `handler_gate(identity)` returned a probe."""
     return handler_gate(identity) is not None
@@ -620,6 +831,8 @@ def uninstall_handler_probes():
     with _PROBE_LOCK:
         held = list(_PROBES.values())
         _PROBES.clear()
+    with _BUILTIN_PIN_LOCK:
+        _BUILTIN_PINS.clear()
     restored = 0
     for probe, entry in held:
         try:

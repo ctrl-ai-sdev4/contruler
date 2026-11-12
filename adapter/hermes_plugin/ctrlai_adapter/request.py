@@ -91,10 +91,16 @@ def _payload(request: dict) -> None:
     expected = {"origin", "tool_name"}
     if origin == "mcp":
         expected.add("mcp_server_id")
+    elif "agent_id" in tool:
+        # 2026-11-11: a built-in Tool may name the Agent whose
+        # built-in Catalogue it belongs to (ARSF pei-1.1 `agent_id`). Optional: absent = as before.
+        expected.add("agent_id")
     _fields(tool, expected, "tool")
     _text(tool["tool_name"], "tool.tool_name")
     if origin == "mcp":
         _text(tool["mcp_server_id"], "tool.mcp_server_id")
+    elif "agent_id" in tool:
+        _text(tool["agent_id"], "tool.agent_id")
     context = request["context"]
     if type(context) is dict and "continuity" in context:
         # ARSF session continuity (2026-11-05): present only on the ARSF intake

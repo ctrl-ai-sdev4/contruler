@@ -637,6 +637,38 @@ def intake_mcp_call(*, registry_name, session_id, tool_call_id, args, endpoint, 
         return OUTCOME_NOT_SENT, None
     for value in names:
         value.encode("utf-8")
+    return _send_intake(
+        tool={"origin": "mcp", "tool_name": identity.original_tool_name,
+              "mcp_server_id": identity.server_name},
+        session_id=session_id, tool_call_id=tool_call_id, args=args, endpoint=endpoint, store=store)
+
+
+def intake_builtin_call(*, tool_name, agent_id, session_id, tool_call_id, args, endpoint, store):
+    """Built-in Tool PRE (2026-11-12): the same intake as `intake_mcp_call`.
+
+    The Tool must be one this Adapter observes as a loaded Hermes built-in
+    (hermes_registry.observe_builtin_identity: current-scope Registry entry whose
+    Handler is a function of a loaded Hermes `tools.*` module -- or this Adapter's
+    probe around it -- pinned at first sight). `agent_id` is TRUSTED Plugin configuration (the Agent whose
+    built-in Catalogue ARSF must use), never Hook or Tool input. The PRE names
+    origin built_in + tool_name + agent_id; same continuity, store, receipt
+    checks and idempotent re-send as the MCP path. Never dispatches a Tool.
+    """
+    if type(tool_name) is not str or not tool_name.strip() or type(agent_id) is not str \
+            or not agent_id.strip():
+        return OUTCOME_NOT_SENT, None
+    from .hermes_registry import BuiltinIdentityObservation, observe_builtin_identity
+    identity = observe_builtin_identity(tool_name)
+    if (type(identity) is not BuiltinIdentityObservation or identity.matches_at_lookup is not True
+            or identity.tool_name != tool_name):
+        return OUTCOME_NOT_SENT, None
+    return _send_intake(
+        tool={"origin": "built_in", "tool_name": tool_name, "agent_id": agent_id},
+        session_id=session_id, tool_call_id=tool_call_id, args=args, endpoint=endpoint, store=store)
+
+
+def _send_intake(*, tool, session_id, tool_call_id, args, endpoint, store):
+    """Continuity declaration, request build, reservation and send (shared by both origins)."""
     # Session continuity (module doc): declare a start for a session this process
     # has no binding for, the bound epoch otherwise; send NOTHING for a lost one.
     bindings = store.bindings
@@ -646,9 +678,7 @@ def intake_mcp_call(*, registry_name, session_id, tool_call_id, args, endpoint, 
         return OUTCOME_CONTINUITY_LOST, None
     continuity = {"state_epoch": bound_epoch} if bound_epoch is not None else {"session_start": True}
     request = build_request(
-        session_id=session_id, call_id=tool_call_id,
-        tool={"origin": "mcp", "tool_name": identity.original_tool_name,
-              "mcp_server_id": identity.server_name},
+        session_id=session_id, call_id=tool_call_id, tool=tool,
         arguments=args, data_source="LIVE", continuity=continuity,
     )
     validate_request(request)
