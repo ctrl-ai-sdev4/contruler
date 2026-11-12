@@ -9,7 +9,7 @@
     <summary class="btn primary">새 초안 올리기</summary>
     <form class="upload-form card" method="post" action="/policy/versions" enctype="multipart/form-data">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label>정책 JSON 파일 <small class="muted">최대 {{ max_kb }}KB · 이름(ent-N)은 자동으로 붙어요</small>
+      <label>정책 JSON 파일 <small class="muted">최대 {{ max_kb }}KB · 버전명(ent-N)은 자동으로 붙어요</small>
         <input type="file" name="file" accept="application/json,.json" required></label>
       <label>메모 <small class="muted">바뀐 점·이유 ({{ note_max }}자까지)</small>
         <textarea name="note" maxlength="{{ note_max }}" rows="3"></textarea></label>
@@ -39,15 +39,15 @@
     <div class="pc-k">지금 적용 중</div>
     {% if st.active_version %}
     <div class="pc-v"><b class="pc-n">{{ st.active_label }}</b><span class="pc-d">{{ st.applied_at | kst("%m/%d %H:%M") }}부터</span></div>
-    {% if not st.latest_decision_version %}<div class="pc-eng off">아직 이 버전으로 내린 판정이 없어요</div>
+    {% if not st.latest_decision_version %}<div class="pc-eng off">이 버전의 판정 기록이 아직 없어요</div>
     {#- 최근 판정 한 건의 버전이라 '판정 중'으로 넓히지 않는다 (11-07 Codex 검토) #}
-    {% elif st.latest_decision_version == st.active_version %}<div class="pc-eng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>최근 판정에서 확인된 버전 {{ st.active_label }} · {{ st.last_decided_at | kst("%m/%d %H:%M") }} 판정 기준</div>
-    {% else %}<div class="pc-eng warn">! 최근 판정에서 확인된 버전은 {{ st.latest_decision_version.split("+")[-1] }} · 적용 중 버전과 달라요 ({{ st.last_decided_at | kst("%m/%d %H:%M") }} 판정 기준)</div>{% endif %}
+    {% elif st.latest_decision_version == st.active_version %}<div class="pc-eng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>최근 판정 기준 적용 버전 {{ st.active_label }} ({{ st.last_decided_at | kst("%m/%d %H:%M") }} 판정 기준)</div>
+    {% else %}<div class="pc-eng warn">! 최근 판정 기준 적용 버전은 {{ st.latest_decision_version.split("+")[-1] }} · 적용 중 버전과 달라요 ({{ st.last_decided_at | kst("%m/%d %H:%M") }} 판정 기준)</div>{% endif %}
     {% else %}<div class="pc-v"><b class="pc-n">없음</b></div><div class="pc-eng off">적용 기록이 없어요</div>{% endif %}
   </div>
   {% if active_v %}
   <dl class="pc-stats">
-    <div><dt>이 버전으로 내린 판정</dt><dd>{{ "{:,}".format(active_v.stats.total) }}건</dd></div>
+    <div><dt>이 버전 판정 건수</dt><dd>{{ "{:,}".format(active_v.stats.total) }}건</dd></div>
     <div><dt>차단률</dt><dd>{{ active_v.stats.deny_rate | pct }}</dd></div>
     <div><dt>승인 요청률</dt><dd>{{ active_v.stats.escalate_rate | pct }}</dd></div>
   </dl>
@@ -59,23 +59,23 @@
   <div>
     <div class="pc-dt"><b>검토 중 초안 {{ draft.label }}</b>
       {% if draft.validation.warnings %}<span class="pc-pill warn">검증 경고 {{ draft.validation.warnings | length }}</span>{% else %}<span class="pc-pill ok">검증 통과</span>{% endif %}</div>
-    <div class="pc-ds">{{ draft.note or "메모 없음" }} · 바뀐 설정 {{ draft.changed_count }}개 · 적용은 다음 배포 때 반영돼요</div>
+    <div class="pc-ds">{{ draft.note or "메모 없음" }} · 바뀐 설정 {{ draft.changed_count }}개 · 다음 배포 때 적용돼요</div>
   </div>
   <a class="btn" href="/policy?v={{ draft.version_no }}#settings">바뀐 설정 보기</a>
 </section>
 {% endif %}
 
 <section class="card table-card pc-table">
-  <div class="pc-h"><div><h2>버전 기록</h2><p class="pc-s">올린 버전은 고치거나 지우지 않고 모두 보관해요</p></div></div>
+  <div class="pc-h"><div><h2>버전 기록</h2><p class="pc-s">등록된 버전은 수정·삭제 없이 모두 보관해요</p></div></div>
   {% if versions %}
   <div class="table-wrap"><table class="pc-tb pc-vers">
-    <thead><tr><th class="w-ver">버전</th><th class="w-st">상태</th><th class="w-per">적용 기간</th><th class="w-n">그동안 판정</th><th>바뀐 점 · 메모</th></tr></thead>
+    <thead><tr><th class="w-ver">버전</th><th class="w-st">상태</th><th class="w-per">적용 기간</th><th class="w-n">판정 건수</th><th>바뀐 점 · 메모</th></tr></thead>
     <tbody>
     {% for v in versions %}{% set href = "/policy?v=%d#settings" % v.version_no %}
     <tr{% if settings and settings.version_no == v.version_no %} class="sel"{% endif %} data-href="{{ href }}">
       <td><a class="rowlink pc-vn" href="{{ href }}">{{ v.label }}</a><span class="pc-hash" title="{{ v.sha256 }}">{{ v.sha256[:24] }}…</span></td>
       <td><span class="pc-pill {{ ST[v.status][1] }}">{{ ST[v.status][0] }}</span></td>
-      <td>{% if v.applied_from %}{{ v.applied_from | kst("%m/%d %H:%M") }} ~ {{ v.applied_until | kst("%m/%d %H:%M") if v.applied_until else "지금" }}{% else %}<span class="pc-mut">아직 적용 안 함</span>{% endif %}</td>
+      <td>{% if v.applied_from %}{{ v.applied_from | kst("%m/%d %H:%M") }} ~ {{ v.applied_until | kst("%m/%d %H:%M") if v.applied_until else "지금" }}{% else %}<span class="pc-mut">미적용</span>{% endif %}</td>
       <td>{% if v.stats.total %}{{ "{:,}".format(v.stats.total) }}건<span class="pc-mut">차단 {{ v.stats.deny_rate | pct }} · 승인 {{ v.stats.escalate_rate | pct }}</span>{% else %}—{% endif %}</td>
       <td>{{ v.note or "—" }}<span class="pc-mut">{{ v.created_at | kst("%m/%d %H:%M") }} 등록 · 바뀐 설정 {{ v.changed_count }} · 경고 {{ v.validation.warnings | length }}</span></td>
     </tr>
@@ -83,7 +83,7 @@
     </tbody>
   </table></div>
   {% else %}<div class="empty">올린 버전이 없어요. 오른쪽 위 "새 초안 올리기"로 시작하세요.</div>{% endif %}
-  <p class="pc-foot">여기서는 초안 올리기와 검증까지 해요. 적용은 배포 때 반영되고, Rule·Core는 여기서 바꾸지 않아요.</p>
+  <p class="pc-foot">이 화면에서는 초안 등록과 검증까지 해요. 적용은 배포 때 반영되며, Rule·Core는 이 화면에서 변경하지 않아요.</p>
 </section>
 <script>
 // 줄 아무 곳이나 눌러도 그 버전 설정 (링크·키보드는 칸 안 링크로 그대로)
@@ -100,16 +100,16 @@ document.querySelectorAll("tr[data-href]").forEach(tr => tr.addEventListener("cl
         <p class="pc-s">{{ cur.label }}에서 {% if settings.previous %}직전 버전 대비{% else %}Core만 있을 때 대비{% endif %} 바뀐 설정 {{ settings.changed_count }}개{% if show_all %} · 바뀐 것 → 회사 설정 → Core → 설정 안 됨 순{% endif %}</p>
         {#- 11-07 버전 비교: 누가 언제 왜 올렸고 언제 적용됐나 + 이 버전으로 내린 판정 (P-1 · P-2) #}
         <p class="pc-meta">등록 {{ cur.created_at | kst("%m/%d %H:%M") }} · {{ cur.created_by }}{% if cur.note %} · 메모 “{{ cur.note }}”{% endif %} ·
-          {% if cur.applied_from %}적용 {{ cur.applied_from | kst("%m/%d %H:%M") }}{% else %}아직 적용 안 됨{% endif %}
-          {%- if cur.stats.total %} · <a href="/decisions?range=30d&amp;decision=&amp;policy_version={{ cur.policy_version | urlencode }}">이 버전으로 판정 {{ "{:,}".format(cur.stats.total) }}건 →</a>{% endif %}</p></div>
+          {% if cur.applied_from %}적용 {{ cur.applied_from | kst("%m/%d %H:%M") }}{% else %}미적용{% endif %}
+          {%- if cur.stats.total %} · <a href="/decisions?range=30d&amp;decision=&amp;policy_version={{ cur.policy_version | urlencode }}">이 버전 판정 {{ "{:,}".format(cur.stats.total) }}건 →</a>{% endif %}</p></div>
       <div class="pc-hr">
         <nav class="chips" aria-label="버전">{% for v in versions[:4] %}<a class="chip {{ 'on' if v.version_no == settings.version_no }}" href="{{ qs(query, v=v.version_no) }}#settings">{{ v.label }}</a>{% endfor %}</nav>
         <a class="btn" href="{{ qs(query, v=settings.version_no, all=None if show_all else '1') }}#settings">{{ "바뀐 것만 보기" if show_all else "전체 %d개 보기" % settings.total }}</a>
       </div>
     </div>
     {% if settings.unset %}
-    <p class="pc-gap"><b>보호가 동작하지 않는 설정 {{ settings.unset | length }}개</b> ·
-      {% for u in settings.unset %}{{ L.SETTING.get(u.key, u.key) }}{{ " · " if not loop.last }}{% endfor %} — 이 설정이 없어 규칙 {{ settings.unset | sum(attribute="rules", start=[]) | unique | list | length }}개가 검사하지 않아요
+    <p class="pc-gap"><b>미설정 항목 {{ settings.unset | length }}개</b> ·
+      {% for u in settings.unset %}{{ L.SETTING.get(u.key, u.key) }}{{ " · " if not loop.last }}{% endfor %} — 이 설정이 없어 규칙 {{ settings.unset | sum(attribute="rules", start=[]) | unique | list | length }}개가 검사에서 빠져요
       {%- if not show_all %} · <a href="{{ qs(query, v=settings.version_no, all='1') }}#settings">전체 보기</a>{% endif %}</p>
     {% endif %}
     {% if settings.rows %}
@@ -119,13 +119,13 @@ document.querySelectorAll("tr[data-href]").forEach(tr => tr.addEventListener("cl
       {% for r in settings.rows %}
       {% if loop.first or loop.previtem.group != r.group %}<tr class="pc-gh"><td colspan="4">{{ GROUPS[r.group] }}</td></tr>{% endif %}
       <tr>
-        <td><div class="pc-sn"><b>{{ L.SETTING.get(r.key, r.key) }}</b>{% if r.changed %}<span class="pc-pill chg">바뀜</span>{% endif %}</div><span class="pc-mut">{{ r.key }}</span></td>
+        <td><div class="pc-sn"><b>{{ L.SETTING.get(r.key, r.key) }}</b>{% if r.changed %}<span class="pc-pill chg">변경</span>{% endif %}</div><span class="pc-mut">{{ r.key }}</span></td>
         <td>{% if r.changed %}
           {% set prev = versions | selectattr("version_no", "equalto", settings.previous) | first %}
           <div class="pc-diff">
             {% if r.before is none %}<p class="pc-dp">이 버전에서 <b>새로 설정함</b></p>
             {%- elif r.changed_parts %}<p class="pc-dp">바뀐 항목: <b>{{ r.changed_parts | join(" · ") }}</b></p>
-            {%- elif r.changed_parts is none %}<p class="pc-dp">값 전체가 바뀜</p>{% endif %}
+            {%- elif r.changed_parts is none %}<p class="pc-dp">값 전체 변경</p>{% endif %}
             <div class="pc-dv"><span class="pc-dl">이전 · {{ prev.label if prev else "Core 기본값" }}</span>{{ jt(r.before, r.key) }}</div>
             <div class="pc-dv"><span class="pc-dl">새 값 · {{ cur.label }}</span>{{ jt(r.value, r.key) }}</div>
           </div>
@@ -137,7 +137,7 @@ document.querySelectorAll("tr[data-href]").forEach(tr => tr.addEventListener("cl
       {% endfor %}
       </tbody>
     </table></div>
-    {% else %}<div class="empty">직전 버전과 바뀐 설정이 없어요.</div>{% endif %}
+    {% else %}<div class="empty">직전 버전 대비 변경된 설정이 없어요.</div>{% endif %}
   </section>
   {% endif %}
 

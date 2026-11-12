@@ -94,7 +94,7 @@ def test_checkbox_values_other_than_1_are_no_condition(client):
 def test_reason_cell_shows_short_name_rule_and_unknown_tag(client):
     login(client)
     page = client.get("/decisions?decision=ESCALATE&has_unknown=1").text
-    assert "판단 불가 · 실제 행동 확인 불가" in page and 'class="tag unk">모름<' in page
+    assert "판단 보류 · 실제 행동 확인 불가" in page and 'class="tag unk">모름<' in page
 
 
 def test_detail_folds_long_target_list(client):
@@ -216,15 +216,15 @@ def test_policy_page_shows_active_version_and_history(client):
     page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/policy").text))
     assert "지금 적용 중" in page and "demo-1" in page and "버전 기록" in page and "적용 기록" in page
     # 11-07 Codex 검토: 최근 판정 한 건의 관측이라 '판정 중'으로 넓히지 않는다
-    assert "최근 판정에서 확인된 버전 demo-1" in page and "판정 기준" in page and "판정 중" not in page
+    assert "최근 판정 기준 적용 버전 demo-1" in page and "판정 기준" in page and "판정 중" not in page
 
 
 def test_policy_warns_unset_settings_in_default_view(client):
-    # 리뷰 P-1: 기본 보기에서도 '보호가 동작하지 않는 설정 N개'를 한 줄로, 전체 보기에선 행마다 영향 규칙
+    # 리뷰 P-1: 기본 보기에서도 '미설정 항목 N개'를 한 줄로, 전체 보기에선 행마다 영향 규칙
     login(client)
     flat = lambda p: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get(p).text))
     page = flat("/policy")
-    assert "보호가 동작하지 않는 설정" in page and "비밀정보 외부 전송" in page
+    assert "미설정 항목" in page and "비밀정보 외부 전송" in page
     full = flat("/policy?all=1")
     assert "설정 안 됨 · 규칙이 동작하지 않음" in full and "AUTH-HB-090 동작 안 함" in full
 
@@ -378,7 +378,7 @@ def test_all_chip_lists_allow_and_transform_too(client):
     page = client.get("/decisions?decision=").text
     total = store.list_decisions("today", decision=None)["counts"]["all"]
     assert re.search(rf'class="chip on" href="\?[^"]*decision=[&"][^>]*>전체 <b>{total}</b>', page)
-    assert "걸린 규칙 없음" in page   # 허용 판정도 표에 나온다
+    assert "일치한 규칙 없음" in page   # 허용 판정도 표에 나온다
 
 
 def test_logout(client):
@@ -465,7 +465,7 @@ def test_overview_empty_states_tell_why_and_last_decision(client, rows):
 
 
 def test_overview_indeterminate_rule_links_to_rule_result_filter(client, rows):
-    # 11-07 Codex 검토: '결정한 규칙' 필터로 가면 그 규칙이 판단 불가였던 판정이 안 보인다 → 규칙 검사 결과 필터로
+    # 11-07 Codex 검토: '결정한 규칙' 필터로 가면 그 규칙이 판단 보류였던 판정이 안 보인다 → 규칙 검사 결과 필터로
     from factory import deny
     login(client)
     rows += [deny(rule_results={"AUTH-HB-050": {"status": "MATCH"}, "TRJ-020": {"status": "INDETERMINATE"}})
@@ -528,7 +528,7 @@ def test_decisions_new_filters_apply_to_page_and_csv(client, rows):
     assert '<select name="dest_class"' in page and 'name="q"' in page
     assert '<select name="held"' in page and 'name="sensitive"' not in page   # 체크는 드롭다운으로 합쳐 사라짐
     assert '<input name="domain" list="domain-options"' in page and '<option value="rival.test">' in page
-    assert '<select name="check"' in page and '<option value="TRJ-020:INDETERMINATE">판단 불가 · TRJ-020' in page   # 칸이 좁아 잘려도 상태가 보이게 앞에
+    assert '<select name="check"' in page and '<option value="TRJ-020:INDETERMINATE">판단 보류 · TRJ-020' in page   # 칸이 좁아 잘려도 상태가 보이게 앞에
     # DC-1: 이 드롭다운은 최종 결정을 낸 규칙만 거른다는 것을 이름에 적는다
     assert 'aria-label="대표 사유 규칙"' in page and '<option value="">대표 사유 규칙 전체</option>' in page
 
@@ -596,9 +596,9 @@ def test_decision_modal_sections_in_order(client, rows):
     modal = _text(page, 'aria-label="판정 상세"', "</dialog>")
     order = ["데이터 흐름", "함께 검사한 규칙 4개", "같은 패턴", "기본 정보", "세션 흐름 보기", "자세히"]
     assert [modal.index(s) for s in order] == sorted(modal.index(s) for s in order)
-    assert "걸림 2 · 판단 불가 1 · 통과 1" in modal
-    assert "AUTH-HB-050 외부 전송 경계 대표 사유 DESTINATION_DENYLISTED 걸림" in modal
-    assert "TRJ-010 가진 데이터의 외부 전송 함께 걸림 HELD_DATA_MOVEMENT_CONTROLLED 걸림" in modal
+    assert "일치 2 · 판단 보류 1 · 통과 1" in modal
+    assert "AUTH-HB-050 외부 전송 경계 대표 사유 DESTINATION_DENYLISTED 일치" in modal
+    assert "TRJ-010 가진 데이터의 외부 전송 함께 일치 HELD_DATA_MOVEMENT_CONTROLLED 일치" in modal
     assert "같은 세션 2건" in modal and "같은 목적지 1건" in modal and "같은 규칙 2건" in modal
     assert "session_id=s1" in page and "q=rival.test" in page and "rule_id=AUTH-HB-050" in page   # 누르면 그 조건 목록
 
@@ -693,17 +693,17 @@ def test_policy_settings_default_changed_only_with_before_and_after(client):
     login(client)
     page = client.get("/policy").text
     card = _text(page, 'id="settings"', "</section>")
-    assert "이 버전에서 바뀜" in card and "Core 기본값" not in card and "전체 15개 보기" in card
+    assert "이 버전에서 변경" in card and "Core 기본값" not in card and "전체 15개 보기" in card
     assert 'href="?v=2&amp;all=1#settings"' in page
     # fixture: sample-0.1.0에 없던 operation_policy를 demo-1에서 새로 설정 (하위 키 비교는 test_policy)
     assert "이전 · sample-0.1.0" in card and "새 값 · demo-1" in card and "이 버전에서 새로 설정함" in card
     # 카드 위 한 줄: 등록 · 메모 · 적용 + 이 버전으로 판정한 목록 (P-2)
     assert "admin@sample.test" in card and "ARSF 시연 설정 (demo-1)" in card and "적용 10/28 10:30" in card
     n = store.list_versions()[0]["stats"]["total"]
-    assert f"이 버전으로 판정 {n}건" in card
+    assert f"이 버전 판정 {n}건" in card
     assert 'href="/decisions?range=30d&amp;decision=&amp;policy_version=core-0.1.0%2Bdemo-1"' in page
     full = _text(client.get("/policy?v=2&all=1").text, 'id="settings"', "</section>")
-    for g in ("이 버전에서 바뀜", "회사 설정", "Core 기본값", "설정 안 됨"):
+    for g in ("이 버전에서 변경", "회사 설정", "Core 기본값", "설정 안 됨"):
         assert g in full
     assert "deny · allow · allow_enforced 항목 3개" in full and "바뀐 것만 보기" in full   # 접힌 값 = 최상위 키
 
@@ -719,10 +719,10 @@ def test_policy_rules_tab_states_and_next_steps(client, rows):
     assert '<nav class="seg" aria-label="Policy 보기">' in page
     assert '<a href="/policy" aria-current="false">설정 · 버전</a>' in page
     assert '<a class="on" href="/policy/rules" aria-current="page">규칙 상태</a>' in page
-    assert "판단 불가 많음" in flat and "특이 신호 없음" in flat and "7일간 걸림 없음" in flat
+    assert "판단 보류 많음" in flat and "정상" in flat and "7일간 일치 없음" in flat
     assert 'href="/decisions?range=7d&amp;decision=&amp;check=TRJ-020%3AINDETERMINATE"' in page
     assert "주로 빠진 입력: 기록 없음" in flat   # 이 행들엔 missing_inputs가 없음 (리뷰 R-3)
-    assert "비교할 앞 기록이 없어" in flat   # 전부 오늘 기록이라 급증은 판단하지 않음
+    assert "비교 기준 기록이 없어" in flat   # 전부 오늘 기록이라 급증은 판단하지 않음
     assert "동작 안 함" in flat and "정책에 privilege_policy 설정이 없어 검사하지 않음" in flat
     assert 'href="/policy?all=1#settings"' in page
     assert "동작 안 함 규칙만" in re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/policy/rules?f=off").text))
@@ -750,7 +750,7 @@ def test_policy_version_rows_select_and_active_card(client):
     page = client.get("/policy?v=1").text
     assert page.count('class="sel"') == 1 and 'data-href="/policy?v=1#settings"' in page
     active = _text(page, 'aria-label="지금 적용 중"', "</section>")
-    assert "demo-1" in active and "최근 판정에서 확인된 버전 demo-1" in active and "차단률" in active
+    assert "demo-1" in active and "최근 판정 기준 적용 버전 demo-1" in active and "차단률" in active
 
 
 def test_sessions_header_matches_apply_mockup(client):
@@ -818,9 +818,9 @@ def test_overview_indeterminate_card_number_matches_list(client):
     # 큰 숫자는 호출 건수 (규칙 개수가 아님). 누르면 같은 건수가 열리고, 규칙이 여럿이어도 하나라도 걸린 호출을 센다
     login(client)
     c = store.overview("today")["checks"]
-    assert c["indeterminate_rules"], "fixture에 판단 불가 많은 규칙이 있어야 한다"
+    assert c["indeterminate_rules"], "fixture에 판단 보류 많은 규칙이 있어야 한다"
     home = client.get("/").text
-    card = home[home.rindex('<a class="ui-check"', 0, home.index("판단 불가가 많은 규칙")):]
+    card = home[home.rindex('<a class="ui-check"', 0, home.index("판단 보류가 많은 규칙")):]
     card = card[:card.index("</a>")]
     href = html.unescape(re.search(r'href="([^"]+)"', card).group(1))
     got = store.list_decisions("today", check=parse_qs(urlparse(href).query)["check"][0], decision=None, limit=store.MAX_LIMIT)

@@ -265,7 +265,7 @@ def list_decisions(period: str = "today", decision: str | None = "stopped", fail
             "tool_names": sorted({r["tool_name"] for r in rows}),
             "dest_classes": sorted({c for r in rows for c in r["destination_classes"]}),
             "domains": sorted({d.lower() for r in rows for d in r["destination_domains"]}),
-            # 통과(NOT_MATCH)는 고를 일이 없어 빼고, 걸림·판단 불가만
+            # 통과(NOT_MATCH)는 고를 일이 없어 빼고, 일치·판단 보류만
             "checks": sorted({(k, v.get("status")) for r in rows for k, v in r["rule_results"].items()
                               if v.get("status") in ("MATCH", "INDETERMINATE")})}
 
@@ -317,7 +317,7 @@ def _flows(r: dict[str, Any], session: list[dict[str, Any]]) -> list[dict[str, A
 
 
 def _rules(r: dict[str, Any]) -> list[dict[str, Any]]:
-    """걸린 규칙: 대표 사유 규칙(INDETERMINATE여도) 맨 앞, 나머지는 MATCH만 규칙 ID 순."""
+    """일치한 규칙: 대표 사유 규칙(INDETERMINATE여도) 맨 앞, 나머지는 MATCH만 규칙 ID 순."""
     rep = r["rule_id"]
     others = sorted(k for k, v in r["rule_results"].items() if v.get("status") == "MATCH" and k != rep)
     head = [{"rule_id": rep, "reason_code": r["reason_code"], "representative": True}] if rep else []
@@ -350,7 +350,7 @@ _CHECK_ORDER = {"MATCH": 0, "INDETERMINATE": 1}   # 그 외(NOT_MATCH 등) = 통
 
 
 def _checked(r: dict[str, Any]) -> dict[str, Any]:
-    """함께 검사한 규칙: rule_results 전부를 걸림 · 판단 불가 · 통과로 센다. 막대는 그 순, 같은 칸 안에서는 결정한 규칙 먼저."""
+    """함께 검사한 규칙: rule_results 전부를 일치 · 판단 보류 · 통과로 센다. 막대는 그 순, 같은 칸 안에서는 결정한 규칙 먼저."""
     bar = sorted(((k, v.get("status")) for k, v in r["rule_results"].items()),
                  key=lambda x: (_CHECK_ORDER.get(x[1], 2), x[0] != r["rule_id"], x[0]))
     n = Counter(_CHECK_ORDER.get(s, 2) for _, s in bar)
@@ -536,8 +536,8 @@ def list_versions() -> list[dict[str, Any]]:
     return out[::-1]
 
 
-# 설정 항목 묶음 (적용안 목업 순서): 이 버전에서 바뀜 → 회사 설정 → Core 기본값 → 설정 안 됨
-SETTING_GROUPS = {"changed": "이 버전에서 바뀜", "company": "회사 설정", "core": "Core 기본값", "unset": "설정 안 됨 · 규칙이 동작하지 않음"}
+# 설정 항목 묶음 (적용안 목업 순서): 이 버전에서 변경 → 회사 설정 → Core 기본값 → 설정 안 됨
+SETTING_GROUPS = {"changed": "이 버전에서 변경", "company": "회사 설정", "core": "Core 기본값", "unset": "설정 안 됨 · 규칙이 동작하지 않음"}
 STATUS_LABEL = {"AVAILABLE": "적용", "NOT_CONFIGURED": "설정 안 됨", "LOAD_FAILED": "불러오기 실패"}
 _PROVENANCE = ("source", "version")   # 출처·버전 표시만 바뀐 건 설정 변경이 아님 (PD inspect_policy와 같은 기준)
 
@@ -557,7 +557,7 @@ def _changed_keys(mine: dict[str, Any], before: dict[str, Any]) -> set[str]:
 
 
 def _changed_parts(before: Any, after: Any) -> list[str] | None:
-    """값이 둘 다 객체면 바뀐 최상위 키 ('_' 메모 키 제외). 아니면 None (값 전체가 바뀜)."""
+    """값이 둘 다 객체면 바뀐 최상위 키 ('_' 메모 키 제외). 아니면 None (값 전체 변경)."""
     if not (isinstance(before, dict) and isinstance(after, dict)):
         return None
     return sorted(k for k in before.keys() | after.keys() if not k.startswith("_") and before.get(k) != after.get(k))
@@ -716,9 +716,9 @@ def overview(period: str = "today") -> dict[str, Any]:
             # shortcut: '적용 후 (DE 확인 주기×2) 안의 판정 제외'는 확인 주기가 정해지면 추가 (설계 6.2·11절)
             "policy_version_mismatch": sum(r["policy_version"] != state["active_version"] for r in rows),
             "needs_review_sessions": sum(bool(s["review_reasons"]) for s in _sessions(period)),
-            # 판단 불가가 많은 규칙: 근거 입력이 들어오지 않는 신호 (Reports · 규칙 상태와 같은 기준)
+            # 판단 보류가 많은 규칙: 근거 입력이 들어오지 않는 신호 (Reports · 규칙 상태와 같은 기준)
             "indeterminate_rules": (heavy := indeterminate_heavy(rows)),
-            # 카드 큰 숫자 = 그 규칙들 중 하나라도 판단 불가였던 호출 수 (누르면 열리는 목록 건수와 같다)
+            # 카드 큰 숫자 = 그 규칙들 중 하나라도 판단 보류였던 호출 수 (누르면 열리는 목록 건수와 같다)
             "indeterminate_calls": sum(any((r["rule_results"].get(k) or {}).get("status") == "INDETERMINATE" for k, _ in heavy) for r in rows),
         },
         "state": state,
@@ -727,7 +727,7 @@ def overview(period: str = "today") -> dict[str, Any]:
     }
 
 
-# ---------- 판단 불가 기준 · Policy '규칙 상태' (11-08 Codex 검토 B-1~B-4) ----------
+# ---------- 판단 보류 기준 · Policy '규칙 상태' (11-08 Codex 검토 B-1~B-4) ----------
 
 # shortcut: 기준값(5건 · 5% · 2배 · +10건)은 제안값. 팀이 정하면 바꾼다
 INDETERMINATE_MIN, INDETERMINATE_SHARE = 5, 0.05
@@ -736,7 +736,7 @@ RULE_STATES = ("spike", "indet", "off", "none", "quiet")   # off = 정책에 설
 
 
 def indeterminate_heavy(rows) -> list[tuple[str, int]]:
-    """판단 불가가 많은 규칙 = 5건 이상이면서 그 규칙을 검사한 판정의 5% 이상. Overview · Reports · 규칙 상태 공통."""
+    """판단 보류가 많은 규칙 = 5건 이상이면서 그 규칙을 검사한 판정의 5% 이상. Overview · Reports · 규칙 상태 공통."""
     checked = Counter(k for r in rows for k in r["rule_results"])
     ind = Counter(k for r in rows for k, v in r["rule_results"].items() if v.get("status") == "INDETERMINATE")
     return sorted(((k, n) for k, n in ind.items() if n >= INDETERMINATE_MIN and n >= INDETERMINATE_SHARE * checked[k]),
@@ -744,7 +744,7 @@ def indeterminate_heavy(rows) -> list[tuple[str, int]]:
 
 
 def rule_health(period: str, now: datetime | None = None) -> dict[str, Any]:
-    """규칙마다 검사 · 걸림 · 판단 불가 · 통과와 상태. 추이는 지금부터 24시간씩 7구간 (끝나지 않은 날과 비교하지 않음)."""
+    """규칙마다 검사 · 일치 · 판단 보류 · 통과와 상태. 추이는 지금부터 24시간씩 7구간 (끝나지 않은 날과 비교하지 않음)."""
     now = now or datetime.now(timezone.utc)
     span, day = timedelta(days=RULE_PERIODS[period]), timedelta(days=1)
     every = [r for r in _rows() if r["decided_at"] < now]
@@ -770,7 +770,7 @@ def rule_health(period: str, now: datetime | None = None) -> dict[str, Any]:
                     "passed": checked - match - ind, "share": ind / checked if checked else 0,
                     "ind_change": ind - status(prev_rows, rid, "INDETERMINATE"),
                     "bars": bars, "last24": last24, "avg6": avg6, "new": new, "state": state, "unset": unset,
-                    # 판단 불가 판정에서 빠진 입력 (Reports '확인 못 한 입력'과 같은 이름), 많은 순 (리뷰 R-3)
+                    # 판단 보류 판정에서 빠진 입력 (Reports '확인 못 한 입력'과 같은 이름), 많은 순 (리뷰 R-3)
                     "missing": Counter(name for r in rows
                                        if (r["rule_results"].get(rid) or {}).get("status") == "INDETERMINATE"
                                        for name in {labels.input_path(p) for p in r["rule_results"][rid].get("missing_inputs", [])}
@@ -1001,7 +1001,7 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
                      "levels": Counter(r["held_level"] for r in g)} for d, g in leak.items()),
                    key=lambda x: (-x["n"], x["domain"]))
 
-    # 보호가 동작하지 않는 곳: 설정 안 됨 + 판단 불가가 많은 규칙
+    # 보호가 동작하지 않는 곳: 설정 안 됨 + 판단 보류가 많은 규칙
     gaps = [{"kind": "unset", "key": k, "rules": list(labels.SETTING_RULES[k])} for k in unset]
     gaps += [{"kind": "indeterminate", "rule_id": k, "n": n, "missing": list(dict.fromkeys(
         labels.input_path(p) for r in rows for p in r["rule_results"].get(k, {}).get("missing_inputs", [])

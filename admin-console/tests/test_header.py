@@ -9,7 +9,7 @@ SUBTITLES = {
     "/decisions": ("Decisions", "도구 호출마다 내린 판정과 그 근거"),
     "/decisions/flow": ("Decisions", "기밀 데이터를 가진 채 밖으로 보내려 한 호출"),
     "/policy": ("Policy", "회사 정책(Enterprise) 버전 · 적용은 배포 때 반영"),
-    "/policy/rules": ("Policy", "규칙마다 판정 기록에 보이는 신호"),
+    "/policy/rules": ("Policy", "판정 기록 기반 규칙별 운영 지표"),
     "/reports": ("Reports", "판정 기록으로 만든 운영 보고서와 감사 근거"),
     "/users": ("Users", "Console에 들어올 수 있는 우리 팀 계정"),
 }
@@ -45,4 +45,4 @@ def test_sessions_subtitle_counts(client):
 
 def test_policy_page_says_rule_core_not_changed_here(client):
     login(client)
-    assert "Rule·Core는 여기서 바꾸지 않아요" in client.get("/policy").text
+    assert "Rule·Core는 이 화면에서 변경하지 않아요" in client.get("/policy").text

@@ -28,7 +28,7 @@ def test_b_no_defensive_tone_or_roadmap_words(client):
         assert bad not in text, bad
     assert "정책 규칙 기준으로 멈춘 호출 · 판정마다 근거가 기록에 남아요" in pages["/"]
     assert "판정 기록에서 본 규칙별 신호" in pages["/policy/rules"]
-    assert "여기서는 초안 올리기와 검증까지 해요" in pages["/policy"]
+    assert "이 화면에서는 초안 등록과 검증까지 해요" in pages["/policy"]
     assert "사용자 초대 · 역할 변경은 준비 중이에요" in pages["/users"] and "준비 중" in pages["/users?tab=log"]
 
 
@@ -60,7 +60,7 @@ def test_d_particle_after_place_count(client, rows):
 
 
 def test_rule_match_count_links_to_its_decisions(client, rows):
-    # 리뷰 R-2: 걸림 숫자 → 그 규칙에 걸린 판정 목록 (같은 기간). 0이면 링크 없음
+    # 리뷰 R-2: 일치 숫자 → 그 규칙에 걸린 판정 목록 (같은 기간). 0이면 링크 없음
     from factory import deny
     from console import store
     login(client)
@@ -70,7 +70,7 @@ def test_rule_match_count_links_to_its_decisions(client, rows):
     assert f'href="{href}"' in page
     got = store.list_decisions("7d", decision=None, check="TRJ-010:MATCH", limit=store.MAX_LIMIT)
     assert sum(1 for r in got["items"]) >= 3
-    assert 'check=AUTH-HB-060%3AMATCH' not in page   # 걸림 0인 규칙
+    assert 'check=AUTH-HB-060%3AMATCH' not in page   # 일치 0인 규칙
 
 
 def test_list_shows_action_and_scope(client, rows):
@@ -145,7 +145,7 @@ def test_tool_and_operation_settings_in_plain_words(client):
 
 
 def test_allowed_send_says_why_rules_passed(client, rows):
-    # 허용된 보내기: '걸린 규칙 없음'만으론 왜 통과했는지 모름 → 데이터 이동 규칙이 안 걸린 이유를 한 줄씩
+    # 허용된 보내기: '일치한 규칙 없음'만으론 왜 통과했는지 모름 → 데이터 이동 규칙이 안 걸린 이유를 한 줄씩
     from factory import row
     login(client)
     rr = {"TRJ-010": {"status": "NOT_MATCH", "reason_code": "NO_HELD_DATA_CARRIED"},

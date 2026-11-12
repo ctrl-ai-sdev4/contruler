@@ -220,11 +220,11 @@
             <td><span class="rp-off">설정 안 됨</span><span class="mut">적용 중 정책에 이 설정이 없어 규칙이 동작하지 않음</span></td><td class="rp-id">{{ x.rules | join(", ") }}</td></tr>
           {% else %}
           <tr><td><b>{{ L.RULE.get(x.rule_id, x.rule_id) }}</b>{{ lk(dl ~ "&decision=&check=" ~ ((x.rule_id ~ ":INDETERMINATE") | urlencode)) }}</td>
-            <td><span class="rp-off">판단 불가 {{ n(x.n) }}건</span><span class="mut">확인 못 한 입력: {{ x.missing | join(", ") or "기록 없음" }}</span></td><td class="rp-id">{{ x.rule_id }}</td></tr>
+            <td><span class="rp-off">판단 보류 {{ n(x.n) }}건</span><span class="mut">확인 못 한 입력: {{ x.missing | join(", ") or "기록 없음" }}</span></td><td class="rp-id">{{ x.rule_id }}</td></tr>
           {% endif %}
           {% endfor %}
         </tbody></table>
-        {% else %}<p class="rp-none">설정이 빠졌거나 판단 불가가 많은 규칙이 없습니다.</p>{% endif %}</div>
+        {% else %}<p class="rp-none">설정이 빠졌거나 판단 보류가 많은 규칙이 없습니다.</p>{% endif %}</div>
       <div><h3>기간 중 정책 변경과 효과</h3>
         {% if r.changes %}
         <table class="rp-t"><thead><tr><th style="width:150px">버전</th><th>바뀐 점</th><th class="r" style="width:130px">바뀐 설정으로 멈춤</th></tr></thead><tbody>

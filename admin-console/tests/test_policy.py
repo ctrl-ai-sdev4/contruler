@@ -159,7 +159,7 @@ def test_version_created_at_is_a_time_value(rows, policy):
 
 
 def test_settings_grouped_changed_company_core_unset(rows, policy):
-    # 적용안 목업: 이 버전에서 바뀜 → 회사 설정 → Core 기본값 → 설정 안 됨, 묶음 안은 규칙 순서(labels.SETTING)
+    # 적용안 목업: 이 버전에서 변경 → 회사 설정 → Core 기본값 → 설정 안 됨, 묶음 안은 규칙 순서(labels.SETTING)
     p1 = demo_policy()
     dest = {**p1["destination_policy"], "value": {**p1["destination_policy"]["value"], "deny": ["rival.test"]}}
     policy([version(1, "ent-1", **p1), version(2, "ent-2", **demo_policy(destination_policy=dest))], [])
