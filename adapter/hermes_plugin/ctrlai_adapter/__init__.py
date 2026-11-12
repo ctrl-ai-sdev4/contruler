@@ -635,6 +635,9 @@ def _register_loop(ctx, links) -> None:
         remove_probe_sink(links.on_probe)
         uninstall_handler_probes()
         links.close()
+        receipt_log = getattr(links, "receipt_log", None)
+        if receipt_log is not None:
+            receipt_log.close()             # 2026-11-12: drains queued receipt lines, then stops
 
     add_probe_sink(links.on_probe)
     set_execution_gate(gate)
@@ -710,6 +713,19 @@ def register(ctx) -> None:
                     if value is not _NOT_PROVIDED}
                 if result_token is not _NOT_PROVIDED:
                     optional.update(result_token=result_token, loop=loop)
+                # 2026-11-12: Hermes built-in Tools through the same loop. ctrlai_builtin_agent_id turns it
+                # on (optional ctrlai_builtin_tools narrows it); an invalid or partial setting makes
+                # make_control_router refuse, which keeps the rejecting callback (fail closed)
+                # 2026-11-12: optional local receipt directory (needs the loop; see receipts.py)
+                receipt_dir = ctx.get_config("ctrlai_receipt_dir", _NOT_PROVIDED)
+                if receipt_dir is not _NOT_PROVIDED:
+                    optional.update(receipt_dir=receipt_dir)
+                builtin_agent_id = ctx.get_config("ctrlai_builtin_agent_id", _NOT_PROVIDED)
+                builtin_tools = ctx.get_config("ctrlai_builtin_tools", _NOT_PROVIDED)
+                if builtin_agent_id is not _NOT_PROVIDED or builtin_tools is not _NOT_PROVIDED:
+                    optional.update(
+                        builtin_agent_id=None if builtin_agent_id is _NOT_PROVIDED else builtin_agent_id,
+                        builtin_tools=None if builtin_tools is _NOT_PROVIDED else builtin_tools)
                 router = make_control_router(url, token, g3_disabled=_policy_g3_disabled,
                                              **optional)
                 if router is not None:

@@ -87,7 +87,7 @@ import time
 
 from .pre_intake import (ArsfEndpoint, IntakeConfigError, IntakeStore, IntakeTransportError,
                          OUTCOME_ACCEPTED, OUTCOME_CONTINUITY_LOST, OUTCOME_NOT_SENT, _PATH, _exchange,
-                         intake_mcp_call, receipt_retry_class, resend_pre_request)
+                         intake_builtin_call, intake_mcp_call, receipt_retry_class, resend_pre_request)
 
 logger = logging.getLogger(__name__)
 
@@ -424,7 +424,7 @@ def _resend_within_deadline(settings, store, record, deadline_at, *, sleep, cloc
 
 
 def run_guard_control(*, registry_name, session_id, tool_call_id, args, settings, store,
-                      sleep=time.sleep, clock=time.monotonic, links=None):
+                      sleep=time.sleep, clock=time.monotonic, links=None, builtin_agent_id=None):
     """PRE intake + control read; None ONLY on a verified ALLOW/CONTINUE. Never dispatches a Tool.
 
     With `links` (guard loop, 2026-11-03) the call is first admitted to its
@@ -432,6 +432,11 @@ def run_guard_control(*, registry_name, session_id, tool_call_id, args, settings
     not required) -- inside the same overall deadline; every block is recorded
     as NOT_EXECUTED for that exact call, and an ALLOW continues only once the
     Handler probe is installed on the verified entry.
+
+    `builtin_agent_id` (2026-11-12): set ONLY by the router for a controlled Hermes built-in
+    Tool. The PRE then names origin built_in + that agent_id (trusted Plugin setting), and the
+    gate is the built-in entry's probe; everything else (order, control read, permit,
+    settlement) is the same code as for an MCP call.
     """
     deadline_at = clock() + settings.deadline
     link = None
@@ -466,9 +471,14 @@ def run_guard_control(*, registry_name, session_id, tool_call_id, args, settings
         # cancelled after its session admitted it, before the PRE: nothing is sent to ARSF
         return blocked(CONTROL_CANCELLED)
     try:
-        outcome, record = intake_mcp_call(
-            registry_name=registry_name, session_id=session_id, tool_call_id=tool_call_id,
-            args=args, endpoint=settings.endpoint, store=store)
+        if builtin_agent_id is None:
+            outcome, record = intake_mcp_call(
+                registry_name=registry_name, session_id=session_id, tool_call_id=tool_call_id,
+                args=args, endpoint=settings.endpoint, store=store)
+        else:
+            outcome, record = intake_builtin_call(
+                tool_name=registry_name, agent_id=builtin_agent_id, session_id=session_id,
+                tool_call_id=tool_call_id, args=args, endpoint=settings.endpoint, store=store)
         if record is not None and record.evaluation_id is None and receipt_retry_class(record) == "retry":
             outcome = _resend_within_deadline(settings, store, record, deadline_at, sleep=sleep, clock=clock)
     except (Exception, SystemExit):
@@ -494,8 +504,12 @@ def run_guard_control(*, registry_name, session_id, tool_call_id, args, settings
                 return _block(CONTROL_CANCELLED)          # 2026-11-08: stop requested before the ALLOW returns
             return None
         try:
-            from .hermes_registry import handler_gate, observe_registered_mcp_identity
-            gate = handler_gate(observe_registered_mcp_identity(registry_name))
+            if builtin_agent_id is None:
+                from .hermes_registry import handler_gate, observe_registered_mcp_identity
+                gate = handler_gate(observe_registered_mcp_identity(registry_name))
+            else:
+                from .hermes_registry import builtin_handler_gate, observe_builtin_identity
+                gate = builtin_handler_gate(observe_builtin_identity(registry_name))
         except (Exception, SystemExit):
             gate = None
         if gate is None:
@@ -512,18 +526,66 @@ def run_guard_control(*, registry_name, session_id, tool_call_id, args, settings
     return blocked(control, record)
 
 
+_MAX_AGENT_ID = 128
+_MAX_BUILTIN_TOOLS = 512
+
+
+def _builtin_settings(agent_id, tools, *, loop_on):
+    """(agent_id, frozenset(tools) or None) or None when built-in control is off; IntakeConfigError
+    otherwise (2026-11-12).
+
+    `agent_id` (ctrlai_builtin_agent_id) turns built-in control on: the SPS HERMES_BUILTIN source id
+    whose Catalogue ARSF must use (the same value as ARSF_BUILTIN_AGENT_ID on the server).
+    `tools` (ctrlai_builtin_tools, optional): None = EVERY Registry-dispatched Hermes built-in this
+    Adapter can identify and gate (hermes_registry.observe_builtin_identity); a list = only those
+    names (a narrowing for staged roll-outs, never a fixed product list). Tools outside the set stay
+    blocked without a PRE, as before. Built-ins need the guard loop: they only ever run through the
+    execution gate."""
+    if agent_id is None and tools is None:
+        return None
+    if (type(agent_id) is not str or not agent_id or len(agent_id) > _MAX_AGENT_ID
+            or not agent_id.isascii() or not agent_id.isprintable() or any(c.isspace() for c in agent_id)):
+        raise IntakeConfigError("ctrlai_builtin_agent_id: printable ASCII without spaces, 1..128")
+    if tools is not None:
+        from .hermes_registry import _BUILTIN_NAME
+        if (type(tools) is not list or not tools or len(tools) > _MAX_BUILTIN_TOOLS
+                or any(type(t) is not str or not _BUILTIN_NAME.fullmatch(t) or t.startswith("mcp__")
+                       for t in tools)
+                or len(set(tools)) != len(tools)):
+            raise IntakeConfigError("ctrlai_builtin_tools: a non-empty list of distinct built-in Tool names")
+        tools = frozenset(tools)
+    if not loop_on:
+        raise IntakeConfigError("built-in Tools need the guard loop (ctrlai_result_token)")
+    return agent_id, tools
+
+
 def make_control_router(url, token, *, timeout=None, deadline=_DEFAULT_DEADLINE, poll=_DEFAULT_POLL,
-                        store=None, g3_disabled=lambda: True, result_token=None, loop=None):
+                        store=None, g3_disabled=lambda: True, result_token=None, loop=None,
+                        builtin_agent_id=None, builtin_tools=None, receipt_dir=None):
     """Validate trusted settings once; return a Hook callback or None if refused.
 
     `result_token` (guard loop, 2026-11-03) turns on the loop: per-session order,
     PRE<->execution linking and the ARSF result callback (guard_loop.py). `loop`
     holds optional LoopSettings keywords. Without it the mode behaves as before.
+
+    `builtin_agent_id` (+ optional `builtin_tools`, 2026-11-12): Hermes built-in Tools are sent to
+    ARSF as origin built_in with that agent_id (see _builtin_settings). They need the loop (result
+    token): a built-in call is only ever run through this Adapter's execution gate. Without
+    `builtin_agent_id` every built-in stays blocked without a PRE, as before.
+
+    `receipt_dir` (2026-11-12, optional): a local directory where every settled call of the loop
+    appends one receipt line (receipts.py; ids, states, decision, ACK -- no arguments, results or
+    tokens). Needs the loop; an unusable path refuses the router (fail closed like any setting).
     """
     try:
         settings = ControlSettings(url, token, timeout=timeout, deadline=deadline, poll=poll)
     except IntakeConfigError as exc:
         logger.info("CTRL+AI guard control: setting refused (%s)", exc)
+        return None
+    try:
+        builtin = _builtin_settings(builtin_agent_id, builtin_tools, loop_on=result_token is not None)
+    except IntakeConfigError as exc:
+        logger.info("CTRL+AI guard control: built-in setting refused (%s)", exc)
         return None
     links = None
     if result_token is not None:
@@ -533,10 +595,23 @@ def make_control_router(url, token, *, timeout=None, deadline=_DEFAULT_DEADLINE,
         except (LoopConfigError, TypeError) as exc:
             logger.info("CTRL+AI guard loop: setting refused (%s)", exc)
             return None
+    receipt_log = None
+    if receipt_dir is not None:
+        from .receipts import ReceiptConfigError, ReceiptLog
+        if result_token is None:
+            logger.info("CTRL+AI guard control: receipt setting refused (receipts need the guard loop)")
+            return None
+        try:
+            receipt_log = ReceiptLog(receipt_dir)
+        except ReceiptConfigError as exc:
+            logger.info("CTRL+AI guard control: receipt setting refused (%s)", exc)
+            return None
     store = IntakeStore() if store is None else store
     if result_token is not None:
         # receipt recovery (2026-11-06) applies this store's session-continuity bindings
-        links = LinkTable(settings.endpoint, loop_settings, bindings=store.bindings)
+        links = LinkTable(settings.endpoint, loop_settings, bindings=store.bindings,
+                          receipt_sink=receipt_log.submit_record if receipt_log is not None else None)
+        links.receipt_log = receipt_log
         logger.info("CTRL+AI guard loop: configured %s", loop_settings.describe())
     logger.info("CTRL+AI guard control: configured %s", settings.describe())
 
@@ -546,6 +621,9 @@ def make_control_router(url, token, *, timeout=None, deadline=_DEFAULT_DEADLINE,
                 # 2026-11-07: (re)wrap every native-MCP entry before anything else
                 from .hermes_registry import guard_registered_mcp_entries
                 guard_registered_mcp_entries()
+                if builtin is not None:
+                    from .hermes_registry import guard_registered_builtin_entries
+                    guard_registered_builtin_entries(builtin[1])     # None = every gateable built-in
             except (Exception, SystemExit):
                 pass        # an unwrapped entry is reported by the gate stats, never continued here
         try:
@@ -559,8 +637,17 @@ def make_control_router(url, token, *, timeout=None, deadline=_DEFAULT_DEADLINE,
             if not g3_disabled():
                 return _block(CONTROL_INTAKE + OUTCOME_NOT_SENT)
             tool_name = payload.get("tool_name")
+            if (type(tool_name) is str and builtin is not None and not tool_name.startswith("mcp__")
+                    and (builtin[1] is None or tool_name in builtin[1])):
+                # 2026-11-12: a controlled built-in -> the same loop, origin built_in. Whether it is a
+                # real Hermes built-in is decided from the Registry (observe_builtin_identity), never
+                # from the model's arguments; anything else is refused before the PRE.
+                return run_guard_control(
+                    registry_name=tool_name, session_id=payload.get("session_id"),
+                    tool_call_id=payload.get("tool_call_id"), args=payload.get("args"),
+                    settings=settings, store=store, links=links, builtin_agent_id=builtin[0])
             if type(tool_name) is not str or not tool_name.startswith("mcp__"):
-                # Built-in Tools are outside this mode: no HTTP, no execution.
+                # Other built-in Tools are outside this mode: no HTTP, no execution.
                 return _block(CONTROL_INTAKE + OUTCOME_NOT_SENT)
             return run_guard_control(
                 registry_name=tool_name, session_id=payload.get("session_id"),
@@ -570,7 +657,9 @@ def make_control_router(url, token, *, timeout=None, deadline=_DEFAULT_DEADLINE,
             return _block(CONTROL_INTAKE + OUTCOME_NOT_SENT)
 
     control_router.settings = settings
+    control_router.builtin = builtin
     control_router.endpoint = settings.endpoint
     control_router.store = store
     control_router.links = links
+    control_router.receipts = receipt_log
     return control_router

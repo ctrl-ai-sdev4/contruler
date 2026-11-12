@@ -276,7 +276,10 @@ class GuardControlTests(unittest.TestCase):
                           "ctrlai_control_poll_seconds",
                           # guard loop (2026-11-03): read; absent -> loop off, behaviour unchanged
                           "ctrlai_result_token", "ctrlai_result_deadline_seconds",
-                          "ctrlai_unknown_settle_seconds"], context.queries)
+                          "ctrlai_unknown_settle_seconds",
+                          # 2026-11-12 receipts and built-in control: read; absent -> as before
+                          "ctrlai_receipt_dir", "ctrlai_builtin_agent_id", "ctrlai_builtin_tools"],
+                         context.queries)
         self.assertIsNone(callback.links)
         self.assertEqual((3.0, 0.05, 5.0), (callback.settings.deadline, callback.settings.poll,
                                             callback.settings.endpoint.timeout))
