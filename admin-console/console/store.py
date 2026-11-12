@@ -649,15 +649,8 @@ def overview(period: str = "today") -> dict[str, Any]:
                          "stopped": n["DENY"] + n["ESCALATE"],
                          "rate": (n["DENY"] + n["ESCALATE"]) / sum(n.values())} for t, n in tools.items()),
                        key=lambda x: x["stopped"], reverse=True)
-    # 멈춘 호출의 행동: 한 호출에 여럿이면 각각 센다. 못 읽은 호출(옛 기록 포함)은 따로
-    acts = Counter(a for r in stopped for a in r.get("actions") or [])
-    action_rows = [{"action": a, "n": n} for a, n in sorted(acts.items(), key=lambda x: (-x[1], x[0]))]
-    # 확정 못 했지만 도구가 할 수 있다고 선언한 후보가 있는 호출 (후보 조합별로 센다)
-    cand_rows = [r for r in stopped if not r.get("actions") and r.get("action_candidates")]
-    cands = Counter(tuple(r["action_candidates"]) for r in cand_rows)
-    # 그중 후보에 정책상 금지된 행동이 있는 호출 (PD AUTH-HB-020 forbidden_candidates, 리뷰 O-3 후속 11-09)
-    forbid_rows = [r for r in cand_rows if explain.forbidden_candidates(r)]
-    forbid_acts = Counter(a for r in forbid_rows for a in explain.forbidden_candidates(r))
+    # 11-12: 멈춘 호출이 가진 데이터 (판정 목록 held 필터와 같은 묶음). 행동 도넛은 '모름'이 대부분이라 뺌
+    held = Counter(held_group(r) for r in stopped)
     reasons = Counter((r["reason_code"], r["rule_id"], r["decision"]) for r in stopped)
     sample = {(r["reason_code"], r["rule_id"], r["decision"]): r for r in stopped}
 
@@ -673,17 +666,11 @@ def overview(period: str = "today") -> dict[str, Any]:
         "evidence_rate": sum(bool(r["rule_results"]) for r in rows) / len(rows) if rows else None,
         "tools": tool_rows[:5],
         "tools_other_stopped": sum(t["stopped"] for t in tool_rows[5:]),
-        "actions": action_rows[:5], "actions_other": sum(a["n"] for a in action_rows[5:]),
-        "actions_candidates": sum(cands.values()),
-        "actions_candidates_forbidden": len(forbid_rows),
-        "forbidden_actions": [{"action": a, "n": n} for a, n in sorted(forbid_acts.items(), key=lambda x: (-x[1], x[0]))],
-        "candidate_sets": [{"actions": list(k), "n": n} for k, n in sorted(cands.items(), key=lambda x: (-x[1], x[0]))[:3]],
-        "unknown_tools": [{"tool_name": t, "n": n} for t, n in sorted(
-            Counter(r["tool_name"] for r in stopped if not r.get("actions") and not r.get("action_candidates")).items(),
-            key=lambda x: (-x[1], x[0]))[:3]],
-        "actions_unknown": sum(not r.get("actions") and not r.get("action_candidates") for r in stopped),
-        "reasons": [{"reason_code": k[0], "rule_id": k[1], "decision": k[2], "count": n,
-                     "name": explain.short_name(sample[k])} for k, n in reasons.most_common(6)],
+        "held_mix": {g: held[g] for g in ("sensitive", "unknown", "normal", "none")},
+        # 11-12: 차단·승인 요청을 따로 Top 3 (한쪽이 많아도 다른 쪽이 묻히지 않게)
+        **{f"reasons_{d.lower()}": [{"reason_code": k[0], "rule_id": k[1], "decision": k[2], "count": n,
+                                     "name": explain.short_name(sample[k])}
+                                    for k, n in reasons.most_common() if k[2] == d][:3] for d in ("DENY", "ESCALATE")},
         "checks": {
             "held_sensitive_allowed": sum(map(review.held_sensitive_out, rows)),
             # 그중 실어 간 데이터 ID가 있는 것: 실제로 기밀을 담아 보냈을 가능성이 높아 먼저 볼 것

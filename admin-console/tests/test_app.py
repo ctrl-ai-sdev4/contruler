@@ -391,24 +391,23 @@ def _text(page, start, end):
     return html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page.split(start)[1].split(end)[0])))
 
 
-def test_overview_action_donut_splits_stopped_calls_by_action(client, rows):
-    # 오른쪽 도넛 = 멈춘 호출을 행동별로 (한 호출에 행동이 여럿이면 각각). 조각에 마우스를 올리면 영문 코드·건수·비율
+def test_overview_held_donut_splits_stopped_calls_by_held_data(client, rows):
+    # 11-12: 막대 옆 도넛 = 멈춘 호출이 가진 데이터. 가운데 = 기밀 이상 비율, 조각을 누르면 그 묶음의 멈춘 판정 목록
     from factory import deny, escalate, row
     login(client)
-    rows += [deny(actions=["READ"]), deny(actions=["READ", "TRANSFER"]),
-             escalate(actions=[], action_candidates=["DISCOVER", "READ"]), escalate(actions=[]), row(actions=["DELETE"])]
+    rows += [deny(held_level="CONFIDENTIAL"), deny(held_level="CONFIDENTIAL"), escalate(held_unknown=True),
+             escalate(), row(held_level="CONFIDENTIAL")]
     page = client.get("/").text
-    donut = _text(page, 'aria-label="어떤 행동에서 멈췄나"', "</figure>")
-    assert "읽기 READ 2" in donut and "전송 TRANSFER 1" in donut
-    assert "후보만 있음 1" in donut and "확인 못 함 1" in donut and "삭제" not in donut
+    donut = _text(page, 'aria-label="멈춘 호출이 가진 데이터"', "</figure>")
+    assert "50% 기밀 이상" in donut
+    assert "기밀 이상 2" in donut and "모름 포함 1" in donut and "가진 데이터 없음 1" in donut and "사내 · 공개" not in donut   # 0건 조각은 뺌
+    lead = _text(page, 'class="ov-held-lead"', "</p>")
+    assert "멈춘 4건 중 2건" in lead and "기밀 이상 데이터를 가진 채였어요" in lead
     flat = re.sub(r"\s+", " ", page)
     # 올리면 바로 뜨는 카드(.ui-tip)의 내용은 조각의 data 속성에. 기본 툴팁(<title>)은 겹쳐 뜨니 쓰지 않는다
-    assert 'data-tip="읽기 (READ) · 2회 (40%)"' in flat and "<title>" not in donut_svg(page)
-    assert 'data-tip="후보만 있음 · 1회 (20%)" data-hint="도구가 할 수 있는 행동은 알지만' in flat
-    assert "실제로 한 행동은 관측되지 않았어요|검색, 읽기 중 하나 (1)" in flat
-    # 두 조각이 왜 있는지: 올리면 이유와 도구, 카드 아래에는 항상 보이는 설명 줄
-    assert "AUTH-HB-020은 행동을 모르면 판단 불가로 처리해요|도구: send_gmail_message 1" in flat
-    assert "확인 못 함 = 도구 분류와 실제 행동이 모두 입력에 없음" in _text(page, 'class="ui-donut-note"', "</p>")
+    assert 'data-tip="기밀 이상 · 2건 (50%)"' in flat and "<title>" not in donut_svg(page)
+    assert "모름은 공개로 취급하지 않아요" in flat
+    assert 'href="/decisions?decision=stopped&amp;held=sensitive&amp;range=' in page
     assert 'class="ui-tip"' in flat and flat.count('data-i="0"') == 2   # 조각 1 + 범례 1 (서로 강조)
 
 
@@ -416,11 +415,11 @@ def donut_svg(page):
     return page.split('class="ring"')[1].split("</svg>")[0]
 
 
-def test_overview_action_donut_hidden_without_stopped_calls(client, rows):
+def test_overview_held_donut_hidden_without_stopped_calls(client, rows):
     from factory import row
     login(client)
     rows += [row()]
-    assert 'aria-label="어떤 행동에서 멈췄나"' not in client.get("/").text
+    assert 'aria-label="멈춘 호출이 가진 데이터"' not in client.get("/").text
 
 
 def test_overview_lead_sentence_and_cards(client, rows):

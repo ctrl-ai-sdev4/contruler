@@ -12,34 +12,42 @@ def _hex(name: str, css: str = TOKENS) -> str:
     return re.search(r"--" + name + r":(#[0-9A-Fa-f]{6})", css).group(1).upper()
 
 
-# ---- 1. 판정 색 = SIEM 심각도 막대 (11-11 사용자 레퍼런스에서 픽셀로 뽑은 값). 채도 0.145 제한은 11-11에 뺐다.
-#      판정 색과 겹치지 않게: 규칙 종류 = 슬레이트 블루 단계, 행동 도넛 = 청록 단계(로고 민트 계열). 두 차트는 서로 다른 계열
+# ---- 1. 11-12 A안 "남색·민트 교차": 판정 색은 한 단계 선명하게 (차단·승인 요청·변환 색약 검사 통과),
+#      행동 도넛 = 로고 민트와 파랑을 번갈아 (조각끼리 구별), 규칙 종류 = 로고 남색 단계
 def test_chart_colors_follow_severity_palette():
-    want = {"c-deny": "#D3514B", "c-esc": "#E2B442", "c-allow": "#67B687", "c-tf": "#5B9BD5",
-            "c-auth": "#34506E", "c-trj": "#5A7896", "c-inv": "#8AA2BB", "c-unc": "#C3D0DD",
-            "c-r1": "#1F7A73", "c-r2": "#3E9C92", "c-r3": "#7CC0B7", "c-r4": "#B5DDD7", "c-r5": "#DDF0ED"}
+    want = {"c-deny": "#E8453C", "c-esc": "#EE9A00", "c-allow": "#2E9E6B", "c-tf": "#3478C6",
+            "c-auth": "#1B3A6B", "c-trj": "#3A67A8", "c-inv": "#7E9FCC", "c-unc": "#C3D3E8",
+            "c-r1": "#0A9381",
+            "c-u1": "#7D899C", "c-u2": "#B3BCC9", "c-u3": "#D5DBE4"}
     assert {n: _hex(n) for n in want} == want
+
+
+# 큰 숫자는 링크 파랑을 빌리지 않고 로고 민트 계열 전용 토큰 (11-12)
+def test_hero_number_has_its_own_color():
+    assert _hex("em") == "#0A9381"
+    assert re.search(r"\.ov-lead \.em\{[^}]*color:var\(--em\)", APP_CSS)
+    assert _hex("link") == "#2F64B0" and _hex("bg") == "#F2F5F9"
 
 
 def test_badge_text_and_backgrounds():
-    want = {"deny-ink": "#C0392F", "deny-bg": "#FCE9E7", "deny-line": "#F2BDB9", "deny-soft": "#FEF5F4",
-            "esc-ink": "#86600A", "esc-bg": "#FCF2D6", "allow-ink": "#237A4B", "allow-bg": "#E4F4EA",
-            "tf-ink": "#2F6FAE", "tf-bg": "#E6F0FA"}
+    want = {"deny-ink": "#B42318", "deny-bg": "#FDECEA", "deny-line": "#F2BDB9", "deny-soft": "#FEF5F4",
+            "esc-ink": "#875A00", "esc-bg": "#FEF3D9", "allow-ink": "#1D7A4F", "allow-bg": "#E3F4EA",
+            "tf-ink": "#1F5FA8", "tf-bg": "#E7F0FB"}
     assert {n: _hex(n) for n in want} == want
-    assert _hex("esc-line", APP_CSS) == "#F2DB9C" and _hex("esc-soft", APP_CSS) == "#FEFAEC"
+    assert _hex("esc-line", APP_CSS) == "#F5D38F" and _hex("esc-soft", APP_CSS) == "#FFF9EC"
 
 
 def test_report_paper_uses_same_badge_colors():
     paper = re.search(r"\.rp-paper\{(.*?)\}", APP_CSS, re.S).group(1)
-    assert _hex("deny-ink", paper) == "#C0392F" and _hex("deny-bg", paper) == "#FCE9E7"
-    assert _hex("esc-ink", paper) == "#86600A" and _hex("esc-bg", paper) == "#FCF2D6"
-    assert _hex("allow-ink", paper) == "#237A4B"
+    assert _hex("deny-ink", paper) == "#B42318" and _hex("deny-bg", paper) == "#FDECEA"
+    assert _hex("esc-ink", paper) == "#875A00" and _hex("esc-bg", paper) == "#FEF3D9"
+    assert _hex("allow-ink", paper) == "#1D7A4F" and _hex("link", paper) == "#2F64B0"
 
 
 def test_dark_badge_text():
     dark = TOKENS.split("data-theme=dark", 1)[1]
     want = {"deny-ink": "#EE7B76", "esc-ink": "#E9C463", "allow-ink": "#7FCB9D", "tf-ink": "#8BB8E6",
-            "c-r4": "#1E5A55", "c-r5": "#16423F"}
+            "em": "#4FD8C2", "c-u1": "#8E99AA", "c-u2": "#5E6878", "c-u3": "#3C4452", "c-auth": "#5B7DB8"}
     assert {n: _hex(n, dark) for n in want} == want
 
 
@@ -165,3 +173,37 @@ def test_header_not_sticky_on_mobile():
 def test_no_overscroll_bounce_where_header_sticks():
     """머리줄이 붙는 폭에서 위로 세게 올려도 머리줄 위로 흰 틈이 안 보이게 튕김을 끔. 모바일은 당겨서 새로고침 유지."""
     assert re.search(r"@media \(min-width:761px\)\{html\{overscroll-behavior-y:none\}\}", APP_CSS)
+
+
+# ---- 11-12 색 정돈: 빨강·주황은 판정(차단·승인 요청)에만. 데이터 등급·'먼저 볼 칸'은 남색, 모름은 회색
+def _rule(sel: str) -> str:
+    m = re.search(re.escape(sel) + r"\{([^}]*)\}", APP_CSS)
+    assert m, sel
+    return m.group(1)
+
+
+def test_data_level_and_focus_marks_do_not_use_verdict_colors():
+    for sel in (".lv.hi", ".lv.unk", ".v3 .tag.unk", ".fl-chip.hi", ".fl-chip.mid", ".fl-cell.hi", ".fl-cell.mid", ".fl-sp.hot", ".fl-warn"):
+        body = _rule(sel)
+        assert "--deny-" not in body and "--esc-" not in body, sel
+    assert "--held-ink" in _rule(".lv.hi") and "--held-ink" in _rule(".fl-cell.hi") and "--held-ink" in _rule(".fl-sp.hot")
+
+
+def test_selection_and_held_tokens():
+    assert _hex("info-bg") == "#EBF0F7"
+    assert (_hex("held-bg"), _hex("held-ink")) == ("#E6ECF5", "#1B3A6B")
+    dark = TOKENS.split("data-theme=dark", 1)[1]
+    assert _hex("held-ink", dark) == "#A9C1E8"
+    assert "--sel-ring" not in _rule(".us-info")
+
+
+def test_unused_color_tokens_removed():
+    for name in ("blue-bg2", "blue-line", "allow-line", "c-unk", "sel", "tf", "c-r2", "c-r3", "c-r4", "c-r5"):
+        assert not re.search(r"--" + name + r":", TOKENS + APP_CSS), name
+
+
+def test_flow_lead_cards_match_verdict_names():
+    # 허용 카드에 차단 색(빨강), 차단 카드에 회색이 붙어 이름과 색이 어긋났음 → 허용 = 남색(먼저 볼 것), 나머지는 판정 색
+    flow = (STATIC.parent / "templates" / "decisions_flow.html").read_text()
+    assert '("ALLOW", "허용", "먼저 확인", "k-held")' in flow and '("DENY", "차단", "실행 전 멈춤", "k-deny")' in flow
+    assert "--held-ink" in _rule(".k-held")

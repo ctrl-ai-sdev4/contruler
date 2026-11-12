@@ -32,7 +32,7 @@
     {% else %}<p class="fl-h">이 기간에 없어요</p>{% endif %}
   </div>
   <div class="fl-split">
-    {% for key, name, cap, kind in [("ALLOW", "허용", "먼저 확인", "k-deny"), ("ESCALATE", "승인 요청", "사람이 결정", "k-esc"), ("DENY", "차단", "실행 전 멈춤", "k-sub")] %}
+    {% for key, name, cap, kind in [("ALLOW", "허용", "먼저 확인", "k-held"), ("ESCALATE", "승인 요청", "사람이 결정", "k-esc"), ("DENY", "차단", "실행 전 멈춤", "k-deny")] %}
     <a class="fl-sp {{ kind }}{{ ' hot' if key == 'ALLOW' and ld.ALLOW }}" href="{{ '/decisions?range=' ~ period ~ '&decision=' ~ key ~ '&held=sensitive&dest_top=outside' }}">
       <span class="k">{{ name }}</span><b>{{ n(ld[key]) }}</b><small>{{ cap }} →</small></a>
     {% endfor %}

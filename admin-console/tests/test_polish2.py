@@ -16,7 +16,7 @@ def rule(selector: str) -> str:
 def test_report_paper_keeps_light_link_color_in_dark():
     # 종이는 다크에서도 흰 바탕: 링크는 a{color:var(--blue)}라 --blue까지 라이트 값으로 (다크 #7AA7FF는 2.2:1)
     paper = rule(".rp-paper")
-    assert "--blue:#2563EB" in paper and "--link:#2563EB" in paper
+    assert "--blue:#2F64B0" in paper and "--link:#2F64B0" in paper
 
 
 def test_overview_hero_number_uses_hero_size():

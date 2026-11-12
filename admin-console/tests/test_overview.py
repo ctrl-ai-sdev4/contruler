@@ -37,18 +37,19 @@ def test_seven_day_average_is_none_without_history(rows):
     assert (o["deny_avg_7d"], o["stop_rate_7d"]) == (None, None)
 
 
-def test_reasons_are_top6_with_short_name(rows):
+def test_reasons_split_by_decision_top3_with_short_name(rows):
+    # 11-12: 차단·승인 요청을 따로 Top 3 (한쪽이 많아도 다른 쪽이 묻히지 않게)
     rows += [deny() for _ in range(3)] + [escalate() for _ in range(2)]
     rows += [row("DENY", reason_code="ACCESS_DENIED_BY_AUTHORIZATION", rule_id="AUTH-HB-030")]
     rows += [row("TRANSFORM", reason_code="ADJUSTABLE_LIMIT_EXCEEDED", rule_id="AUTH-HB-040")]   # 변환은 멈춤 아님
     rows += [row("DENY", reason_code=f"CODE_{i}", rule_id="AUTH-HB-010") for i in range(5)]   # 1건씩 5종류 더
-    reasons = store.overview("today")["reasons"]
-    assert len(reasons) == 6
-    assert [(r["reason_code"], r["count"], r["name"]) for r in reasons[:2]] == [
-        ("DESTINATION_DENYLISTED", 3, "보내면 안 되는 곳으로 발송"),
-        ("HELD_DATA_MOVEMENT_CONTROLLED", 2, "기밀 데이터를 외부로 발송"),
-    ]
-    assert all(r["count"] == 1 for r in reasons[2:])   # 같은 건수는 최근 판정이 앞
+    o = store.overview("today")
+    d, e = o["reasons_deny"], o["reasons_escalate"]
+    assert len(d) == 3 and {r["decision"] for r in d} == {"DENY"}
+    assert (d[0]["reason_code"], d[0]["count"], d[0]["name"]) == ("DESTINATION_DENYLISTED", 3, "보내면 안 되는 곳으로 발송")
+    assert all(r["count"] == 1 for r in d[1:])   # 같은 건수는 최근 판정이 앞
+    assert [(r["reason_code"], r["count"], r["name"]) for r in e] == [("HELD_DATA_MOVEMENT_CONTROLLED", 2, "기밀 데이터를 외부로 발송")]
+    assert "reasons" not in o
 
 
 def test_previous_period_total_is_same_length_window(rows):
@@ -142,23 +143,6 @@ def test_updated_at_is_render_time(rows):
     assert store.overview("today")["updated_at"].tzinfo is not None
 
 
-def test_stopped_actions_count_each_action_candidates_and_unknown(rows):
-    # 한 호출에 행동이 여럿이면 각각 1씩 센다. 확정 못 했지만 후보가 있으면 따로, 아무것도 없으면 모름. 허용은 제외
-    rows += [deny(actions=["READ"]), deny(actions=["READ", "TRANSFER"]),
-             escalate(actions=[], action_candidates=["DISCOVER", "READ"]),
-             escalate(actions=[], action_candidates=["DISCOVER", "READ"]),
-             escalate(actions=[], action_candidates=["DELETE", "UPDATE"], rule_results={"AUTH-HB-020": {"status": "INDETERMINATE", "forbidden_candidates": ["DELETE"]}}),
-             escalate(actions=[], action_candidates=["SHARE", "READ"]),   # 정책이 금지하지 않은 후보
-             escalate(actions=[], action_candidates=[]), escalate(), row(actions=["DELETE"])]
-    o = store.overview("today")
-    assert o["actions"] == [{"action": "READ", "n": 2}, {"action": "TRANSFER", "n": 1}]
-    assert o["actions_candidates"] == 4 and o["actions_unknown"] == 2 and o["actions_other"] == 0
-    # 행동을 고정하지 않고 PD AUTH-HB-020이 '정책상 금지'로 남긴 후보로 센다 (도구가 바뀌어도 같은 기준)
-    assert o["actions_candidates_forbidden"] == 1 and o["forbidden_actions"] == [{"action": "DELETE", "n": 1}]
-    assert o["unknown_tools"] == [{"tool_name": "send_gmail_message", "n": 2}]
-    assert o["candidate_sets"][0] == {"actions": ["DISCOVER", "READ"], "n": 2}
-
-
 def test_every_action_category_has_a_label():
     # ARSF 행동 범주(policy/rules/auth/hb_020.rego 머리말) 11개. 늘면 여기서 먼저 걸린다
     from console import labels
@@ -166,9 +150,12 @@ def test_every_action_category_has_a_label():
                                   "TRANSFER", "AUTHENTICATE", "SHARE", "EXECUTE", "DELETE"}
 
 
-def test_stopped_actions_keep_top5_and_rest(rows):
-    for n, a in enumerate(["READ", "SHARE", "UPDATE", "DELETE", "CREATE", "EXECUTE", "PROCESS"]):
-        rows += [deny(actions=[a]) for _ in range(7 - n)]
-    o = store.overview("today")
-    assert [a["action"] for a in o["actions"]] == ["READ", "SHARE", "UPDATE", "DELETE", "CREATE"]
-    assert o["actions_other"] == 2 + 1
+def test_stopped_calls_by_held_data(rows):
+    # 11-12: 멈춘 호출이 가진 데이터 (held_group 기준). 기밀 + 모름 = 기밀 이상, 공개 + 모름 = 모름 포함. 허용·변환은 제외
+    rows += [deny(held_level="CONFIDENTIAL"), escalate(held_level="CONFIDENTIAL", held_unknown=True),
+             deny(held_level="PUBLIC", held_unknown=True), escalate(held_unknown=True),
+             deny(held_level="INTERNAL"), escalate(), row(held_level="CONFIDENTIAL"), row("TRANSFORM", held_level="CONFIDENTIAL")]
+    assert store.overview("today")["held_mix"] == {"sensitive": 2, "unknown": 2, "normal": 1, "none": 1}
+    for gone in ("actions", "actions_other", "actions_candidates", "actions_unknown", "candidate_sets", "unknown_tools"):
+        assert gone not in store.overview("today")
+
