@@ -62,7 +62,9 @@ def test_report_paper_is_a4():
 # ---- 5. 보고서 빨강 = 위험 지표가 늘 때만. 판정한 호출 증감은 중립, 줄어도 초록 없음
 def test_report_red_only_for_risk(client, rows):
     from factory import deny, row
-    from test_reports import at
+    from datetime import datetime, timedelta, timezone
+    def at(days):   # 화면은 실제 지금 기준 7일이라 고정 시각(test_reports.NOW)을 쓰면 날이 지나면 범위 밖
+        return {"decided_at": datetime.now(timezone.utc) - timedelta(days=days)}
     login(client)
     rows += [row(**at(1)) for _ in range(5)] + [deny(**at(1)) for _ in range(3)] + [row(**at(8))]
     page = client.get("/reports?range=7d").text

@@ -817,16 +817,17 @@ def test_overview_held_sensitive_card_list_matches_count(client):
 def test_overview_indeterminate_card_number_matches_list(client):
     # 큰 숫자는 호출 건수 (규칙 개수가 아님). 누르면 같은 건수가 열리고, 규칙이 여럿이어도 하나라도 걸린 호출을 센다
     login(client)
-    c = store.overview("today")["checks"]
+    # 시연 데이터는 지금부터 약 45분 거꾸로 깔림 → "today"면 KST 자정 직후 비어 24h로 본다
+    c = store.overview("24h")["checks"]
     assert c["indeterminate_rules"], "fixture에 판단 보류 많은 규칙이 있어야 한다"
-    home = client.get("/").text
+    home = client.get("/?range=24h").text
     card = home[home.rindex('<a class="ui-check"', 0, home.index("판단 보류가 많은 규칙")):]
     card = card[:card.index("</a>")]
     href = html.unescape(re.search(r'href="([^"]+)"', card).group(1))
-    got = store.list_decisions("today", check=parse_qs(urlparse(href).query)["check"][0], decision=None, limit=store.MAX_LIMIT)
+    got = store.list_decisions("24h", check=parse_qs(urlparse(href).query)["check"][0], decision=None, limit=store.MAX_LIMIT)
     assert len(got["items"]) == c["indeterminate_calls"]
     rules = ",".join(f"{k}:INDETERMINATE" for k, _ in c["indeterminate_rules"])
-    assert len(store.list_decisions("today", check=rules + ",TRJ-010:INDETERMINATE", decision=None, limit=store.MAX_LIMIT)["items"]) >= c["indeterminate_calls"]
+    assert len(store.list_decisions("24h", check=rules + ",TRJ-010:INDETERMINATE", decision=None, limit=store.MAX_LIMIT)["items"]) >= c["indeterminate_calls"]
 
 
 def _on(client, path):
