@@ -73,7 +73,8 @@ def period_label(period: str) -> str:
     ab = store._custom(period)
     if ab is None:
         return PERIOD_LABEL[period]
-    return f"{ab[0]:%m/%d}" + ("" if ab[0] == ab[1] else f" – {ab[1]:%m/%d}")
+    fmt = "%m/%d" if ab[0].year == ab[1].year else "%Y.%m.%d"   # 연도가 걸치면 연도까지
+    return ab[0].strftime(fmt) + ("" if ab[0] == ab[1] else f" – {ab[1].strftime(fmt)}")
 
 
 templates.env.globals.update(period_label=period_label, report_days=store.report_days)
@@ -329,8 +330,7 @@ def sessions(request: Request, range: str | None = None, flag: str = "all", q: s
                   STEP=store.LIMIT, LIST_MAX=store.LIST_MAX)
 
 
-REPORT_RANGE_MESSAGE = (f"보고서 기간은 7일 · 14일이거나, 오늘까지 {store.CUSTOM_MAX_DAYS}일 안에서 "
-                        "시작일 <= 끝일로 고를 수 있습니다")
+REPORT_RANGE_MESSAGE = "보고서 기간은 7일 · 14일이거나 시작일 ~ 끝일 날짜로 고를 수 있습니다"   # 날짜가 아닐 때만 (넓은 기간은 맞춤)
 
 
 @app.get("/reports")
@@ -341,6 +341,8 @@ def reports(request: Request, range: str | None = None, type: str = "report", en
     q = request.query_params
     if "from" in q or "to" in q:
         range = f"{q.get('from', '')}~{q.get('to', '')}"
+    fitted, note = store.fit_range(range) if range and "~" in range else (None, None)
+    range = fitted or range   # 뒤집힘 · 오늘 뒤 · 1년 넘음은 오류 대신 맞추고 한 줄 알림 (11-13)
     range = range_of(request, range, store.REPORT_PERIODS, "7d", REPORT_RANGE_MESSAGE, report=True)
     range, preset = report_range(range)
     if type not in ("report", "audit"):
@@ -348,13 +350,13 @@ def reports(request: Request, range: str | None = None, type: str = "report", en
     dates = (*range.split("~"), datetime.now(store.KST).date().isoformat())   # 날짜 칸: 시작일, 끝일, 오늘(최대)
     if type == "report":
         return render(request, "reports.html", r=store.report(range), period=range, preset=preset, kind=type,
-                      account=user, dates=dates, active="reports")
+                      account=user, dates=dates, note=note, active="reports")
     end_at = _report_end(end) if end else datetime.now(timezone.utc).replace(microsecond=0)
     b = store.audit_bundle(range, end_at)
     files = [{"name": name, "count": count, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
              for name, count, data in audit_files(b)]
     return render(request, "reports.html", a=b, files=files, end_ts=int(end_at.timestamp()), period=range,
-                  preset=preset, kind=type, account=user, dates=dates, active="reports")
+                  preset=preset, kind=type, account=user, dates=dates, note=note, active="reports")
 
 
 def report_range(period: str) -> tuple[str, str | None]:
@@ -391,6 +393,7 @@ def audit_files(b: dict) -> list[tuple[str, int, bytes]]:
 @app.get("/reports/audit.zip")
 def audit_zip(request: Request, range: str = "7d", end: str = ""):
     require_login(request)
+    range = store.fit_range(range)[0] or range
     if not (range in store.REPORT_PERIODS or store.custom_range(range)):
         raise HTTPException(400, REPORT_RANGE_MESSAGE)
     range, _ = report_range(range)

@@ -2,7 +2,7 @@
     받는 값: a = store.audit_bundle, files = [{name, count, sha256, size}], end_ts, period, account -#}
 {% set n = "{:,}".format %}
 {% set kind = "감사 제출용 · 판정 기록 원본" %}
-{% set span = a.start | kst("%m/%d") ~ " – " ~ a.end | kst("%m/%d") %}
+{% set df = "%m/%d" if a.start | kst("%Y") == a.end | kst("%Y") else "%Y.%m.%d" %}{% set span = a.start | kst(df) ~ " – " ~ a.end | kst(df) %}
 {% set range_full = a.start | kst("%Y-%m-%d %H:%M") ~ " ~ " ~ a.end | kst("%Y-%m-%d %H:%M") ~ " (KST)" %}
 {% set zip_href = "/reports/audit.zip?range=" ~ period ~ "&end=" ~ end_ts %}
 {% set what = {"decisions.jsonl": ("판정 원본", "허용 포함 전부 · 규칙별 결과(rule_results) · 근거 상태 · 정책 버전 포함"),

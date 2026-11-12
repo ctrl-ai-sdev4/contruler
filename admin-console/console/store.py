@@ -113,7 +113,8 @@ def since(period: str, now: datetime | None = None) -> datetime:
                   "30d": timedelta(days=30)}[period]
 
 
-CUSTOM_MAX_DAYS = 31
+CUSTOM_MAX_DAYS = 366
+TREND_MAX_DAYS, TREND_MAX_WEEKS = 31, 26   # 보고서 추이: 31일 넘으면 주별, 26주 넘으면 월별 (막대 수를 A4 폭에 맞춤)
 
 
 def _custom(period: str) -> tuple[date, date] | None:
@@ -126,10 +127,24 @@ def _custom(period: str) -> tuple[date, date] | None:
 
 
 def custom_range(period: str, now: datetime | None = None) -> bool:
-    """고를 수 있는 직접 기간인지: 시작 <= 끝 <= 오늘(KST), 31일 이내."""
+    """고를 수 있는 직접 기간인지: 시작 <= 끝 <= 오늘(KST), 1년(366일) 이내."""
     ab = _custom(period)
     today = (now or datetime.now(timezone.utc)).astimezone(KST).date()
     return bool(ab) and ab[0] <= ab[1] <= today and (ab[1] - ab[0]).days < CUSTOM_MAX_DAYS
+
+
+def fit_range(period: str, now: datetime | None = None) -> tuple[str | None, str | None]:
+    """직접 고른 기간을 되는 선으로 맞춘다 (11-13: 오류 화면 대신). 뒤집힘 → 바꿈, 오늘 뒤 → 오늘, 1년 넘음 → 끝일부터 1년.
+    (맞춘 기간, 맞췄으면 알림 문장). 날짜가 아니면 (None, None)."""
+    ab = _custom(period)
+    if ab is None:
+        return None, None
+    today = (now or datetime.now(timezone.utc)).astimezone(KST).date()
+    a, b = sorted(ab)
+    b = min(b, today)
+    a = min(max(a, b - timedelta(days=CUSTOM_MAX_DAYS - 1)), b)
+    fixed = f"{a}~{b}"
+    return fixed, None if fixed == period else f"고른 기간을 {a:%Y.%m.%d} – {b:%Y.%m.%d}로 맞췄어요 (오늘까지 · 최대 1년)"
 
 
 def bounds(period: str, now: datetime | None = None) -> tuple[datetime, datetime]:
@@ -930,15 +945,25 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
                      "rules": sorted({x for k in unset for x in labels.SETTING_RULES[k]}),
                      "from_start": not any(k in v["config"]["policy"] for v in versions for k in unset)})
 
-    # 주별 추이 8주 (지금부터 7일씩) + 그 주에 적용된 정책 버전
-    applies = list_applies()
-    weeks = []
-    for k in range(7, -1, -1):
-        ws, we = now - week * (k + 1), now - week * k
-        c = Counter(r["decision"] for r in _between(every, ws, we))
-        weeks.append({"start": ws, "end": we, "deny": c["DENY"], "escalate": c["ESCALATE"],
-                      "versions": [a["to_label"] for a in applies[::-1] if ws <= a["applied_at"] < we]})
-    trend = {"weeks": weeks, "avg4": sum(w["deny"] + w["escalate"] for w in weeks[-4:]) / 4}
+    # 추이 = 보고서 기간을 KST 날짜별 (31일 넘으면 시작일부터 7일씩, 26주 넘으면 달력 달별) + 그 칸에 적용된 정책 버전.
+    # 막대 수를 A4 폭에 맞춘다. 점선 = 전 기간의 같은 단위 평균 (월 = 365/12일 환산) (11-13).
+    # 칸 이름과 판정 날짜가 어긋나지 않게 KST 0시로 자른다 (지금부터 거꾸로 센 기간이면 첫 칸 · 마지막 칸은 일부 시간만)
+    unit = "day" if days <= TREND_MAX_DAYS else "week" if days <= TREND_MAX_WEEKS * 7 else "month"
+    # 첫 기록보다 앞 칸 = "기록 없음" (0건과 다름). 평균으로 채우지 않는다 (판정 기록 값만 · PRODUCT.md 원칙 1)
+    since = min((r["decided_at"] for r in every), default=None)
+    applies, out = list_applies(), []
+    d = start.astimezone(KST).date()
+    while (ds := max(start, datetime(d.year, d.month, d.day, tzinfo=KST))) < now:
+        label = f"{d:%y.%m}" if unit == "month" else f"{ds.astimezone(KST):%m/%d}"
+        d = (d + timedelta(days=1 if unit == "day" else 7) if unit != "month"
+             else date(d.year + d.month // 12, d.month % 12 + 1, 1))
+        de = min(now, datetime(d.year, d.month, d.day, tzinfo=KST))
+        c = Counter(r["decision"] for r in _between(rows, ds, de))
+        out.append({"start": ds, "end": de, "label": label, "deny": c["DENY"], "escalate": c["ESCALATE"],
+                    "empty": since is None or de <= since,
+                    "versions": [a["to_label"] for a in applies[::-1] if ds <= a["applied_at"] < de]})
+    trend = {"days": out, "unit": unit, "since": since,   # 전 기간에 기록이 없으면 평균 없음 (0.0으로 그리지 않음)
+             "avg": prev["stopped"] / days * {"day": 1, "week": 7, "month": 365 / 12}[unit] if prev_rows else None}
 
     # 많이 멈춘 위험 Top 5: 규칙 × 첫 목적지
     def risk_key(r):

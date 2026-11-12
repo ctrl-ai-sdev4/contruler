@@ -643,20 +643,23 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 .rp-off{font-size:var(--fs-cap);font-weight:700;color:var(--esc-ink);background:var(--esc-bg);border-radius:var(--r-mark);padding:1px 7px;white-space:nowrap}
 .rp-new{font-size:var(--fs-cap);font-weight:700;color:var(--deny-ink);background:var(--deny-bg);border-radius:var(--r-pill);padding:0 7px;white-space:nowrap;margin-left:6px}
 /* 주별 추이 (보고서에 하나) */
-.rp-tc{position:relative;display:flex;align-items:flex-end;gap:14px;height:150px;padding:0 4px;border-bottom:1px solid var(--line3)}
+.rp-tc{position:relative;display:flex;align-items:flex-end;gap:6px;height:150px;padding:0 4px;border-bottom:1px solid var(--line3)}
 .rp-tc .c{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:2px}
 .rp-tc .c span{display:block;width:100%;max-width:44px}
 .rp-tc .e{background:var(--c-esc);border-radius:var(--r-mark) var(--r-mark) 0 0}.rp-tc .d{background:var(--c-deny)}
-.rp-tc .cur .e,.rp-tc .cur .d{box-shadow:0 0 0 2px var(--ink-strong)}
 .rp-tc b{font-size:var(--fs-cap);font-weight:700}
 .rp-tc .avg{position:absolute;left:0;right:0;border-top:1.5px dashed var(--ink2)}
 .rp-tc .avg i{position:absolute;left:0;top:-18px;font-style:normal;font-size:var(--fs-cap);color:var(--ink2);background:var(--card);padding:0 4px}
-.rp-tx{display:flex;gap:14px;padding:6px 4px 0}
+.rp-tx{display:flex;gap:6px;padding:6px 4px 0}
 .rp-tx div{flex:1;min-width:0;text-align:center;font-size:var(--fs-cap);color:var(--sub);line-height:1.4}
-.rp-tx .pv{display:inline-block;max-width:100%;overflow-wrap:anywhere;margin-top:3px;padding:0 6px;border-radius:var(--r-mark);background:var(--mint-bg);color:var(--mint-ink);font-weight:700;font-size:var(--fs-cap)}
+.rp-tx .l{white-space:nowrap;overflow:visible}   /* 막대가 많아 칸이 좁아도 날짜 한 줄 (하루걸러라 옆 칸은 비어 있음) */
+.rp-fit{margin:0 0 12px}
+.rp-tx .pv{display:block;width:fit-content;max-width:100%;min-width:min-content;margin:3px 0 0 50%;transform:translateX(-50%);overflow-wrap:normal;word-break:keep-all;padding:0 6px;border-radius:var(--r-mark);background:var(--mint-bg);color:var(--mint-ink);font-weight:700;font-size:var(--fs-cap)}
 .rp-lgd{display:flex;gap:14px;margin-top:8px;font-size:var(--fs-cap);color:var(--ink2)}
 .rp-lgd i{display:inline-block;width:8px;height:8px;border-radius:var(--r-mark);margin-right:5px}
 .rp-lgd i.d{background:var(--c-deny)}.rp-lgd i.e{background:var(--c-esc)}
+.rp-tc .nodata,.rp-lgd i.x{background:repeating-linear-gradient(135deg,var(--line3) 0 1px,transparent 1px 6px)}   /* 첫 판정 기록 전 = 기록 없음 (0건과 구분, 중립색) */
+.rp-noavg{position:absolute;left:0;top:0;font-style:normal;font-size:var(--fs-cap);color:var(--ink2);background:var(--card);padding:0 4px}
 /* 오른쪽: 내보내기 */
 .v3 .rp-ex{gap:18px}   /* 고정하지 않음: 카드가 화면보다 길어 아래가 안 보임 (PDF 버튼은 머리에도) */
 .rp-ex-t{font-size:var(--fs-title);font-weight:700;color:var(--ink-strong)}

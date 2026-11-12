@@ -30,12 +30,14 @@
 {#- 미리보기에서만 보이는 판정 링크 (11-07 Codex 검토 R-3). 인쇄 PDF에서는 .rp-lk를 숨긴다 -#}
 {% set dl = "/decisions?range=" ~ period %}
 {% macro lk(href, text="판정 보기") %}<a class="rp-lk" href="{{ href }}">{{ text }}<svg class="rp-tri" viewBox="0 0 8 10" aria-hidden="true"><path d="M0 0L8 5L0 10z"/></svg></a>{% endmacro %}
+{% if note %}<p class="pr-note rp-fit" role="status">{{ note }}</p>{% endif %}
 {% if kind == "audit" %}{% include "_audit.html" %}{% else %}
 {#- 보고서 = 판정 기록 값으로만 만든 문장과 표 (PRODUCT.md 원칙 1). 계산은 store.report, 여기서는 문장만 -#}
 {% set d = r.doc %}
 {% set week = r.days == 7 %}{# 7일 기간만 4주 평균과 비교 #}
 {% set kind = period_label(preset or period) ~ " · 판정 기록 기준" %}
-{% set span = d.start | kst("%m/%d") ~ " – " ~ d.last | kst("%m/%d") %}
+{% set df = "%m/%d" if d.start | kst("%Y") == d.last | kst("%Y") else "%Y.%m.%d" %}{#- 연도가 걸치면 연도까지 -#}
+{% set span = d.start | kst(df) ~ " – " ~ d.last | kst(df) %}
 {% set range_full = d.start | kst("%Y-%m-%d %H:%M") ~ " ~ " ~ d.end | kst("%Y-%m-%d %H:%M") ~ " (KST)" %}
 {% set K = {} %}{% for k in r.kpi %}{% set _ = K.update({k.key: k}) %}{% endfor %}
 {% set n = "{:,}".format %}
@@ -146,18 +148,23 @@
       {{ head() }}
       <h2 class="rp-h">2. 위험과 변화</h2>
       {% set t = r.trend %}
-      {% set ns = namespace(top=t.avg4) %}{% for w in t.weeks %}{% if w.deny + w.escalate > ns.top %}{% set ns.top = w.deny + w.escalate %}{% endif %}{% endfor %}
+      {% set ns = namespace(top=t.avg or 0) %}{% for w in t.days %}{% if w.deny + w.escalate > ns.top %}{% set ns.top = w.deny + w.escalate %}{% endif %}{% endfor %}
       {% set scale = (ns.top * 1.15) or 1 %}
-      <div><h3>멈춘 호출 주별 추이 (최근 8주)</h3>
-        <div class="rp-tc" role="img" aria-label="멈춘 호출 주별 추이: {% for w in t.weeks %}{{ w.deny + w.escalate }}{{ ', ' if not loop.last }}{% endfor %}">
-          {% for w in t.weeks %}
-          <div class="c {{ 'cur' if loop.last }}" title="{{ w.start | kst('%m/%d') }}–{{ w.end | kst('%m/%d') }} · 차단 {{ w.deny }} · 승인 요청 {{ w.escalate }}">
-            <b>{{ n(w.deny + w.escalate) }}</b><span class="e" style="height:{{ w.escalate / scale * 100 }}%"></span><span class="d" style="height:{{ w.deny / scale * 100 }}%"></span></div>
+      {% set step = 1 if t.days | length <= 15 else 2 %}{#- 15칸 넘으면 날짜는 하루걸러, 마지막 칸은 항상 -#}
+      {% set U = {"day": ("일별", "하루", "날"), "week": ("주별", "주", "주"), "month": ("월별", "월", "달")}[t.unit] %}{% set unit = U[0] %}
+      <div><h3>멈춘 호출 {{ unit }} 추이 ({{ span }})</h3>
+        <div class="rp-tc" role="img" aria-label="멈춘 호출 {{ unit }} 추이: {% for w in t.days %}{{ "기록 없음" if w.empty else w.deny + w.escalate }}{{ ', ' if not loop.last }}{% endfor %}">
+          {% for w in t.days %}{% if w.empty %}{#- 첫 판정 기록보다 앞: 0건이 아니라 기록 없음 (평균으로 채우지 않음) -#}
+          <div class="c nodata" title="{{ w.start | kst('%m/%d %H:%M') }}–{{ w.end | kst('%m/%d %H:%M') }} · 판정 기록 없음"></div>{% else %}
+          <div class="c" title="{{ w.start | kst('%m/%d %H:%M') }}–{{ w.end | kst('%m/%d %H:%M') }} · 차단 {{ w.deny }} · 승인 요청 {{ w.escalate }}">
+            <b>{{ n(w.deny + w.escalate) }}</b><span class="e" style="height:{{ w.escalate / scale * 100 }}%"></span><span class="d" style="height:{{ w.deny / scale * 100 }}%"></span></div>{% endif %}
           {% endfor %}
-          <div class="avg" style="bottom:{{ t.avg4 / scale * 100 }}%"><i>4주 평균 {{ "{:,.0f}".format(t.avg4) }}</i></div>
+          {% if t.avg is not none %}<div class="avg" style="bottom:{{ t.avg / scale * 100 }}%"><i>전 기간 {{ U[1] }} 평균 {{ "{:,.1f}".format(t.avg) }}</i></div>
+          {%- else %}<i class="rp-noavg">전 기간 기록 없음</i>{% endif %}
         </div>
-        <div class="rp-tx">{% for w in t.weeks %}<div>{% if loop.last and preset == "7d" %}이번 주{% else %}{{ w.start | kst("%m/%d") }}<span class="rp-tx-end">–{{ w.end | kst("%m/%d") }}</span>{% endif %}{% for v in w.versions %}<br><span class="pv">{{ v }}</span>{% endfor %}</div>{% endfor %}</div>
-        <div class="rp-lgd"><span><i class="d"></i>차단</span><span><i class="e"></i>승인 요청</span><span>· 초록 표시 = 그 주에 적용된 정책 버전</span></div>
+        <div class="rp-tx">{% for w in t.days %}<div><div class="l">{{ w.label if loop.revindex0 % step == 0 }}</div>{% for v in w.versions %}<span class="pv">{{ v | replace("-", "-\u200b") }}</span>{% endfor %}{#- 칸이 좁으면 하이픈 뒤에서만 줄바꿈 -#}</div>{% endfor %}</div>
+        <div class="rp-lgd"><span><i class="d"></i>차단</span><span><i class="e"></i>승인 요청</span><span>· 초록 표시 = 그 {{ U[2] }}에 적용된 정책 버전</span>
+          {%- if t.days | selectattr("empty") | first %}<span><i class="x"></i>빗금 = 판정 기록 없음 ({% if t.since %}판정 기록은 {{ t.since | kst("%m/%d") }}부터 있어요{% else %}이 기간에 판정 기록이 없어요{% endif %})</span>{% endif %}</div>
       </div>
       <div><h3>많이 멈춘 위험 Top 5 (규칙 × 목적지)</h3>
         {% if r.top %}
@@ -256,7 +263,7 @@
               ("회사 밖", "사내가 아닌 모든 목적지 = 등록된 외부 + 등록 안 된 외부"),
               ("이번 기간 · 전 기간", range_full ~ " · 바로 앞 같은 길이(" ~ r.days ~ "일)"),
               ("4주 평균", "이번 주 포함 최근 4주의 주 평균" if week else "7일이 아닌 보고서는 넣지 않음 (기간 길이가 달라 비교하지 않음)"),
-              ("주별 추이", "기간 끝(" ~ d.end | kst("%m/%d %H:%M") ~ ")부터 7일씩 끊은 8주. 점선 = 최근 4주(이번 주 포함) 평균"),
+              ("추이", "이번 기간의 KST 날짜별. 31일이 넘으면 시작일부터 7일씩(날짜 = 그 주 첫날), 26주가 넘으면 달별. 점선 = 전 기간 멈춘 호출의 같은 단위 평균 (월 = 365/12일 환산)"),
               ("전송 시도가 허용된 기밀", "기밀 이상을 가진 채 회사 밖 목적지로 보내려 해 허용된 호출"),
               ("등록 안 된 목적지", "적용 중 정책의 사내 도메인 · 허용 목록 · 금지 목록 어디에도 없는 도메인"),
               ("바뀐 설정으로 멈춤", "기간 중 적용된 버전에서 바뀐 설정값에 걸려 멈춘 판정. 이전 버전이었다면 허용됐을지는 세지 않음"),

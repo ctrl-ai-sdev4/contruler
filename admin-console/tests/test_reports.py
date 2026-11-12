@@ -63,8 +63,8 @@ def test_custom_range_is_kst_days_inclusive_and_stops_at_now():
 
 
 def test_custom_range_validation():
-    ok = ("2026-11-01~2026-11-03", "2026-11-07~2026-11-07", "2026-10-08~2026-11-07")   # 하루 · 오늘 · 31일
-    bad = ("2026-11-03~2026-11-01", "2026-11-07~2026-11-08", "2026-10-07~2026-11-07",   # 거꾸로 · 미래 · 32일
+    ok = ("2026-11-01~2026-11-03", "2026-11-07~2026-11-07", "2025-11-07~2026-11-07")   # 하루 · 오늘 · 1년(366일)
+    bad = ("2026-11-03~2026-11-01", "2026-11-07~2026-11-08", "2025-11-06~2026-11-07",   # 거꾸로 · 미래 · 367일
            "2026-11-01", "2026-11-01~", "2026-13-01~2026-13-02", "7d", "")
     assert all(store.custom_range(v, now=NOW) for v in ok)
     assert not any(store.custom_range(v, now=NOW) for v in bad)
@@ -80,7 +80,7 @@ def test_report_custom_range_number_previous_and_no_average(rows, policy):
     assert rep["doc"]["last"].astimezone(store.KST).date().isoformat() == "2026-11-03"   # 표지 · 머리줄은 끝일까지
     k = kpi(rep, "stopped")
     assert (k["cur"], k["prev"], k["avg4"]) == (2, 1, None)   # 전 기간 = 바로 앞 3일 (10/29~10/31)
-    assert rep["trend"]["weeks"][-1]["end"] == kst(2026, 11, 4)   # 주별 추이도 끝 날짜에서
+    assert rep["trend"]["days"][-1]["end"] == kst(2026, 11, 4)   # 일별 추이도 끝 날짜에서
     assert kpi(store.report("2026-10-28~2026-11-03", now=NOW), "stopped")["avg4"] is not None   # 7일이면 4주 평균
 
 
@@ -167,17 +167,37 @@ def test_asks_unset_settings_once(rows, policy):
 
 # ---------- 2. 위험과 변화 ----------
 
-def test_trend_eight_weeks_with_versions_and_average(rows, policy):
+def test_trend_is_daily_within_period_with_versions_and_previous_average(rows, policy):
+    # 11-13: 추이 = 보고서 기간의 KST 날짜별 (예전 고정 8주는 기간과 따로 놂). 점선 = 전 기간 하루 평균.
+    # 7일은 지금(11/07 12:00)부터 거꾸로라 10/31 12:00 ~ 11/07 12:00 → 첫날·마지막 날은 반나절, 칸 8개
     policy([version(1, "ent-1"), version(2, "ent-2")],
-           [apply(1, 1, 0), apply(2, 2, 13)])   # T0=10/22 → 11/04 적용 = 이번 주
-    rows += [deny(**at(1)), escalate(**at(1)), row(**at(1)), deny(**at(20)), deny(**at(55))]
-    rep = store.report("7d", now=NOW)
-    t = rep["trend"]
-    assert len(t["weeks"]) == 8
-    assert (t["weeks"][-1]["deny"], t["weeks"][-1]["escalate"]) == (1, 1)
-    assert t["weeks"][-3]["deny"] == 1 and t["weeks"][0]["deny"] == 1
-    assert t["weeks"][-1]["versions"] == ["ent-2"]
-    assert t["avg4"] == (2 + 0 + 1 + 0) / 4
+           [apply(1, 1, 0), apply(2, 2, 13)])   # T0=10/22 → 11/04 적용 = 기간 안
+    rows += [deny(**at(0.1)), escalate(**at(0.1)), row(**at(0.1)),   # 11/07 09:36
+             deny(**at(1.4)), deny(**at(6.9))]                         # 11/06 02:24 · 10/31 14:24
+    rows += [deny(**at(8)), escalate(**at(10)), deny(**at(20))]   # 전 기간 2 · 그 앞 1
+    t = store.report("7d", now=NOW)["trend"]
+    assert [d["label"] for d in t["days"]] == ["10/31", "11/01", "11/02", "11/03", "11/04", "11/05", "11/06", "11/07"]
+    assert (t["days"][0]["start"], t["days"][-1]["end"]) == (NOW - timedelta(days=7), NOW)   # 칸 합 = 이번 기간
+    assert t["days"][1]["start"] == kst(2026, 11, 1)   # 둘째 칸부터 KST 0시
+    assert (t["days"][-1]["deny"], t["days"][-1]["escalate"]) == (1, 1)
+    assert t["days"][-2]["deny"] == 1 and t["days"][0]["deny"] == 1
+    applied = next(a["applied_at"] for a in store.list_applies() if a["to_label"] == "ent-2")
+    assert [d["versions"] for d in t["days"] if d["versions"]] == [["ent-2"]]
+    assert next(d for d in t["days"] if d["versions"])["start"] <= applied
+    assert t["avg"] == 2 / 7
+    assert "weeks" not in t and "avg4" not in t
+
+
+def test_trend_custom_range_follows_calendar_days(rows, policy):
+    policy([], [])
+    rows += [deny(decided_at=kst(2026, 11, 2)), escalate(decided_at=kst(2026, 11, 3) + timedelta(hours=23)),
+             deny(decided_at=kst(2026, 10, 30))]   # 전 기간 1
+    t = store.report("2026-11-01~2026-11-03", now=NOW)["trend"]
+    assert [d["label"] for d in t["days"]] == ["11/01", "11/02", "11/03"]
+    assert [(d["deny"], d["escalate"]) for d in t["days"]] == [(0, 0), (1, 0), (0, 1)]
+    assert t["avg"] == 1 / 3
+    today = store.report("2026-11-05~2026-11-07", now=NOW)["trend"]["days"]   # 오늘까지면 마지막 칸은 지금에서 끝
+    assert [d["label"] for d in today] == ["11/05", "11/06", "11/07"] and today[-1]["end"] == NOW
 
 
 def test_top_risks_group_rule_and_first_domain_with_previous(rows, policy):
@@ -331,7 +351,7 @@ def test_reports_export_panel_offers_audit_zip_and_policy_history(client):
 
 def test_reports_rejects_unknown_range_and_type(client):
     login(client)
-    for q in ("range=today", "range=30d", "from=2026-11-03&to=2026-11-01", "from=2026-11-01", "type=other"):
+    for q in ("range=today", "range=30d", "from=2026-11-01", "type=other"):   # 뒤집힌 날짜는 맞춰서 보여 줌 (11-13)
         assert client.get(f"/reports?{q}").status_code == 400, q
 
 
@@ -464,3 +484,111 @@ def test_audit_stopped_csv_guards_formula(client, rows):
     rows += [deny(tool_name="=HYPERLINK(1)", decided_at=datetime.now(timezone.utc) - timedelta(hours=1))]
     _, z = _zip(client, f"range=7d&end={int(datetime.now(timezone.utc).timestamp())}")
     assert "'=HYPERLINK(1)" in z.read("stopped.csv").decode("utf-8-sig")
+
+
+def _chart(page: str) -> str:
+    return page[page.index('class="rp-tc"'):page.index('class="rp-lgd"')]
+
+
+def test_trend_chart_has_one_bar_per_day_and_previous_average(client, rows):
+    login(client)
+    now = datetime.now(timezone.utc)
+    rows += [deny(decided_at=now - timedelta(hours=1)), deny(decided_at=now - timedelta(days=8))]
+    page = client.get("/reports?range=7d").text
+    chart = _chart(page)
+    assert len(re.findall(r'<div class="c[ "]', chart)) == 7   # 7일 버튼 = 오늘 포함 KST 7일
+    assert "전 기간 하루 평균" in chart and "4주 평균" not in chart
+    assert "멈춘 호출 일별 추이" in page and "멈춘 호출 주별 추이" not in page and "8주" not in page
+    assert len(re.findall(r'<div class="c[ "]', _chart(client.get("/reports?range=14d").text))) == 14
+
+
+def test_trend_chart_thins_date_labels_when_many_days(client, rows):
+    login(client)
+    end = datetime.now(store.KST).date()
+    start = end - timedelta(days=19)   # 20일
+    chart = _chart(client.get(f"/reports?range={start.isoformat()}~{end.isoformat()}").text)
+    labels_ = re.findall(r'<div class="l">([^<]*)<', chart)
+    assert len(labels_) == 20                             # 칸은 막대와 같은 수
+    assert sum(1 for x in labels_ if x) <= 10             # 날짜는 하루걸러
+    assert labels_[-1] == f"{end:%m/%d}"                  # 마지막 날은 항상
+
+
+# ---------- 넓은 기간: 오류 화면 대신 되는 선에서 (11-13) ----------
+
+def test_fit_range_adjusts_instead_of_rejecting():
+    assert store.fit_range("2026-11-01~2026-11-03", now=NOW) == ("2026-11-01~2026-11-03", None)   # 그대로
+    assert store.fit_range("2026-11-03~2026-11-01", now=NOW)[0] == "2026-11-01~2026-11-03"       # 뒤집힘
+    assert store.fit_range("2026-11-01~2026-11-20", now=NOW)[0] == "2026-11-01~2026-11-07"       # 미래 → 오늘
+    assert store.fit_range("2024-01-01~2026-11-07", now=NOW)[0] == "2025-11-07~2026-11-07"       # 1년 넘음
+    assert store.fit_range("2026-12-01~2026-12-05", now=NOW)[0] == "2026-11-07~2026-11-07"       # 전부 미래 → 오늘 하루
+    assert all(store.fit_range(v, now=NOW)[1] for v in ("2026-11-03~2026-11-01", "2024-01-01~2026-11-07"))
+    assert store.fit_range("2026-13-01~2026-13-02", now=NOW) == (None, None)                     # 날짜가 아님
+
+
+def test_trend_switches_to_weeks_over_31_days(rows, policy):
+    policy([], [])
+    rows += [deny(decided_at=kst(2026, 9, 10)), deny(decided_at=kst(2026, 9, 16) + timedelta(hours=23)),   # 첫 주 2
+             escalate(decided_at=kst(2026, 11, 7))]                                                         # 마지막 주
+    rows += [deny(decided_at=kst(2026, 8, 1)) for _ in range(6)]                                           # 전 기간 6
+    t = store.report("2026-09-10~2026-11-07", now=NOW)["trend"]   # 59일
+    assert t["unit"] == "week" and len(t["days"]) == 9            # 7일씩 8칸 + 3일
+    assert t["days"][0]["label"] == "09/10" and t["days"][1]["start"] == kst(2026, 9, 17)
+    assert (t["days"][0]["deny"], t["days"][-1]["escalate"]) == (2, 1)
+    assert t["avg"] == 6 / 59 * 7                                 # 전 기간 주 평균
+    assert store.report("2026-10-08~2026-11-07", now=NOW)["trend"]["unit"] == "day"   # 31일까지는 일별
+
+
+def test_trend_switches_to_months_over_26_weeks(rows, policy):
+    policy([], [])
+    rows += [deny(decided_at=kst(2026, 3, 20)), escalate(decided_at=kst(2026, 11, 1))]
+    t = store.report("2025-11-20~2026-11-07", now=NOW)["trend"]   # 353일 → 월별 (막대 13개, A4 폭)
+    assert t["unit"] == "month"
+    assert [d["label"] for d in t["days"]][:3] == ["25.11", "25.12", "26.01"] and t["days"][-1]["label"] == "26.11"
+    assert t["days"][0]["start"] == kst(2025, 11, 20) and t["days"][1]["start"] == kst(2025, 12, 1)   # 첫 달은 고른 날부터
+    assert sum(d["deny"] for d in t["days"]) == 1 and t["days"][-1]["escalate"] == 1
+    assert store.report("2026-05-11~2026-11-07", now=NOW)["trend"]["unit"] == "week"   # 181일 = 26주 안
+
+
+def test_reports_wide_or_odd_range_shows_page_not_error(client):
+    login(client)
+    today = datetime.now(store.KST).date()
+    wide = client.get(f"/reports?from={today - timedelta(days=59)}&to={today}")
+    assert wide.status_code == 200 and "멈춘 호출 주별 추이" in wide.text
+    assert len(re.findall(r'<div class="c[ "]', _chart(wide.text))) == 9
+    flipped = client.get(f"/reports?from={today}&to={today - timedelta(days=4)}")
+    assert flipped.status_code == 200 and f'name="from" value="{today - timedelta(days=4)}"' in flipped.text
+    assert "맞췄어요" in flipped.text
+    long = client.get(f"/reports?from={today - timedelta(days=500)}&to={today}")
+    assert long.status_code == 200 and f'name="from" value="{today - timedelta(days=365)}"' in long.text
+    assert "맞췄어요" in long.text and "맞췄어요" not in client.get("/reports?range=7d").text
+
+
+# ---------- 기록 없음 구분: 0건과 '아직 기록이 없음'을 다르게 (11-13) ----------
+
+def test_trend_marks_buckets_before_first_record_and_no_previous(rows, policy):
+    policy([], [])
+    rows += [row(decided_at=kst(2026, 11, 3) + timedelta(hours=9)), deny(decided_at=kst(2026, 11, 4))]
+    t = store.report("2026-11-01~2026-11-05", now=NOW)["trend"]
+    assert [d["empty"] for d in t["days"]] == [True, True, False, False, False]   # 11/03 칸부터 기록
+    assert [d["deny"] for d in t["days"]] == [0, 0, 0, 1, 0]                      # 11/05는 기록 있는 0건
+    assert t["since"] == kst(2026, 11, 3) + timedelta(hours=9)
+    assert t["avg"] is None                                                       # 전 기간에 기록이 없음 → 평균 없음
+
+
+def test_trend_with_previous_records_has_no_empty_buckets(rows, policy):
+    policy([], [])
+    rows += [row(decided_at=kst(2026, 10, 28)), deny(decided_at=kst(2026, 10, 29))]   # 전 기간 (10/27~10/31)
+    t = store.report("2026-11-01~2026-11-05", now=NOW)["trend"]
+    assert not any(d["empty"] for d in t["days"]) and t["avg"] == 1 / 5
+
+
+def test_trend_chart_shows_no_record_cells_and_note(client, rows):
+    login(client)
+    first = datetime.now(timezone.utc) - timedelta(days=2)   # KST로도 늘 이틀 전 날짜
+    rows += [deny(decided_at=first)]
+    page = client.get("/reports?range=7d").text
+    chart = _chart(page)
+    assert chart.count('class="c nodata"') == 4                    # 7칸 중 첫 기록 전 4칸
+    assert "전 기간 기록 없음" in chart and 'class="avg"' not in chart
+    assert f"판정 기록은 {first.astimezone(store.KST):%m/%d}부터 있어요" in page
+    assert "빗금 = 판정 기록 없음" in page
