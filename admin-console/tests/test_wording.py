@@ -96,20 +96,13 @@ def test_list_shows_action_and_scope(client, rows):
     assert re.search(r'<b class="act-forbid"[^>]*>삭제</b>', client.get("/decisions?decision=stopped").text)
 
 
-def test_donut_separates_possible_delete_and_scopes_footnote(client, rows):
-    # 리뷰 O-3: 후보 중 삭제 가능 호출은 따로 조각, 아래 문장은 '확인된 행동 중', 가운데는 '멈춘 호출의 행동'
+def test_held_donut_has_no_warning_colors_and_report_wording(client, rows):
+    # 11-09: 한 조각만 튀면 '무조건 봐야 할 것'처럼 보여 시선이 쏠림 → 경고색 없이 민트·회색 단계
     from factory import deny, escalate
     login(client)
-    rows += [deny(actions=["DELETE"]),
-             escalate(actions=[], action_candidates=["DELETE", "UPDATE"],
-                      rule_results={"AUTH-HB-020": {"status": "INDETERMINATE", "forbidden_candidates": ["DELETE"]}}),
-             escalate(actions=[], action_candidates=["DISCOVER", "READ"])]
+    rows += [deny(held_level="CONFIDENTIAL"), escalate(held_unknown=True), deny()]
     page = client.get("/").text
-    donut = flat_part(page, 'aria-label="어떤 행동에서 멈췄나"', "</figure>")
-    assert "금지 행동일 수 있음 1" in donut and "후보만 있음 1" in donut and "멈춘 호출의 행동" in donut
-    # 11-09: 이 조각만 튀면 '무조건 봐야 할 것'처럼 보여 시선이 쏠림 → 후보·모름 조각과 같은 회색 계열
-    assert "var(--sub)" in donut_html(page) and "var(--c-deny)" not in donut_html(page) and "var(--c-esc)" not in donut_html(page)
-    assert re.search(r"확인된 행동 중 가장 많음: \S+", flat(client, "/")) and "가장 많이 멈췄어요" not in flat(client, "/")
+    assert "var(--c-deny)" not in donut_html(page) and "var(--c-esc)" not in donut_html(page)
 
 
 def flat_part(page: str, start: str, end: str) -> str:
@@ -195,4 +188,16 @@ def test_destination_scope_names(client):
 
 
 def donut_html(page: str) -> str:
-    return page.split('aria-label="어떤 행동에서 멈췄나"')[1].split("</figure>")[0]
+    return page.split('aria-label="멈춘 호출이 가진 데이터"')[1].split("</figure>")[0]
+
+
+def test_overview_reasons_in_two_groups(client, rows):
+    # 11-12: 많이 멈춘 이유 = 차단 묶음 / 승인 요청 묶음, 묶음 제목에 판정 건수와 그 판정으로 거른 목록 링크
+    from factory import deny, escalate
+    login(client)
+    rows += [deny(), deny(), escalate()]
+    page = client.get("/").text
+    card = flat_part(page, "많이 멈춘 이유", "지금 확인할 것")
+    assert "차단 2건" in card and "승인 요청 1건" in card
+    assert card.index("차단 2건") < card.index("보내면 안 되는 곳으로 발송") < card.index("승인 요청 1건") < card.index("기밀 데이터를 외부로 발송")
+    assert 'href="/decisions?decision=DENY&amp;range=' in page and 'href="/decisions?decision=ESCALATE&amp;range=' in page

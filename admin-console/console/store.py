@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import threading
+import time
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from functools import cache, lru_cache
@@ -17,11 +18,18 @@ from itertools import groupby
 from pathlib import Path
 from typing import Any
 
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
 from console import explain, labels, policy_check, review
 
 FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "decisions.json"
 # 정책 버전·적용 기록 JSON이 있는 폴더. 기본은 fixtures/, 테스트·로컬 실험은 CONSOLE_DATA_DIR로 바꾼다
 DATA_DIR = Path(os.environ.get("CONSOLE_DATA_DIR") or FIXTURE.parent)
+# 판정 기록 DB (예: "host=... dbname=policy user=console_app"). 비밀번호는 PGPASSWORD로. 없으면 파일을 읽는다
+DB_DSN = os.environ.get("CONSOLE_DB_DSN")
+DB_TTL = 5   # 초
 KST = timezone(timedelta(hours=9))
 PERIODS = ("today", "24h", "7d", "30d")
 SESSION_FLAGS = ("needs_review", "all")
@@ -36,7 +44,10 @@ def _parse(ts: str) -> datetime:
 
 
 def _rows() -> tuple[dict[str, Any], ...]:
-    """DATA_DIR/decisions.jsonl이 있으면 그 기록(목데이터 또는 PD DECISION_AUDIT_PATH)을, 없으면 fixture를 읽는다."""
+    """CONSOLE_DB_DSN이 있으면 DB audit.decisions를, 아니면 DATA_DIR/decisions.jsonl(목데이터 또는
+    PD DECISION_AUDIT_PATH)을, 그것도 없으면 fixture를 읽는다."""
+    if DB_DSN:
+        return _db_rows(DB_DSN, int(time.monotonic() // DB_TTL))
     path = DATA_DIR / "decisions.jsonl"
     if path.exists():
         st = path.stat()
@@ -67,6 +78,15 @@ def _jsonl_rows(path: Path, _stamp: tuple[int, int]) -> tuple[tuple[dict[str, An
         except (ValueError, KeyError, TypeError, AttributeError):
             bad += 1
     return tuple(review.latest_per_evaluation(rows)), bad
+
+
+@lru_cache(maxsize=1)
+def _db_rows(dsn: str, _bucket: int) -> tuple[dict[str, Any], ...]:
+    """화면 하나가 _rows()를 여러 번 부르므로 DB_TTL초 안에는 한 번만 읽는다. 칸 모양(datetime·list·dict)은 psycopg가 맞춘다.
+    shortcut: 전체 행을 읽고 Python으로 거른다, 판정이 수만 행을 넘으면 기간 WHERE를 SQL로 내린다."""
+    with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=3) as conn:
+        rows = conn.execute("SELECT * FROM audit.decisions").fetchall()
+    return tuple(review.latest_per_evaluation(rows))
 
 
 @cache
@@ -405,9 +425,33 @@ def _story(rows: list[dict[str, Any]], flows: list[dict[str, Any]]) -> dict[str,
             "inside": sum(1 for r in rows if r["destination_domains"] and not _outside(r))}
 
 
+POLICY_TABLES = {"policy_versions.json": "policy.enterprise_versions ORDER BY version_no",
+                 "policy_applies.json": "policy.policy_applies ORDER BY applied_at, id"}
+
+
 def _read(name: str) -> list[dict[str, Any]]:
+    """정책 버전·적용 기록. DB 모드면 테이블에서, 시각은 JSON 파일과 같은 ISO 문자열로 (읽는 쪽은 그대로)."""
+    if DB_DSN:
+        return _db_policy(DB_DSN, name, int(time.monotonic() // DB_TTL))
     path = DATA_DIR / name
     return json.loads(path.read_text()) if path.exists() else []
+
+
+@lru_cache(maxsize=4)
+def _db_policy(dsn: str, name: str, _bucket: int) -> list[dict[str, Any]]:
+    with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=3) as conn:
+        rows = conn.execute(f"SELECT * FROM {POLICY_TABLES[name]}").fetchall()
+    return [{k: v.isoformat() if isinstance(v, datetime) else v for k, v in r.items()} for r in rows]
+
+
+def _insert_version(v: dict[str, Any]) -> None:
+    """초안 1행 추가. 번호가 겹치면 PK가 막는다 (UniqueViolation)."""
+    with psycopg.connect(DB_DSN, connect_timeout=3) as conn:
+        conn.execute("INSERT INTO policy.enterprise_versions (version_no, config, sha256, core_version, validation,"
+                     " note, created_by, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                     (v["version_no"], Jsonb(v["config"]), v["sha256"], v["core_version"], Jsonb(v["validation"]),
+                      v["note"], v["created_by"], v["created_at"]))
+    _db_policy.cache_clear()   # 올린 초안이 다음 화면에 바로 보이게
 
 
 def _policy_version(v: dict[str, Any]) -> str:
@@ -561,7 +605,7 @@ def create_version(raw: bytes, *, note: str, by: str) -> dict[str, Any]:
     적용은 하지 않는다 (적용·되돌리기는 2차)."""
     if len(note) > NOTE_MAX:
         raise policy_check.PolicyError(f"메모는 {NOTE_MAX}자까지입니다")
-    # shortcut: 프로세스 안 잠금이라 서버 1개(worker 1개)에서만 번호가 안 겹친다. DB로 옮기면(CTRLAI-141) PK로 막음
+    # shortcut: 파일 모드는 프로세스 안 잠금이라 서버 1개(worker 1개)에서만 번호가 안 겹친다. DB 모드는 PK가 막는다
     with _write_lock:
         versions = _read("policy_versions.json")
         no = max((v["version_no"] for v in versions), default=0) + 1
@@ -571,7 +615,10 @@ def create_version(raw: bytes, *, note: str, by: str) -> dict[str, Any]:
              "core_version": report["bundle_version"],
              "validation": {"warnings": report["warnings"], "changes": [c["path"] for c in report["changes"]]},
              "note": note, "created_by": by, "created_at": datetime.now(timezone.utc).isoformat()}
-        _write("policy_versions.json", versions + [v])
+        if DB_DSN:
+            _insert_version(v)
+        else:
+            _write("policy_versions.json", versions + [v])
     return v
 
 
@@ -602,15 +649,8 @@ def overview(period: str = "today") -> dict[str, Any]:
                          "stopped": n["DENY"] + n["ESCALATE"],
                          "rate": (n["DENY"] + n["ESCALATE"]) / sum(n.values())} for t, n in tools.items()),
                        key=lambda x: x["stopped"], reverse=True)
-    # 멈춘 호출의 행동: 한 호출에 여럿이면 각각 센다. 못 읽은 호출(옛 기록 포함)은 따로
-    acts = Counter(a for r in stopped for a in r.get("actions") or [])
-    action_rows = [{"action": a, "n": n} for a, n in sorted(acts.items(), key=lambda x: (-x[1], x[0]))]
-    # 확정 못 했지만 도구가 할 수 있다고 선언한 후보가 있는 호출 (후보 조합별로 센다)
-    cand_rows = [r for r in stopped if not r.get("actions") and r.get("action_candidates")]
-    cands = Counter(tuple(r["action_candidates"]) for r in cand_rows)
-    # 그중 후보에 정책상 금지된 행동이 있는 호출 (PD AUTH-HB-020 forbidden_candidates, 리뷰 O-3 후속 11-09)
-    forbid_rows = [r for r in cand_rows if explain.forbidden_candidates(r)]
-    forbid_acts = Counter(a for r in forbid_rows for a in explain.forbidden_candidates(r))
+    # 11-12: 멈춘 호출이 가진 데이터 (판정 목록 held 필터와 같은 묶음). 행동 도넛은 '모름'이 대부분이라 뺌
+    held = Counter(held_group(r) for r in stopped)
     reasons = Counter((r["reason_code"], r["rule_id"], r["decision"]) for r in stopped)
     sample = {(r["reason_code"], r["rule_id"], r["decision"]): r for r in stopped}
 
@@ -626,17 +666,11 @@ def overview(period: str = "today") -> dict[str, Any]:
         "evidence_rate": sum(bool(r["rule_results"]) for r in rows) / len(rows) if rows else None,
         "tools": tool_rows[:5],
         "tools_other_stopped": sum(t["stopped"] for t in tool_rows[5:]),
-        "actions": action_rows[:5], "actions_other": sum(a["n"] for a in action_rows[5:]),
-        "actions_candidates": sum(cands.values()),
-        "actions_candidates_forbidden": len(forbid_rows),
-        "forbidden_actions": [{"action": a, "n": n} for a, n in sorted(forbid_acts.items(), key=lambda x: (-x[1], x[0]))],
-        "candidate_sets": [{"actions": list(k), "n": n} for k, n in sorted(cands.items(), key=lambda x: (-x[1], x[0]))[:3]],
-        "unknown_tools": [{"tool_name": t, "n": n} for t, n in sorted(
-            Counter(r["tool_name"] for r in stopped if not r.get("actions") and not r.get("action_candidates")).items(),
-            key=lambda x: (-x[1], x[0]))[:3]],
-        "actions_unknown": sum(not r.get("actions") and not r.get("action_candidates") for r in stopped),
-        "reasons": [{"reason_code": k[0], "rule_id": k[1], "decision": k[2], "count": n,
-                     "name": explain.short_name(sample[k])} for k, n in reasons.most_common(6)],
+        "held_mix": {g: held[g] for g in ("sensitive", "unknown", "normal", "none")},
+        # 11-12: 차단·승인 요청을 따로 Top 3 (한쪽이 많아도 다른 쪽이 묻히지 않게)
+        **{f"reasons_{d.lower()}": [{"reason_code": k[0], "rule_id": k[1], "decision": k[2], "count": n,
+                                     "name": explain.short_name(sample[k])}
+                                    for k, n in reasons.most_common() if k[2] == d][:3] for d in ("DENY", "ESCALATE")},
         "checks": {
             "held_sensitive_allowed": sum(map(review.held_sensitive_out, rows)),
             # 그중 실어 간 데이터 ID가 있는 것: 실제로 기밀을 담아 보냈을 가능성이 높아 먼저 볼 것

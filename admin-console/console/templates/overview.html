@@ -8,7 +8,7 @@
     {% else %}<span class="pill warn" title="최근 판정 버전 {{ s.latest_decision_version }}">! 버전 불일치</span>{% endif %}
     <span>적용 정책 <b class="ov-ver">{{ s.active_version }}</b></span>
   {% else %}<span>판정 기록 없음</span>{% endif %}
-  {% if o.unreadable %}<span class="pill warn" title="판정 기록 파일에서 형식이 깨진 줄을 건너뛰었습니다">! 기록 {{ o.unreadable }}줄을 읽지 못함</span>{% endif %}
+  {% if o.unreadable %}<span class="pill warn" title="판정 기록 파일에서 형식이 깨진 줄을 건너뛰었어요">! 기록 {{ o.unreadable }}줄을 읽지 못함</span>{% endif %}
   <span>{{ o.updated_at | kst("%H:%M") }} 갱신</span>
 {%- endblock %}
 {% block header %}
@@ -82,32 +82,22 @@
   </section>
 
   <section class="card ov-side">
-    {% set unknown = o.actions_unknown %}
-    {% set acts = o.actions | sum(attribute="n") + o.actions_other + o.actions_candidates + unknown %}
-    {{ ui.card_head("어떤 행동에서 멈췄나", label ~ " · 멈춘 " ~ "{:,}".format(o.stopped) ~ "건을 행동별로") }}
+    {% set h = o.held_mix %}
+    {{ ui.card_head("멈춘 호출이 가진 데이터", label ~ " · 멈춘 " ~ "{:,}".format(o.stopped) ~ "건을 호출 전 데이터 등급별로") }}
     {% if o.stopped %}
-    {% set colors = ["var(--c-r1)", "var(--c-r2)", "var(--c-r3)", "var(--c-r4)", "var(--c-r5)"] %}
+    <p class="ov-held-lead">멈춘 {{ "{:,}".format(o.stopped) }}건 중 <b>{{ "{:,}".format(h.sensitive) }}건</b>이 기밀 이상 데이터를 가진 채였어요</p>
+    {% set kinds = [
+      ("sensitive", "기밀 이상", "var(--c-r1)", "기밀 등급 이상을 이미 읽은 세션의 호출"),
+      ("unknown", "모름 포함", "var(--c-u1)", "읽은 데이터 중 등급을 모르는 것이 있음|모름은 공개로 취급하지 않아요"),
+      ("normal", "사내 · 공개", "var(--c-u2)", "사내·공개 등급만 읽은 세션의 호출"),
+      ("none", "가진 데이터 없음", "var(--c-u3)", "이 호출 전에 읽은 데이터가 없음")] %}
     {% set ns = namespace(parts=[]) %}
-    {% for x in o.actions %}{% set ns.parts = ns.parts + [{"name": L.ACTION.get(x.action, x.action), "code": x.action, "n": x.n, "color": colors[loop.index0]}] %}{% endfor %}
-    {% if o.actions_other %}{% set ns.parts = ns.parts + [{"name": "그 외", "n": o.actions_other, "color": "var(--line3)"}] %}{% endif %}
-    {% set cand_del = o.actions_candidates_forbidden %}
-    {% if cand_del %}{% set fl = [] %}{% for x in o.forbidden_actions %}{% set _ = fl.append(L.ACTION.get(x.action, x.action) ~ " " ~ x.n) %}{% endfor %}
-      {% set ns.parts = ns.parts + [{"name": "금지 행동일 수 있음", "n": cand_del, "color": "var(--sub)", "hint": "도구가 할 수 있는 행동 중에 회사 정책이 금지한 것이 있는데, 이번 호출이 실제로 무엇을 했는지 관측되지 않았어요|금지 후보: " ~ fl | join(", ")}] %}{% endif %}
-    {% if o.actions_candidates - cand_del %}
-      {% set hint = [] %}{% for c in o.candidate_sets %}{% set _ = hint.append(L.join(c.actions, L.ACTION) ~ " 중 하나 (" ~ c.n ~ ")") %}{% endfor %}
-      {% set ns.parts = ns.parts + [{"name": "후보만 있음", "n": o.actions_candidates - cand_del, "color": "var(--sub2)", "hint": (["도구가 할 수 있는 행동은 알지만, 이번 호출에서 실제로 한 행동은 관측되지 않았어요"] + hint) | join("|")}] %}
-    {% endif %}
-    {% if unknown %}
-      {% set tl = [] %}{% for x in o.unknown_tools %}{% set _ = tl.append(x.tool_name ~ " " ~ x.n) %}{% endfor %}
-      {% set ns.parts = ns.parts + [{"name": "확인 못 함", "n": unknown, "color": "var(--ink2)", "hint": ["이 호출은 도구 분류와 실제 행동이 모두 입력에 없었어요", "행동 규칙 AUTH-HB-020은 행동을 모르면 판단 불가로 처리해요", "도구: " ~ tl | join(", ")] | join("|")}] %}
-    {% endif %}
-    {{ ui.donut(ns.parts, acts, "멈춘 호출의 행동", "어떤 행동에서 멈췄나", "회") }}
+    {% for key, name, color, hint in kinds if h[key] %}{% set ns.parts = ns.parts + [{"name": name, "n": h[key], "color": color, "hint": hint,
+        "href": "/decisions?decision=stopped&held=" ~ key ~ qp}] %}{% endfor %}
+    {{ ui.donut(ns.parts, o.stopped, "기밀 이상", "멈춘 호출이 가진 데이터", big="{:.0f}%".format(h.sensitive / o.stopped * 100)) }}
     <details class="howto"><summary>읽는 법</summary>
-    <p class="ui-donut-note">한 호출에 행동이 여럿이면 각각 셉니다.{% if o.actions_candidates or unknown %}<br>{% endif %}
-      {% if o.actions_candidates %}<b>후보만 있음</b> = 도구가 할 수 있는 행동은 알지만 실제로 한 행동은 관측되지 않음{% endif %}
-      {% if o.actions_candidates and unknown %} · {% endif %}
-      {% if unknown %}<b>확인 못 함</b> = 도구 분류와 실제 행동이 모두 입력에 없음 (행동 규칙은 이때 판단 불가로 처리){% endif %}</p></details>
-    {% if o.actions %}<p class="ov-foot">확인된 행동 중 가장 많음: <b>{{ L.ACTION.get(o.actions[0].action, o.actions[0].action) }}</b></p>{% endif %}
+    <p class="ui-donut-note">등급 = 그 호출 전까지 같은 세션이 읽은 데이터 중 가장 높은 것.<br>
+      <b>모름 포함</b> = 읽은 데이터 중 등급을 모르는 것이 있음. 모름은 공개로 취급하지 않아요</p></details>
     {% else %}{{ empty_stopped() }}{% endif %}
   </section>
 </div>
@@ -139,14 +129,18 @@
   </section>
 
   <section class="card ov-half">
-    {{ ui.card_head("많이 멈춘 이유" ~ (" Top " ~ o.reasons | length if o.reasons else ""),
-                    label ~ " · 멈춘 " ~ "{:,}".format(o.stopped) ~ "건 중 많은 순" ~ ((" " ~ o.reasons | length ~ "개 (" ~ o.reasons | map(attribute="count") | sum ~ "건)") if o.reasons else ""),
-                    {"href": "/decisions?decision=stopped" ~ qp, "label": "전체 보기"}) }}
-    {% set ns = namespace(items=[]) %}
-    {% for r in o.reasons %}{% set ns.items = ns.items + [{"name": r.name, "id": r.rule_id, "n": r.count, "title": r.reason_code,
-        "href": "/decisions?reason_code=" ~ (r.reason_code | urlencode) ~ qp, "cls": "d" if r.decision == "DENY" else "e"}] %}{% endfor %}
-    {{ ui.meters(ns.items, "이 기간에 멈춘 호출이 없어요" if o.total else "이 기간에 판정이 없어요", last_note) }}
-    {% if o.reasons %}{{ ui.legend([("차단", "var(--c-deny)"), ("승인 요청", "var(--c-esc)")]) }}{% endif %}
+    {{ ui.card_head("많이 멈춘 이유", label ~ " · 판정마다 많은 순 3개", {"href": "/decisions?decision=stopped" ~ qp, "label": "전체 보기"}) }}
+    {% if o.stopped %}
+    {% for d, name, cls, items in [("DENY", "차단", "d", o.reasons_deny), ("ESCALATE", "승인 요청", "e", o.reasons_escalate)] %}
+    <div class="ov-rgroup">
+      <a class="ov-rgroup-h" href="/decisions?decision={{ d }}{{ qp }}"><i class="{{ cls }}"></i>{{ name }} <span>{{ "{:,}".format(t[d]) }}건</span></a>
+      {% set ns = namespace(items=[]) %}
+      {% for r in items %}{% set ns.items = ns.items + [{"name": r.name, "id": r.rule_id, "n": r.count, "title": r.reason_code,
+          "href": "/decisions?reason_code=" ~ (r.reason_code | urlencode) ~ qp, "cls": cls}] %}{% endfor %}
+      {{ ui.meters(ns.items, "이 기간에 " ~ name ~ "이 없어요") }}
+    </div>
+    {% endfor %}
+    {% else %}{{ empty_stopped() }}{% endif %}
   </section>
 </div>
 

@@ -70,7 +70,7 @@
           <div class="rp-cm"><div class="k">{{ k }}</div><div class="v">{{ v }}</div></div>
           {% endfor %}
         </div>
-        <div class="rp-cv-foot">Contruler Console에서 판정 기록으로 자동 생성했습니다. 모든 수치는 Console에서 같은 기간으로 다시 확인할 수 있습니다.</div>
+        <div class="rp-cv-foot">CONTRULER Console에서 판정 기록으로 자동 생성했습니다. 모든 수치는 Console에서 같은 기간으로 다시 확인할 수 있습니다.</div>
       </div>
     </article>
 
@@ -147,7 +147,7 @@
           {% endfor %}
           <div class="avg" style="bottom:{{ t.avg4 / scale * 100 }}%"><i>4주 평균 {{ "{:,.0f}".format(t.avg4) }}</i></div>
         </div>
-        <div class="rp-tx">{% for w in t.weeks %}<div>{{ "이번 주" if loop.last and week else w.start | kst("%m/%d") ~ "–" ~ (w.end | kst("%m/%d")) }}{% for v in w.versions %}<br><span class="pv">{{ v }}</span>{% endfor %}</div>{% endfor %}</div>
+        <div class="rp-tx">{% for w in t.weeks %}<div>{% if loop.last and week %}이번 주{% else %}{{ w.start | kst("%m/%d") }}<span class="rp-tx-end">–{{ w.end | kst("%m/%d") }}</span>{% endif %}{% for v in w.versions %}<br><span class="pv">{{ v }}</span>{% endfor %}</div>{% endfor %}</div>
         <div class="rp-lgd"><span><i class="d"></i>차단</span><span><i class="e"></i>승인 요청</span><span>· 초록 표시 = 그 주에 적용된 정책 버전</span></div>
       </div>
       <div><h3>많이 멈춘 위험 Top 5 (규칙 × 목적지)</h3>

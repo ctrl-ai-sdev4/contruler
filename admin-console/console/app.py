@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
+import psycopg
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -112,6 +113,11 @@ def _error_page(request: Request, exc: StarletteHTTPException):
     """400·403·404 등은 화면으로 (설계 3절). 메시지는 우리가 쓴 문장이고, 화면에 넣을 때 이스케이프된다."""
     message = "찾는 화면이 없습니다." if exc.detail == "Not Found" else str(exc.detail)   # 없는 주소는 Starlette 기본 문구
     return render(request, "error.html", status_code=exc.status_code, code=exc.status_code, message=message)
+
+
+@app.exception_handler(psycopg.OperationalError)
+def _db_down(request: Request, _exc: psycopg.OperationalError):
+    return render(request, "error.html", status_code=503, code=503, message="판정 기록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.")
 
 
 @app.exception_handler(RequestValidationError)

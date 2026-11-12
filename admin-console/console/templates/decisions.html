@@ -54,12 +54,15 @@
         {%- else %}{{ v }}{% if name == "rule_id" and v in L.RULE %} · {{ L.RULE[v] }}{% endif %}{% endif %}</option>{% endfor %}
     </select>
     {% endfor %}
+    <datalist id="domain-options">{% for d in page.domains %}<option value="{{ d }}"></option>{% endfor %}</datalist>
+    {# 목적지 + 두 토글은 한 묶음: 줄이 넘칠 때 하나만 다음 줄로 떨어지거나 검색칸 옆에 붙지 않게 #}
+    <span class="tog-grp">
     {# 목적지는 검색칸(부분 일치)과 달리 정확히 같은 도메인만. 개수가 많을 수 있어 도구처럼 자동완성 #}
     <label class="sel tool"><span>목적지</span><input name="domain" list="domain-options" value="{{ filters.domain or '' }}" placeholder="전체" aria-label="목적지 도메인 (정확히 일치)" autocomplete="off" onchange="{{ apply }}"></label>
-    <datalist id="domain-options">{% for d in page.domains %}<option value="{{ d }}"></option>{% endfor %}</datalist>
     {% for name, lab in [("fail_closed", "시스템 오류만"), ("has_unknown", "'모름' 포함만")] %}
     <label class="tog"><input type="checkbox" name="{{ name }}" value="1" {{ 'checked' if filters[name] }} onchange="{{ apply }}"><i aria-hidden="true"></i>{{ lab }}</label>
     {% endfor %}
+    </span>
     <noscript><button class="btn" type="submit">적용</button></noscript>
   </div>
 </form>
@@ -115,7 +118,7 @@
     {% if page.more and page.n < LIST_MAX %}<a class="btn" href="{{ qs(query, n=page.n + STEP) }}#dc-new">더 보기 <span class="dc-mc">{{ page.n }} / {{ "{:,}".format(page.total) }}</span></a>
     {% elif page.more %}<span class="muted">최대 {{ "{:,}".format(LIST_MAX) }}건까지 보여요 · 조건으로 좁혀 주세요</span>{% endif %}
   </div>
-  {% else %}<div class="empty">조건에 맞는 판정이 없습니다.</div>{% endif %}
+  {% else %}<div class="empty">조건에 맞는 판정이 없어요.</div>{% endif %}
 </section>
 <script>
 // 줄 아무 곳이나 눌러도 상세 (링크·키보드는 칸 안 링크로 그대로)

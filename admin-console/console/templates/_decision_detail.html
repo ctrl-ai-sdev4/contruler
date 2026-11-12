@@ -101,7 +101,7 @@
       {% for name, state in d.evidence %}<li>{{ name }} <span class="muted">· {{ state }}</span></li>{% endfor %}
       {% for name in d.missing %}<li>{{ name }} <span class="error">· 근거 없음</span></li>{% endfor %}
     </ul>
-    {% else %}<p class="muted">기록된 근거가 없습니다.</p>{% endif %}
+    {% else %}<p class="muted">기록된 근거가 없어요.</p>{% endif %}
     {% if d.decision == "ESCALATE" and d.message %}
     <h3 class="dt-h">사용자에게 보인 승인 요청</h3>
     <div class="msg"><b>{{ d.message.title }}</b>

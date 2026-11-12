@@ -48,8 +48,8 @@
 {%- endmacro %}
 
 {#- 도넛: parts = [{name, n, color, href(없으면 링크 없음), code(영문 코드, 있으면 이름 옆), hint(올렸을 때 덧붙일 줄들, "|"로 구분)}],
-    total = 가운데 숫자, unit = 건수 단위. 조각 사이 틈. 조각이나 범례 줄에 마우스·키보드 포커스를 올리면 .ui-tip 카드가 바로 뜬다 (static/tip.js) -#}
-{% macro donut(parts, total, center, aria, unit="건") -%}
+    total = 비율의 분모, unit = 건수 단위, big = 가운데 큰 글자 (없으면 total). 조각 사이 틈. 조각이나 범례 줄에 마우스·키보드 포커스를 올리면 .ui-tip 카드가 바로 뜬다 (static/tip.js) -#}
+{% macro donut(parts, total, center, aria, unit="건", big=none) -%}
 {% set gap = 0.8 if parts | length > 1 else 0 %}
 {% set ns = namespace(at=0) %}
 <figure class="ui-donut" data-tipbox aria-label="{{ aria }}">
@@ -58,7 +58,7 @@
     {% for p in parts %}{% set len = p.n / total * 100 %}
     <circle data-i="{{ loop.index0 }}" data-tip="{{ p.name }}{% if p.code %} ({{ p.code }}){% endif %} · {{ p.n }}{{ unit }} ({{ "{:.0f}".format(p.n / total * 100) }}%)"{% if p.hint %} data-hint="{{ p.hint }}"{% endif %} tabindex="0" cx="21" cy="21" r="15.915" pathLength="100" stroke="{{ p.color }}" stroke-dasharray="{{ [len - gap, 0.01] | max }} {{ 100 - [len - gap, 0.01] | max }}" stroke-dashoffset="{{ 25 - ns.at }}"/>
     {% set ns.at = ns.at + len %}{% endfor %}
-  </svg><span><b>{{ "{:,}".format(total) }}</b>{{ center }}</span></div>
+  </svg><span><b>{{ big or "{:,}".format(total) }}</b>{{ center }}</span></div>
   <figcaption>
     {% for p in parts %}
     {% if p.href %}<a class="ui-donut-li" data-i="{{ loop.index0 }}" href="{{ p.href }}" title="{{ p.name }}">{% else %}<span class="ui-donut-li" data-i="{{ loop.index0 }}">{% endif %}<i style="background:{{ p.color }}"></i><span>{{ p.name }}{% if p.code %} <em>{{ p.code }}</em>{% endif %}</span><b>{{ p.n }}</b>{% if p.href %}</a>{% else %}</span>{% endif %}

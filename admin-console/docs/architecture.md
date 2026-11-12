@@ -43,6 +43,6 @@ Console ── SELECT만 ── audit.decisions
 
 ## 1차 범위
 
-- 화면: Login(임시) · Overview · Decisions · Sessions · Policy(보기 + 초안 올리기)
-- 2차: 정책 적용·되돌리기, Users·역할, 관리 작업 기록
+- 화면: Login(임시) · Overview · Decisions · Sessions · Policy(보기 + 초안 올리기 + 규칙 상태) · Reports · Users(계정 1개 보기 + 정책 작업 기록)
+- 2차: 정책 적용·되돌리기, 계정 초대·역할, 로그인·계정·내보내기 기록
 - 제약: 서버 1개, 계정 1개 임시 로그인, HTTPS, IP 허용 목록 (설계 13절)
