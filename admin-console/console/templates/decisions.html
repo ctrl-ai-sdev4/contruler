@@ -12,7 +12,7 @@
 {% block content %}
 {% set c = page.counts %}
 {% set apply = "this.form.requestSubmit()" %}
-{% set label = {"today": "오늘", "24h": "최근 24시간", "7d": "최근 7일", "30d": "최근 30일"}[period] %}
+{% set label = period_label(period) %}
 {% set HELD = ["sensitive", "normal", "unknown", "none"] %}
 {% set HELD_LABEL = {"sensitive": "기밀 이상", "normal": "사내 · 공개", "unknown": "모름 포함", "none": "가진 데이터 없음"} %}
 {% set CHECK_LABEL = {"MATCH": "걸림", "INDETERMINATE": "판단 불가"} %}

@@ -12,7 +12,7 @@ import os
 import threading
 import time
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from functools import cache, lru_cache
 from itertools import groupby
 from pathlib import Path
@@ -109,12 +109,44 @@ def since(period: str, now: datetime | None = None) -> datetime:
     now = now or datetime.now(timezone.utc)
     if period == "today":
         return now.astimezone(KST).replace(hour=0, minute=0, second=0, microsecond=0)
-    return now - {"24h": timedelta(hours=24), "7d": timedelta(days=7), "30d": timedelta(days=30)}[period]
+    return now - {"24h": timedelta(hours=24), "7d": timedelta(days=7), "14d": timedelta(days=14),
+                  "30d": timedelta(days=30)}[period]
+
+
+CUSTOM_MAX_DAYS = 31
+
+
+def _custom(period: str) -> tuple[date, date] | None:
+    """직접 고른 기간 "YYYY-MM-DD~YYYY-MM-DD" (KST 날짜, 끝 날 포함)의 (시작일, 끝일). 형식이 아니면 None."""
+    a, sep, b = period.partition("~")
+    try:
+        return (date.fromisoformat(a), date.fromisoformat(b)) if sep else None
+    except ValueError:
+        return None
+
+
+def custom_range(period: str, now: datetime | None = None) -> bool:
+    """고를 수 있는 직접 기간인지: 시작 <= 끝 <= 오늘(KST), 31일 이내."""
+    ab = _custom(period)
+    today = (now or datetime.now(timezone.utc)).astimezone(KST).date()
+    return bool(ab) and ab[0] <= ab[1] <= today and (ab[1] - ab[0]).days < CUSTOM_MAX_DAYS
+
+
+def bounds(period: str, now: datetime | None = None) -> tuple[datetime, datetime]:
+    """기간의 [시작, 끝). 정해진 기간은 지금부터 거꾸로, 직접 고른 기간은 시작일 0시 ~ 끝일 다음 날 0시 (지금을 넘지 않음)."""
+    now = now or datetime.now(timezone.utc)
+    ab = _custom(period)
+    if ab is None:
+        return since(period, now), now
+    start = datetime(ab[0].year, ab[0].month, ab[0].day, tzinfo=KST)
+    return start, min(start + timedelta(days=(ab[1] - ab[0]).days + 1), now)
 
 
 def _in_period(period: str) -> list[dict[str, Any]]:
-    start = since(period)
-    return sorted((r for r in _rows() if r["decided_at"] >= start), key=lambda r: r["decided_at"], reverse=True)
+    start, end = bounds(period)
+    if _custom(period) is None:
+        end = datetime.max.replace(tzinfo=timezone.utc)   # 정해진 기간은 전처럼 끝을 자르지 않는다 (시계가 앞선 행도 보임)
+    return sorted((r for r in _rows() if start <= r["decided_at"] < end), key=lambda r: r["decided_at"], reverse=True)
 
 
 def _found(r: dict[str, Any], q: str) -> bool:
@@ -249,12 +281,13 @@ def decision_trend(period: str = "today") -> list[dict[str, Any]]:
 
     step = timedelta(hours=1) if hourly else timedelta(days=1)
     buckets: dict[datetime, Counter] = {}
-    t, end = floor(since(period)), floor(datetime.now(timezone.utc))
+    start, stop = bounds(period)
+    t, end = floor(start), floor(stop - timedelta(microseconds=1))   # 직접 고른 기간의 끝은 다음 날 0시라 그 칸은 빼기
     while t <= end:   # 시각 순서로 만든다 (글자로 정렬하면 자정을 넘길 때 순서가 깨짐)
         buckets[t] = Counter()
         t += step
     # 24h·7d·30d는 이번 칸 포함 24·7·30칸만 (11-08). 거꾸로 세면 걸치는 첫 칸이 하나 더 생겨 '7일인데 8칸'이 됨
-    keep = {"24h": 24, "7d": 7, "30d": 30}.get(period)
+    keep = {"24h": 24, "7d": 7, "14d": 14, "30d": 30}.get(period)
     if keep:
         buckets = dict(list(buckets.items())[-keep:])
     for r in _in_period(period):
@@ -664,6 +697,10 @@ def overview(period: str = "today") -> dict[str, Any]:
                                "escalate": sum(r["decision"] == "ESCALATE" for r in outbound), "total": len(outbound)},
         "methods": {k: methods[k] for k in ("AUTH", "TRJ", "INV", "UNC", "NONE")},   # 결정한 규칙 ID 앞부분, NONE = 규칙 없이 막힘
         "evidence_rate": sum(bool(r["rule_results"]) for r in rows) / len(rows) if rows else None,
+        # 11-12 판정 범위. 회사 밖 목적지 = 데이터 흐름 화면의 목적지 표와 같은 기준 (사내로 분류된 호출의 목적지는 뺌)
+        "scope": {"sessions": len({r["session_id"] for r in rows}), "tools": len({r["tool_name"] for r in rows}),
+                  "outside": len({d.lower() for r in rows if r["destination_classes"] and outer_class(r) != "INTERNAL"
+                                  for d in r["destination_domains"]})},
         "tools": tool_rows[:5],
         "tools_other_stopped": sum(t["stopped"] for t in tool_rows[5:]),
         "held_mix": {g: held[g] for g in ("sensitive", "unknown", "normal", "none")},
@@ -709,7 +746,7 @@ def indeterminate_heavy(rows) -> list[tuple[str, int]]:
 def rule_health(period: str, now: datetime | None = None) -> dict[str, Any]:
     """규칙마다 검사 · 걸림 · 판단 불가 · 통과와 상태. 추이는 지금부터 24시간씩 7구간 (끝나지 않은 날과 비교하지 않음)."""
     now = now or datetime.now(timezone.utc)
-    span, day = timedelta(days=REPORT_PERIODS[period][1]), timedelta(days=1)
+    span, day = timedelta(days=RULE_PERIODS[period]), timedelta(days=1)
     every = [r for r in _rows() if r["decided_at"] < now]
     rows, prev_rows = _between(every, now - span, now), _between(every, now - 2 * span, now - span)
     windows = [_between(every, now - day * (7 - k), now - day * (6 - k)) for k in range(7)]
@@ -794,7 +831,17 @@ def data_flow(period: str) -> dict[str, Any]:
 
 # ---------- Reports (CONTRULER 운영 보고서) ----------
 
-REPORT_PERIODS = {"7d": ("W", 7), "30d": ("M", 30)}   # 기간 → 문서 번호 끝 글자, 일 수
+REPORT_PERIODS = {"7d": ("W", 7), "14d": ("B", 14)}   # 기간 → 문서 번호 끝 글자, 일 수. 다른 길이는 C
+RULE_PERIODS = {"7d": 7, "30d": 30}   # Policy '규칙 상태' 탭 기간 (보고서와 따로, 11-12)
+
+
+def report_days(period: str) -> tuple[str, int]:
+    """보고서 기간의 (문서 번호 끝 글자, 일 수)."""
+    if period in REPORT_PERIODS:
+        return REPORT_PERIODS[period]
+    a, b = _custom(period)
+    days = (b - a).days + 1
+    return {7: "W", 14: "B"}.get(days, "C"), days
 REPORT_KPIS = ("total", "stopped", "sensitive_out", "sensitive_allowed_out", "review_sessions", "fail_closed")
 NEW_LOOKBACK = timedelta(days=30)   # '처음 나타난 것' = 기간 시작 전 30일 기록에 없던 것
 
@@ -838,11 +885,13 @@ def _value(policy: dict[str, Any], key: str) -> Any:
 
 
 def report(period: str, now: datetime | None = None) -> dict[str, Any]:
-    """CONTRULER 운영 보고서 재료. 기간 = 지금부터 7일·30일 앞, 전 기간 = 바로 앞 같은 길이. 문장은 화면이 만든다."""
-    suffix, days = REPORT_PERIODS[period]
-    now = now or datetime.now(timezone.utc)
+    """CONTRULER 운영 보고서 재료. 기간 = 지금부터 7일·14일 앞 또는 직접 고른 날짜, 전 기간 = 바로 앞 같은 일 수.
+    아래 now = 기간 끝 (직접 고른 기간이면 끝일 다음 날 0시). 문장은 화면이 만든다."""
+    suffix, days = report_days(period)
+    made = now or datetime.now(timezone.utc)
+    start, now = bounds(period, made)
+    last_day = (now - timedelta(microseconds=1)).astimezone(KST).date()   # 기간의 마지막 날 (문서 번호 · 대기 일수)
     span, week = timedelta(days=days), timedelta(days=7)
-    start = now - span
     every = [r for r in _rows() if r["decided_at"] < now]
     rows, prev_rows = _between(every, start, now), _between(every, start - span, start)
 
@@ -850,7 +899,7 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
     cur, prev = _report_kpis(rows), _report_kpis(prev_rows)
     weeks4 = [_report_kpis(_between(every, now - week * (k + 1), now - week * k)) for k in range(4)]
     kpi = [{"key": k, "cur": cur[k], "prev": prev[k],
-            "avg4": sum(w[k] for w in weeks4) / 4 if period == "7d" else None} for k in REPORT_KPIS]
+            "avg4": sum(w[k] for w in weeks4) / 4 if days == 7 else None} for k in REPORT_KPIS]
     kpi[2]["allowed"] = sum(r["decision"] == "ALLOW" for r in rows if _sensitive_out(r))
 
     # 적용 중 정책 (없으면 Core만)
@@ -874,7 +923,7 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
     asks: list[dict[str, Any]] = sorted(
         ({"kind": "destination", "domain": d, "calls": c["calls"], "stopped": c["stopped"],
           "sensitive": c["sensitive"], "first_seen": first_seen[d],
-          "days": (now.astimezone(KST).date() - first_seen[d].astimezone(KST).date()).days + 1}
+          "days": (last_day - first_seen[d].astimezone(KST).date()).days + 1}
          for d, c in dest.items() if c["stopped"]), key=lambda a: (-a["stopped"], a["domain"]))[:3]   # 목업: 한 쪽에 3줄
     if unset:
         asks.append({"kind": "settings", "keys": unset,
@@ -981,7 +1030,8 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
                         if lowered else 0})
 
     return {"period": period, "days": days,
-            "doc": {"no": f"RPT-{now.astimezone(KST):%Y%m%d}-{suffix}", "start": start, "end": now, "created_at": now,
+            "doc": {"no": f"RPT-{last_day:%Y%m%d}-{suffix}", "start": start, "end": now, "created_at": made,
+                    "last": now - timedelta(microseconds=1),   # 표지에 쓰는 마지막 날 (end는 다음 날 0시일 수 있음)
                     "total": len(rows), "versions": sorted({r["policy_version"] for r in rows}),
                     "sessions": len(_by_session(rows)), "active_version": state["active_version"]},
             "kpi": kpi, "asks": asks, "trend": trend, "top": top, "sessions": sess[:5], "new": new,
@@ -992,8 +1042,7 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
 def audit_bundle(period: str, end: datetime) -> dict[str, Any]:
     """감사 근거 묶음 재료: [end - 기간, end) 판정 원본(허용 포함) · 쓰인 정책 버전 · 규칙 목록.
     end를 주소로 고정해 화면 확인값과 ZIP 파일이 같은 행으로 만들어지게 한다."""
-    _, days = REPORT_PERIODS[period]
-    start = end - timedelta(days=days)
+    start, end = bounds(period, end)
     rows = sorted(_between(_rows(), start, end), key=lambda r: (r["decided_at"], r["decision_id"]))
     used = {r["policy_version"] for r in rows}
     versions = [{k: v[k] for k in ("version_no", "label", "policy_version", "sha256", "applied_from", "applied_until",

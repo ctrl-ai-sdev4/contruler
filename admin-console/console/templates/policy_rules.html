@@ -47,7 +47,9 @@
       <td class="r">{{ n(r.indeterminate) }}{% if r.indeterminate %}<span class="pc-mut">{{ "%.1f" | format(r.share * 100) }}%</span>{% endif %}</td>
       <td class="r">{{ n(r.passed) }}</td>
       <td><span class="pr-bars" title="{{ r.bars | join(', ') }} (오래된 구간 → 최근 24시간)">{% for v in r.bars %}<span class="{{ 'hot' if r.state == 'spike' and loop.last }}" style="height:{{ (v / top * 26) | round | int if v else 2 }}px"></span>{% endfor %}</span></td>
-      <td><span class="pr-st {{ S[r.state][1] }}">{{ S[r.state][0] }}</span>
+      <td>{% if r.state == "quiet" %}<span class="pr-st {{ S[r.state][1] }}">{{ S[r.state][0] }}</span>{% else %}
+        {#- 11-12: 이유·링크는 접어서 행 높이를 같게. 배지를 누르면 펼침 -#}
+        <details class="pr-more"><summary><span class="pr-st {{ S[r.state][1] }}">{{ S[r.state][0] }}</span></summary>
         {% if r.state == "spike" %}<span class="pr-why">{% if r.new %}새로 관측 · 최근 24시간 {{ r.last24 }}건 (앞 6일 0건){% else %}최근 24시간 {{ r.last24 }}건 · 앞 6일 평균 {{ "%.0f" | format(r.avg6) }}건{% endif %}</span>
           <a class="ui-more" href="{{ '/decisions?range=24h&decision=&check=' ~ ((r.rule_id ~ ':MATCH') | urlencode) }}">최근 걸린 판정 보기 →</a>
         {% elif r.state == "indet" %}<span class="pr-why">판단 불가 {{ r.indeterminate }}건 · 검사의 {{ "%.1f" | format(r.share * 100) }}% · {% if health.has_prev %}직전 {{ days }}일보다 {{ "%+d" | format(r.ind_change) }}{% else %}직전 {{ days }}일 기록 없음{% endif %}</span>
@@ -57,7 +59,7 @@
           <a class="ui-more" href="/policy?all=1#settings">설정 보기 →</a>
         {% elif r.state == "none" %}<span class="pr-why">{% if r.why == "all_pass" %}검사 {{ n(r.checked) }}회 · 모두 통과{% else %}검사 0회 · 대상 호출 없음{% endif %}</span>
           <a class="ui-more" href="/policy?all=1#settings">설정 보기 →</a>
-        {% else %}<span class="pr-why muted">조치 없음</span>{% endif %}</td>
+        {% endif %}</details>{% endif %}</td>
     </tr>
     {% endfor %}
     </tbody>
