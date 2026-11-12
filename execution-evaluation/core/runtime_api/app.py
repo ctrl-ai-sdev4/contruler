@@ -35,6 +35,7 @@ from starlette.concurrency import run_in_threadpool
 from . import docs_views
 from . import openapi_docs as docs
 from .d1 import D1ContextError, build_d1
+from .receipt import build_receipt
 from .engine import EvaluationEngine, ResultRejected, engine_from_environment
 from .store import (EvaluationStore, IdempotencyConflict, StoreFull,
                     UnknownEvaluation)
@@ -418,6 +419,28 @@ def create_app(store: EvaluationStore | None = None,
                     body["control_status"],
                     f", {result['decision']}/{result['directive']}" if result else "")
         return JSONResponse(body, headers={"Cache-Control": "no-store"})
+
+    @app.get(ENDPOINT + "/{evaluation_id}/receipt", response_model=None,
+             include_in_schema=False)
+    def receipt_read(evaluation_id: str, request: Request) -> JSONResponse:
+        # 2026-11-12 capability receipt (runtime_api/receipt.py): ids, source,
+        # profile, S(t) as the D1 carried it (labels and counts only), PD/EN,
+        # settlement. Same token and order as /control (auth before lookup);
+        # it never triggers the Decision and carries no argument or result.
+        if control_auth_token is None:
+            return _error(503, "CONTROL_ENDPOINT_DISABLED",
+                          "the control endpoint is not enabled; configure an "
+                          "internal auth token to turn it on")
+        if not _bearer_ok(request, control_auth_token):
+            return _error(401, "UNAUTHORIZED",
+                          "a valid bearer token is required for receipt access")
+        try:
+            record = store.get(evaluation_id)
+        except UnknownEvaluation:
+            return _error(404, "EVALUATION_NOT_FOUND",
+                          "no evaluation with that id")
+        return JSONResponse(build_receipt(record, control.get(evaluation_id)),
+                            headers={"Cache-Control": "no-store"})
 
     @app.post(ENDPOINT + "/{evaluation_id}/result", response_model=None,
               **docs.RESULT_DOC)
