@@ -833,3 +833,4 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 .bu-id{font-weight:600;color:var(--ink-strong)}
 .bu-by{display:inline-flex;gap:10px;margin-left:10px;font-size:var(--fs-meta)}
 .bu-at{color:var(--sub);font-variant-numeric:tabular-nums}
+.ex-odd{margin-left:8px;font-weight:700;color:var(--ink-strong)}   /* 멈춘 판정인데 실행 기록: 판정색 없이 굵게만 (11-13) */

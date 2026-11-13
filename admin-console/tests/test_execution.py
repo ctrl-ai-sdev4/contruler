@@ -40,3 +40,40 @@ def test_db_rows_carry_execution(monkeypatch):
     store._db_rows.cache_clear()
     assert all(r["execution_tracked"] for r in rows)
     assert {r["execution"] for r in rows} == {"EXECUTED", "NOT_EXECUTED", "EXECUTION_UNKNOWN", None}
+
+
+# ---- 3-2 판정 상세 '실제 실행' 한 줄 (짧은 설명 없음, 11-13)
+import re  # noqa: E402
+
+from factory import row  # noqa: E402
+from test_app import client, login  # noqa: E402,F401  (client는 fixture)
+
+
+def detail_line(client, r):
+    page = client.get(f"/decisions?decision=all&selected={r['decision_id']}").text
+    m = re.search(r"<dt>실제 실행</dt><dd>([\s\S]*?)</dd>", page)
+    return m and re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", m.group(1))).strip()
+
+
+def test_detail_shows_execution_words(client, rows):
+    login(client)
+    cases = [(row("ALLOW", execution="EXECUTED"), "실행됨"),
+             (row("ALLOW", execution="EXECUTION_UNKNOWN"), "실행 결과를 확인하지 못함"),
+             (row("ALLOW", execution=None), "결과 미보고"),
+             (row("DENY", rule_id="AUTH-HB-050", execution="NOT_EXECUTED"), "실행 안 됨")]
+    rows.extend(r for r, _ in cases)
+    assert [detail_line(client, r) for r, _ in cases] == [w for _, w in cases]
+
+
+def test_stopped_but_executed_is_flagged(client, rows):
+    login(client)
+    r = row("DENY", rule_id="AUTH-HB-050", execution="EXECUTED")
+    rows.append(r)
+    assert detail_line(client, r) == "실행됨 멈춘 판정인데 실행 기록이 있음"
+
+
+def test_file_mode_has_no_execution_line(client, rows):
+    login(client)
+    r = row("ALLOW")
+    rows.append(r)
+    assert detail_line(client, r) is None

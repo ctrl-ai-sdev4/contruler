@@ -16,6 +16,8 @@ DECISION = {"ALLOW": "허용", "DENY": "차단", "ESCALATE": "승인 요청", "T
 LEVEL = {"PUBLIC": "공개", "INTERNAL": "사내", "CONFIDENTIAL": "기밀", "SENSITIVE": "민감",
          "RESTRICTED": "제한", "CRITICAL": "최고 기밀"}
 DEST_CLASS = {"INTERNAL": "사내", "TRUSTED_EXTERNAL": "등록된 외부", "EXTERNAL": "외부", "UNKNOWN": "모름"}
+# 실제 실행 (runtime_status.execution). None = 결과가 아직 안 옴 — 실행 결과를 확인하지 못함과 다르다
+EXECUTION = {"EXECUTED": "실행됨", "NOT_EXECUTED": "실행 안 됨", "EXECUTION_UNKNOWN": "실행 결과를 확인하지 못함", None: "결과 미보고"}
 ACTION = {"DISCOVER": "검색", "READ": "읽기", "PROCESS": "처리", "CREATE": "생성", "UPDATE": "수정",
           "COMMUNICATE": "보내기", "TRANSFER": "전송", "AUTHENTICATE": "인증", "SHARE": "공유",
           "EXECUTE": "실행", "DELETE": "삭제"}
