@@ -92,26 +92,27 @@ python -m pytest                               # 환경변수 없이도 돈다 (
 | `CONSOLE_EMAIL` | 예 | 임시 로그인 계정 1개의 이메일 (설계 13절, 2차에 Users 테이블) |
 | `CONSOLE_PASSWORD_HASH` | 예 | `python -m console.auth`로 만든 scrypt 해시. 비밀번호 원문은 어디에도 두지 않는다 |
 | `CONSOLE_SECRET` | 예 | 쿠키·CSRF 서명 키, 32자 이상. 없으면 서버가 켜지지 않는다 |
-| `CONSOLE_DB_DSN` | 아니오 | DB 접속 문자열 (아래 "DB로 실행하기"). 있으면 파일 대신 DB에서 판정·정책을 읽고, 초안도 DB에 쓴다. 비밀번호는 `PGPASSWORD`로 |
-| `CONSOLE_COMPANY_ID` | DB 모드면 예 | 이 Console이 볼 회사 (`company_id`). 모든 판정·정책 조회와 초안 저장이 이 회사로만 된다. `CONSOLE_DB_DSN`이 있는데 없으면 서버가 켜지지 않는다 |
-| `CONSOLE_DATA_DIR` | 아니오 | `CONSOLE_DB_DSN`이 없을 때 정책 버전·적용 기록 JSON 폴더 (기본 `fixtures/`). 초안을 올리면 여기에 쓴다 |
+| `CONSOLE_BACKEND` | 아니오 | `demo`(기본) = 파일·시연 데이터, `postgres` = DB에서 판정·정책을 읽고 초안도 DB에 쓴다 (아래 "DB로 실행하기"). 그 밖의 값이면 서버가 켜지지 않는다 |
+| `CONSOLE_DB_DSN` | postgres면 예 | DB 접속 문자열. 비밀번호는 `PGPASSWORD`로. `demo`에서는 있어도 읽지 않는다 |
+| `CONSOLE_COMPANY_ID` | DB 모드면 예 | 이 Console이 볼 회사 (`company_id`). 모든 판정·정책 조회와 초안 저장이 이 회사로만 된다. `CONSOLE_BACKEND=postgres`인데 접속 문자열이나 회사가 없으면 시연 데이터로 바꾸지 않고 서버가 켜지지 않는다 |
+| `CONSOLE_DATA_DIR` | 아니오 | `demo`일 때 정책 버전·적용 기록 JSON 폴더 (기본 `fixtures/`). 초안을 올리면 여기에 쓴다 |
 | `CONSOLE_INSECURE_COOKIE` | 아니오 | `1`이면 http에서도 쿠키를 보낸다. 로컬 전용 |
 
 ## 배포
 
 배포 위치·방식은 아직 팀 합의 전이다 (설계 14절 8번). 지금 코드 기준으로 지켜야 할 조건만 적는다.
 
-- 서버(worker) 1개: 파일 모드는 정책 초안 번호를 프로세스 안 잠금으로만 막는다. `CONSOLE_DB_DSN`(DB 모드)이면 PK가 막아서 여러 개도 된다.
+- 서버(worker) 1개: 파일 모드는 정책 초안 번호를 프로세스 안 잠금으로만 막는다. `CONSOLE_BACKEND=postgres`(DB 모드)면 PK가 막아서 여러 개도 된다.
 - HTTPS: 쿠키는 HTTPS에서만 보낸다.
 - IP 허용 목록 (설계 13절).
 
 ## 데이터
 
-- **판정 기록**: `CONSOLE_DB_DSN`이 없으면 `fixtures/decisions.json`(74행, 세션 26개)을 메모리에 올린다. EV를 실시간으로 돌린 결과가 아니라, 아래 순서로 한 번 만들어 둔 시연용 데이터다.
+- **판정 기록**: `demo`(기본)면 `fixtures/decisions.json`(74행, 세션 26개)을 메모리에 올린다. EV를 실시간으로 돌린 결과가 아니라, 아래 순서로 한 번 만들어 둔 시연용 데이터다.
   1. EV 쪽 `execution-evaluation/`의 **ARSF 고정 시나리오** 3개와 PD 시나리오(`policy-decision/tests/fixtures/scenarios/`, `benign_*` 포함 21개)를 PD의 `tools/capture_arsf.py --scenarios`로 실행해, 호출마다 PD가 받는 요청(PEI)을 저장 (원문 인자는 저장 안 함)
   2. PD의 `tools/export_audit_rows.py`가 그 요청을 Decision Engine으로 판정(기업 설정 `enterprise.demo-1.json`)하고, `audit/record.py`로 1행씩 만들어 저장
   - 예외: `s-extra-*` 세션 2개(`bulk_relabel_150`, `label_delete`)는 EV 시나리오가 아니라 PD가 테스트용으로 만든 호출(`tests/fixtures/arsf/extra_calls.json`)이다.
-- **DB 연동**: 스키마는 `migrations/001_console.sql` (Runtime 담당 브랜치 `dohyup-metadata`의 파일을 그대로 씀, 고치지 않음 — 바꿀 일이 생기면 새 번호 migration으로). 판정은 실제 Runtime 기록을 worker가 옮겨 넣고(그 브랜치의 `console/projection.py`), 증거 칸(actions·held_level 등)은 `summary` JSON 하나에 묶여 있다. `CONSOLE_DB_DSN`이 있으면 `store._rows()`가 `CONSOLE_COMPANY_ID` 회사의 `audit.decisions`를 읽어 `summary`를 예전 칸 이름으로 펼치고, `store._read()`가 정책 버전·적용 기록을 읽고, 초안 올리기는 `policy.enterprise_versions`에 1행 INSERT한다(CTRLAI-141).
+- **DB 연동**: 스키마는 `migrations/001_console.sql` (Runtime 담당 브랜치 `dohyup-metadata`의 파일을 그대로 씀, 고치지 않음 — 바꿀 일이 생기면 새 번호 migration으로). 판정은 실제 Runtime 기록을 worker가 옮겨 넣고(그 브랜치의 `console/projection.py`), 증거 칸(actions·held_level 등)은 `summary` JSON 하나에 묶여 있다. `CONSOLE_BACKEND=postgres`면 `store._rows()`가 `CONSOLE_COMPANY_ID` 회사의 `audit.decisions`를 읽어 `summary`를 예전 칸 이름으로 펼치고, `store._read()`가 정책 버전·적용 기록을 읽고, 초안 올리기는 `policy.enterprise_versions`에 1행 INSERT한다(CTRLAI-141).
   - 실제 기록은 값이 비어 들어온다: `held_unknown`이 없으면(수집 안 됨) '모름'으로 세고, 사유 코드 `UNKNOWN`은 '사유 기록 없음'으로 보인다 (`store._clean`).
 - **시연용 판정 다시 만들기**: 두 도구 모두 PD 브랜치(`feat/policy-decision-engine`)에 있다. 그 브랜치의 policy-decision 폴더에서
   `python tools/export_audit_rows.py --out <admin-console 경로>/fixtures/decisions.json`
@@ -131,6 +132,7 @@ PostgreSQL에 DB를 하나 만들고 migration을 적용한 뒤, 시연용 판�
 # 1) DB (Docker 예: 호스트 5433 → 컨테이너 5432. 이미 PostgreSQL이 있으면 createdb console_demo 로 대신)
 docker run -d --name console-db -e POSTGRES_PASSWORD=<관리자 비밀번호> -e POSTGRES_DB=console_demo -p 5433:5432 postgres:17
 export PGPASSWORD=<관리자 비밀번호>
+export CONSOLE_BACKEND=postgres
 export CONSOLE_DB_DSN="host=localhost port=5433 dbname=console_demo user=postgres"
 export CONSOLE_COMPANY_ID=demo-company
 
@@ -146,6 +148,7 @@ Windows (PowerShell):
 
 ```powershell
 $env:PGPASSWORD = "<관리자 비밀번호>"
+$env:CONSOLE_BACKEND = "postgres"
 $env:CONSOLE_DB_DSN = "host=localhost port=5433 dbname=console_demo user=postgres"
 $env:CONSOLE_COMPANY_ID = "demo-company"
 $l = Get-Content migrations\001_console.sql; $l[0..33] + $l[42..($l.Count-1)] | Set-Content $env:TEMP\001_console_noview.sql
@@ -153,7 +156,7 @@ psql $env:CONSOLE_DB_DSN -v ON_ERROR_STOP=1 -1 -f $env:TEMP\001_console_noview.s
 .venv\Scripts\python -m tools.load_fixture_db
 ```
 
-그다음 "로컬 실행"과 같이 서버를 켠다 (`CONSOLE_DB_DSN`·`CONSOLE_COMPANY_ID`가 켜진 셸에서). DB에 닿지 못하면 화면은 503 "잠시 후 다시 시도"를 보인다.
+그다음 "로컬 실행"과 같이 서버를 켠다 (`CONSOLE_BACKEND`·`CONSOLE_DB_DSN`·`CONSOLE_COMPANY_ID`가 켜진 셸에서). DB에 닿지 못하면 화면은 503 "잠시 후 다시 시도"를 보인다.
 판정·정책 행은 트리거로 수정·삭제가 막혀 있어서, 시연 데이터를 다시 넣으려면 DB를 새로 만든다.
 테스트에서 DB 읽기까지 확인하려면 위처럼 데이터를 넣은 DB를 `CONSOLE_TEST_DB_DSN`으로 주고(회사가 `demo-company`가 아니면 `CONSOLE_TEST_COMPANY_ID`도) `pytest`를 돌린다. 없으면 그 테스트만 건너뛴다.
 

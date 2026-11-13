@@ -27,19 +27,25 @@ from console import explain, labels, policy_check, review
 FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "decisions.json"
 # 정책 버전·적용 기록 JSON이 있는 폴더. 기본은 fixtures/, 테스트·로컬 실험은 CONSOLE_DATA_DIR로 바꾼다
 DATA_DIR = Path(os.environ.get("CONSOLE_DATA_DIR") or FIXTURE.parent)
-# 판정 기록 DB (스키마 = migrations/001_console.sql). 비밀번호는 PGPASSWORD로. 없으면 파일을 읽는다
-DB_DSN = os.environ.get("CONSOLE_DB_DSN")
+def db_settings(env) -> tuple[str | None, str | None]:
+    """(DB 접속 문자열, 회사 범위). 모드는 CONSOLE_BACKEND로 직접 정한다 (demo 기본 · postgres).
+    postgres인데 접속 정보·회사가 없으면 시연 데이터로 바꾸지 않고 켜지지 않는다 — 설정 실수로 가짜 숫자를 진짜로 보지 않게.
+    회사는 서버가 정한다 (URL·이메일에서 추측하지 않음). 비밀번호는 PGPASSWORD로."""
+    mode = (env.get("CONSOLE_BACKEND") or "demo").strip()
+    if mode == "demo":
+        return None, None
+    if mode != "postgres":
+        raise RuntimeError(f"CONSOLE_BACKEND는 demo 또는 postgres여야 합니다 (받은 값: {mode})")
+    dsn, company = (env.get("CONSOLE_DB_DSN") or "").strip(), (env.get("CONSOLE_COMPANY_ID") or "").strip()
+    if not dsn:
+        raise RuntimeError("CONSOLE_BACKEND=postgres면 CONSOLE_DB_DSN 환경변수가 필요합니다 (DB 접속 문자열)")
+    if not company:
+        raise RuntimeError("CONSOLE_BACKEND=postgres면 CONSOLE_COMPANY_ID 환경변수가 필요합니다 (이 Console이 볼 회사)")
+    return dsn, company
 
 
-def company_id(env) -> str | None:
-    """DB 모드의 회사 범위 (company_id). 서버가 정한다 — URL·이메일에서 추측하지 않고, 없으면 전체를 읽지 않게 켜지 않는다."""
-    company = (env.get("CONSOLE_COMPANY_ID") or "").strip()
-    if env.get("CONSOLE_DB_DSN") and not company:
-        raise RuntimeError("CONSOLE_DB_DSN을 쓰면 CONSOLE_COMPANY_ID 환경변수가 필요합니다 (이 Console이 볼 회사)")
-    return company or None
-
-
-COMPANY_ID = company_id(os.environ)
+# 판정 기록 DB (스키마 = migrations/001_console.sql). None = demo (파일을 읽는다)
+DB_DSN, COMPANY_ID = db_settings(os.environ)
 DB_TTL = 5   # 초
 KST = timezone(timedelta(hours=9))
 PERIODS = ("today", "24h", "7d", "30d")

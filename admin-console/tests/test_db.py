@@ -28,11 +28,23 @@ def db(monkeypatch):
     store._db_policy.cache_clear()
 
 
-def test_db_mode_needs_company():
-    assert store.company_id({}) is None                                       # 파일 모드면 없어도 됨
-    assert store.company_id({"CONSOLE_DB_DSN": "x", "CONSOLE_COMPANY_ID": " acme "}) == "acme"
+def test_mode_is_chosen_by_console_backend():
+    """모드는 CONSOLE_BACKEND로 직접 정한다 (팀원 방식, 11-13). 접속 정보는 CONSOLE_DB_DSN 그대로."""
+    assert store.db_settings({}) == (None, None)                                         # 기본 = demo
+    assert store.db_settings({"CONSOLE_DB_DSN": "x"}) == (None, None)                    # demo면 DSN이 있어도 안 읽음
+    assert store.db_settings({"CONSOLE_BACKEND": "demo", "CONSOLE_DB_DSN": "x"}) == (None, None)
+    assert store.db_settings({"CONSOLE_BACKEND": "postgres", "CONSOLE_DB_DSN": "x",
+                              "CONSOLE_COMPANY_ID": " acme "}) == ("x", "acme")
+
+
+def test_postgres_mode_refuses_to_start_half_configured():
+    """postgres라고 적었는데 접속 정보·회사가 없으면 시연 데이터로 바꾸지 않고 켜지지 않는다."""
+    with pytest.raises(RuntimeError, match="CONSOLE_DB_DSN"):
+        store.db_settings({"CONSOLE_BACKEND": "postgres", "CONSOLE_COMPANY_ID": "acme"})
     with pytest.raises(RuntimeError, match="CONSOLE_COMPANY_ID"):
-        store.company_id({"CONSOLE_DB_DSN": "x"})                            # 회사 범위 없이 전체를 읽지 않는다
+        store.db_settings({"CONSOLE_BACKEND": "postgres", "CONSOLE_DB_DSN": "x"})
+    with pytest.raises(RuntimeError, match="CONSOLE_BACKEND"):
+        store.db_settings({"CONSOLE_BACKEND": "pg"})                                     # 오타도 켜지지 않음
 
 
 @needs_db
