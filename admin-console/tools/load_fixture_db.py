@@ -4,6 +4,7 @@
 
 - 판정: fixtures/decisions.json → audit.decisions. 증거 칸은 summary JSON 하나로 묶는다 (실제 worker
   console/projection.py와 같은 모양). 시각은 화면 fixture와 같이 옮겨 넣는다 (가장 최근 = 1분 전).
+- 실행 결과: audit.runtime_status에 시연용 값 (demo_execution). 실제로는 Runtime worker가 채운다.
 - 정책: policy_versions.json·policy_applies.json → policy.*. 적용 기록 id는 DB가 매긴다.
 - 회사는 CONSOLE_COMPANY_ID (없으면 demo-company). 세션은 시연용 직원 3명·기기 4대에 나눈다 (owners).
 접속은 LOAD_DB_DSN, 없으면 CONSOLE_DB_DSN. 비밀번호는 PGPASSWORD 환경변수로만 받는다.
@@ -39,6 +40,22 @@ def owners(sessions: list[str]) -> dict[str, tuple[str, str]]:
     return {s: DEVICES[i % len(DEVICES)] for i, s in enumerate(sorted(set(sessions)))}
 
 
+def demo_execution(rows) -> dict[str, str | None]:
+    """평가 ID → 시연용 실행 결과 (실제로는 Runtime worker가 runtime_status에 채운다).
+    멈춘 호출 = 실행 안 됨, 허용 = 실행됨이되 정렬 순서로 7번째마다 결과 미보고(None)·11번째마다 실행 여부 모름."""
+    out = {}
+    for i, r in enumerate(sorted(rows, key=lambda r: r["evaluation_id"])):
+        if r["decision"] in ("DENY", "ESCALATE"):
+            out[r["evaluation_id"]] = "NOT_EXECUTED"
+        elif i % 7 == 3:
+            out[r["evaluation_id"]] = None
+        elif i % 11 == 5:
+            out[r["evaluation_id"]] = "EXECUTION_UNKNOWN"
+        else:
+            out[r["evaluation_id"]] = "EXECUTED"
+    return out
+
+
 def decision_row(r: dict, company: str, owner: tuple[str, str]) -> dict:
     user, device = owner
     return {"decision_id": r["decision_id"], "evaluation_id": r["evaluation_id"], "company_id": company,
@@ -61,6 +78,14 @@ def load(dsn: str, company: str) -> None:
     versions, applies = store._read("policy_versions.json"), store._read("policy_applies.json")
     with psycopg.connect(dsn) as conn:   # with 블록이 끝나면 커밋, 오류면 롤백
         conn.cursor().executemany(sql, [list(r.values()) for r in rows])
+        execution = demo_execution(fixture)
+        conn.cursor().executemany(
+            "INSERT INTO audit.runtime_status (evaluation_id, company_id, user_id, device_id, session_id, session_ref,"
+            " call_id, tool_name, status, received_at, execution, source_updated_at)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            [(r["evaluation_id"], company, r["user_id"], r["device_id"], r["session_id"], r["session_ref"], r["call_id"],
+              r["tool_name"], "RESULT_RECORDED" if execution[r["evaluation_id"]] else "PEI_READY",   # Runtime 상태 이름
+              r["decided_at"], execution[r["evaluation_id"]], r["decided_at"]) for r in rows])
         for v in versions:   # 초안 올리기(store._insert_version)와 같은 칸
             conn.execute("INSERT INTO policy.enterprise_versions (company_id, version_no, config, sha256, core_version,"
                          " validation, note, created_by, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
@@ -69,7 +94,7 @@ def load(dsn: str, company: str) -> None:
         for a in sorted(applies, key=lambda a: a["applied_at"]):
             conn.execute("INSERT INTO policy.policy_applies (company_id, to_version, applied_at, applied_by, note)"
                          " VALUES (%s, %s, %s, %s, %s)", (company, a["to_version"], a["applied_at"], a["applied_by"], a["note"]))
-    print(f"{company}: decisions {len(rows)}, versions {len(versions)}, applies {len(applies)} inserted")
+    print(f"{company}: decisions {len(rows)} (+ runtime_status), versions {len(versions)}, applies {len(applies)} inserted")
 
 
 def main() -> None:

@@ -74,7 +74,9 @@ def _clean(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
              # 직원·기기는 DB 기록에만 있다. 파일 모드는 None → 화면에서 숨김
              "user_id": r.get("user_id"), "device_id": r.get("device_id"),
              # 세션 구분 키: 직원이 달라도 세션 ID가 같을 수 있어 DB는 session_ref(회사·직원·기기·세션). 보이는 이름은 session_id
-             "session_key": r.get("session_ref") or r["session_id"]} for r in rows]
+             "session_key": r.get("session_ref") or r["session_id"],
+             # 실제 실행 여부는 DB(runtime_status)에만 있다. tracked = 실행 기록을 받는 모드, None = 결과 미보고
+             "execution_tracked": "execution" in r, "execution": r.get("execution")} for r in rows]
 
 
 def unreadable_lines() -> int:
@@ -108,7 +110,9 @@ def _db_rows(dsn: str, company: str, _bucket: int) -> tuple[dict[str, Any], ...]
     증거 칸(actions·held_level 등)은 summary JSON 하나에 묶여 있어 예전 칸 이름으로 펼친다 (같은 이름이면 기본 칸이 이김).
     shortcut: 회사 전체 행을 읽고 Python으로 거른다, 판정이 수만 행을 넘으면 기간 WHERE를 SQL로 내린다."""
     with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=3) as conn:
-        rows = conn.execute("SELECT * FROM audit.decisions WHERE company_id = %s", (company,)).fetchall()
+        # 실행 결과는 판정과 따로 갱신되는 runtime_status에 있어 붙여 읽는다 (없으면 결과 미보고)
+        rows = conn.execute("SELECT d.*, s.execution FROM audit.decisions d LEFT JOIN audit.runtime_status s"
+                            " USING (evaluation_id) WHERE d.company_id = %s", (company,)).fetchall()
     return tuple(review.latest_per_evaluation(_clean([{**r.pop("summary"), **r} for r in rows])))
 
 
