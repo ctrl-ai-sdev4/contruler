@@ -89,7 +89,7 @@
       <td><span class="badge b-{{ r.decision }}">{{ DECISION_LABEL[r.decision] }}</span></td>
       <td><a class="rowlink rs" href="{{ href }}">{{ r.reason_name }}</a>
         <span class="rmeta">{% if r.rule_id %}<span class="rid" title="{{ r.rule_id }} · {{ L.RULE.get(r.rule_id, r.rule_id) }}">{{ r.rule_id }}{% if r.rule_id in L.RULE %}<span class="rname"> · {{ L.RULE[r.rule_id] }}</span>{% endif %}</span>
-          {%- elif r.decision != "ALLOW" %}<span class="rid">{{ r.reason_code }}</span>{% endif %}
+          {%- elif r.decision != "ALLOW" and r.reason_code %}<span class="rid">{{ r.reason_code }}</span>{% endif %}
           {%- if r.repeat > 1 %}<span class="tag rep">×{{ r.repeat }} 반복</span>{% endif %}{% if r.unknown %}<span class="tag unk">모름</span>{% endif %}</span>
         {%- if r.act %}{% set a = r.act %}<span class="ract">{% for nm in a.names %}{% if nm in a.forbidden %}<b class="act-forbid" title="정책상 금지된 행동">{{ nm }}</b>{% else %}{{ nm }}{% endif %}{{ (" · " if a.confirmed else " 또는 ") if not loop.last }}{% endfor %}
           {%- if not a.confirmed %} (확인 안 됨){% endif %}{% if a.count %} · 대상 {{ "{:,}".format(a.count) }}건{% endif %}</span>{% endif %}

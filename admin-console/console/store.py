@@ -27,8 +27,19 @@ from console import explain, labels, policy_check, review
 FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "decisions.json"
 # 정책 버전·적용 기록 JSON이 있는 폴더. 기본은 fixtures/, 테스트·로컬 실험은 CONSOLE_DATA_DIR로 바꾼다
 DATA_DIR = Path(os.environ.get("CONSOLE_DATA_DIR") or FIXTURE.parent)
-# 판정 기록 DB (예: "host=... dbname=policy user=console_app"). 비밀번호는 PGPASSWORD로. 없으면 파일을 읽는다
+# 판정 기록 DB (스키마 = migrations/001_console.sql). 비밀번호는 PGPASSWORD로. 없으면 파일을 읽는다
 DB_DSN = os.environ.get("CONSOLE_DB_DSN")
+
+
+def company_id(env) -> str | None:
+    """DB 모드의 회사 범위 (company_id). 서버가 정한다 — URL·이메일에서 추측하지 않고, 없으면 전체를 읽지 않게 켜지 않는다."""
+    company = (env.get("CONSOLE_COMPANY_ID") or "").strip()
+    if env.get("CONSOLE_DB_DSN") and not company:
+        raise RuntimeError("CONSOLE_DB_DSN을 쓰면 CONSOLE_COMPANY_ID 환경변수가 필요합니다 (이 Console이 볼 회사)")
+    return company or None
+
+
+COMPANY_ID = company_id(os.environ)
 DB_TTL = 5   # 초
 KST = timezone(timedelta(hours=9))
 PERIODS = ("today", "24h", "7d", "30d")
@@ -47,12 +58,19 @@ def _rows() -> tuple[dict[str, Any], ...]:
     """CONSOLE_DB_DSN이 있으면 DB audit.decisions를, 아니면 DATA_DIR/decisions.jsonl(목데이터 또는
     PD DECISION_AUDIT_PATH)을, 그것도 없으면 fixture를 읽는다."""
     if DB_DSN:
-        return _db_rows(DB_DSN, int(time.monotonic() // DB_TTL))
+        return _db_rows(DB_DSN, COMPANY_ID, int(time.monotonic() // DB_TTL))
     path = DATA_DIR / "decisions.jsonl"
     if path.exists():
         st = path.stat()
         return _jsonl_rows(path, (st.st_mtime_ns, st.st_size))[0]   # 파일이 바뀌면 다시 읽는다
     return _fixture_rows()
+
+
+def _clean(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """실제 Runtime 기록의 빈 값 맞추기. held_unknown 없음(NULL) = 수집 안 됨 → 모름 ('없음'으로 보이면 안전해 보임).
+    reason_code 'UNKNOWN' = 기록 없음 (PD 사유 코드에 'UNKNOWN' 단독은 없음)."""
+    return [{**r, "held_unknown": True if r.get("held_unknown") is None else r["held_unknown"],
+             "reason_code": None if r.get("reason_code") == "UNKNOWN" else r.get("reason_code")} for r in rows]
 
 
 def unreadable_lines() -> int:
@@ -77,16 +95,17 @@ def _jsonl_rows(path: Path, _stamp: tuple[int, int]) -> tuple[tuple[dict[str, An
             rows.append({**r, "decided_at": _parse(r["decided_at"])})
         except (ValueError, KeyError, TypeError, AttributeError):
             bad += 1
-    return tuple(review.latest_per_evaluation(rows)), bad
+    return tuple(review.latest_per_evaluation(_clean(rows))), bad
 
 
 @lru_cache(maxsize=1)
-def _db_rows(dsn: str, _bucket: int) -> tuple[dict[str, Any], ...]:
+def _db_rows(dsn: str, company: str, _bucket: int) -> tuple[dict[str, Any], ...]:
     """화면 하나가 _rows()를 여러 번 부르므로 DB_TTL초 안에는 한 번만 읽는다. 칸 모양(datetime·list·dict)은 psycopg가 맞춘다.
-    shortcut: 전체 행을 읽고 Python으로 거른다, 판정이 수만 행을 넘으면 기간 WHERE를 SQL로 내린다."""
+    증거 칸(actions·held_level 등)은 summary JSON 하나에 묶여 있어 예전 칸 이름으로 펼친다 (같은 이름이면 기본 칸이 이김).
+    shortcut: 회사 전체 행을 읽고 Python으로 거른다, 판정이 수만 행을 넘으면 기간 WHERE를 SQL로 내린다."""
     with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=3) as conn:
-        rows = conn.execute("SELECT * FROM audit.decisions").fetchall()
-    return tuple(review.latest_per_evaluation(rows))
+        rows = conn.execute("SELECT * FROM audit.decisions WHERE company_id = %s", (company,)).fetchall()
+    return tuple(review.latest_per_evaluation(_clean([{**r.pop("summary"), **r} for r in rows])))
 
 
 @cache
@@ -97,7 +116,7 @@ def _fixture_rows() -> tuple[dict[str, Any], ...]:
     # 같은 실행에서 만든 행은 시각이 거의 같으니 순서대로 몇 초씩 벌린다 (세션 흐름이 보이게)
     for i, r in enumerate(sorted(rows, key=lambda r: r["decided_at"])):
         r["decided_at"] = r["decided_at"] + shift - timedelta(seconds=37 * (len(rows) - 1 - i))
-    return tuple(review.latest_per_evaluation(rows))
+    return tuple(review.latest_per_evaluation(_clean(rows)))
 
 
 def _day(t: datetime):
@@ -275,7 +294,7 @@ def list_decisions(period: str = "today", decision: str | None = "stopped", fail
             "day_counts": Counter(_day(r["decided_at"]) for r in matched),   # 날짜 구분 줄: 그날 조건에 맞는 전체 수
             "today": _day(datetime.now(timezone.utc)),
             "counts": counts, "total": len(matched),
-            "reason_codes": sorted({r["reason_code"] for r in rows if r["decision"] != "ALLOW"}),
+            "reason_codes": sorted({r["reason_code"] for r in rows if r["decision"] != "ALLOW" and r["reason_code"]}),
             "rule_ids": sorted({r["rule_id"] for r in rows if r["rule_id"]}),
             "tool_names": sorted({r["tool_name"] for r in rows}),
             "dest_classes": sorted({c for r in rows for c in r["destination_classes"]}),
@@ -473,32 +492,35 @@ def _story(rows: list[dict[str, Any]], flows: list[dict[str, Any]]) -> dict[str,
             "inside": sum(1 for r in rows if r["destination_domains"] and not _outside(r))}
 
 
-POLICY_TABLES = {"policy_versions.json": "policy.enterprise_versions ORDER BY version_no",
-                 "policy_applies.json": "policy.policy_applies ORDER BY applied_at, id"}
+POLICY_TABLES = {"policy_versions.json": ("policy.enterprise_versions", "version_no"),   # (테이블, 정렬)
+                 "policy_applies.json": ("policy.policy_applies", "applied_at, id")}
 
 
 def _read(name: str) -> list[dict[str, Any]]:
     """정책 버전·적용 기록. DB 모드면 테이블에서, 시각은 JSON 파일과 같은 ISO 문자열로 (읽는 쪽은 그대로)."""
     if DB_DSN:
-        return _db_policy(DB_DSN, name, int(time.monotonic() // DB_TTL))
+        return _db_policy(DB_DSN, COMPANY_ID, name, int(time.monotonic() // DB_TTL))
     path = DATA_DIR / name
     return json.loads(path.read_text()) if path.exists() else []
 
 
 @lru_cache(maxsize=4)
-def _db_policy(dsn: str, name: str, _bucket: int) -> list[dict[str, Any]]:
+def _db_policy(dsn: str, company: str, name: str, _bucket: int) -> list[dict[str, Any]]:
+    table, order = POLICY_TABLES[name]
     with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=3) as conn:
-        rows = conn.execute(f"SELECT * FROM {POLICY_TABLES[name]}").fetchall()
-    return [{k: v.isoformat() if isinstance(v, datetime) else v for k, v in r.items()} for r in rows]
+        rows = conn.execute(f"SELECT * FROM {table} WHERE company_id = %s ORDER BY {order}", (company,)).fetchall()
+    # company_id는 거르는 데만 쓴다 — 화면이 받는 모양은 JSON 파일과 같게 (시각도 DB 시간대와 상관없이 UTC)
+    return [{k: v.astimezone(timezone.utc).isoformat() if isinstance(v, datetime) else v
+             for k, v in r.items() if k != "company_id"} for r in rows]
 
 
 def _insert_version(v: dict[str, Any]) -> None:
-    """초안 1행 추가. 번호가 겹치면 PK가 막는다 (UniqueViolation)."""
+    """초안 1행 추가 (이 Console의 회사로). 번호가 겹치면 PK(company_id, version_no)가 막는다 (UniqueViolation)."""
     with psycopg.connect(DB_DSN, connect_timeout=3) as conn:
-        conn.execute("INSERT INTO policy.enterprise_versions (version_no, config, sha256, core_version, validation,"
-                     " note, created_by, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                     (v["version_no"], Jsonb(v["config"]), v["sha256"], v["core_version"], Jsonb(v["validation"]),
-                      v["note"], v["created_by"], v["created_at"]))
+        conn.execute("INSERT INTO policy.enterprise_versions (company_id, version_no, config, sha256, core_version,"
+                     " validation, note, created_by, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                     (COMPANY_ID, v["version_no"], Jsonb(v["config"]), v["sha256"], v["core_version"],
+                      Jsonb(v["validation"]), v["note"] or "", v["created_by"], v["created_at"]))
     _db_policy.cache_clear()   # 올린 초안이 다음 화면에 바로 보이게
 
 

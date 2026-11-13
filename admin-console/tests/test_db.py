@@ -1,4 +1,5 @@
-"""DB에서 판정 읽기 (CONSOLE_DB_DSN). 읽기 테스트는 CONSOLE_TEST_DB_DSN이 있을 때만 (README "DB로 실행하기")."""
+"""DB에서 판정·정책 읽기 (CONSOLE_DB_DSN, 스키마 = migrations/001_console.sql).
+읽기 테스트는 CONSOLE_TEST_DB_DSN이 있을 때만 (README "DB로 실행하기": migration + tools.load_fixture_db를 한 DB)."""
 
 from __future__ import annotations
 
@@ -12,20 +13,49 @@ from tests.test_app import client, login  # noqa: F401  (client는 pytest fixtur
 from tests.test_policy import DEMO
 
 TEST_DSN = os.environ.get("CONSOLE_TEST_DB_DSN")
+TEST_COMPANY = os.environ.get("CONSOLE_TEST_COMPANY_ID", "demo-company")   # tools.load_fixture_db 기본 회사
+needs_db = pytest.mark.skipif(not TEST_DSN, reason="CONSOLE_TEST_DB_DSN 없음 (migration + tools.load_fixture_db를 넣은 DB)")
 
 
-@pytest.mark.skipif(not TEST_DSN, reason="CONSOLE_TEST_DB_DSN 없음 (tools/load_fixture_db로 fixture를 넣은 DB)")
-def test_rows_come_from_db_in_the_same_shape(monkeypatch):
+@pytest.fixture()
+def db(monkeypatch):
     monkeypatch.setattr(store, "DB_DSN", TEST_DSN)
+    monkeypatch.setattr(store, "COMPANY_ID", TEST_COMPANY)
+    store._db_rows.cache_clear()
+    store._db_policy.cache_clear()
+    yield
+    store._db_rows.cache_clear()
+    store._db_policy.cache_clear()
+
+
+def test_db_mode_needs_company():
+    assert store.company_id({}) is None                                       # 파일 모드면 없어도 됨
+    assert store.company_id({"CONSOLE_DB_DSN": "x", "CONSOLE_COMPANY_ID": " acme "}) == "acme"
+    with pytest.raises(RuntimeError, match="CONSOLE_COMPANY_ID"):
+        store.company_id({"CONSOLE_DB_DSN": "x"})                            # 회사 범위 없이 전체를 읽지 않는다
+
+
+@needs_db
+def test_rows_come_from_db_in_the_same_shape(db):
     rows = store._rows()
     assert {r["decision_id"] for r in rows} == {r["decision_id"] for r in store._fixture_rows()}
     r = rows[0]
+    assert "summary" not in r                                                 # 화면은 예전 칸 이름 그대로 받는다
     assert isinstance(r["decided_at"], datetime) and r["decided_at"].tzinfo is not None
     assert isinstance(r["actions"], list) and isinstance(r["rule_results"], dict)
+    assert isinstance(r["held_unknown"], bool)
 
 
-@pytest.mark.skipif(not TEST_DSN, reason="CONSOLE_TEST_DB_DSN 없음 (tools/load_fixture_db policy로 시드를 넣은 DB)")
-def test_policy_comes_from_db_like_the_json_files(monkeypatch):
+@needs_db
+def test_other_company_sees_nothing(db, monkeypatch):
+    monkeypatch.setattr(store, "COMPANY_ID", "other-company")
+    assert store._rows() == ()
+    assert store._read("policy_versions.json") == [] and store._read("policy_applies.json") == []
+
+
+@needs_db
+def test_policy_comes_from_db_like_the_json_files(db, monkeypatch):
+    monkeypatch.setattr(store, "DB_DSN", None)
     files = {name: store._read(name) for name in ("policy_versions.json", "policy_applies.json")}
     monkeypatch.setattr(store, "DB_DSN", TEST_DSN)
     versions, applies = store._read("policy_versions.json"), store._read("policy_applies.json")
@@ -47,6 +77,7 @@ def test_upload_inserts_one_row_in_db_mode(rows, policy, tmp_path, monkeypatch):
 
 def test_db_down_shows_503(client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(store, "DB_DSN", "host=127.0.0.1 port=1 dbname=x user=x connect_timeout=1")
+    monkeypatch.setattr(store, "COMPANY_ID", "demo-company")
     login(client)
     r = client.get("/")
     assert r.status_code == 503 and "잠시 후" in r.text
