@@ -37,7 +37,7 @@ def review_reasons(rows: Iterable[dict[str, Any]]) -> list[str]:
 
 
 def latest_per_evaluation(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """같은 (session_id, evaluation_id)가 여러 행이면 최신 행만 (재시작 뒤 재시도, 설계 8절)."""
+    """같은 (세션, evaluation_id)가 여러 행이면 최신 행만 (재시작 뒤 재시도, 설계 8절)."""
     latest: dict[tuple, dict[str, Any]] = {}
     for r in rows:
         key = (r.get('company_id'),r.get('user_id'),r.get('device_id'),r["session_id"], r["evaluation_id"] or r["decision_id"])

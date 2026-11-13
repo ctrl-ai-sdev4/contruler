@@ -197,15 +197,19 @@ def short_name(row: dict[str, Any]) -> str:
         if row["reason_code"] == "ACTION_CANDIDATES_PARTIALLY_FORBIDDEN":   # ACTION_UNKNOWN과 이름이 겹치지 않게
             return "판단 보류 · 금지 행동이 후보에 있음"
         return f"판단 보류 · {', '.join(missing_inputs(row)) or '일부 입력'} 확인 불가"
+    if not row["reason_code"]:
+        return "사유 기록 없음"
     return SHORT.get(row["reason_code"], row["reason_code"])
 
 
 def sentence(row: dict[str, Any]) -> str | None:
     if row["fail_closed"]:
-        return f"판정 중 시스템 오류({row['reason_code']})가 나서 안전을 위해 차단했습니다."
+        return f"판정 중 시스템 오류({row['reason_code'] or '코드 없음'})가 나서 안전을 위해 차단했습니다."
     if representative(row).get("status") == "INDETERMINATE":
         what = ", ".join(missing_inputs(row)) or "일부 입력"
         return f"판정에 필요한 근거({what})를 확인할 수 없어, 안전하게 실행 전에 승인을 요청했습니다."
+    if not row["reason_code"]:
+        return "판정 사유 코드가 기록되지 않았습니다."
     template = TEMPLATES.get(row["reason_code"])
     if template is None:
         return None

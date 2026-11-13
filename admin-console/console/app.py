@@ -245,7 +245,7 @@ HELD = ("sensitive", "normal", "unknown", "none")
 
 def _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
                       q=None, dest_class=None, sensitive=None, held=None, check=None, domain=None,
-                      dest_top=None, policy_version=None) -> dict:
+                      dest_top=None, policy_version=None, user_id=None, execution=None) -> dict:
     if flag_of(sensitive) and not held:   # 예전 주소 sensitive=1 (11-07 등급 드롭다운으로 합침)
         held = "sensitive"
     return dict(decision=decision or None, fail_closed=flag_of(fail_closed), reason_code=reason_code or None,
@@ -254,7 +254,8 @@ def _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, se
                 dest_class=dest_class or None, held=held if held in HELD else None,
                 check=(check or "")[:Q_MAX] or None, domain=(domain or "").strip()[:Q_MAX] or None,
                 dest_top=dest_top if dest_top in (*store.FLOW_COLS, "outside", "beyond", "any") else None,
-                policy_version=(policy_version or "")[:Q_MAX] or None)
+                policy_version=(policy_version or "")[:Q_MAX] or None, user_id=(user_id or "")[:Q_MAX] or None,
+                execution="unknown" if execution == "unknown" else None)   # 주소로만 (Overview 카드)
 
 
 @app.get("/decisions")
@@ -263,12 +264,13 @@ def decisions(request: Request, range: str | None = None, decision: str = "", fa
               session_id: str | None = None, has_unknown: str | None = None, q: str | None = None,
               dest_class: str | None = None, sensitive: str | None = None,
               held: str | None = None, check: str | None = None, domain: str | None = None, dest_top: str | None = None, policy_version: str | None = None, n: int = store.LIMIT,
-              selected: str | None = None):
+              selected: str | None = None, user_id: str | None = None, execution: str | None = None):
     require_login(request)
     period = range_of(request, range, report=True)
     filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
-                                 q, dest_class, sensitive, held, check, domain, dest_top, policy_version)
+                                 q, dest_class, sensitive, held, check, domain, dest_top, policy_version, user_id, execution)
     page = store.list_decisions(period, n=n, **filters)
+    page["loaded"] = len(page["items"])   # 묶기 전 불러온 건수 — 머리줄 'X건을 Y줄로 묶음'
     page["items"] = review.group_repeats(page["items"])
     detail = store.get_decision(selected) if selected else None   # 줄을 눌렀을 때만 모달
     query = {k: v for k, v in request.query_params.items() if k not in ("cursor", "selected")}
@@ -297,10 +299,11 @@ def decisions_csv(request: Request, range: str | None = None, decision: str = ""
                   reason_code: str | None = None, rule_id: str | None = None, tool_name: str | None = None,
                   session_id: str | None = None, has_unknown: str | None = None, q: str | None = None,
                   dest_class: str | None = None, sensitive: str | None = None,
-              held: str | None = None, check: str | None = None, domain: str | None = None, dest_top: str | None = None, policy_version: str | None = None):
+              held: str | None = None, check: str | None = None, domain: str | None = None, dest_top: str | None = None, policy_version: str | None = None,
+                  user_id: str | None = None, execution: str | None = None):
     require_login(request)
     filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
-                                 q, dest_class, sensitive, held, check, domain, dest_top, policy_version)
+                                 q, dest_class, sensitive, held, check, domain, dest_top, policy_version, user_id, execution)
     period = range_of(request, range, report=True)
     cursor, out = None, []
     while True:   # 최대 1만 행
@@ -348,9 +351,13 @@ def sessions(request: Request, range: str | None = None, flag: str = "all", q: s
     if flag not in store.SESSION_FLAGS:
         raise HTTPException(400, f"알 수 없는 목록 조건: {flag}")
     page = store.list_sessions(period, flag=flag, q=q or None, n=n)
-    sid = selected or (page["items"][0]["session_ref"] if page["items"] else None)
+    users = store.users_summary(period)   # [직원별] 칩 수 · 표. 파일 모드 = 빈 목록 → 칩 숨김
+    if flag == "by_user":                 # 직원별 = 표 하나 (목록·상세 나눔 없음)
+        sid = None
+    else:
+        sid = selected or (page["items"][0]["session_ref"] if page["items"] else None)
     query = {k: v for k, v in request.query_params.items() if k not in ("cursor", "selected", "focus")}
-    return render(request, "sessions.html", period=period, page=page, flag=flag, q=q or "", query=query, focus=focus,
+    return render(request, "sessions.html", period=period, page=page, flag=flag, q=q or "", query=query, focus=focus, users=users,
                   detail=store.get_session(sid) if sid else None, active="sessions",
                   STEP=store.LIMIT, LIST_MAX=store.LIST_MAX)
 
@@ -445,7 +452,7 @@ def session_json(request: Request, session_id: str):
         raise HTTPException(404, "세션을 찾을 수 없습니다")
     body = {k: v for k, v in s.items() if k != "rows"}
     # 세션 ID는 데이터에서 오므로, 응답 머리(latin-1)를 깨는 글자는 영문·숫자 말고 모두 _로
-    filename = re.sub(r"[^\w.-]", "_", session_id, flags=re.ASCII)
+    filename = re.sub(r"[^\w.-]", "_", s["session_id"], flags=re.ASCII)   # 파일 이름은 보이는 세션 ID
     return JSONResponse(json_safe(body), headers={"Content-Disposition": f'attachment; filename="{filename}.json"'})
 
 

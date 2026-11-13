@@ -99,6 +99,9 @@
           {%- if base %} {{ "4주 평균" if week else "전 기간" }}({{ n(base | round | int) }}건)보다
             {%- if st.cur > base %} <b>{{ ((st.cur - base) / base * 100) | round | int }}% 많습니다</b>{% elif st.cur < base %} <b>{{ ((base - st.cur) / base * 100) | round | int }}% 적습니다</b>{% else %} 같습니다{% endif %}.{% endif %}
           {%- if by_change %} 그중 <b>{{ n(by_change) }}건</b>은 기간 중 정책 변경으로 바뀐 설정에 걸려 멈췄습니다.{% endif %}</li>
+        {#- 실제 실행: DB(runtime_status)가 있을 때만 한 줄. 멈춘 판정인데 실행된 기록은 숨기지 않는다 -#}
+        {% set ex = r.execution %}{% if ex %}<li class="rp-run">허용 {{ n(ex.allowed) }}건 중 실행됨 {{ n(ex.executed) }} · 결과 모름 {{ n(ex.unknown) }}
+          {%- if ex.stopped_executed %} · <b>멈춘 판정 중 실행 기록 {{ n(ex.stopped_executed) }}건</b>{% endif %}</li>{% endif %}
         <li>{% set so = K.sensitive_out %}
           {%- if so.cur %}기밀 이상 데이터를 등록 안 된 외부로 보내려던 <b>{{ n(so.cur) }}건</b> 중 {% if so.allowed %}<b>{{ n(so.allowed) }}건은 전송 시도가 허용됐습니다</b>{% if K.sensitive_allowed_out.cur <= so.allowed %} (4쪽){% endif %}{% else %}<b class="ok">허용된 건 없습니다</b>{% endif %}.
           {%- else %}기밀 이상 데이터를 등록 안 된 외부로 보내려던 호출은 없었습니다.{% endif %}

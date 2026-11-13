@@ -49,7 +49,7 @@ FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "decisions.json"
 DATA_DIR = Path(os.environ.get("CONSOLE_DATA_DIR") or FIXTURE.parent)
 KST = timezone(timedelta(hours=9))
 PERIODS = ("today", "24h", "7d", "30d")
-SESSION_FLAGS = ("needs_review", "all")
+SESSION_FLAGS = ("needs_review", "all", "by_user")   # by_user = 직원별 표 (DB 모드)
 DECISIONS = ("ALLOW", "DENY", "ESCALATE", "TRANSFORM")
 STOPPED = ("DENY", "ESCALATE")   # 실행 전에 멈춘 판정. 변환은 줄여서 실행되므로 뺀다 (11-04, Figma 기준)
 LIMIT, MAX_LIMIT = 50, 200
@@ -69,6 +69,17 @@ def _rows() -> tuple[dict[str, Any], ...]:
         st = path.stat()
         return _jsonl_rows(path, (st.st_mtime_ns, st.st_size))[0]   # 파일이 바뀌면 다시 읽는다
     return _fixture_rows()
+
+
+def _clean(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """실제 Runtime 기록의 빈 값 맞추기. held_unknown 없음(NULL) = 수집 안 됨 → 모름 ('없음'으로 보이면 안전해 보임).
+    reason_code 'UNKNOWN' = 기록 없음 (PD 사유 코드에 'UNKNOWN' 단독은 없음)."""
+    return [{**r, "held_unknown": True if r.get("held_unknown") is None else r["held_unknown"],
+             "reason_code": None if r.get("reason_code") == "UNKNOWN" else r.get("reason_code"),
+             # 직원·기기는 DB 기록에만 있다. 파일 모드는 None → 화면에서 숨김
+             "user_id": r.get("user_id"), "device_id": r.get("device_id"),
+             # 실제 실행 여부는 DB(runtime_status)에만 있다. tracked = 실행 기록을 받는 모드, None = 결과 미보고
+             "execution_tracked": "execution" in r, "execution": r.get("execution")} for r in rows]
 
 
 def unreadable_lines() -> int:
@@ -95,7 +106,7 @@ def _jsonl_rows(path: Path, _stamp: tuple[int, int]) -> tuple[tuple[dict[str, An
             rows.append({**r, "decided_at": _parse(r["decided_at"])})
         except (ValueError, KeyError, TypeError, AttributeError):
             bad += 1
-    return tuple(review.latest_per_evaluation(rows)), bad
+    return tuple(review.latest_per_evaluation(_clean(rows))), bad
 
 
 @cache
@@ -106,7 +117,7 @@ def _fixture_rows() -> tuple[dict[str, Any], ...]:
     # 같은 실행에서 만든 행은 시각이 거의 같으니 순서대로 몇 초씩 벌린다 (세션 흐름이 보이게)
     for i, r in enumerate(sorted(rows, key=lambda r: r["decided_at"])):
         r["decided_at"] = r["decided_at"] + shift - timedelta(seconds=37 * (len(rows) - 1 - i))
-    return tuple(review.latest_per_evaluation(rows))
+    return tuple(review.latest_per_evaluation(_clean(rows)))
 
 
 def _day(t: datetime):
@@ -226,7 +237,7 @@ def _match(r: dict[str, Any], decision: str | None, fail_closed: bool | None, re
            rule_id: str | None, tool_name: str | None, session_id: str | None, has_unknown: bool | None,
            q: str | None = None, dest_class: str | None = None, held: str | None = None,
            check: str | None = None, domain: str | None = None, dest_top: str | None = None,
-           policy_version: str | None = None) -> bool:
+           policy_version: str | None = None, user_id: str | None = None, execution: str | None = None) -> bool:
     if decision == "stopped" and r["decision"] not in STOPPED:
         return False
     if decision in DECISIONS and r["decision"] != decision:
@@ -236,6 +247,8 @@ def _match(r: dict[str, Any], decision: str | None, fail_closed: bool | None, re
             and (not rule_id or r["rule_id"] == rule_id)
             and (not tool_name or r["tool_name"] == tool_name)
             and (not session_id or _session_key(r) == session_id)
+            and (not user_id or r.get("user_id") == user_id)
+            and (execution != "unknown" or _result_unknown(r))
             and (has_unknown is None or review.unknown_escalated(r) == has_unknown)
             and (not q or _found(r, q))
             and (not dest_class or dest_class in r["destination_classes"])
@@ -264,13 +277,14 @@ def list_decisions(period: str = "today", decision: str | None = "stopped", fail
                    session_id: str | None = None, has_unknown: bool | None = None,
                    q: str | None = None, dest_class: str | None = None, held: str | None = None,
                    check: str | None = None, domain: str | None = None, dest_top: str | None = None,
-                   policy_version: str | None = None, cursor: str | None = None, limit: int = LIMIT, n: int | None = None) -> dict[str, Any]:
+                   policy_version: str | None = None, user_id: str | None = None, execution: str | None = None,
+                   cursor: str | None = None, limit: int = LIMIT, n: int | None = None) -> dict[str, Any]:
     """n = 화면: 앞에서부터 n개 ('더 보기'는 n을 늘려 이어 붙임). n 없으면 cursor·limit 넘김 (CSV)."""
     rows = _in_period(period)
     check = check if check and ":" in check else None   # '규칙:상태' 모양이 아니면 조건 없음
     rest = dict(fail_closed=fail_closed, reason_code=reason_code, rule_id=rule_id, tool_name=tool_name,
                 session_id=session_id, has_unknown=has_unknown, q=q, dest_class=dest_class, held=held,
-                check=check, domain=domain, dest_top=dest_top, policy_version=policy_version)
+                check=check, domain=domain, dest_top=dest_top, policy_version=policy_version, user_id=user_id, execution=execution)
     base = [r for r in rows if _match(r, None, **rest)]   # 칩 건수는 decision 조건만 빼고 센다
     c = Counter(r["decision"] for r in base)
     counts = {"all": len(base), "stopped": sum(c[d] for d in STOPPED), **{d: c[d] for d in DECISIONS},
@@ -289,9 +303,12 @@ def list_decisions(period: str = "today", decision: str | None = "stopped", fail
             "day_counts": Counter(_day(r["decided_at"]) for r in matched),   # 날짜 구분 줄: 그날 조건에 맞는 전체 수
             "today": _day(datetime.now(timezone.utc)),
             "counts": counts, "total": len(matched),
-            "reason_codes": sorted({r["reason_code"] for r in rows if r["decision"] != "ALLOW"}),
+            # 세션 조건 칩에 보일 이름 (주소에는 구분 키)
+            "session_name": next((r["session_id"] for r in rows if _session_key(r) == session_id), session_id),
+            "reason_codes": sorted({r["reason_code"] for r in rows if r["decision"] != "ALLOW" and r["reason_code"]}),
             "rule_ids": sorted({r["rule_id"] for r in rows if r["rule_id"]}),
             "tool_names": sorted({r["tool_name"] for r in rows}),
+            "user_ids": sorted({r["user_id"] for r in rows if r["user_id"]}),   # 파일 모드 = 빈 목록 → 필터 숨김
             "dest_classes": sorted({c for r in rows for c in r["destination_classes"]}),
             "domains": sorted({d.lower() for r in rows for d in r["destination_domains"]}),
             # 통과(NOT_MATCH)는 고를 일이 없어 빼고, 일치·판단 보류만
@@ -401,7 +418,9 @@ def patterns(decision_id: str, period: str) -> list[dict[str, Any]]:
         out.append(("tool", r["tool_name"], lambda x: x["tool_name"] == r["tool_name"]))
     if r["rule_id"]:
         out.append(("rule", r["rule_id"], lambda x: x["rule_id"] == r["rule_id"]))
-    return [{"kind": k, "value": v, "count": sum(map(f, stopped))} for k, v, f in out]
+    # value = 목록 조건(세션은 구분 키), label = 화면에 보일 값
+    return [{"kind": k, "value": v, "label": r["session_id"] if k == "session" else v, "count": sum(map(f, stopped))}
+            for k, v, f in out]
 
 
 def _session(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -435,6 +454,36 @@ def _sessions(period: str) -> list[dict[str, Any]]:
     return sorted((_session(rows) for rows in by_id.values()), key=lambda s: s["ended_at"], reverse=True)
 
 
+
+
+def _tracked(r: dict[str, Any]) -> bool:
+    """실행 기록을 받는 모드인가. DB 행은 _clean을 안 거치고 늘 runtime_status를 붙여 읽으므로 True."""
+    return r.get("execution_tracked", True)
+
+
+def _result_unknown(r: dict[str, Any]) -> bool:
+    """실행 결과 모름 = 실행 기록을 받는 모드인데 확인 못 함 또는 미보고."""
+    return _tracked(r) and r.get("execution") not in ("EXECUTED", "NOT_EXECUTED")
+
+
+def users_summary(period: str) -> list[dict[str, Any]]:
+    """Sessions [직원별]: 직원마다 세션·멈춘 호출·확인 필요 세션·기밀 가진 채 회사 밖 허용 호출.
+    확인 필요·회사 밖 기준은 세션 목록과 같다 (review). 직원 값이 없는 행(파일 모드)은 뺀다.
+    확인 필요 세션이 많은 직원부터 (담당자가 먼저 볼 사람)."""
+    by_user: dict[str, list] = defaultdict(list)
+    for s in _sessions(period):
+        if s["user_id"]:
+            by_user[s["user_id"]].append(s)
+    out = []
+    for user, ss in by_user.items():
+        rows = [r for s in ss for r in s["rows"]]
+        c = Counter(r["decision"] for r in rows)
+        out.append({"user_id": user, "devices": len({s["device_id"] for s in ss}), "sessions": len(ss),
+                    "deny": c["DENY"], "escalate": c["ESCALATE"], "stopped": sum(c[d] for d in STOPPED),
+                    "needs_review": sum(bool(s["review_reasons"]) for s in ss),
+                    "sensitive_out": sum(review.held_sensitive_out(r) for r in rows),
+                    "last_at": max(s["ended_at"] for s in ss)})
+    return sorted(out, key=lambda u: (-u["needs_review"], -u["stopped"], u["user_id"]))
 
 
 def list_sessions(period: str = "today", flag: str = "needs_review", q: str | None = None,
@@ -754,7 +803,9 @@ def overview(period: str = "today") -> dict[str, Any]:
             "held_sensitive_allowed": sum(map(review.held_sensitive_out, rows)),
             # 그중 실어 간 데이터 ID가 있는 것: 실제로 기밀을 담아 보냈을 가능성이 높아 먼저 볼 것
             "held_sensitive_carried": sum(review.held_sensitive_out(r) and bool(r["carried_ids"]) for r in rows),
-            "unknown_escalated": sum(review.unknown_escalated(r) for r in rows),
+            # 허용됐는데 실행 결과 모름(확인 못 함·미보고). tracked = 실행 기록을 받는 모드(DB)에서만 카드
+            "allowed_result_unknown": sum(r["decision"] == "ALLOW" and _result_unknown(r) for r in rows),
+            "execution_tracked": any(_tracked(r) for r in _rows()),
             # shortcut: '적용 후 (DE 확인 주기×2) 안의 판정 제외'는 확인 주기가 정해지면 추가 (설계 6.2·11절)
             "policy_version_mismatch": sum(_policy_observation(r,state)=='MISMATCH' for r in rows),
             "needs_review_sessions": sum(bool(s["review_reasons"]) for s in _sessions(period)),
@@ -1088,7 +1139,13 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
                     "sessions": len(_by_session(rows)), "active_version": state["active_version"]},
             "kpi": kpi, "asks": asks, "trend": trend, "top": top, "sessions": sess[:5], "new": new,
             "leaks": leaks, "leaks_internal": len(allowed) - sum(map(_outside, allowed)),
-            "gaps": gaps, "changes": changes}
+            "gaps": gaps, "changes": changes,
+            # 실제 실행 (실행 기록을 받는 모드에서만). 결과 모름 = 확인 못 함 + 미보고 (세션 화면과 같은 기준)
+            "execution": None if not any(_tracked(r) for r in every) else {
+                "allowed": sum(r["decision"] == "ALLOW" for r in rows),
+                "executed": sum(r["decision"] == "ALLOW" and r["execution"] == "EXECUTED" for r in rows),
+                "unknown": sum(r["decision"] == "ALLOW" and _result_unknown(r) for r in rows),
+                "stopped_executed": sum(r["decision"] in STOPPED and r["execution"] == "EXECUTED" for r in rows)}}
 
 
 def audit_bundle(period: str, end: datetime) -> dict[str, Any]:

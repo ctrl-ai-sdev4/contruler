@@ -11,17 +11,21 @@
 {% macro lv(level, unknown, pre="") %}<span class="lv {{ 'hi' if L.is_sensitive(level) else ('unk' if unknown else ('none' if not level else '')) }}">{{ pre }}{{ L.held(level, unknown) }}</span>{% endmacro %}
 {% macro counts(c) %}{% for d in counts_order if c[d] %}<span class="c-{{ d }}">{{ DECISION_LABEL[d] }} {{ c[d] }}</span>{% endfor %}{% endmacro %}
 {% macro dclass(classes) %}<span class="dc {{ 'ext' if 'EXTERNAL' in classes or 'UNKNOWN' in classes }}">{{ L.join(classes, L.DEST_CLASS) }}</span>{% endmacro %}
+{% macro chips() %}<nav class="chips" aria-label="목록 조건">
+        <a class="chip {{ 'on' if flag == 'needs_review' }}" href="{{ qs(query, flag='needs_review', n=None, selected=None, q=None if flag == 'by_user' else q or None) }}">확인 필요 <b>{{ page.counts.needs_review }}</b></a>
+        <a class="chip {{ 'on' if flag == 'all' }}" href="{{ qs(query, flag='all', n=None, selected=None, q=None if flag == 'by_user' else q or None) }}">전체 <b>{{ page.counts.total }}</b></a>
+        {#- 직원 값은 DB 기록에만 있다 → 파일 모드는 칩 없음 #}
+        {%- if users %}<a class="chip {{ 'on' if flag == 'by_user' }}" href="{{ qs(query, flag='by_user', n=None, selected=None, q=None) }}">직원별 <b>{{ users | length }}</b></a>{% endif %}
+      </nav>{% endmacro %}
+{% if flag == "by_user" %}{% include "_by_user.html" %}{% else %}
 <div class="ss">
   <section class="card ss-list" aria-label="세션 목록" data-new="{{ page.n - STEP }}">
     <div class="ss-top">
-      <nav class="chips" aria-label="목록 조건">
-        <a class="chip {{ 'on' if flag == 'needs_review' }}" href="{{ qs(query, flag='needs_review', n=None, selected=None) }}">확인 필요 <b>{{ page.counts.needs_review }}</b></a>
-        <a class="chip {{ 'on' if flag == 'all' }}" href="{{ qs(query, flag='all', n=None, selected=None) }}">전체 <b>{{ page.counts.total }}</b></a>
-      </nav>
+      {{ chips() }}
       <form method="get" action="/sessions" role="search">
         <input type="hidden" name="range" value="{{ period }}"><input type="hidden" name="flag" value="{{ flag }}">
         <label class="srch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-          <input type="search" name="q" value="{{ q }}" placeholder="세션 ID · 목적지 · 대상 ID" aria-label="세션 ID · 목적지 · 대상 ID 검색"></label>
+          <input type="search" name="q" value="{{ q }}" placeholder="세션 ID · 직원 · 목적지 · 대상 ID" aria-label="세션 ID · 직원 · 목적지 · 대상 ID 검색"></label>
       </form>
       <details class="howto"><summary>읽는 법</summary>
       <p class="ss-hint">확인 필요 = 허용이 아닌 판정(차단·승인 요청·변환·시스템 오류)이 있거나, 기밀을 가진 채 회사 밖으로 보내려 한 허용 호출이 있는 세션 · 기밀이 사내로만 간 세션은 참고 표시만 · 최근순</p></details>
@@ -29,12 +33,12 @@
     {% for s in page["items"] %}
     {% if period != "today" and (loop.first or loop.previtem.day != s.day) %}<div class="ss-day">{{ L.day(s.day, page.today) }}<span>세션 {{ "{:,}".format(page.day_counts[s.day]) }}개</span></div>{% endif %}
     <a class="ss-item {{ 'on' if detail and detail.session_ref == s.session_ref }}" href="{{ qs(query, selected=s.session_ref) }}"{% if detail and detail.session_ref == s.session_ref %} aria-current="true"{% endif %}>
-      <span class="ss-r"><b class="ss-id">{{ s.session_id }}</b><span class="ss-t">{{ s.started_at | kst("%H:%M") }}–{{ s.ended_at | kst("%H:%M") }} · 호출 {{ s.call_count }}번{% if db_mode %} · {{ s.user_id }} / {{ s.device_id }}{% endif %}</span></span>
+      <span class="ss-r"><b class="ss-id">{{ s.session_id }}</b><span class="ss-t">{{ s.started_at | kst("%H:%M") }}–{{ s.ended_at | kst("%H:%M") }} · 호출 {{ s.call_count }}번</span></span>
       <span class="ss-tags">{{ lv(s.max_held_level, s.held_unknown, "가진 데이터 ") }}
         {%- if s.external_destinations %}<span class="ss-ext">회사 밖 {{ s.external_destinations | length }}곳</span>{% endif %}
         {%- if "held_sensitive_out" in s.review_reasons %}<span class="ss-ext">· 기밀 가진 채 회사 밖 전송</span>
         {%- elif s.held_internal %}<span class="ss-note">· 기밀 사내 이동</span>{% endif %}</span>
-      <span class="ss-c">{{ counts(s.counts) }}</span>
+      <span class="ss-c">{{ counts(s.counts) }}{% if s.user_id %}<span class="ss-who" title="직원 {{ s.user_id }} · 기기 {{ s.device_id }}">{{ s.user_id }}</span>{% endif %}</span>
     </a>
     {% else %}<div class="empty">조건에 맞는 세션이 없어요.</div>{% endfor %}
     {# 더 보기 = 같은 목록을 50개 더 길게 (고른 세션 유지). #ss-new = 새로 붙은 첫 줄로 목록만 스크롤 #}
@@ -45,8 +49,8 @@
   <section class="ss-detail" aria-label="세션 상세">
   {% if detail %}{% set s = detail %}
     <header class="ss-head">
-      <div><h2 class="ss-hid">{{ s.session_id }}</h2>{% if db_mode %}<p>{{ s.user_id }} · {{ s.device_id }}</p>{% endif %}
-        <div class="ss-sub">{{ s.started_at | kst("%m/%d %H:%M") }}–{{ s.ended_at | kst("%H:%M") }} · 정책 {{ s.rows | map(attribute="policy_version") | unique | join(", ") }}</div></div>
+      <div><h2 class="ss-hid">{{ s.session_id }}</h2>
+        <div class="ss-sub">{% if s.user_id %}{{ s.user_id }} · {{ s.device_id }} · {% endif %}{{ s.started_at | kst("%m/%d %H:%M") }}–{{ s.ended_at | kst("%H:%M") }} · 정책 {{ s.rows | map(attribute="policy_version") | unique | join(", ") }}</div></div>
       <div class="ss-hr">
         {% if s.review_reasons %}<span class="ss-rv">확인 필요</span>{% endif %}
         <a class="btn" href="/sessions/{{ s.get("session_ref", s.session_id) | urlencode }}.json">JSON 내려받기</a>
@@ -111,11 +115,15 @@
             <div class="ss-tool">{{ t.tool_name }}</div>
             <div class="ss-what"><span>{% if not t.target_ids %}—{% elif t.target_ids | length <= 3 %}{{ t.target_ids | join(", ") }}{% else %}{{ t.target_count or t.target_ids | length }}건{% endif %}</span>
               {%- if t.destination_domains %}<span>→ {{ t.destination_domains | join(", ") }}</span>{{ dclass(t.destination_classes) }}{% endif %}</div>
-            {% if t.decision != "ALLOW" %}<div class="ss-why"><span class="ss-rule">{{ t.rule_id or t.reason_code }} · {{ t.reason_name }}</span>
+            {% if t.decision != "ALLOW" %}<div class="ss-why"><span class="ss-rule">{% if t.rule_id or t.reason_code %}{{ t.rule_id or t.reason_code }} · {% endif %}{{ t.reason_name }}</span>
               <a class="ss-go" href="/decisions/{{ t.decision_id | urlencode }}">판정 상세 →</a></div>{% endif %}
           </div>
           <span class="ss-held">{{ lv(t.held_level, t.held_unknown) }}</span>
-          <span class="ss-dec"><span class="badge b-{{ t.decision }}">{{ DECISION_LABEL[t.decision] }}</span></span>
+          <span class="ss-dec"><span class="badge b-{{ t.decision }}">{{ DECISION_LABEL[t.decision] }}</span>
+            {#- 실제 실행은 봐야 할 때만: 결과를 모름·미보고, 또는 멈춘 판정인데 실행됨 (정상은 글씨 없음) -#}
+            {#- 확인 못 함·미보고는 목록에선 '결과 모름' 하나로 (정확한 구분은 판정 상세·CSV) -#}
+            {%- if t.get("execution_tracked", true) and t.execution not in ("EXECUTED", "NOT_EXECUTED") %}<span class="ss-ex ex-unk">결과 모름</span>
+            {%- elif t.execution == "EXECUTED" and t.decision in ("DENY", "ESCALATE") %}<span class="ss-ex"><b class="ex-odd">실행됨</b></span>{% endif %}</span>
         </li>
       {% endfor %}
       </ol>
@@ -124,6 +132,7 @@
   {% else %}<div class="card empty">왼쪽에서 세션을 고르세요.</div>{% endif %}
   </section>
 </div>
+{% endif %}
 <script>
 // 목록이 따로 스크롤되므로, 새 페이지에서 고른 세션이 목록 안에 보이게 그 자리로 (페이지 스크롤은 건드리지 않음)
 (() => {

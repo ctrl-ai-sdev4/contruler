@@ -147,6 +147,6 @@ Overview `/` · Decisions `/decisions` (`/decisions.csv`) · Sessions `/sessions
    - Decisions의 규칙 ID를 누르면 그 규칙으로 이동해서, "왜 막혔나 → 어느 설정을 보면 되나"로 이어지게 한다
    - 설명은 무엇을 막는지까지만 쓰고 판단 조건·기준값은 쓰지 않는다. 규칙 관리(켜고 끄기)는 하지 않는다
 2. **고객에게 보여줄 범위**: 규칙 ID, 데이터 등급('기밀', '모름'), 호출 순서처럼 우리 팀 용어에 가까운 값을 고객 화면에 그대로 둘지, 고객이 이해하는 말로 바꿀지, 숨길지 정한다.
-3. **DB 연동**: 판정 기록·정책 데이터를 로컬 JSON에서 DB로 옮긴다. PD가 판정마다 1행 INSERT(CTRLAI-106), Console은 `store.py`만 SQL로 바꾼다(CTRLAI-141). 테이블 생성은 팀 합의 후.
+3. **DB 연동**: Console 읽기·초안 저장은 `001_console.sql` 기준으로 됨(CTRLAI-141). 판정 행을 채우는 worker, 정책 적용·되돌리기, Runtime 상태 화면은 Runtime 담당 브랜치(`dohyup-metadata`)에 있어 그쪽이 이 브랜치 위에 다시 얹는다.
 4. **화면별 점검과 UI 다듬기**: Overview·Decisions·Sessions·Policy를 하나씩 보면서 문구·배치·세부 UI를 고친다.
 5. **그래프**: 지금은 멈춘 호출 추이, 목적지·도구별 막대뿐이다. 관리자에게 실제로 쓸모 있는 그래프가 무엇인지 정한다 (예: 기간 비교, 규칙별 추이).
