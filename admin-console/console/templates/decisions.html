@@ -33,6 +33,7 @@
     {# 데이터 흐름 표의 칸에서 옴: 한 호출을 한 칸에만 넣는 기준(가장 바깥 목적지)이라 드롭다운 '목적지 분류'와 따로 #}
     {% if filters.dest_top %}<a class="chip f-sess" href="{{ qs(query, dest_top=None, n=None, selected=None) }}" title="목적지 조건 빼기">가장 바깥 목적지 <b>{{ "외부 · 분류 모름" if filters.dest_top == "outside" else "있음" if filters.dest_top == "any" else L.DEST_CLASS.get(filters.dest_top) }}</b> ×</a>{% endif %}
     {# Policy 버전 기록의 '이 버전으로 판정'에서 옴 #}
+    {% if filters.execution %}<a class="chip f-sess" href="{{ qs(query, execution=None, n=None, selected=None) }}" title="실행 결과 조건 빼기">결과 모름 ×</a>{% endif %}
     {% if filters.policy_version %}<a class="chip f-sess" href="{{ qs(query, policy_version=None, n=None, selected=None) }}" title="정책 버전 조건 빼기">정책 버전 <b>{{ filters.policy_version.split("+")[-1] }}</b> ×</a>{% endif %}
     <label class="srch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
       <input type="search" name="q" value="{{ filters.q or '' }}" placeholder="세션 ID · 직원 · 목적지 · 대상 ID" aria-label="세션 ID · 직원 · 목적지 · 대상 ID 검색"></label>

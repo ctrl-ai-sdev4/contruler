@@ -114,3 +114,34 @@ def test_step_has_no_mark_in_file_mode(client, rows):
     r = row("ALLOW")
     rows.append(r)
     assert step_mark(client, r) is None
+
+
+# ---- 3-4 Overview 카드 '실행 결과 모르는 허용 호출' (설명 줄 없음) + Decisions 조건 execution=unknown
+from console import store as _store  # noqa: E402
+
+
+def test_overview_counts_allowed_with_unknown_result(rows):
+    rows.extend([row("ALLOW", execution=None), row("ALLOW", execution="EXECUTION_UNKNOWN"),
+                 row("ALLOW", execution="EXECUTED"), row("DENY", rule_id="AUTH-HB-050", execution="NOT_EXECUTED")])
+    assert _store.overview("today")["checks"]["allowed_result_unknown"] == 2
+
+
+def test_decisions_filter_result_unknown(client, rows):
+    login(client)
+    a, b = row("ALLOW", execution=None), row("ALLOW", execution="EXECUTED")
+    rows.extend([a, b])
+    got = _store.list_decisions("today", decision="ALLOW", execution="unknown", n=50)["items"]
+    assert [r["decision_id"] for r in got] == [a["decision_id"]]
+    page = client.get("/decisions?decision=ALLOW&execution=unknown").text
+    assert re.search(r'class="chip f-sess"[^>]*>결과 모름 ×</a>', page)
+
+
+def test_overview_card_links_and_hides_in_file_mode(client, rows):
+    login(client)
+    rows.append(row("ALLOW", execution=None))
+    page = client.get("/").text
+    assert re.search(r"실행 결과 모르는 허용 호출", page)
+    assert "/decisions?decision=ALLOW&amp;execution=unknown" in page
+    rows.clear()
+    rows.append(row("ALLOW"))                                   # 파일 모드 행
+    assert "실행 결과 모르는 허용 호출" not in client.get("/").text

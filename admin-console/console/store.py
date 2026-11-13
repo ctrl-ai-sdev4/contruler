@@ -239,7 +239,7 @@ def _match(r: dict[str, Any], decision: str | None, fail_closed: bool | None, re
            rule_id: str | None, tool_name: str | None, session_id: str | None, has_unknown: bool | None,
            q: str | None = None, dest_class: str | None = None, held: str | None = None,
            check: str | None = None, domain: str | None = None, dest_top: str | None = None,
-           policy_version: str | None = None, user_id: str | None = None) -> bool:
+           policy_version: str | None = None, user_id: str | None = None, execution: str | None = None) -> bool:
     if decision == "stopped" and r["decision"] not in STOPPED:
         return False
     if decision in DECISIONS and r["decision"] != decision:
@@ -250,6 +250,7 @@ def _match(r: dict[str, Any], decision: str | None, fail_closed: bool | None, re
             and (not tool_name or r["tool_name"] == tool_name)
             and (not session_id or r["session_key"] == session_id)   # 주소의 session_id = 세션 구분 키
             and (not user_id or r["user_id"] == user_id)
+            and (execution != "unknown" or _result_unknown(r))
             and (has_unknown is None or review.unknown_escalated(r) == has_unknown)
             and (not q or _found(r, q))
             and (not dest_class or dest_class in r["destination_classes"])
@@ -278,14 +279,14 @@ def list_decisions(period: str = "today", decision: str | None = "stopped", fail
                    session_id: str | None = None, has_unknown: bool | None = None,
                    q: str | None = None, dest_class: str | None = None, held: str | None = None,
                    check: str | None = None, domain: str | None = None, dest_top: str | None = None,
-                   policy_version: str | None = None, user_id: str | None = None,
+                   policy_version: str | None = None, user_id: str | None = None, execution: str | None = None,
                    cursor: str | None = None, limit: int = LIMIT, n: int | None = None) -> dict[str, Any]:
     """n = 화면: 앞에서부터 n개 ('더 보기'는 n을 늘려 이어 붙임). n 없으면 cursor·limit 넘김 (CSV)."""
     rows = _in_period(period)
     check = check if check and ":" in check else None   # '규칙:상태' 모양이 아니면 조건 없음
     rest = dict(fail_closed=fail_closed, reason_code=reason_code, rule_id=rule_id, tool_name=tool_name,
                 session_id=session_id, has_unknown=has_unknown, q=q, dest_class=dest_class, held=held,
-                check=check, domain=domain, dest_top=dest_top, policy_version=policy_version, user_id=user_id)
+                check=check, domain=domain, dest_top=dest_top, policy_version=policy_version, user_id=user_id, execution=execution)
     base = [r for r in rows if _match(r, None, **rest)]   # 칩 건수는 decision 조건만 빼고 센다
     c = Counter(r["decision"] for r in base)
     counts = {"all": len(base), "stopped": sum(c[d] for d in STOPPED), **{d: c[d] for d in DECISIONS},
@@ -453,6 +454,11 @@ def _sessions(period: str) -> list[dict[str, Any]]:
     return sorted((_session(rows) for rows in by_id.values()), key=lambda s: s["ended_at"], reverse=True)
 
 
+
+
+def _result_unknown(r: dict[str, Any]) -> bool:
+    """실행 결과 모름 = 실행 기록을 받는 모드인데 확인 못 함 또는 미보고."""
+    return r["execution_tracked"] and r["execution"] not in ("EXECUTED", "NOT_EXECUTED")
 
 
 def users_summary(period: str) -> list[dict[str, Any]]:
@@ -786,6 +792,9 @@ def overview(period: str = "today") -> dict[str, Any]:
             # 그중 실어 간 데이터 ID가 있는 것: 실제로 기밀을 담아 보냈을 가능성이 높아 먼저 볼 것
             "held_sensitive_carried": sum(review.held_sensitive_out(r) and bool(r["carried_ids"]) for r in rows),
             "unknown_escalated": sum(review.unknown_escalated(r) for r in rows),
+            # 허용됐는데 실행 결과 모름(확인 못 함·미보고). tracked = 실행 기록을 받는 모드(DB)에서만 카드
+            "allowed_result_unknown": sum(r["decision"] == "ALLOW" and _result_unknown(r) for r in rows),
+            "execution_tracked": any(r["execution_tracked"] for r in _rows()),
             # shortcut: '적용 후 (DE 확인 주기×2) 안의 판정 제외'는 확인 주기가 정해지면 추가 (설계 6.2·11절)
             "policy_version_mismatch": sum(r["policy_version"] != state["active_version"] for r in rows),
             "needs_review_sessions": sum(bool(s["review_reasons"]) for s in _sessions(period)),

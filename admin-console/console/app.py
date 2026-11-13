@@ -221,7 +221,7 @@ HELD = ("sensitive", "normal", "unknown", "none")
 
 def _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
                       q=None, dest_class=None, sensitive=None, held=None, check=None, domain=None,
-                      dest_top=None, policy_version=None, user_id=None) -> dict:
+                      dest_top=None, policy_version=None, user_id=None, execution=None) -> dict:
     if flag_of(sensitive) and not held:   # 예전 주소 sensitive=1 (11-07 등급 드롭다운으로 합침)
         held = "sensitive"
     return dict(decision=decision or None, fail_closed=flag_of(fail_closed), reason_code=reason_code or None,
@@ -230,7 +230,8 @@ def _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, se
                 dest_class=dest_class or None, held=held if held in HELD else None,
                 check=(check or "")[:Q_MAX] or None, domain=(domain or "").strip()[:Q_MAX] or None,
                 dest_top=dest_top if dest_top in (*store.FLOW_COLS, "outside", "beyond", "any") else None,
-                policy_version=(policy_version or "")[:Q_MAX] or None, user_id=(user_id or "")[:Q_MAX] or None)
+                policy_version=(policy_version or "")[:Q_MAX] or None, user_id=(user_id or "")[:Q_MAX] or None,
+                execution="unknown" if execution == "unknown" else None)   # 주소로만 (Overview 카드)
 
 
 @app.get("/decisions")
@@ -239,11 +240,11 @@ def decisions(request: Request, range: str | None = None, decision: str = "", fa
               session_id: str | None = None, has_unknown: str | None = None, q: str | None = None,
               dest_class: str | None = None, sensitive: str | None = None,
               held: str | None = None, check: str | None = None, domain: str | None = None, dest_top: str | None = None, policy_version: str | None = None, n: int = store.LIMIT,
-              selected: str | None = None, user_id: str | None = None):
+              selected: str | None = None, user_id: str | None = None, execution: str | None = None):
     require_login(request)
     period = range_of(request, range, report=True)
     filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
-                                 q, dest_class, sensitive, held, check, domain, dest_top, policy_version, user_id)
+                                 q, dest_class, sensitive, held, check, domain, dest_top, policy_version, user_id, execution)
     page = store.list_decisions(period, n=n, **filters)
     page["loaded"] = len(page["items"])   # 묶기 전 불러온 건수 — 머리줄 'X건을 Y줄로 묶음'
     page["items"] = review.group_repeats(page["items"])
@@ -275,10 +276,10 @@ def decisions_csv(request: Request, range: str | None = None, decision: str = ""
                   session_id: str | None = None, has_unknown: str | None = None, q: str | None = None,
                   dest_class: str | None = None, sensitive: str | None = None,
               held: str | None = None, check: str | None = None, domain: str | None = None, dest_top: str | None = None, policy_version: str | None = None,
-                  user_id: str | None = None):
+                  user_id: str | None = None, execution: str | None = None):
     require_login(request)
     filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
-                                 q, dest_class, sensitive, held, check, domain, dest_top, policy_version, user_id)
+                                 q, dest_class, sensitive, held, check, domain, dest_top, policy_version, user_id, execution)
     period = range_of(request, range, report=True)
     cursor, out = None, []
     while True:   # 최대 1만 행
