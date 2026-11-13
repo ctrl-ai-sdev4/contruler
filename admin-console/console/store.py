@@ -1128,7 +1128,13 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
                     "sessions": len(_by_session(rows)), "active_version": state["active_version"]},
             "kpi": kpi, "asks": asks, "trend": trend, "top": top, "sessions": sess[:5], "new": new,
             "leaks": leaks, "leaks_internal": len(allowed) - sum(map(_outside, allowed)),
-            "gaps": gaps, "changes": changes}
+            "gaps": gaps, "changes": changes,
+            # 실제 실행 (실행 기록을 받는 모드에서만). 결과 모름 = 확인 못 함 + 미보고 (세션 화면과 같은 기준)
+            "execution": None if not any(r["execution_tracked"] for r in every) else {
+                "allowed": sum(r["decision"] == "ALLOW" for r in rows),
+                "executed": sum(r["decision"] == "ALLOW" and r["execution"] == "EXECUTED" for r in rows),
+                "unknown": sum(r["decision"] == "ALLOW" and _result_unknown(r) for r in rows),
+                "stopped_executed": sum(r["decision"] in STOPPED and r["execution"] == "EXECUTED" for r in rows)}}
 
 
 def audit_bundle(period: str, end: datetime) -> dict[str, Any]:

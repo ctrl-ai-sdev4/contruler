@@ -296,11 +296,11 @@ def csv_text(rows) -> str:
     """판정 목록 CSV (Decisions 내보내기 · 감사 근거 stopped.csv 같은 칸). 엑셀이 한글을 읽게 BOM을 붙인다."""
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["decided_at_kst", "decision", "reason_code", "rule_id", "session_id", "user_id", "device_id", "trajectory_index",
+    w.writerow(["decided_at_kst", "decision", "reason_code", "rule_id", "session_id", "user_id", "device_id", "execution", "trajectory_index",
                 "tool_name", "targets", "destinations", "held", "explanation", "decision_id"])
     for r in rows:
         w.writerow(map(csv_cell, [r["decided_at"].astimezone(store.KST).isoformat(), r["decision"], r["reason_code"],
-                                  r["rule_id"], r["session_id"], r["user_id"], r["device_id"], r["trajectory_index"], r["tool_name"],
+                                  r["rule_id"], r["session_id"], r["user_id"], r["device_id"], r["execution"], r["trajectory_index"], r["tool_name"],
                                   " ".join(r["target_ids"]), " ".join(r["destination_domains"]),
                                   labels.held(r["held_level"], r["held_unknown"]), r["explanation"] or "",
                                   r["decision_id"]]))

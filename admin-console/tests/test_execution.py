@@ -145,3 +145,29 @@ def test_overview_card_links_and_hides_in_file_mode(client, rows):
     rows.clear()
     rows.append(row("ALLOW"))                                   # 파일 모드 행
     assert "실행 결과 모르는 허용 호출" not in client.get("/").text
+
+
+# ---- 3-5 Reports 한 줄 + CSV execution 열
+def test_report_execution_line(client, rows):
+    login(client)
+    rows.extend([row("ALLOW", execution="EXECUTED"), row("ALLOW", execution="EXECUTED"), row("ALLOW", execution=None),
+                 row("DENY", rule_id="AUTH-HB-050", execution="EXECUTED")])
+    ex = _store.report("7d")["execution"]
+    assert (ex["allowed"], ex["executed"], ex["unknown"], ex["stopped_executed"]) == (3, 2, 1, 1)
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/reports?range=7d").text))
+    assert "허용 3건 중 실행됨 2 · 결과 모름 1" in text and "멈춘 판정 중 실행 기록 1건" in text
+
+
+def test_report_has_no_execution_line_in_file_mode(client, rows):
+    login(client)
+    rows.append(row("ALLOW"))
+    assert _store.report("7d")["execution"] is None
+    assert "결과 모름" not in client.get("/reports?range=7d").text
+
+
+def test_csv_has_execution_column(client, rows):
+    login(client)
+    rows.extend([row("ALLOW", execution="EXECUTION_UNKNOWN"), row("ALLOW")])
+    import csv as _csv, io as _io
+    got = list(_csv.DictReader(_io.StringIO(client.get("/decisions.csv?decision=all").text.lstrip("﻿"))))
+    assert sorted(g["execution"] for g in got) == ["", "EXECUTION_UNKNOWN"]

@@ -836,3 +836,4 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 .ex-odd{margin-left:8px;font-weight:700;color:var(--ink-strong)}   /* 멈춘 판정인데 실행 기록: 판정색 없이 굵게만 (11-13) */
 .ss-ex{display:block;margin-top:6px;font-size:var(--fs-meta)}.ss-ex .ex-odd{margin-left:0}   /* 호출 순서: 실행 결과는 봐야 할 때만 배지 아래 (11-13) */
 .ex-unk{color:var(--sub);font-weight:400}   /* 실행 결과 모름·미보고: 배경 없는 연한 글씨 (11-13) */
+.rp-concl li.rp-run{color:var(--sub)}   /* 실제 실행 한 줄: 연한 글씨 (11-13). .rp-ex는 내보내기 패널이라 다른 이름 */
