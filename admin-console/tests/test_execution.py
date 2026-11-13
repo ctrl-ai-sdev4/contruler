@@ -83,7 +83,7 @@ def test_file_mode_has_no_execution_line(client, rows):
 def step_mark(client, r):
     page = client.get(f"/sessions?flag=all&selected={r['session_id']}").text
     li = re.search(r'<li class="ss-st[\s\S]*?</li>', page).group(0)
-    m = re.search(r'<span class="ss-ex">([\s\S]*?)</span>\s*</span>', li)
+    m = re.search(r'<span class="ss-ex[^"]*">([\s\S]*?)</span>', li)
     return m and re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", m.group(1))).strip()
 
 
@@ -91,11 +91,22 @@ def test_step_marks_only_what_needs_a_look(client, rows):
     login(client)
     cases = [(row("ALLOW", execution="EXECUTED"), None),
              (row("DENY", rule_id="AUTH-HB-050", execution="NOT_EXECUTED"), None),
-             (row("ALLOW", execution="EXECUTION_UNKNOWN"), "실행 결과를 확인하지 못함"),
-             (row("ALLOW", execution=None), "결과 미보고"),
+             (row("ALLOW", execution="EXECUTION_UNKNOWN"), "결과 모름"),      # 둘은 목록에선 하나로 (11-13)
+             (row("ALLOW", execution=None), "결과 모름"),
              (row("DENY", rule_id="AUTH-HB-050", execution="EXECUTED"), "실행됨")]
     rows.extend(r for r, _ in cases)
     assert [step_mark(client, r) for r, _ in cases] == [w for _, w in cases]
+
+
+def test_unknown_results_are_plain_muted_text(client, rows):
+    """배경·굵은 글씨 배지 없이 연한 글씨 (11-13 사용자: 무겁게 보임)."""
+    login(client)
+    r = row("ALLOW", execution=None)
+    rows.append(r)
+    page = client.get(f"/sessions?flag=all&selected={r['session_id']}").text
+    assert '<span class="ss-ex ex-unk">결과 모름</span>' in page
+    detail = client.get(f"/decisions?decision=all&selected={r['decision_id']}").text
+    assert '<dt>실제 실행</dt><dd><span class="ex-unk">결과 미보고</span></dd>' in detail
 
 
 def test_step_has_no_mark_in_file_mode(client, rows):

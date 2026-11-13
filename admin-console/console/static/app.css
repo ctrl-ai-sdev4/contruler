@@ -835,4 +835,4 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 .bu-at{color:var(--sub);font-variant-numeric:tabular-nums}
 .ex-odd{margin-left:8px;font-weight:700;color:var(--ink-strong)}   /* 멈춘 판정인데 실행 기록: 판정색 없이 굵게만 (11-13) */
 .ss-ex{display:block;margin-top:6px;font-size:var(--fs-meta)}.ss-ex .ex-odd{margin-left:0}   /* 호출 순서: 실행 결과는 봐야 할 때만 배지 아래 (11-13) */
-.ss-ex .lv{display:inline-block;max-width:100%;white-space:normal;text-align:right;line-height:1.35}   /* 판정 칸(120px) 안에서 접힘 */
+.ex-unk{color:var(--sub);font-weight:400}   /* 실행 결과 모름·미보고: 배경 없는 연한 글씨 (11-13) */

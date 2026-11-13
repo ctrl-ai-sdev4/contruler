@@ -74,9 +74,9 @@
       <dt>시간</dt><dd>{{ d.decided_at | kst("%Y-%m-%d %H:%M:%S") }}</dd>
       <dt>세션</dt><dd><a href="/sessions?flag=all&range=30d&selected={{ d.session_key | urlencode }}&focus={{ d.decision_id | urlencode }}">{{ d.session_id }} · {{ d.trajectory_index | call_no }}번째 호출</a></dd>
       {% if d.user_id %}<dt>직원 · 기기</dt><dd>{{ d.user_id }} · {{ d.device_id }}</dd>{% endif %}
-      {#- 실제 실행은 DB 기록에만 있다 (파일 모드 = 줄 없음). 판정색은 판정에만 → 글자로만, 모름·미보고는 회색 배지 -#}
+      {#- 실제 실행은 DB 기록에만 있다 (파일 모드 = 줄 없음). 판정색은 판정에만 → 글자로만, 모름·미보고는 연한 글씨(배경 없음) -#}
       {% if d.execution_tracked %}<dt>실제 실행</dt><dd>
-        {%- if d.execution in ("EXECUTED", "NOT_EXECUTED") %}{{ L.EXECUTION[d.execution] }}{% else %}<span class="lv unk">{{ L.EXECUTION[d.execution] }}</span>{% endif %}
+        {%- if d.execution in ("EXECUTED", "NOT_EXECUTED") %}{{ L.EXECUTION[d.execution] }}{% else %}<span class="ex-unk">{{ L.EXECUTION[d.execution] }}</span>{% endif %}
         {%- if d.execution == "EXECUTED" and d.decision in ("DENY", "ESCALATE") %} <b class="ex-odd">멈춘 판정인데 실행 기록이 있음</b>{% endif %}</dd>{% endif %}
       <dt>도구</dt><dd>{{ d.tool_name }}</dd>
       {% if d.target_ids %}{% set n = d.target_ids | length %}
