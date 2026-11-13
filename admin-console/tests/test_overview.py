@@ -124,9 +124,10 @@ def test_checks_and_version_mismatch(rows, policy):
     rows += [row("ESCALATE", reason_code="ACTION_UNKNOWN", rule_id="AUTH-HB-020", status="INDETERMINATE")]
     rows += [deny(version="core-0.1.0+ent-2"), deny()]
     o = store.overview("today")
-    assert {k: o["checks"][k] for k in ("held_sensitive_allowed", "held_sensitive_carried", "unknown_escalated",
+    assert {k: o["checks"][k] for k in ("held_sensitive_allowed", "held_sensitive_carried",
                                         "policy_version_mismatch")} == {
-        "held_sensitive_allowed": 1, "held_sensitive_carried": 0, "unknown_escalated": 1, "policy_version_mismatch": 1}
+        "held_sensitive_allowed": 1, "held_sensitive_carried": 0, "policy_version_mismatch": 1}
+    assert "unknown_escalated" not in o["checks"]
     assert o["state"]["active_version"] == "core-0.1.0+ent-3"
 
 

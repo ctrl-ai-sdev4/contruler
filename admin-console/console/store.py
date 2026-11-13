@@ -791,7 +791,6 @@ def overview(period: str = "today") -> dict[str, Any]:
             "held_sensitive_allowed": sum(map(review.held_sensitive_out, rows)),
             # 그중 실어 간 데이터 ID가 있는 것: 실제로 기밀을 담아 보냈을 가능성이 높아 먼저 볼 것
             "held_sensitive_carried": sum(review.held_sensitive_out(r) and bool(r["carried_ids"]) for r in rows),
-            "unknown_escalated": sum(review.unknown_escalated(r) for r in rows),
             # 허용됐는데 실행 결과 모름(확인 못 함·미보고). tracked = 실행 기록을 받는 모드(DB)에서만 카드
             "allowed_result_unknown": sum(r["decision"] == "ALLOW" and _result_unknown(r) for r in rows),
             "execution_tracked": any(r["execution_tracked"] for r in _rows()),

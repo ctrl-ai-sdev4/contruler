@@ -160,11 +160,10 @@
     {% call ui.check(c.held_sensitive_allowed, "n-esc", "확인", "기밀을 가진 채 회사 밖으로 보내려 한 호출", "/decisions?decision=ALLOW&held=sensitive&dest_top=beyond" ~ qp, "판정 보기") -%}
       기밀 이상 데이터를 가진 채 사내가 아닌 곳으로 보내려 해 허용된 호출 · 그중 실린 자료가 확인된 것 <b>{{ c.held_sensitive_carried }}건</b>
     {%- endcall %}
-    {% call ui.check(c.unknown_escalated, "n-esc", "확인", "'모름' 때문에 멈춘 판정", "/decisions?decision=ESCALATE&has_unknown=1" ~ qp, "판정 보기") -%}
-      근거가 없어 승인 요청으로 넘긴 판정
-    {%- endcall %}
-    {#- 실행 기록을 받는 모드(DB)에서만. 설명 줄 없음 (11-13 글씨 최소) -#}
-    {% if c.execution_tracked %}{% call ui.check(c.allowed_result_unknown, "n-esc", "확인", "실행 결과 모르는 허용 호출", "/decisions?decision=ALLOW&execution=unknown" ~ qp, "판정 보기") %}{% endcall %}{% endif %}
+    {#- 실행 기록을 받는 모드(DB)에서만 -#}
+    {% if c.execution_tracked %}{% call ui.check(c.allowed_result_unknown, "n-esc", "확인", "실행 결과 모르는 허용 호출", "/decisions?decision=ALLOW&execution=unknown" ~ qp, "판정 보기") -%}
+      허용 뒤 실행 보고가 없거나 확인 못 한 호출
+    {%- endcall %}{% endif %}
     {% call ui.check(c.indeterminate_calls, "n-tf", "점검", "판단 보류가 많은 규칙", "/decisions?decision=" ~ (("&check=" ~ (ind | map(attribute=0) | join(":INDETERMINATE,") ~ ":INDETERMINATE") | urlencode) if ind else "") ~ qp, "판정 보기") -%}
       {% if ind %}규칙 {{ ind | length }}개 · 판단 보류 {{ c.indeterminate_calls }}건 — {% for id, n in ind %}{{ id }} {{ n }}건{{ " · " if not loop.last }}{% endfor %} — 근거 입력이 들어오지 않는 신호{% else %}판단 보류가 5건 이상인 규칙이 없어요{% endif %}
     {%- endcall %}

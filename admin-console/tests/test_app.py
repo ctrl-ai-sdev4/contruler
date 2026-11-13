@@ -498,7 +498,7 @@ def test_overview_checks_have_severity_badges(client):
     # 목업 v3: 확인할 것 카드마다 오른쪽 위 등급 (높음 · 확인 · 점검)
     login(client)
     badges = re.findall(r'<span class="ui-sev [^"]*">([^<]+)</span>', client.get("/").text)
-    assert badges == ["높음", "확인", "확인", "점검"]
+    assert badges == ["높음", "확인", "점검"]
 
 
 def test_theme_toggle_and_inline_logo(client):
