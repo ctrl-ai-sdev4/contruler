@@ -43,7 +43,7 @@ COMPANY_ID = company_id(os.environ)
 DB_TTL = 5   # 초
 KST = timezone(timedelta(hours=9))
 PERIODS = ("today", "24h", "7d", "30d")
-SESSION_FLAGS = ("needs_review", "all")
+SESSION_FLAGS = ("needs_review", "all", "by_user")   # by_user = 직원별 표 (DB 모드)
 DECISIONS = ("ALLOW", "DENY", "ESCALATE", "TRANSFORM")
 STOPPED = ("DENY", "ESCALATE")   # 실행 전에 멈춘 판정. 변환은 줄여서 실행되므로 뺀다 (11-04, Figma 기준)
 LIMIT, MAX_LIMIT = 50, 200
@@ -449,6 +449,26 @@ def _sessions(period: str) -> list[dict[str, Any]]:
     return sorted((_session(rows) for rows in by_id.values()), key=lambda s: s["ended_at"], reverse=True)
 
 
+
+
+def users_summary(period: str) -> list[dict[str, Any]]:
+    """Sessions [직원별]: 직원마다 세션·멈춘 호출·확인 필요 세션·기밀 가진 채 회사 밖 허용 호출.
+    확인 필요·회사 밖 기준은 세션 목록과 같다 (review). 직원 값이 없는 행(파일 모드)은 뺀다.
+    확인 필요 세션이 많은 직원부터 (담당자가 먼저 볼 사람)."""
+    by_user: dict[str, list] = defaultdict(list)
+    for s in _sessions(period):
+        if s["user_id"]:
+            by_user[s["user_id"]].append(s)
+    out = []
+    for user, ss in by_user.items():
+        rows = [r for s in ss for r in s["rows"]]
+        c = Counter(r["decision"] for r in rows)
+        out.append({"user_id": user, "devices": len({s["device_id"] for s in ss}), "sessions": len(ss),
+                    "deny": c["DENY"], "escalate": c["ESCALATE"], "stopped": sum(c[d] for d in STOPPED),
+                    "needs_review": sum(bool(s["review_reasons"]) for s in ss),
+                    "sensitive_out": sum(review.held_sensitive_out(r) for r in rows),
+                    "last_at": max(s["ended_at"] for s in ss)})
+    return sorted(out, key=lambda u: (-u["needs_review"], -u["stopped"], u["user_id"]))
 
 
 def list_sessions(period: str = "today", flag: str = "needs_review", q: str | None = None,

@@ -325,9 +325,13 @@ def sessions(request: Request, range: str | None = None, flag: str = "all", q: s
     if flag not in store.SESSION_FLAGS:
         raise HTTPException(400, f"알 수 없는 목록 조건: {flag}")
     page = store.list_sessions(period, flag=flag, q=q or None, n=n)
-    sid = selected or (page["items"][0]["session_key"] if page["items"] else None)
+    users = store.users_summary(period)   # [직원별] 칩 수 · 표. 파일 모드 = 빈 목록 → 칩 숨김
+    if flag == "by_user":                 # 직원별 = 표 하나 (목록·상세 나눔 없음)
+        sid = None
+    else:
+        sid = selected or (page["items"][0]["session_key"] if page["items"] else None)
     query = {k: v for k, v in request.query_params.items() if k not in ("cursor", "selected", "focus")}
-    return render(request, "sessions.html", period=period, page=page, flag=flag, q=q or "", query=query, focus=focus,
+    return render(request, "sessions.html", period=period, page=page, flag=flag, q=q or "", query=query, focus=focus, users=users,
                   detail=store.get_session(sid) if sid else None, active="sessions",
                   STEP=store.LIMIT, LIST_MAX=store.LIST_MAX)
 

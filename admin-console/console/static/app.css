@@ -823,3 +823,13 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 /* Reports 내보내기 패널은 스크롤을 따라온다: PDF 버튼을 머리줄에 따로 둘 필요 없음 (11-08) */
 @media (min-width:1101px){.rp-ex{position:sticky;top:calc(var(--hd-h) + 20px);max-height:calc(100vh - 108px);overflow-y:auto}}
 
+
+/* Sessions [직원별] (11-13): Decisions 표(dc-table)를 그대로 쓰고 칸 정렬만 */
+.bu-table .t-head .chips{flex-basis:100%;margin-bottom:6px}
+.bu-table table{min-width:880px}
+.bu-table .r{text-align:right}
+.bu-table .num{font-variant-numeric:tabular-nums}
+.bu-table td b.num{font-weight:600;color:var(--ink-strong)}
+.bu-id{font-weight:600;color:var(--ink-strong)}
+.bu-by{display:inline-flex;gap:10px;margin-left:10px;font-size:var(--fs-meta)}
+.bu-at{color:var(--sub);font-variant-numeric:tabular-nums}
