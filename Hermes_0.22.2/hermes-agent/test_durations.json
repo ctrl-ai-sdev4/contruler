@@ -1,9 +1,0 @@
-{
-  "tests\\agent\\test_pre_tool_dispatch_failure.py": 2.644,
-  "tests\\tools\\test_ctrlai_identity_push.py": 2.875,
-  "tests\\tools\\test_mcp_list_pagination.py": 3.542,
-  "tests\\tools\\test_mcp_tool.py": 5.226,
-  "tests\\tools\\test_metadata_push.py": 4.249,
-  "tests\\tools\\test_pre_tool_dispatch_failure.py": 3.602,
-  "tests\\tools\\test_registry.py": 6.797
-}
