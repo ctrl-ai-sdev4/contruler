@@ -69,7 +69,11 @@
 
 <section class="card table-card dc-table">
   <div class="t-head">
-    <div class="t-count">{{ "{:,}".format(page.total) }}건</div><div class="t-sub">{{ label }} · 최신순 · 줄을 누르면 판정 상세</div>
+    {%- set lines = page["items"] | length %}{% set grouped = lines < page.loaded %}
+    <div class="t-count">{{ "{:,}".format(page.total) }}건</div><div class="t-sub">
+      {%- if grouped %}<span class="t-grp" title="같은 세션·도구·사유로 이어진 판정은 한 줄로 묶고 ×N으로 표시해요">
+        {%- if page.loaded < page.total %}불러온 {{ "{:,}".format(page.loaded) }}건을 {% endif %}{{ "{:,}".format(lines) }}줄로 묶음</span> · {% endif -%}
+      {{ label }} · 최신순 · 줄을 누르면 판정 상세</div>
     <div class="t-legend"><span class="d">차단 {{ "{:,}".format(c.DENY) }}</span><span class="e">승인 요청 {{ "{:,}".format(c.ESCALATE) }}</span></div>
   </div>
   {% if page["items"] %}
@@ -114,7 +118,7 @@
   </table>
   </div>
   <div class="table-foot">
-    <span class="muted">{{ "{:,}".format(page.total) }}건 · 같은 세션·도구·사유가 이어지면 한 줄(×N 반복)로 묶음</span>
+    <span class="muted">{{ "{:,}".format(page.total) }}건{% if grouped %} · 같은 세션·도구·사유가 이어지면 한 줄(×N 반복)로 묶음{% endif %}</span>
     {% if page.more and page.n < LIST_MAX %}<a class="btn" href="{{ qs(query, n=page.n + STEP) }}#dc-new">더 보기 <span class="dc-mc">{{ page.n }} / {{ "{:,}".format(page.total) }}</span></a>
     {% elif page.more %}<span class="muted">최대 {{ "{:,}".format(LIST_MAX) }}건까지 보여요 · 조건으로 좁혀 주세요</span>{% endif %}
   </div>

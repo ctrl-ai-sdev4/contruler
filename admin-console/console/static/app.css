@@ -319,6 +319,7 @@ label.sel input{width:110px;border:0;background:none;font:inherit;font-weight:60
 .t-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 20px;padding:18px 22px 14px}
 .t-count{font-size:var(--fs-h);font-weight:700;letter-spacing:-.02em;color:var(--ink-strong)}
 .t-sub{font-size:var(--fs-body);color:var(--sub)}
+.t-grp{color:var(--ink2);font-weight:600;cursor:help}   /* 건수와 보이는 줄 수가 다를 때만 (D-6) */
 .t-legend{margin-left:auto;display:flex;gap:16px;font-size:var(--fs-body);color:var(--ink2);white-space:nowrap}
 .t-legend span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
 .t-legend .d::before{background:var(--c-deny)}.t-legend .e::before{background:var(--c-esc)}

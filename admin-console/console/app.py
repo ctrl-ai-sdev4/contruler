@@ -245,6 +245,7 @@ def decisions(request: Request, range: str | None = None, decision: str = "", fa
     filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
                                  q, dest_class, sensitive, held, check, domain, dest_top, policy_version)
     page = store.list_decisions(period, n=n, **filters)
+    page["loaded"] = len(page["items"])   # 묶기 전 불러온 건수 — 머리줄 'X건을 Y줄로 묶음'
     page["items"] = review.group_repeats(page["items"])
     detail = store.get_decision(selected) if selected else None   # 줄을 눌렀을 때만 모달
     query = {k: v for k, v in request.query_params.items() if k not in ("cursor", "selected")}
