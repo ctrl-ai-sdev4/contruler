@@ -102,13 +102,20 @@ def _payload(request: dict) -> None:
     elif "agent_id" in tool:
         _text(tool["agent_id"], "tool.agent_id")
     context = request["context"]
+    owner_fields = {"identity"} if type(context) is dict and "identity" in context else set()
+    if owner_fields:
+        from .owner_identity import validate_identity
+        try:
+            validate_identity(context["identity"])
+        except (ValueError, UnicodeError):
+            raise RequestError("context.identity", "invalid_identity") from None
     if type(context) is dict and "continuity" in context:
         # ARSF session continuity (2026-11-05): present only on the ARSF intake
         # path (pre_intake). The legacy receiver contract has no such field.
-        _fields(context, {"data_source", "continuity"}, "context")
+        _fields(context, {"data_source", "continuity"} | owner_fields, "context")
         _continuity(context["continuity"])
     else:
-        _fields(context, {"data_source"}, "context")
+        _fields(context, {"data_source"} | owner_fields, "context")
     source = context["data_source"]
     if type(source) is not str or source not in ("LIVE", "SYNTHETIC"):
         raise RequestError("context.data_source", "unsupported_source")
@@ -161,7 +168,8 @@ def serialize_request(request: object) -> bytes:
 
 def build_request(*, session_id: object = _MISSING, call_id: object = _MISSING,
                   tool: object = _MISSING, arguments: object = _MISSING,
-                  data_source: object = _MISSING, continuity: object = _MISSING) -> dict:
+                  data_source: object = _MISSING, continuity: object = _MISSING,
+                  identity: object = _MISSING) -> dict:
     """Build a detached request from explicit inputs and a newly generated ID.
 
     No Hermes api_request_id is accepted. Source IDs are validated and retained
@@ -172,6 +180,8 @@ def build_request(*, session_id: object = _MISSING, call_id: object = _MISSING,
     receiver contract (context carries only data_source).
     """
     context = {"data_source": data_source}
+    if identity is not _MISSING:
+        context["identity"] = identity
     if continuity is not _MISSING:
         context["continuity"] = continuity
     request = {"session_id": session_id, "call_id": call_id, "tool": tool,

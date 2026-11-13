@@ -112,7 +112,7 @@ def test_held_filter_groups_by_level_before_the_call(rows):
 
 
 def test_check_filter_matches_any_rule_result_not_only_deciding_rule(rows):
-    # 11-07 Codex 검토: '결정한 규칙' 필터로는 판단 불가였던 판정이 안 보인다 → 함께 검사한 규칙 결과로 거른다
+    # 11-07 Codex 검토: '결정한 규칙' 필터로는 판단 보류였던 판정이 안 보인다 → 함께 검사한 규칙 결과로 거른다
     ind, hit = {"status": "INDETERMINATE"}, {"status": "MATCH"}
     rows += [a := deny(rule_results={"AUTH-HB-050": hit, "TRJ-020": ind}),
              b := row("ESCALATE", rule_id="TRJ-020", status="INDETERMINATE"),
@@ -133,7 +133,7 @@ def test_domain_filter_is_exact_and_ignores_case(rows):
 
 
 def test_detail_counts_checked_rules(rows):
-    # 함께 검사한 규칙 = rule_results 전부. 걸림(MATCH) · 판단 불가(INDETERMINATE) · 통과(NOT_MATCH), 막대 순서도 그 순
+    # 함께 검사한 규칙 = rule_results 전부. 일치(MATCH) · 판단 보류(INDETERMINATE) · 통과(NOT_MATCH), 막대 순서도 그 순
     rr = {"AUTH-HB-050": {"status": "MATCH"}, "TRJ-010": {"status": "MATCH"}, "INV-020": {"status": "INDETERMINATE"},
           "AUTH-HB-010": {"status": "NOT_MATCH"}, "AUTH-HB-030": {"status": "NOT_MATCH"}}
     rows += [d := deny(rule_results=rr)]

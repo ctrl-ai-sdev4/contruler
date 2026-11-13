@@ -434,7 +434,8 @@ class EvaluationEngine:
             return
 
         request = record.request
-        session_id = record.session_id
+        from .owner_identity import session_key
+        session_id = session_key(record.session_id, request.get("context", {}).get("identity"))
         call_id = record.call_id
         tool_name = request["tool"]["tool_name"]
         # The Core key of the call's SOURCE: the MCP server id, or -- for a
@@ -590,7 +591,8 @@ class EvaluationEngine:
             raise ResultRejected(409, "PEI_NOT_READY",
                                  "the PRE evaluation is not complete",
                                  retryable=True)
-        state = self._get_session(record.session_id)
+        from .owner_identity import session_key
+        state = self._get_session(session_key(record.session_id, record.request.get("context", {}).get("identity")))
         if state is None:
             raise ResultRejected(409, "STATE_CONFLICT",
                                  "no session state holds this evaluation")
@@ -772,7 +774,8 @@ def engine_from_environment(environ: Mapping[str, str] | None = None
                                DEFAULT_MAX_SESSION_CALLS),
         content_evidence=content_evidence_from_environment(env),
         session_registry=SessionRegistry(
-            (env.get(ENV_SESSION_REGISTRY_PATH) or "").strip() or None),
+            None if (env.get("ARSF_STATE_BACKEND") or "").strip().lower() == "postgres"
+            else ((env.get(ENV_SESSION_REGISTRY_PATH) or "").strip() or None)),
         multi_source=multi_source_from_environment(env))
 
 

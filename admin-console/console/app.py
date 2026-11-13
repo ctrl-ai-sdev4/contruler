@@ -15,11 +15,10 @@ import os
 import re
 import secrets
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
-import psycopg
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -29,8 +28,10 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from console import auth, explain, labels, policy_check, review, store
+from console import database
 
 HERE = Path(__file__).resolve().parent
+STATIC_CSS_VERSION = hashlib.sha256((HERE/'static'/'app.css').read_bytes()).hexdigest()[:12]
 CSV_MAX_ROWS = 10_000
 
 
@@ -45,6 +46,8 @@ def session_secret(env) -> str:
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+if database.enabled():
+    database.Database().check()
 # 로그인·로그아웃 POST는 SameSite=Lax 쿠키로 막고, 데이터를 바꾸는 폼(정책 초안)은 CSRF 토큰도 확인한다
 app.add_middleware(SessionMiddleware, secret_key=session_secret(os.environ),
                    session_cookie="console", max_age=8 * 3600, same_site="lax",
@@ -65,6 +68,20 @@ async def _limit_upload(request: Request, call_next):
 
 templates = Jinja2Templates(directory=HERE / "templates")
 templates.env.globals.update(L=labels, DECISION_LABEL=labels.DECISION)
+templates.env.globals['static_css_version'] = STATIC_CSS_VERSION
+PERIOD_LABEL = {"today": "오늘", "24h": "최근 24시간", "7d": "최근 7일", "14d": "최근 14일", "30d": "최근 30일"}
+
+
+def period_label(period: str) -> str:
+    """기간 이름. 직접 고른 기간은 '11/03 – 11/09' (하루면 '11/03')."""
+    ab = store._custom(period)
+    if ab is None:
+        return PERIOD_LABEL[period]
+    fmt = "%m/%d" if ab[0].year == ab[1].year else "%Y.%m.%d"   # 연도가 걸치면 연도까지
+    return ab[0].strftime(fmt) + ("" if ab[0] == ab[1] else f" – {ab[1].strftime(fmt)}")
+
+
+templates.env.globals.update(period_label=period_label, report_days=store.report_days)
 templates.env.filters["kst"] = lambda t, fmt="%H:%M:%S": t.astimezone(store.KST).strftime(fmt) if t else "—"
 def _spark(values: list[int], w: int = 120, h: int = 32) -> dict[str, str]:
     """카드 속 추이선 SVG 경로 (선 + 아래 채움). 값이 없거나 모두 같으면 바닥 근처 평평한 선."""
@@ -102,6 +119,26 @@ class LoginRequired(Exception):
     pass
 
 
+@app.middleware('http')
+async def _database_request_cache(request: Request,call_next):
+    token=store._request_cache.set({})
+    try:
+        return await call_next(request)
+    finally:
+        store._request_cache.reset(token)
+
+
+@app.exception_handler(database.DatabaseUnavailable)
+def _database_unavailable(request: Request,_exc):
+    return render(request,'error.html',status_code=503,code=503,
+                  message='DB 연결 또는 조회가 실패했습니다. 샘플 데이터로 대체하지 않습니다.')
+
+
+@app.exception_handler(database.QueryLimitExceeded)
+def _query_limit(request: Request,exc):
+    return render(request,'error.html',status_code=413,code=413,message=str(exc))
+
+
 @app.exception_handler(LoginRequired)
 def _to_login(request: Request, _exc: LoginRequired):
     target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
@@ -115,11 +152,6 @@ def _error_page(request: Request, exc: StarletteHTTPException):
     return render(request, "error.html", status_code=exc.status_code, code=exc.status_code, message=message)
 
 
-@app.exception_handler(psycopg.OperationalError)
-def _db_down(request: Request, _exc: psycopg.OperationalError):
-    return render(request, "error.html", status_code=503, code=503, message="판정 기록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.")
-
-
 @app.exception_handler(RequestValidationError)
 def _bad_query(request: Request, _exc: RequestValidationError):
     # 예: /policy?v=abc. FastAPI 기본은 422 JSON이라 400 화면으로 바꾼다
@@ -130,20 +162,26 @@ def require_login(request: Request) -> str:
     user = request.session.get("user")
     if not user:
         raise LoginRequired
+    expected=os.environ.get('CONSOLE_EMAIL','').strip().lower()
+    if database.enabled() and (not expected or user!=expected):
+        raise LoginRequired
     return user
 
 
 def range_of(request: Request, value: str | None, allowed=store.PERIODS, default: str = "today",
-             message: str | None = None) -> str:
+             message: str | None = None, report: bool = False) -> str:
     """기간. 주소에 있으면 그 값(잘못되면 400)이고 로그인 세션에 기억한다. 없으면 기억한 값, 이 화면에 없는 기간이면 default.
-    Overview에서 고른 기간이 사이드바로 옮겨 간 다른 화면에도 이어진다. 기억한 값은 default로 대신 보여 줄 때 지우지 않는다."""
+    Overview에서 고른 기간이 사이드바로 옮겨 간 다른 화면에도 이어진다. 기억한 값은 default로 대신 보여 줄 때 지우지 않는다.
+    report=True: 보고서 기간(14일 · 직접 고른 시작~끝)도 받는다. 보고서 링크로 넘어온 화면이 같은 기간을 보여 주게 (11-12)."""
+    def ok(v) -> bool:
+        return v in allowed or (report and (v in store.REPORT_PERIODS or store.custom_range(v)))
     if value is not None:
-        if value not in allowed:
+        if not ok(value):
             raise HTTPException(400, message or f"알 수 없는 기간: {value}")
         request.session["range"] = value
         return value
     saved = request.session.get("range")
-    return saved if saved in allowed else default
+    return saved if isinstance(saved, str) and ok(saved) else default
 
 
 def flag_of(value: str | None) -> bool | None:
@@ -152,7 +190,9 @@ def flag_of(value: str | None) -> bool | None:
 
 
 def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLResponse:
-    return templates.TemplateResponse(request, name, {"user": request.session.get("user"), **ctx},
+    return templates.TemplateResponse(request, name, {"user": request.session.get("user"),
+                                      'db_mode':database.enabled(),
+                                      'company_id':database.company() if database.enabled() else 'Sample Co.', **ctx},
                                       status_code=status_code)
 
 
@@ -218,14 +258,14 @@ def _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, se
 
 
 @app.get("/decisions")
-def decisions(request: Request, range: str | None = None, decision: str = "stopped", fail_closed: str | None = None,
+def decisions(request: Request, range: str | None = None, decision: str = "", fail_closed: str | None = None,
               reason_code: str | None = None, rule_id: str | None = None, tool_name: str | None = None,
               session_id: str | None = None, has_unknown: str | None = None, q: str | None = None,
               dest_class: str | None = None, sensitive: str | None = None,
               held: str | None = None, check: str | None = None, domain: str | None = None, dest_top: str | None = None, policy_version: str | None = None, n: int = store.LIMIT,
               selected: str | None = None):
     require_login(request)
-    period = range_of(request, range)
+    period = range_of(request, range, report=True)
     filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
                                  q, dest_class, sensitive, held, check, domain, dest_top, policy_version)
     page = store.list_decisions(period, n=n, **filters)
@@ -241,7 +281,7 @@ def decisions(request: Request, range: str | None = None, decision: str = "stopp
 def decisions_flow(request: Request, range: str | None = None):
     """Decisions 안 '데이터 흐름' 보기 (11-07 Data Flow 메뉴를 합침). /decisions/{decision_id}보다 먼저 등록."""
     require_login(request)
-    period = range_of(request, range)
+    period = range_of(request, range, report=True)
     return render(request, "decisions_flow.html", period=period, flow=store.data_flow(period),
                   query={"range": period}, active="decisions")
 
@@ -253,7 +293,7 @@ def csv_cell(value) -> str:
 
 
 @app.get("/decisions.csv")
-def decisions_csv(request: Request, range: str | None = None, decision: str = "stopped", fail_closed: str | None = None,
+def decisions_csv(request: Request, range: str | None = None, decision: str = "", fail_closed: str | None = None,
                   reason_code: str | None = None, rule_id: str | None = None, tool_name: str | None = None,
                   session_id: str | None = None, has_unknown: str | None = None, q: str | None = None,
                   dest_class: str | None = None, sensitive: str | None = None,
@@ -261,7 +301,7 @@ def decisions_csv(request: Request, range: str | None = None, decision: str = "s
     require_login(request)
     filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
                                  q, dest_class, sensitive, held, check, domain, dest_top, policy_version)
-    period = range_of(request, range)
+    period = range_of(request, range, report=True)
     cursor, out = None, []
     while True:   # 최대 1만 행
         page = store.list_decisions(period, cursor=cursor, limit=store.MAX_LIMIT, **filters)
@@ -277,14 +317,15 @@ def csv_text(rows) -> str:
     """판정 목록 CSV (Decisions 내보내기 · 감사 근거 stopped.csv 같은 칸). 엑셀이 한글을 읽게 BOM을 붙인다."""
     buf = io.StringIO()
     w = csv.writer(buf)
+    identity_columns=['company_id','user_id','device_id','call_id','evaluation_id','execution','summary_status'] if database.enabled() else []
     w.writerow(["decided_at_kst", "decision", "reason_code", "rule_id", "session_id", "trajectory_index",
-                "tool_name", "targets", "destinations", "held", "explanation", "decision_id"])
+                "tool_name", "targets", "destinations", "held", "explanation", "decision_id",*identity_columns])
     for r in rows:
         w.writerow(map(csv_cell, [r["decided_at"].astimezone(store.KST).isoformat(), r["decision"], r["reason_code"],
                                   r["rule_id"], r["session_id"], r["trajectory_index"], r["tool_name"],
                                   " ".join(r["target_ids"]), " ".join(r["destination_domains"]),
                                   labels.held(r["held_level"], r["held_unknown"]), r["explanation"] or "",
-                                  r["decision_id"]]))
+                                  r["decision_id"],*[r.get(k) for k in identity_columns]]))
     return "﻿" + buf.getvalue()
 
 
@@ -294,42 +335,65 @@ def decision_page(request: Request, decision_id: str):
     d = store.get_decision(decision_id)
     if d is None:
         raise HTTPException(404, "판정을 찾을 수 없습니다")
-    return RedirectResponse(f"/decisions?decision=&session_id={quote(d['session_id'])}&selected={quote(decision_id)}"
+    return RedirectResponse(f"/decisions?decision=&session_id={quote(store._session_key(d))}&selected={quote(decision_id)}"
                             f"&range=30d", status_code=303)
 
 
 @app.get("/sessions")
-def sessions(request: Request, range: str | None = None, flag: str = "needs_review", q: str | None = None,
+def sessions(request: Request, range: str | None = None, flag: str = "all", q: str | None = None,
              n: int = store.LIMIT, selected: str | None = None, focus: str | None = None):
     """focus = 판정에서 넘어올 때 그 판정 ID. 호출 순서에서 그 호출만 강조한다."""
     require_login(request)
-    period = range_of(request, range)
+    period = range_of(request, range, report=True)
     if flag not in store.SESSION_FLAGS:
         raise HTTPException(400, f"알 수 없는 목록 조건: {flag}")
     page = store.list_sessions(period, flag=flag, q=q or None, n=n)
-    sid = selected or (page["items"][0]["session_id"] if page["items"] else None)
+    sid = selected or (page["items"][0]["session_ref"] if page["items"] else None)
     query = {k: v for k, v in request.query_params.items() if k not in ("cursor", "selected", "focus")}
     return render(request, "sessions.html", period=period, page=page, flag=flag, q=q or "", query=query, focus=focus,
                   detail=store.get_session(sid) if sid else None, active="sessions",
                   STEP=store.LIMIT, LIST_MAX=store.LIST_MAX)
 
 
+REPORT_RANGE_MESSAGE = "보고서 기간은 7일 · 14일이거나 시작일 ~ 끝일 날짜로 고를 수 있습니다"   # 날짜가 아닐 때만 (넓은 기간은 맞춤)
+
+
 @app.get("/reports")
 def reports(request: Request, range: str | None = None, type: str = "report", end: str | None = None):
-    """CONTRULER 운영 보고서(표지 + 4쪽) · 감사 근거 묶음(표지 + 제출 목록, 원본은 ZIP). PDF는 브라우저 인쇄."""
+    """CONTRULER 운영 보고서(표지 + 4쪽) · 감사 근거 묶음(표지 + 제출 목록, 원본은 ZIP). PDF는 브라우저 인쇄.
+    기간 = range(7d · 14d · "시작~끝") 또는 날짜 칸에서 보낸 from · to."""
     user = require_login(request)
-    range = range_of(request, range, store.REPORT_PERIODS, "7d", "보고서 기간은 7일·30일만 고를 수 있습니다")
+    q = request.query_params
+    if "from" in q or "to" in q:
+        range = f"{q.get('from', '')}~{q.get('to', '')}"
+    fitted, note = store.fit_range(range) if range and "~" in range else (None, None)
+    range = fitted or range   # 뒤집힘 · 오늘 뒤 · 1년 넘음은 오류 대신 맞추고 한 줄 알림 (11-13)
+    range = range_of(request, range, store.REPORT_PERIODS, "7d", REPORT_RANGE_MESSAGE, report=True)
+    range, preset = report_range(range)
     if type not in ("report", "audit"):
         raise HTTPException(400, "보고서 종류를 알 수 없습니다")
+    dates = (*range.split("~"), datetime.now(store.KST).date().isoformat())   # 날짜 칸: 시작일, 끝일, 오늘(최대)
     if type == "report":
-        return render(request, "reports.html", r=store.report(range), period=range, kind=type, account=user,
-                      active="reports")
+        return render(request, "reports.html", r=store.report(range), period=range, preset=preset, kind=type,
+                      account=user, dates=dates, note=note, active="reports")
     end_at = _report_end(end) if end else datetime.now(timezone.utc).replace(microsecond=0)
     b = store.audit_bundle(range, end_at)
     files = [{"name": name, "count": count, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
              for name, count, data in audit_files(b)]
     return render(request, "reports.html", a=b, files=files, end_ts=int(end_at.timestamp()), period=range,
-                  kind=type, account=user, active="reports")
+                  preset=preset, kind=type, account=user, dates=dates, note=note, active="reports")
+
+
+def report_range(period: str) -> tuple[str, str | None]:
+    """보고서 기간을 날짜 "시작~끝"으로 (7일 · 14일 = 오늘 포함 그 일 수, KST 0시부터. 11-12 날짜 칸 · 표지와 같게).
+    둘째 값 = 켜질 버튼 (오늘로 끝나는 7일 · 14일이면 7d · 14d)."""
+    today = datetime.now(store.KST).date()
+    if period in store.REPORT_PERIODS:
+        period = f"{today - timedelta(days=store.REPORT_PERIODS[period][1] - 1)}~{today}"
+    a, b = store._custom(period)
+    days = (b - a).days + 1
+    preset = next((p for p, (_, n) in store.REPORT_PERIODS.items() if n == days), None) if b == today else None
+    return period, preset
 
 
 def _report_end(value: str) -> datetime:
@@ -354,8 +418,10 @@ def audit_files(b: dict) -> list[tuple[str, int, bytes]]:
 @app.get("/reports/audit.zip")
 def audit_zip(request: Request, range: str = "7d", end: str = ""):
     require_login(request)
-    if range not in store.REPORT_PERIODS:
-        raise HTTPException(400, "보고서 기간은 7일·30일만 고를 수 있습니다")
+    range = store.fit_range(range)[0] or range
+    if not (range in store.REPORT_PERIODS or store.custom_range(range)):
+        raise HTTPException(400, REPORT_RANGE_MESSAGE)
+    range, _ = report_range(range)
     end_at = _report_end(end)
     b = store.audit_bundle(range, end_at)
     files = [(name, data) for name, _, data in audit_files(b)]
@@ -426,6 +492,7 @@ def _policy_page(request: Request, v: int | None, all: str | None, status_code: 
     return render(request, "policy.html", status_code=status_code, active="policy", state=state, versions=versions,
                   draft=draft, settings=settings, history=store.policy_history(), show_all=show_all,
                   GROUPS=store.SETTING_GROUPS,
+                  apply_enabled=database.enabled() and os.environ.get('CONSOLE_POLICY_APPLY_ENABLED')=='1',
                   query=dict(request.query_params), csrf=csrf_token(request), error=error,
                   max_kb=policy_check.MAX_BYTES // 1024, note_max=store.NOTE_MAX)
 
@@ -438,9 +505,9 @@ def policy(request: Request, v: int | None = None, all: str | None = None):
 
 @app.get("/policy/rules")
 def policy_rules(request: Request, range: str | None = None, f: str | None = None):
-    """Policy '규칙 상태' 탭 (11-08 Coverage 메뉴를 합침). 기간은 보고서와 같은 7일 · 30일."""
+    """Policy '규칙 상태' 탭 (11-08 Coverage 메뉴를 합침). 기간은 7일 · 30일 (11-12 보고서는 7일 · 14일로 바뀌어 따로)."""
     require_login(request)
-    period = range_of(request, range if range in (None, *store.REPORT_PERIODS) else "7d", store.REPORT_PERIODS, "7d")
+    period = range_of(request, range if range in (None, *store.RULE_PERIODS) else "7d", store.RULE_PERIODS, "7d")
     health = store.rule_health(period)
     state = f if f in store.RULE_STATES else None
     return render(request, "policy_rules.html", period=period, health=health, state=state,
@@ -467,3 +534,30 @@ def create_policy_version(request: Request, file: UploadFile = File(...), note: 
     except policy_check.PolicyError as exc:
         return _policy_page(request, None, None, status_code=400, error=str(exc))
     return RedirectResponse(f"/policy?v={v['version_no']}", status_code=303)
+
+
+@app.post('/policy/apply')
+def apply_policy(request: Request,version_no: int=Form(...),expected_apply_id: int=Form(...),
+                 note: str=Form(''),csrf: str=Form('')):
+    user=require_login(request)
+    check_csrf(request,csrf)
+    if not database.enabled() or os.environ.get('CONSOLE_POLICY_APPLY_ENABLED')!='1':
+        raise HTTPException(409,'Guard의 DB 정책 연결 확인 후 적용 기능을 활성화하세요')
+    from console.postgres_repository import Repository,ApplyConflict
+    try:
+        Repository().apply(version_no,expected_apply_id=expected_apply_id,note=note,by=user)
+    except ApplyConflict as exc:
+        return _policy_page(request,version_no,None,status_code=409,error=str(exc))
+    except policy_check.PolicyError as exc:
+        return _policy_page(request,version_no,None,status_code=400,error=str(exc))
+    return RedirectResponse(f'/policy?v={version_no}',status_code=303)
+
+
+@app.get('/runtime')
+def runtime_status(request: Request):
+    require_login(request)
+    if not database.enabled():
+        raise HTTPException(409,'Runtime 상태는 DB 모드에서 조회할 수 있습니다')
+    from console.postgres_repository import Repository
+    repo=Repository()
+    return render(request,'runtime.html',active='runtime',rows=repo.statuses(),health=repo.health())

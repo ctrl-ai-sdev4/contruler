@@ -89,7 +89,7 @@ def test_evidence_rate_is_share_of_rows_with_rule_results(rows):
 
 
 def test_indeterminate_rules_are_rules_with_five_or_more(rows):
-    # 판단 불가(INDETERMINATE) 결과가 5번 이상 나온 규칙. 대표 규칙이 아니어도 rule_results 전체에서 셈
+    # 판단 보류(INDETERMINATE) 결과가 5번 이상 나온 규칙. 대표 규칙이 아니어도 rule_results 전체에서 셈
     ind = {"status": "INDETERMINATE"}
     rows += [row(rule_results={"TRJ-020": ind, "INV-020": ind}) for _ in range(5)]
     rows += [row(rule_results={"INV-020": ind}), row(rule_results={"AUTH-HB-020": ind})]

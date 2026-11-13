@@ -59,7 +59,9 @@ def check_selection(output: dict[str, Any]) -> None:
 
 def session_of(request, body: Any) -> str | None:
     """D1은 policy_evaluation_input.session_id. legacy는 요청 최상위 session_id(선택)."""
-    return request.pei.get("session_id") or (body.get("session_id") if isinstance(body, dict) else None)
+    from adapter.owner_identity import session_key
+    session = request.pei.get("session_id") or (body.get("session_id") if isinstance(body, dict) else None)
+    return session_key(session, request.pei.get("identity")) if session else None
 
 
 def decide(body: Any, enterprise: dict[str, Any] | None = None, *,

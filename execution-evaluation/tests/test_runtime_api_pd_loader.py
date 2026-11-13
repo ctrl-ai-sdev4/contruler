@@ -145,9 +145,17 @@ def test_an_en_loaded_first_from_the_right_file_is_reused(tmp_path):
     assert out["err"] is None and out["same"] and out["sys_path_same"]
 
 
-def test_a_symlinked_or_relative_en_setting_naming_the_same_file_is_accepted(tmp_path):
-    link = tmp_path / "en-link.py"
-    link.symlink_to(EN_FILE)
+@pytest.mark.parametrize("use_symlink", [False, True])
+def test_a_symlinked_or_relative_en_setting_naming_the_same_file_is_accepted(tmp_path, use_symlink):
+    link = EN_FILE
+    if use_symlink:
+        link = tmp_path / "en-link.py"
+        try:
+            link.symlink_to(EN_FILE)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                pytest.skip("Windows symlink creation privilege is unavailable")
+            raise
     rel = os.path.relpath(EN_FILE, tmp_path)
     out = _probe(tmp_path, f"""
         m1, e1 = load(en={str(link)!r})

@@ -1,3 +1,5 @@
+> **로컬 DB·Metadata 통합판 안내 (2026-11-12):** 이 작업 폴더에는 Hermes Metadata 수정과 사용자 식별값·DB 연속성 처리가 추가되어 있습니다. 아래의 순정 Hermes 파일 교체 절차를 그대로 적용하지 마세요. 내장 Tool 활성화·서버 영수증에는 별도 Core 반영이 필요합니다. [이번 통합 범위와 적용 방법](../docs/HERMES_ADAPTER_MAIN_SYNC.md)을 먼저 확인하세요.
+
 # CONTRULER Hermes Agent Adapter
 
 > **팀원 설치는 [docs/TEAM_INSTALL.md](docs/TEAM_INSTALL.md)부터 보세요** (2026-11-12 공식 진입점: 서버 운영자 준비, Hermes 확인·패치, 설치·설정, 설치 점검 `tools/ctrlai_install_check.py`, 영수증 `tools/ctrlai_receipt.py`). 일반 CLI 인수 시험은 [docs/TEAM_ACCEPTANCE_TEST.md](docs/TEAM_ACCEPTANCE_TEST.md)입니다. 아래 본문은 개발자용 상세 설명입니다.
@@ -865,3 +867,7 @@ Guard API·EV 담당자와는 외부 통제 결과의 5필드/6필드 계약 외
 Hermes CLI는 단순한 읽기 전용 조회 도구로 간주할 수 없습니다. 조사한 launcher·초기화 소스에는 중단된 업데이트 복구, 업데이트 후속 작업, 조건부 설정 migration·백업·복구, 실행 환경 선택·동기화 경로가 있습니다. 일부 시작 경로에서는 bundled Skill도 동기화합니다. Plugin 업데이트도 설정에 따라 달라집니다. 명령·설치 상태별로 동작이 다르며, 모든 CLI 호출이 항상 업데이트나 의존성 설치를 수행한다는 뜻은 아닙니다. `--version`, Plugin 목록 및 Doctor 명령도 전체 초기화 과정까지 무변경이라고 보장하지 않습니다.
 
 API Key, OAuth Credential·Token, 실제 사용자 설정 파일과 개인 데이터는 Git에 포함하지 않습니다. 인증 파일 경로·서버 설정은 각자 로컬에서 관리하고, 공유 전에는 로그와 변경 파일에 비밀정보가 없는지 확인합니다. 프로젝트의 공통 규칙은 [CONTRIBUTING.md](../CONTRIBUTING.md)를 참고해 주세요.
+
+## 로컬 통합 안내 (2026-11-11)
+
+수정된 Hermes와 main의 Adapter·Core를 함께 실행하는 설정 및 지원 범위는 [로컬 통합 안내](../docs/LOCAL_INTEGRATION.md)를 참고합니다.

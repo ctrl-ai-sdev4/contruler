@@ -561,7 +561,7 @@ def _builtin_settings(agent_id, tools, *, loop_on):
 
 def make_control_router(url, token, *, timeout=None, deadline=_DEFAULT_DEADLINE, poll=_DEFAULT_POLL,
                         store=None, g3_disabled=lambda: True, result_token=None, loop=None,
-                        builtin_agent_id=None, builtin_tools=None, receipt_dir=None):
+                        owner_identity=None, builtin_agent_id=None, builtin_tools=None, receipt_dir=None):
     """Validate trusted settings once; return a Hook callback or None if refused.
 
     `result_token` (guard loop, 2026-11-03) turns on the loop: per-session order,
@@ -595,6 +595,9 @@ def make_control_router(url, token, *, timeout=None, deadline=_DEFAULT_DEADLINE,
         except (LoopConfigError, TypeError) as exc:
             logger.info("CTRL+AI guard loop: setting refused (%s)", exc)
             return None
+    store = IntakeStore(owner_identity=owner_identity) if store is None else store
+    if owner_identity is not None and store.owner_identity != owner_identity:
+        raise ValueError("IntakeStore identity mismatch")
     receipt_log = None
     if receipt_dir is not None:
         from .receipts import ReceiptConfigError, ReceiptLog
@@ -606,7 +609,6 @@ def make_control_router(url, token, *, timeout=None, deadline=_DEFAULT_DEADLINE,
         except ReceiptConfigError as exc:
             logger.info("CTRL+AI guard control: receipt setting refused (%s)", exc)
             return None
-    store = IntakeStore() if store is None else store
     if result_token is not None:
         # receipt recovery (2026-11-06) applies this store's session-continuity bindings
         links = LinkTable(settings.endpoint, loop_settings, bindings=store.bindings,

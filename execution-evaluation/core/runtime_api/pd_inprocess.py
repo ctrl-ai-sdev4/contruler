@@ -86,7 +86,7 @@ DECISION_SOURCES = (SOURCE_UNCONFIGURED, SOURCE_PD_INPROCESS, SOURCE_PD_INPROCES
 DEFAULT_PD_ROOT = Path(__file__).resolve().parents[3] / "policy-decision"
 
 #: PD's top-level import names. Only these are ever served by the PD finder.
-PD_TOP_LEVEL = ("engine", "opa_client", "service", "adapter", "audit", "resolver")
+PD_TOP_LEVEL = ("engine", "opa_client", "opa_http", "service", "adapter", "audit", "resolver")
 #: Modules PD's service imports (directly or not); each must come from PD_ROOT.
 PD_MODULES = ("service", "engine", "opa_client", "adapter", "adapter.config",
               "adapter.digest", "adapter.pei", "audit", "audit.history",
@@ -157,7 +157,7 @@ class PDModules:
         self.origins = {name: _origin(sys.modules[name]) for name in PD_MODULES}
 
     def describe(self) -> dict:
-        return {name: str(Path(origin).resolve().relative_to(self.root))
+        return {name: Path(origin).resolve().relative_to(self.root).as_posix()
                 for name, origin in self.origins.items()}
 
 
@@ -472,7 +472,8 @@ class PDInProcessDecisionSource(DecisionSource):
         self.ready = bool(ready)
         self.readiness = body                      # status, policy_version, checks
         try:
-            self.opa_version = self.modules.opa_client.version(self.settings.opa_bin)
+            self.opa_version = self.modules.opa_client.version(
+                getattr(self.settings, "opa_target", self.settings.opa_bin))
         except Exception:  # noqa: BLE001 -- diagnostic only; readiness already says it
             self.opa_version = None
         self.calls = 0

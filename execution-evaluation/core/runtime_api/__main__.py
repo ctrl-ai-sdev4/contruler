@@ -115,7 +115,7 @@ def _build(settings: RuntimeSettings, environ: Mapping[str, str]):
             pei_auth_token=(environ.get(ENV_PEI_TOKEN) or "").strip() or None,
             result_auth_token=(environ.get(ENV_RESULT_TOKEN) or "").strip() or None,
             control_auth_token=(environ.get(ENV_CONTROL_TOKEN) or "").strip() or None,
-            enable_docs=settings.docs_enabled)
+            enable_docs=settings.docs_enabled, state_environ=environ)
     except ValueError as exc:
         raise ConfigError(str(exc)) from None
     return app
@@ -154,7 +154,8 @@ def main(argv: Sequence[str] | None = None, *,
         print(f"runtime_api: configuration error: {exc}", file=sys.stderr)
         return 2
     control = app.state.control
-    effective = {**settings.describe(), "endpoints": _token_state(env),
+    effective = {**settings.describe(), "state_backend": app.state.state_backend,
+                 "endpoints": _token_state(env),
                  "control": {"decision_source": control.describe()},
                  # EV request 5: on/off only -- no key, token or digest exists here.
                  "evaluation": {"content_evidence":

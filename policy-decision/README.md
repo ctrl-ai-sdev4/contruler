@@ -1,5 +1,7 @@
 # Decision Engine 프로토타입
 
+> **로컬 OPA Docker HTTP 연결 (2026-11-11):** `DECISION_OPA_URL=http://127.0.0.1:8181`로 별도 OPA를 사용할 수 있습니다. 규칙 로드·Compose·Core 실행 방법은 [OPA 연결 안내](docker/opa/README.md)를 참고하세요. 미설정 시 기존 OPA CLI 방식입니다. 회사 설정은 요청별로 전달하며 Console 자동 적용·DB 정책 연동은 후속 작업입니다.
+
 Policy Rule 설계(입력 명세 v0.1, Rule 메타데이터 v0, ADR-015~021)를 실제 ARSF 출력으로 검증하기 위한 프로토타입.
 Guard 내부 호출(1차)은 `service.DecisionService.decide_and_enforce()` (PD → EN, 아래 "Guard 연결"). DecisionResult만 필요하면 `decide_for_enforcement()`. 단독 테스트용 HTTP 서버는 `server.py` (계약: [Decision_API_계약_v0.1.md](docs/contract/Decision_API_계약_v0.1.md)).
 `engine.decide()`는 D1 요청 하나를 받아 D1 응답(또는 error)을 돌려주는 저수준 평가 함수.

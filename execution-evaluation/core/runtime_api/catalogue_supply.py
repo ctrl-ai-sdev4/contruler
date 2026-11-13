@@ -35,8 +35,8 @@ CATALOGUE (immutable per catalogue_id) is cached for ARSF_CATALOGUE_TTL_SECONDS
 (same knob as 1.0; 0 disables), never past the earliest profile expires_at.
 These are usage-lifetime policies, unchanged by the trust model.
 
-`built_in` keeps failing with UNSUPPORTED_TOOL_ORIGIN: the HERMES_BUILTIN
-catalogue (agent_id, mcp_server_id=null) has no server side yet.
+`built_in` is opt-in through ARSF_BUILTIN_AGENT_ID. Both origins keep the
+request owner, source connection and accepted catalogue isolated.
 """
 
 from __future__ import annotations
@@ -53,9 +53,9 @@ from typing import Mapping
 from capability_supply.catalogue_v11 import (TOOL_ORIGIN_BUILTIN, TOOL_ORIGIN_MCP,
                                              AcceptedCatalogue,
                                              fetch_accepted_catalogue,
-                                             get_active, accept_active)
+                                             get_active, accept_active, check_owner)
 from capability_supply.errors import (BindingMismatch, CatalogueMismatch,
-                                      CatalogueUnavailable, ExpiredProfile,
+                                      CatalogueUnavailable, CataloguePending, ExpiredProfile,
                                       IncompleteCatalogue, IntegrityMismatch,
                                       InvalidResponse, ProfileSupplyError,
                                       ServerUnavailable)
@@ -294,32 +294,49 @@ class CatalogueSupplier:
 
     def _run_guarded(self, store, evaluation_id, server_id, tool_name, origin=TOOL_ORIGIN_MCP) -> None:
         reused = False
+        identity = store.get(evaluation_id).request.get("context", {}).get("identity")
+        options = {"identity": identity} if identity is not None else {}
+        cache_server = (tuple(identity[k] for k in ("company_id", "user_id", "device_id")), server_id) if identity is not None else server_id
         try:
-            active = accept_active(
-                get_active(self.base_url, mcp_server_id=server_id, timeout=self.timeout,
-                           tool_origin=origin),
-                mcp_server_id=server_id, tool_origin=origin)
-            catalogue = self._cached(server_id, active, origin)
+            load_pin = getattr(store, 'load_active_pin', None)
+            active = load_pin(evaluation_id) if callable(load_pin) else None
+            if active is None:
+                active_response = get_active(self.base_url, mcp_server_id=server_id, timeout=self.timeout, tool_origin=origin, **options)
+                check_owner(active_response, identity)
+                active = accept_active(active_response, mcp_server_id=server_id, tool_origin=origin)
+                if identity is not None:
+                    active["source_connection_id"] = active_response.get("source_connection_id")
+                save_pin = getattr(store, 'save_active_pin', None)
+                if callable(save_pin):
+                    active = save_pin(evaluation_id, active)
+            catalogue = self._cached(cache_server, active, origin)
             if catalogue is not None:
                 reused = True
-                until = self._catalogue_cache_until(server_id, catalogue, origin)
+                until = self._catalogue_cache_until(cache_server, catalogue, origin)
             else:
                 # P8 for the catalogue_id ACTIVE named -- the pin. Whatever
                 # ACTIVE becomes meanwhile, this record uses this id only.
                 catalogue = fetch_accepted_catalogue(self.base_url, active,
                                                      mcp_server_id=server_id,
-                                                     timeout=self.timeout,
-                                                     tool_origin=origin)
+                                                     timeout=self.timeout, tool_origin=origin, **options)
                 until = self._valid_until(catalogue)
-                self._store(server_id, catalogue, until, origin)
+                self._store(cache_server, catalogue, until, origin)
         except ProfileSupplyError as exc:
+            defer = getattr(store, 'defer_metadata', None)
+            if isinstance(exc, CataloguePending) and callable(defer):
+                defer(evaluation_id)
+                return
             for cls, (code, retryable) in FAILURE_CODES:
                 if isinstance(exc, cls):
                     self._fail(store, evaluation_id, code, retryable=retryable)
                     return
             self._fail(store, evaluation_id, "PROFILE_SUPPLY_ERROR")
             return
-        except Exception:
+        except Exception as exc:
+            from .postgres_db import StateUnavailable
+            from .state_codec import SnapshotError
+            if isinstance(exc, (StateUnavailable, SnapshotError)):
+                raise
             self._fail(store, evaluation_id, "PROFILE_SUPPLY_ERROR")
             return
         if tool_name not in catalogue.refs:
@@ -365,7 +382,11 @@ class CatalogueSupplier:
             # The record now holds everything P2 needs (the SuppliedCatalogue);
             # the hand-off carries only the evaluation id.
             self.on_profile_ready(store, evaluation_id)
-        except Exception:
+        except Exception as exc:
+            from .postgres_db import StateUnavailable
+            from .state_codec import SnapshotError
+            if isinstance(exc, (StateUnavailable, SnapshotError)):
+                raise
             logger.error("P2 hand-off failed unexpectedly: evaluation %s", evaluation_id)
             self._fail(store, evaluation_id, "EVALUATION_ERROR")
 

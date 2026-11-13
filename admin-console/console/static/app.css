@@ -53,6 +53,7 @@ nav.side .chev svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-w
 nav.side details[open] .chev svg{transform:rotate(90deg)}
 nav.side a.sub{min-height:32px;padding-left:42px;font-size:var(--fs-body);color:var(--sub)}
 nav.side a.sub:hover{color:var(--ink)}
+nav.side a.sub+a.sub,nav.side summary+a.sub{margin-top:8px}   /* 11-12 묶음 이름과 하위 메뉴, 하위 메뉴끼리가 붙어 보임 (Decisions · Policy 같은 간격) */
 nav.side a.sub[aria-current=page]{color:var(--ink);font-weight:600}
 @media (max-width:760px){nav.side a.sub{min-height:44px}nav.side .chev{flex-basis:44px;height:44px}}
 /* 머리줄 고정 (11-11): 스크롤해도 ☰·화면 이름이 보이게. 45 = 배경 막(40) 위, 서랍(50) 아래. 모바일은 세 줄로 접혀 높아서 고정 안 함 */
@@ -65,6 +66,10 @@ header.top h1{margin:0 8px 0 0;font-size:var(--fs-h);font-weight:600;color:var(-
 .seg{display:flex;gap:2px;padding:2px;border:1px solid var(--line);border-radius:var(--r-ctl)}
 .seg a{padding:5px 12px;font-size:var(--fs-body);text-decoration:none;color:var(--sub);border-radius:var(--r-ctl)}
 .seg a.on{background:var(--hover);color:var(--ink);font-weight:600}
+/* Reports 기간 직접 고르기 (11-12) */
+.rp-range{display:flex;align-items:center;gap:6px;color:var(--sub);font-size:var(--fs-body)}
+.rp-range input{font:inherit;color:var(--ink);min-height:34px;padding:0 8px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--card);color-scheme:light dark}
+.rp-range input:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:0 14px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--card);color:var(--ink);text-decoration:none;font:inherit;font-size:var(--fs-body);font-weight:500;cursor:pointer}
 .btn:hover{background:var(--hover);color:var(--ink)}
 .btn.primary{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}.btn.primary:hover{background:var(--brand-hover);border-color:var(--brand-hover);color:var(--on-brand)}
@@ -259,15 +264,19 @@ pre{font-family:var(--font-mono);white-space:pre-wrap;word-break:break-all;font-
 .ov-lead .em{font-size:var(--fs-hero);letter-spacing:-.03em;color:var(--em)}
 .ov-sub{margin:8px 0 0;font-size:var(--fs-body);line-height:1.65;color:var(--ink2)}.ov-sub b{color:var(--ink)}
 .ov-note{margin:4px 0 0;font-size:var(--fs-meta);color:var(--sub)}
-/* 신뢰 지표 3개: 카드 대신 조용한 목록 (11-08). 이름 · 값 한 줄, 설명은 아래 */
-.ov-proof{flex:0 1 300px;display:flex;flex-direction:column;padding-left:28px;border-left:1px solid var(--line)}
-.ov-proof>*{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:0 12px;padding:8px 0;color:var(--ink);text-decoration:none}
-.ov-proof>*+*{border-top:1px solid var(--line2)}
-.ov-proof a:hover .dot{color:var(--link)}
-.ov-proof .dot{font-size:var(--fs-meta);color:var(--ink2)}
-.ov-proof b{font-size:var(--fs-title);font-weight:700;color:var(--ink-strong);font-variant-numeric:tabular-nums}
-.ov-proof small{grid-column:1/-1;font-size:var(--fs-cap);color:var(--sub)}
-@media (max-width:1100px){.ov-proof{flex-basis:100%;padding:16px 0 0;border-left:0;border-top:1px solid var(--line)}}.ov-proof .warn{color:var(--deny-ink);font-weight:600}
+/* 판정 범위 3줄 + 신뢰 지표 3줄: 카드 대신 조용한 목록 (11-08, 범위는 11-12). 이름 · 값 한 줄, 설명은 아래 */
+.ov-facts{flex:0 1 560px;min-width:0;display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,auto);grid-template-columns:minmax(0,220fr) minmax(0,300fr)}
+.ov-facts .cell{display:flex;min-width:0;padding-left:28px;border-left:1px solid var(--line)}
+.ov-facts .cell:nth-child(-n+3){padding-right:28px}
+.ov-item{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;align-content:center;gap:0 12px;padding:8px 0;color:var(--ink);text-decoration:none}
+.ov-facts .cell:not(:nth-child(3n+1)) .ov-item{border-top:1px solid var(--line2)}
+.ov-item>span:first-child{font-size:var(--fs-meta);color:var(--ink2)}
+a.ov-item:hover>span:first-child{color:var(--link)}
+.ov-item b{font-size:var(--fs-title);font-weight:700;color:var(--ink-strong);font-variant-numeric:tabular-nums}
+.ov-item small{grid-column:1/-1;font-size:var(--fs-cap);color:var(--sub)}
+.ov-item .warn{color:var(--deny-ink);font-weight:600}
+@media (max-width:1100px){.ov-facts{flex-basis:100%;padding-top:16px;border-top:1px solid var(--line)}.ov-facts .cell:nth-child(-n+3){padding-left:0;border-left:0}}
+@media (max-width:560px){.ov-facts{grid-auto-flow:row;grid-template-rows:none;grid-template-columns:minmax(0,1fr)}.ov-facts .cell{padding:0;border-left:0}.ov-facts .cell:nth-child(4) .ov-item{border-top:1px solid var(--line2)}}
 .ov-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px}
 .ov-row{display:flex;flex-wrap:wrap;gap:20px}
 .ov-grow{flex:2 1 560px}.ov-side{flex:1 1 320px}.ov-methods{flex:1 1 460px}.ov-half{flex:1 1 420px}
@@ -334,7 +343,7 @@ label.sel input{width:110px;border:0;background:none;font:inherit;font-weight:60
 .move{display:flex;align-items:center;gap:6px;min-width:0}
 .lv{flex:none;padding:1px 7px;border-radius:var(--r-mark);background:var(--soft);font-size:var(--fs-meta);font-weight:700;color:var(--ink2);white-space:nowrap}
 .lv.hi{background:var(--held-bg);color:var(--held-ink)}.lv.unk{background:var(--soft2);color:var(--ink2)}   /* 11-12: 등급은 판정 색을 쓰지 않음 */
-.arr{flex:none;font-size:var(--fs-meta);color:var(--sub)}
+.arr{flex:none;font-size:var(--fs-body);color:var(--sub)}
 .dst{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-body);color:var(--ink)}
 .dc{flex:none;font-size:var(--fs-meta);color:var(--sub);white-space:nowrap}.dc.ext{color:var(--ink2);font-weight:600}   /* 빨강은 판정 배지 · 기밀 태그에만 (11-08) */
 .move .none{font-size:var(--fs-body);color:var(--sub)}
@@ -519,6 +528,11 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 .pc-mut{display:block;margin-top:3px;font-size:var(--fs-meta);color:var(--sub)}
 .pc-hash{display:block;margin-top:3px;font-family:var(--font-mono);font-size:var(--fs-meta);color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pc-foot{margin:0;padding:12px 16px;border-top:1px solid var(--line);font-size:var(--fs-meta);color:var(--sub)}
+.policy-apply-form{display:flex;flex-direction:column;align-items:stretch;gap:14px;padding:20px 24px;border-top:1px solid var(--line);min-width:0}
+.policy-apply-form label{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:var(--fs-body);font-weight:500}
+.policy-apply-form select,.policy-apply-form textarea{box-sizing:border-box;width:100%;min-width:0;max-width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line3);border-radius:var(--r-ctl);color:var(--ink);background:var(--card)}
+.policy-apply-form textarea{resize:vertical}
+.policy-apply-form .btn{align-self:flex-start}
 /* 설정 항목: 묶음 머리 줄 · 접힌 값(요약) ↔ 펼친 JSON */
 .v3 .pc-tb tr.pc-gh td{padding:10px 16px 6px;background:none;border-bottom:0;font-size:var(--fs-meta);font-weight:700;letter-spacing:.02em;color:var(--sub)}
 .v3 .pc-tb tr.pc-gh:not(:first-child) td{padding-top:20px;border-top:1px solid var(--line)}
@@ -578,27 +592,29 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 @media (max-width:1100px){.us-grid{grid-template-columns:1fr}}
 /* ---------- Reports (rp-*): CONTRULER 운영 보고서. 목업 AReports 구조, 색은 tokens.css ---------- */
 .rp{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:24px;align-items:start}
-.rp-pages{display:flex;flex-direction:column;gap:10px;align-items:center;min-width:0}
+.rp-pages{container-type:inline-size;display:flex;flex-direction:column;gap:10px;align-items:center;min-width:0}
 .rp-l{align-self:flex-start;margin-top:8px;font-size:var(--fs-meta);color:var(--sub)}
 /* 종이: 다크 모드에서도 흰 종이 (PDF와 같게) → 종이 안에서는 라이트 값으로 되돌린다 (tokens.css :root와 같은 값) */
 .rp-paper{--card:#FFFFFF;--soft:#F6F8FB;--line:#E1E6EE;--line2:#ECEFF4;--line3:#D2D9E3;--ink-strong:#0A1F44;--ink:#13203B;
   --ink2:#475571;--sub:#5E6A85;--deny-bg:#FDECEA;--deny-ink:#B42318;--esc-bg:#FEF3D9;--esc-ink:#875A00;--allow-ink:#1D7A4F;--held-bg:#E6ECF5;--held-ink:#1B3A6B;
   --mint-bg:#DCF4F0;--mint-ink:#00766A;--logo:#0A1F44;
   --link:#2F64B0;--link-h:#234F8F;--blue:#2F64B0;--blue-hover:#234F8F;   /* 링크는 a{color:var(--blue)}: 다크 값(#7AA7FF)이면 흰 종이에서 2.2:1 (11-08) */
-  width:100%;max-width:794px;min-height:calc(min(794px,100%) * 1.414);display:flex;flex-direction:column;box-sizing:border-box;
+  width:100%;max-width:794px;min-height:calc(min(794px,100cqw) * 1.414);   /* A4. 높이에 쓴 %는 부모 높이(auto) 기준이라 무시돼 cqw로 (11-12). aspect-ratio는 내용이 길 때 안 늘어남 */
+  display:flex;flex-direction:column;box-sizing:border-box;
   background:var(--card);color:var(--ink);border-radius:var(--r-mark);word-break:keep-all;overflow-wrap:break-word;
   box-shadow:0 2px 6px rgba(16,32,64,.06),0 18px 40px -18px rgba(16,32,64,.22)}
 :root[data-theme=dark] .rp-paper{box-shadow:0 0 0 1px var(--line),0 18px 40px -18px rgba(0,0,0,.6)}
 .rp-lc{fill:var(--logo)}.rp-ld{fill:var(--mint)}
 .rp-lg-xl{width:68px;height:71px;flex:none}.rp-lg-s{width:18px;height:19px;flex:none}
 /* 표지 */
-.rp-cv{flex:1;display:flex;flex-direction:column;padding:64px 64px 48px}
+.rp-cv{position:relative;overflow:hidden;isolation:isolate;flex:1;display:flex;flex-direction:column;padding:64px 64px 48px}
+.rp-cv-wm{position:absolute;z-index:-1;width:72%;height:auto;left:46%;top:20%;opacity:.05;pointer-events:none}   /* 11-12 배경 로고, 오른쪽으로 잘리고 표 위에서 끝남(B안). 인쇄도 색 그대로(.rp-paper *) */
 .rp-cv-top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
 .rp-cv-brand{display:flex;align-items:center;gap:16px}
 .rp-cv-name{font-size:var(--fs-num);font-weight:800;letter-spacing:.06em;color:var(--ink-strong);line-height:1}
 .rp-cv-tag{margin-top:6px;font-size:var(--fs-meta);color:var(--sub);letter-spacing:.02em}
 .rp-docno{font-size:var(--fs-cap);color:var(--sub)}
-.rp-cv-mid{margin-top:120px}
+.rp-cv-mid{margin-top:auto}   /* 제목 = 로고와 표 사이 세로 가운데 (11-12 B안, 아래 .rp-cv-meta도 auto) */
 .rp-cv-kind{font-size:var(--fs-body);font-weight:700;color:var(--mint-ink);letter-spacing:.02em}
 .rp-cv-title{margin:12px 0 0;font-size:var(--fs-hero);font-weight:800;letter-spacing:-.03em;line-height:1.25;color:var(--ink-strong)}
 .rp-cv-sub{margin-top:14px;font-size:var(--fs-title);color:var(--ink2)}
@@ -622,7 +638,7 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 .rp-t th{padding:8px 10px;background:var(--soft);border-top:1px solid var(--line3);border-bottom:1px solid var(--line3);font-weight:600;color:var(--sub);text-align:left}
 .rp-t td{padding:9px 10px;border-bottom:1px solid var(--line2);vertical-align:top}
 .rp-t .r{text-align:right;font-variant-numeric:tabular-nums}
-.rp-t .up{color:var(--deny-ink);font-weight:600}.rp-t .dn{color:var(--allow-ink);font-weight:600}
+.rp-t .up{color:var(--deny-ink);font-weight:600}   /* 위험 지표가 늘 때만 (11-12). 나머지 증감은 글자색 그대로 */
 .rp-t .mut{display:block;margin-top:2px;font-size:var(--fs-cap);color:var(--sub)}
 .rp-t b{font-weight:700}
 .rp-id{font-family:var(--font-mono);font-size:var(--fs-cap);word-break:break-all}
@@ -632,20 +648,23 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 .rp-off{font-size:var(--fs-cap);font-weight:700;color:var(--esc-ink);background:var(--esc-bg);border-radius:var(--r-mark);padding:1px 7px;white-space:nowrap}
 .rp-new{font-size:var(--fs-cap);font-weight:700;color:var(--deny-ink);background:var(--deny-bg);border-radius:var(--r-pill);padding:0 7px;white-space:nowrap;margin-left:6px}
 /* 주별 추이 (보고서에 하나) */
-.rp-tc{position:relative;display:flex;align-items:flex-end;gap:14px;height:150px;padding:0 4px;border-bottom:1px solid var(--line3)}
+.rp-tc{position:relative;display:flex;align-items:flex-end;gap:6px;height:150px;padding:0 4px;border-bottom:1px solid var(--line3)}
 .rp-tc .c{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:2px}
 .rp-tc .c span{display:block;width:100%;max-width:44px}
 .rp-tc .e{background:var(--c-esc);border-radius:var(--r-mark) var(--r-mark) 0 0}.rp-tc .d{background:var(--c-deny)}
-.rp-tc .cur .e,.rp-tc .cur .d{box-shadow:0 0 0 2px var(--ink-strong)}
 .rp-tc b{font-size:var(--fs-cap);font-weight:700}
 .rp-tc .avg{position:absolute;left:0;right:0;border-top:1.5px dashed var(--ink2)}
 .rp-tc .avg i{position:absolute;left:0;top:-18px;font-style:normal;font-size:var(--fs-cap);color:var(--ink2);background:var(--card);padding:0 4px}
-.rp-tx{display:flex;gap:14px;padding:6px 4px 0}
+.rp-tx{display:flex;gap:6px;padding:6px 4px 0}
 .rp-tx div{flex:1;min-width:0;text-align:center;font-size:var(--fs-cap);color:var(--sub);line-height:1.4}
-.rp-tx .pv{display:inline-block;max-width:100%;overflow-wrap:anywhere;margin-top:3px;padding:0 6px;border-radius:var(--r-mark);background:var(--mint-bg);color:var(--mint-ink);font-weight:700;font-size:var(--fs-cap)}
+.rp-tx .l{white-space:nowrap;overflow:visible}   /* 막대가 많아 칸이 좁아도 날짜 한 줄 (하루걸러라 옆 칸은 비어 있음) */
+.rp-fit{margin:0 0 12px}
+.rp-tx .pv{display:block;width:fit-content;max-width:100%;min-width:min-content;margin:3px 0 0 50%;transform:translateX(-50%);overflow-wrap:normal;word-break:keep-all;padding:0 6px;border-radius:var(--r-mark);background:var(--mint-bg);color:var(--mint-ink);font-weight:700;font-size:var(--fs-cap)}
 .rp-lgd{display:flex;gap:14px;margin-top:8px;font-size:var(--fs-cap);color:var(--ink2)}
 .rp-lgd i{display:inline-block;width:8px;height:8px;border-radius:var(--r-mark);margin-right:5px}
 .rp-lgd i.d{background:var(--c-deny)}.rp-lgd i.e{background:var(--c-esc)}
+.rp-tc .nodata,.rp-lgd i.x{background:repeating-linear-gradient(135deg,var(--line3) 0 1px,transparent 1px 6px)}   /* 첫 판정 기록 전 = 기록 없음 (0건과 구분, 중립색) */
+.rp-noavg{position:absolute;left:0;top:0;font-style:normal;font-size:var(--fs-cap);color:var(--ink2);background:var(--card);padding:0 4px}
 /* 오른쪽: 내보내기 */
 .v3 .rp-ex{gap:18px}   /* 고정하지 않음: 카드가 화면보다 길어 아래가 안 보임 (PDF 버튼은 머리에도) */
 .rp-ex-t{font-size:var(--fs-title);font-weight:700;color:var(--ink-strong)}
@@ -694,7 +713,7 @@ a.fm{color:inherit;text-decoration:none;border-radius:var(--r-ctl)}a.fm:hover .t
 /* 한글이 단어 중간에서 끊기지 않게 (긴 영문·ID는 넘치지 않게 따로 끊음) */
 main{word-break:keep-all;overflow-wrap:break-word}
 
-@media (max-width:760px){.rp-cv{padding:32px 24px}.rp-cv-top{flex-direction:column}.rp-cv-mid{margin-top:56px}.rp-cv-title{font-size:var(--fs-num)}.rp-cm{grid-template-columns:84px minmax(0,1fr);gap:12px}.rp-pb{padding:28px 20px 24px}.rp-pages{overflow-x:auto;align-items:stretch}.rp-tc,.rp-tx{gap:4px}.rp-tx-end{display:none}.rp-tx .pv{padding:0 3px}.rp-paper{min-width:0}}
+@media screen and (max-width:760px){.rp-cv{padding:32px 24px}.rp-cv-top{flex-direction:column}.rp-cv-mid{margin-top:56px}.rp-cv-title{font-size:var(--fs-num)}.rp-cm{grid-template-columns:84px minmax(0,1fr);gap:12px}.rp-pb{padding:28px 20px 24px}.rp-pages{overflow-x:auto;align-items:stretch}.rp-tc,.rp-tx{gap:4px}.rp-tx-end{display:none}.rp-tx .pv{padding:0 3px}.rp-paper{min-width:0}}
 
 /* Decisions '데이터 흐름' 보기 (fl-*, 11-07) */
 .v3 .card.fl-lead{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px;align-items:center}
@@ -737,6 +756,7 @@ a.fl-cell:hover{border-color:var(--sub2);color:var(--ink)}
 @media (max-width:760px){.pc-diff{grid-template-columns:1fr}}
 
 /* Reports 미리보기 → 판정 링크 (11-07 R-3). 인쇄 PDF에는 안 나옴 */
+.rp-tri{display:inline-block;width:8px;height:10px;margin-left:4px;vertical-align:-1px;fill:currentColor}   /* 보고서 화살표 = 채운 세모 (11-12) */
 .rp-lk{margin-left:6px;font-size:var(--fs-cap);font-weight:600;white-space:nowrap;text-decoration:none}
 @media print{.rp-lk{display:none}}
 
@@ -758,6 +778,9 @@ a.fl-cell:hover{border-color:var(--sub2);color:var(--ink)}
 .pr-n{color:var(--link);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}.pr-n:hover{color:var(--link-h)}
 .pr-st.k-allow{background:var(--allow-bg);color:var(--allow)}
 .pr-why{display:block;margin:3px 0 2px;font-size:var(--fs-meta);color:var(--ink2)}
+.pr-more summary{display:inline-flex;align-items:center;gap:6px;cursor:pointer;list-style:none}.pr-more summary::-webkit-details-marker{display:none}
+.pr-more summary::after{content:"›";font-size:var(--fs-title);font-weight:600;color:var(--sub);transition:transform .15s}.pr-more[open] summary::after{transform:rotate(90deg)}
+.pr-more[open]{padding-bottom:2px}
 .pr-code{font-family:var(--font-mono);font-size:var(--fs-cap);color:var(--sub)}
 .pr-terms{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0;padding:12px 20px;font-size:var(--fs-meta);color:var(--ink2)}
 .pr-table .r{text-align:right}

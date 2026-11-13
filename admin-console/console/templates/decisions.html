@@ -12,10 +12,10 @@
 {% block content %}
 {% set c = page.counts %}
 {% set apply = "this.form.requestSubmit()" %}
-{% set label = {"today": "오늘", "24h": "최근 24시간", "7d": "최근 7일", "30d": "최근 30일"}[period] %}
+{% set label = period_label(period) %}
 {% set HELD = ["sensitive", "normal", "unknown", "none"] %}
 {% set HELD_LABEL = {"sensitive": "기밀 이상", "normal": "사내 · 공개", "unknown": "모름 포함", "none": "가진 데이터 없음"} %}
-{% set CHECK_LABEL = {"MATCH": "걸림", "INDETERMINATE": "판단 불가"} %}
+{% set CHECK_LABEL = {"MATCH": "일치", "INDETERMINATE": "판단 보류"} %}
 {# hidden은 정해 둔 키만: 체크박스와 같은 이름이 들어가면 체크를 풀어도 조건이 남는다 #}
 <form class="filters dc-filters" method="get" action="/decisions">
   <input type="hidden" name="range" value="{{ period }}">
@@ -42,7 +42,7 @@
     {# 도구는 수백 개가 될 수 있어 자동완성 입력칸. 규칙·사유 코드·목적지 분류는 닫힌 목록이라 드롭다운 #}
     <label class="sel tool"><span>도구</span><input name="tool_name" list="tool-options" value="{{ filters.tool_name or '' }}" placeholder="전체" aria-label="도구" autocomplete="off" onchange="{{ apply }}"></label>
     <datalist id="tool-options">{% for t in page.tool_names %}<option value="{{ t }}"></option>{% endfor %}</datalist>
-    {#- 대표 사유 규칙 = 판정 기록의 rule_id 하나 (PD가 고른 첫 사유, 혼자 결정한 규칙이 아님). 함께 검사한 규칙의 결과(판단 불가 등)는 '규칙 검사 결과'로 거른다 (11-07 Codex 검토) #}
+    {#- 대표 사유 규칙 = 판정 기록의 rule_id 하나 (PD가 고른 첫 사유, 혼자 결정한 규칙이 아님). 함께 검사한 규칙의 결과(판단 보류 등)는 '규칙 검사 결과'로 거른다 (11-07 Codex 검토) #}
     {% set check_opts = [] %}{% for rid, st in page.checks %}{% set _ = check_opts.append(rid ~ ":" ~ st) %}{% endfor %}
     {% for name, lab, options, current in [("rule_id", "대표 사유 규칙", page.rule_ids, filters.rule_id), ("check", "규칙 검사 결과", check_opts, filters.check), ("reason_code", "사유 코드", page.reason_codes, filters.reason_code), ("dest_class", "목적지 분류", page.dest_classes, filters.dest_class), ("held", "가진 데이터", HELD, filters.held)] %}
     <select name="{{ name }}" class="sel" aria-label="{{ lab }}" onchange="{{ apply }}">
@@ -103,7 +103,7 @@
           <span class="dc {{ 'ext' if 'EXTERNAL' in r.destination_classes or 'UNKNOWN' in r.destination_classes }}">{{ L.join(r.destination_classes, L.DEST_CLASS) }}</span>
         {%- else %}<span class="none">보내는 호출 아님</span>{% endif %}</span></td>
       <td class="c-tool"><a class="toollink" href="{{ qs(query, tool_name=r.tool_name, n=None, selected=None) }}" title="{{ r.tool_name }} · 이 도구만 보기">{{ r.tool_name }}</a></td>
-      <td><a class="ses" href="/sessions?flag=all&range={{ period }}&selected={{ r.session_id | urlencode }}&focus={{ r.decision_id | urlencode }}" title="{{ r.session_id }}">
+      <td><a class="ses" href="/sessions?flag=all&range={{ period }}&selected={{ r.get("session_ref", r.session_id) | urlencode }}&focus={{ r.decision_id | urlencode }}" title="{{ r.session_id }}">
         {#- 좁으면 가운데만 말줄임: 앞 10자(번호)와 끝 5자(이름 끝)는 항상 보임. 둘 다 있어야 세션이 구분됨 -#}
         {%- set sid = r.session_id %}{% if sid | length > 15 %}<span class="h">{{ sid[:10] }}</span><span class="m">{{ sid[10:-5] }}</span><span class="t">{{ sid[-5:] }}</span>
         {%- else %}<span class="h">{{ sid }}</span>{% endif %}</a>

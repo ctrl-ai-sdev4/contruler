@@ -78,7 +78,8 @@ _RECEIPT_FAILURE_KEYS = frozenset({"code", "retryable"})
 _MAX_EPOCH_LENGTH = 128
 _MAX_BINDINGS = 4096
 #: ARSF receipt failure codes that mean "this session's continuity is refused".
-CONTINUITY_CODES = frozenset({"SESSION_CONTINUITY_LOST", "SESSION_CONTINUITY_REQUIRED"})
+CONTINUITY_CODES = frozenset({"SESSION_CONTINUITY_LOST", "SESSION_CONTINUITY_REQUIRED",
+                             "SESSION_STATE_MISSING", "SESSION_STATE_INCONSISTENT", "SESSION_CLOSED"})
 _MAX_RESPONSE_BYTES = 16 * 1024
 _MAX_REQUEST_BYTES = 256 * 1024
 _MAX_ENTRIES = 256
@@ -340,7 +341,9 @@ class SessionBindings:
 class IntakeStore:
     """Bounded in-memory receipts keyed by (session_id, call_id); process-local."""
 
-    def __init__(self, *, max_entries=_MAX_ENTRIES, max_bytes=_MAX_STORE_BYTES):
+    def __init__(self, *, max_entries=_MAX_ENTRIES, max_bytes=_MAX_STORE_BYTES, owner_identity=None):
+        from .owner_identity import validate_identity
+        self.owner_identity = validate_identity(owner_identity) if owner_identity is not None else None
         self._lock = threading.Lock()
         self._records = OrderedDict()
         self._bytes = 0
@@ -680,6 +683,7 @@ def _send_intake(*, tool, session_id, tool_call_id, args, endpoint, store):
     request = build_request(
         session_id=session_id, call_id=tool_call_id, tool=tool,
         arguments=args, data_source="LIVE", continuity=continuity,
+        **({"identity": store.owner_identity} if store.owner_identity is not None else {}),
     )
     validate_request(request)
     record, conflict = store.reserve(request)

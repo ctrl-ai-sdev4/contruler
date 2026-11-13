@@ -27,6 +27,46 @@ def test_no_apply_record_means_nothing_active(rows, policy):
     assert store.policy_state()["active_version"] is None
 
 
+@pytest.mark.parametrize('kind,expected,count',[
+    ('before','WAITING',0),('previous_context','WAITING',0),
+    ('unverified','UNVERIFIED',0),('matched','MATCH',0),('different','MISMATCH',1),
+])
+def test_policy_observation_respects_apply_time_and_pinned_context(rows,policy,kind,expected,count):
+    applied=store.since('today')+timedelta(hours=1)
+    policy([version(1,'ent-1'),version(2,'ent-2')],
+           [{'id':2,'to_version':2,'applied_at':applied.isoformat(),'applied_by':'admin','note':'activate'}])
+    record=row(version='core-0.1.0+ent-1',decided_at=applied+timedelta(minutes=1),policy_apply_id=2)
+    if kind=='before':
+        record['decided_at']=applied-timedelta(minutes=1)
+        record['policy_apply_id']=None
+    if kind=='previous_context': record['policy_apply_id']=1
+    if kind=='unverified': record['policy_apply_id']=None
+    if kind=='matched': record['policy_version']='core-0.1.0+ent-2'
+    rows.append(record)
+    assert store.policy_state()['verification_status']==expected
+    assert store.overview('today')['checks']['policy_version_mismatch']==count
+
+
+def test_later_old_context_does_not_hide_current_apply_confirmation(rows,policy):
+    applied=store.since('today')+timedelta(hours=1)
+    policy([version(1,'ent-1'),version(2,'ent-2')],
+           [{'id':2,'to_version':2,'applied_at':applied.isoformat(),'applied_by':'admin','note':'activate'}])
+    rows.extend([row(version='core-0.1.0+ent-2',decided_at=applied+timedelta(minutes=1),policy_apply_id=2),
+                 row(version='core-0.1.0+ent-1',decided_at=applied+timedelta(minutes=2),policy_apply_id=1)])
+    state=store.policy_state()
+    assert state['verification_status']=='MATCH'
+    assert state['observed_version']=='core-0.1.0+ent-2'
+    assert state['latest_decision_version']=='core-0.1.0+ent-1'
+
+
+def test_apply_id_wins_over_second_precision_decision_timestamp(rows,policy):
+    applied=store.since('today')+timedelta(hours=1,microseconds=500000)
+    policy([version(2,'ent-2')],
+           [{'id':2,'to_version':2,'applied_at':applied.isoformat(),'applied_by':'admin','note':'activate'}])
+    rows.append(row(version='core-0.1.0+ent-2',decided_at=applied.replace(microsecond=0),policy_apply_id=2))
+    assert store.policy_state()['verification_status']=='MATCH'
+
+
 def test_versions_newest_first_with_status_and_period(rows, policy):
     policy([version(1, "ent-1"), version(2, "ent-2"), version(3, "ent-3"), version(4, "ent-4")],
            [apply(1, 1, 1), apply(2, 2, 5), apply(3, 3, 9)])
@@ -159,7 +199,7 @@ def test_version_created_at_is_a_time_value(rows, policy):
 
 
 def test_settings_grouped_changed_company_core_unset(rows, policy):
-    # 적용안 목업: 이 버전에서 바뀜 → 회사 설정 → Core 기본값 → 설정 안 됨, 묶음 안은 규칙 순서(labels.SETTING)
+    # 적용안 목업: 이 버전에서 변경 → 회사 설정 → Core 기본값 → 설정 안 됨, 묶음 안은 규칙 순서(labels.SETTING)
     p1 = demo_policy()
     dest = {**p1["destination_policy"], "value": {**p1["destination_policy"]["value"], "deny": ["rival.test"]}}
     policy([version(1, "ent-1", **p1), version(2, "ent-2", **demo_policy(destination_policy=dest))], [])

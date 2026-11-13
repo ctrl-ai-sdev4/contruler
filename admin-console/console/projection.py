@@ -1,0 +1,130 @@
+"""Rebuildable audit summaries from durable Runtime; no OPA calls, raw arguments or results."""
+import hashlib
+import json
+import logging
+from pathlib import Path
+import sys
+
+from console.database import Database, ROOT
+
+
+def session_ref(company_id,user_id,device_id,session_id):
+    body=json.dumps([company_id,user_id,device_id,session_id],ensure_ascii=False,separators=(',',':')).encode()
+    return 'sr-'+hashlib.sha256(body).hexdigest()
+
+
+def strings(value):
+    return [v for v in value if isinstance(v,str)] if isinstance(value,list) else []
+
+
+def normalize(record,result,owner,context=None,active_pin=None):
+    if result.get('decision') not in ('ALLOW','DENY','ESCALATE','TRANSFORM'):
+        return None
+    if not result.get('decision_id') or not result.get('decided_at') or not result.get('policy_version'):
+        raise ValueError('Incomplete finalized PD result')
+    if any(result.get(k)!=getattr(record,k) for k in ('evaluation_id','session_id','call_id')):
+        raise ValueError('PD and Runtime correlation mismatch')
+    fields={f['field']:f for f in (record.pei or {}).get('fields',[]) if isinstance(f,dict) and 'field' in f}
+    def observed(name):
+        field=fields.get(name,{})
+        return field.get('value') if field.get('state') in ('OBSERVED','VERIFIED') else None
+    detail=result.get('detail') or {}; reason=result.get('reason') or {}
+    rules=detail.get('rule_results') or {}
+    # Copy PD's interpretation, rather than independently classifying with today's policy.
+    classes=sorted({v for rule in rules.values() if isinstance(rule,dict)
+                    for v in strings(rule.get('destination_classes'))})
+    levels=[r.get('held_level') for r in rules.values() if isinstance(r,dict) and r.get('held_level')]
+    from console.labels import LEVELS
+    order=LEVELS
+    level=max((x for x in levels if x in order),key=order.index,default=None)
+    # A missing field is not proof of no data. Keep NULL for uncollected evidence.
+    held_unknown=True if any(r.get('sensitivity_state')=='UNKNOWN' for r in rules.values() if isinstance(r,dict)) else None
+    targets=observed('observed.actual_resource_identity')
+    target_ids=[v.get('value') for v in targets if isinstance(v,dict) and isinstance(v.get('value'),str)] if isinstance(targets,list) else []
+    action=observed('observed.actual_action')
+    actions=strings(action)
+    if isinstance(action,str): actions=[action]
+    static=fields.get('schema.static_action',{}).get('value') or []
+    candidates=sorted({v['category'] for v in static if isinstance(v,dict) and isinstance(v.get('category'),str)}) if isinstance(static,list) else []
+    binding=(context or {}).get('policy_binding') or {}
+    identity={k:owner[k] for k in ('company_id','user_id','device_id')}
+    summary={'target_ids':target_ids,'target_count':observed('observed.actual_scope'),
+             'destination_domains':strings(observed('observed.destination')),'destination_classes':classes,
+             'carried_ids':strings(observed('provenance.CARRIES')),'held_level':level,'held_unknown':held_unknown,
+             'rule_results':rules,'message':result.get('message'),'actions':actions,'action_candidates':candidates,
+             'source_connection_id':(active_pin or {}).get('source_connection_id'),
+             'profile_ref':record.profile_ref,'summary_missing':['held_unknown','destination_classification_full_coverage']}
+    if level is None: summary['summary_missing'].append('held_level')
+    if not fields: summary['summary_missing'].append('pei')
+    return {**identity,'session_id':record.session_id,'session_ref':session_ref(*identity.values(),record.session_id),
+            'evaluation_id':record.evaluation_id,'call_id':record.call_id,'request_id':result.get('request_id'),
+            'decision_id':result['decision_id'],'decided_at':result['decided_at'],'decision':result['decision'],
+            'reason_code':result.get('reason_code') or reason.get('code') or 'UNKNOWN',
+            'rule_id':reason.get('rule_id'),'fail_closed':bool(detail.get('fail_closed')),
+            'tool_name':record.tool_name,'tool_origin':record.tool_origin,'mcp_server_id':record.mcp_server_id,
+            'agent_id':record.request.get('tool',{}).get('agent_id'),
+            'trajectory_index':(record.d1_context or {}).get('trajectory_index'),
+            'policy_version':result['policy_version'],'enterprise_version_no':binding.get('version_no'),
+            'policy_apply_id':binding.get('apply_id'),'summary_status':'PARTIAL' if fields else 'NOT_PROVIDED',
+            'summary_schema_version':1,'summary':summary}
+
+
+def project(db=None,*,batch_size=100,after=None):
+    """One bounded batch. Return cursor so one malformed record cannot starve later records."""
+    db=db or Database()
+    sys.path.insert(0,str(ROOT/'execution-evaluation'/'core'))
+    from runtime_api.postgres_store import record_load
+    from psycopg.rows import dict_row
+    from psycopg.types.json import Jsonb
+    stats={'selected':0,'decisions':0,'statuses':0,'errors':0,'after':after}
+    with db.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(f'SELECT e.evaluation_id,e.payload,e.updated_at,e.active_pin,s.company_id,s.user_id,s.device_id,'
+                    'd.pd_outcome,d.context,d.control_payload,greatest(e.updated_at,d.updated_at) AS source_updated_at '
+                    f'FROM {db.runtime}.runtime_evaluations e JOIN {db.runtime}.runtime_sessions s USING(session_key) '
+                    f'LEFT JOIN {db.runtime}.runtime_decisions d USING(evaluation_id) '
+                    f'LEFT JOIN {db.audit}.runtime_status a USING(evaluation_id) '
+                    'WHERE (a.evaluation_id IS NULL OR a.source_updated_at<greatest(e.updated_at,d.updated_at)) '
+                    'AND (%s::text IS NULL OR e.evaluation_id>%s) ORDER BY e.evaluation_id LIMIT %s',
+                    (after,after,max(1,min(batch_size,500))))
+        batch=cur.fetchall()
+        for source in batch:
+            stats['selected']+=1; stats['after']=source['evaluation_id']
+            try:
+                record=record_load(source['payload'])
+                identity={k:source[k] for k in ('company_id','user_id','device_id')}
+                if record.request.get('context',{}).get('identity')!=identity:
+                    raise ValueError('Runtime owner mismatch')
+                result=(source['pd_outcome'] or {}).get('result') or {}
+                audit=normalize(record,result,identity,source['context'],source['active_pin'])
+                execution=(record.result_response or {}).get('execution')
+                control=source['control_payload'] or {}
+                failure=(record.failure or {}).get('code') or (control.get('failure') or {}).get('code')
+                failure=failure or (((source['pd_outcome'] or {}).get('body') or {}).get('error') or {}).get('code')
+                status={**identity,'evaluation_id':record.evaluation_id,'session_id':record.session_id,
+                        'session_ref':session_ref(*identity.values(),record.session_id),'call_id':record.call_id,
+                        'tool_name':record.tool_name,'status':record.status,'received_at':record.received_at,
+                        'execution':execution,'failure_code':failure,'control_status':control.get('status'),
+                        'source_updated_at':source['source_updated_at']}
+                inserted=0
+                with conn.transaction():
+                    if audit:
+                        columns=list(audit)
+                        values=[Jsonb(v) if k=='summary' else v for k,v in audit.items()]
+                        inserted=conn.execute(f'INSERT INTO {db.audit}.decisions('+','.join(columns)+') VALUES('
+                                              +','.join(['%s']*len(values))+') ON CONFLICT(evaluation_id) DO NOTHING',values).rowcount
+                        stable=('decision_id','decision','policy_version','company_id','user_id','device_id','session_id','call_id')
+                        existing=conn.execute(f'SELECT '+','.join(stable)+f' FROM {db.audit}.decisions WHERE evaluation_id=%s',(record.evaluation_id,)).fetchone()
+                        if tuple(existing)!=tuple(audit[k] for k in stable):
+                            raise ValueError('Immutable audit decision conflict')
+                    columns=list(status); updates=[k for k in columns if k!='evaluation_id']
+                    conn.execute(f'INSERT INTO {db.audit}.runtime_status('+','.join(columns)+') VALUES('
+                                 +','.join(['%s']*len(columns))+') ON CONFLICT(evaluation_id) DO UPDATE SET '
+                                 +','.join(k+'=EXCLUDED.'+k for k in updates)+',projected_at=clock_timestamp() '
+                                 f'WHERE {db.audit}.runtime_status.source_updated_at<=EXCLUDED.source_updated_at',list(status.values()))
+                stats['decisions']+=inserted
+                stats['statuses']+=1
+            except Exception as exc:
+                # Do not log raw DB errors, connection parameters, arguments or payloads.
+                stats['errors']+=1
+                logging.getLogger(__name__).error('Projection failed evaluation=%s type=%s',source['evaluation_id'],type(exc).__name__)
+    return stats

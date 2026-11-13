@@ -102,8 +102,9 @@ class LoopReceiptTests(tgl.LoopTestBase):
         self.assertNotIn("m-secret", text)               # no result
         self.assertNotIn(tgl.TOKEN, text)
         path = os.path.join(self.dir, rc.session_file_name("s1"))
-        self.assertEqual(0o600, stat.S_IMODE(os.stat(path).st_mode))
-        self.assertEqual(0o700, stat.S_IMODE(os.stat(self.dir).st_mode))
+        if os.name == "posix":  # Windows requires ACL checks instead of POSIX mode bits.
+            self.assertEqual(0o600, stat.S_IMODE(os.stat(path).st_mode))
+            self.assertEqual(0o700, stat.S_IMODE(os.stat(self.dir).st_mode))
 
     def test_a_call_blocked_before_any_pre_is_written_once(self):
         rec, _ = self.call()

@@ -14,7 +14,7 @@ def flat(client, path: str) -> str:
 def test_a_claims_only_what_connected_agents_show(client):
     # A1·A2: 어댑터를 거치지 않은 호출은 볼 수 없으니 '모든 호출'이라고 하지 않는다
     login(client)
-    home, report = flat(client, "/"), flat(client, "/reports?range=30d")
+    home, report = flat(client, "/"), flat(client, "/reports?range=14d")
     assert "모든 호출이 실행 전에" not in home and "연결된 에이전트의 호출은 모두 실행 전에 판정돼요" in home
     assert re.search(r"연결된 에이전트의 도구 호출 [\d,]+건 ?을 모두 실행 전에 판정했고", report)
 
@@ -28,7 +28,7 @@ def test_b_no_defensive_tone_or_roadmap_words(client):
         assert bad not in text, bad
     assert "정책 규칙 기준으로 멈춘 호출 · 판정마다 근거가 기록에 남아요" in pages["/"]
     assert "판정 기록에서 본 규칙별 신호" in pages["/policy/rules"]
-    assert "여기서는 초안 올리기와 검증까지 해요" in pages["/policy"]
+    assert "이 화면에서는 초안 등록과 검증까지 해요" in pages["/policy"]
     assert "사용자 초대 · 역할 변경은 준비 중이에요" in pages["/users"] and "준비 중" in pages["/users?tab=log"]
 
 
@@ -60,7 +60,7 @@ def test_d_particle_after_place_count(client, rows):
 
 
 def test_rule_match_count_links_to_its_decisions(client, rows):
-    # 리뷰 R-2: 걸림 숫자 → 그 규칙에 걸린 판정 목록 (같은 기간). 0이면 링크 없음
+    # 리뷰 R-2: 일치 숫자 → 그 규칙에 걸린 판정 목록 (같은 기간). 0이면 링크 없음
     from factory import deny
     from console import store
     login(client)
@@ -70,7 +70,7 @@ def test_rule_match_count_links_to_its_decisions(client, rows):
     assert f'href="{href}"' in page
     got = store.list_decisions("7d", decision=None, check="TRJ-010:MATCH", limit=store.MAX_LIMIT)
     assert sum(1 for r in got["items"]) >= 3
-    assert 'check=AUTH-HB-060%3AMATCH' not in page   # 걸림 0인 규칙
+    assert 'check=AUTH-HB-060%3AMATCH' not in page   # 일치 0인 규칙
 
 
 def test_list_shows_action_and_scope(client, rows):
@@ -145,7 +145,7 @@ def test_tool_and_operation_settings_in_plain_words(client):
 
 
 def test_allowed_send_says_why_rules_passed(client, rows):
-    # 허용된 보내기: '걸린 규칙 없음'만으론 왜 통과했는지 모름 → 데이터 이동 규칙이 안 걸린 이유를 한 줄씩
+    # 허용된 보내기: '일치한 규칙 없음'만으론 왜 통과했는지 모름 → 데이터 이동 규칙이 안 걸린 이유를 한 줄씩
     from factory import row
     login(client)
     rr = {"TRJ-010": {"status": "NOT_MATCH", "reason_code": "NO_HELD_DATA_CARRIED"},
@@ -180,7 +180,7 @@ def test_destination_scope_names(client):
     from console import labels
     login(client)
     assert labels.DEST_CLASS["TRUSTED_EXTERNAL"] == "등록된 외부"
-    report = flat(client, "/reports?range=30d")
+    report = flat(client, "/reports?range=14d")
     assert "등록 안 된 외부 목적지 분류가 외부이거나 분류를 모르는 곳" in report
     assert "회사 밖 사내가 아닌 모든 목적지 = 등록된 외부 + 등록 안 된 외부" in report
     for page in (report, flat(client, "/"), flat(client, "/sessions?flag=all"), flat(client, "/decisions/flow?range=30d")):

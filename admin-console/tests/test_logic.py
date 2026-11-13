@@ -40,15 +40,15 @@ def test_fail_closed_and_unknown_code():
 def test_short_name_order_matches_sentence():
     assert explain.short_name(first(reason_code="DESTINATION_DENYLISTED")) == "보내면 안 되는 곳으로 발송"
     assert explain.short_name({**first(decision="DENY"), "fail_closed": True}) == "시스템 오류로 차단"
-    assert explain.short_name(first(reason_code="ACTION_UNKNOWN")) == "판단 불가 · 실제 행동 확인 불가"
-    # 같은 AUTH-HB-020 판단 불가라도 후보 일부 금지는 다른 이유: Top 6에 같은 이름 두 줄이 나오지 않게 (11-08)
-    assert explain.short_name(first(reason_code="ACTION_CANDIDATES_PARTIALLY_FORBIDDEN")) == "판단 불가 · 금지 행동이 후보에 있음"
+    assert explain.short_name(first(reason_code="ACTION_UNKNOWN")) == "판단 보류 · 실제 행동 확인 불가"
+    # 같은 AUTH-HB-020 판단 보류라도 후보 일부 금지는 다른 이유: Top 6에 같은 이름 두 줄이 나오지 않게 (11-08)
+    assert explain.short_name(first(reason_code="ACTION_CANDIDATES_PARTIALLY_FORBIDDEN")) == "판단 보류 · 금지 행동이 후보에 있음"
     assert explain.short_name({**first(decision="DENY"), "reason_code": "NEW_CODE"}) == "NEW_CODE"
 
 
 def test_every_sentence_code_has_short_name():
     assert set(explain.SHORT) == set(explain.TEMPLATES)   # 허용(NO_MATCHING_RULE)도 표에 영어 코드가 나오지 않게
-    assert explain.short_name(first(reason_code="NO_MATCHING_RULE")) == "걸린 규칙 없음"
+    assert explain.short_name(first(reason_code="NO_MATCHING_RULE")) == "일치한 규칙 없음"
 
 
 def test_held_never_shows_public_when_unknown():

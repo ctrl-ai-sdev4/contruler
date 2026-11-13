@@ -1,3 +1,5 @@
+> **로컬 DB·Metadata 통합판 안내 (2026-11-12):** 이 작업 폴더에는 Hermes Metadata 수정과 사용자 식별값·DB 연속성 처리가 추가되어 있습니다. 아래의 순정 Hermes 파일 교체 절차를 그대로 적용하지 마세요. 내장 Tool 활성화·서버 영수증에는 별도 Core 반영이 필요합니다. [이번 통합 범위와 적용 방법](../../docs/HERMES_ADAPTER_MAIN_SYNC.md)을 먼저 확인하세요.
+
 # 팀원용 설치 안내 — Hermes + CTRL+AI Adapter + Contruler (공식 진입점)
 
 이 문서 하나만 따라 하면 자기 Hermes에 Adapter를 설치하고, 평소 `hermes chat`에서 Contruler의 통제와 영수증을 확인할 수 있습니다. 명령은 Linux/WSL Bash 기준입니다. 저장소 밖 경로나 개발자 개인 경로는 쓰지 않습니다.

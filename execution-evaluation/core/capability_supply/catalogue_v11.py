@@ -71,7 +71,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
-from .errors import (BindingMismatch, CatalogueMismatch, CatalogueUnavailable,
+from .errors import (BindingMismatch, CatalogueMismatch, CatalogueUnavailable, CataloguePending,
                      ExpiredProfile, IncompleteCatalogue, InvalidResponse,
                      ServerUnavailable)
 from .common import AXES, CORE_RESULT_REQUIRED, timestamp as _timestamp
@@ -179,9 +179,13 @@ def _get_json(url: str, *, timeout: float, what: str) -> dict:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             raw = response.read(MAX_RESPONSE_BYTES + 1)
     except urllib.error.HTTPError as exc:
-        code = _error_code(exc)
+        details = _error_details(exc)
+        code = details.get('code')
         if exc.code >= 500:
             raise ServerUnavailable(f"{what}: the Profile Server answered HTTP {exc.code}") from exc
+        if (urllib.parse.urlsplit(url).path == ACTIVE_ENDPOINT and exc.code == 428
+                and code == 'METADATA_REQUIRED' and details.get('cause_code') == 'METADATA_NOT_AVAILABLE'):
+            raise CataloguePending('The owned Metadata catalogue is not available yet') from exc
         if exc.code in (404, 410, 428) or code in _NO_CATALOGUE_CODES:
             # No usable catalogue: absent (P9 428 METADATA_REQUIRED, P8 404),
             # revoked (410) or not published (409 CATALOGUE_NOT_READY).
@@ -205,12 +209,29 @@ def _get_json(url: str, *, timeout: float, what: str) -> dict:
 
 def _error_code(exc) -> str | None:
     """The server envelope's error.code (a fixed label), never its message."""
+    return _error_details(exc).get('code')
+
+
+def _error_details(exc):
     try:
         body = json.loads(exc.read(64 * 1024).decode("utf-8"))
-        code = body.get("error", {}).get("code")
-        return code if isinstance(code, str) and code.isupper() and len(code) <= 64 else None
+        error = body.get('error', {})
+        return {k: v for k, v in error.items() if k in ('code', 'cause_code')
+                and isinstance(v, str) and v.isupper() and len(v) <= 64}
     except Exception:
-        return None
+        return {}
+
+
+def _owner_query(identity):
+    if identity is None:
+        return {}
+    from runtime_api.owner_identity import validate_identity
+    return validate_identity(identity)
+
+
+def check_owner(response, identity):
+    if identity is not None and response.get("identity") != _owner_query(identity):
+        raise CatalogueMismatch("catalogue owner differs from requested identity")
 
 
 def _origin(tool_origin: str) -> str:
@@ -220,19 +241,20 @@ def _origin(tool_origin: str) -> str:
 
 
 def get_active(base_url: str, *, mcp_server_id: str, timeout: float = 10.0,
-               tool_origin: str = TOOL_ORIGIN_MCP) -> dict:
+               tool_origin: str = TOOL_ORIGIN_MCP, identity=None) -> dict:
     """P9. `mcp_server_id` is the SOURCE id: the MCP server id, or -- with
     tool_origin=HERMES_BUILTIN -- the agent_id (overlay E3)."""
     origin = _origin(tool_origin)
-    query = urllib.parse.urlencode({"tool_origin": origin, _ID_KEY[origin]: mcp_server_id})
+    query = urllib.parse.urlencode({"tool_origin": origin, _ID_KEY[origin]: mcp_server_id, **_owner_query(identity)})
     return _get_json(base_url.rstrip("/") + ACTIVE_ENDPOINT + "?" + query,
                      timeout=timeout, what="ACTIVE catalogue lookup")
 
 
-def get_catalogue(base_url: str, catalogue_id: str, *, timeout: float = 10.0) -> dict:
+def get_catalogue(base_url: str, catalogue_id: str, *, timeout: float = 10.0, identity=None) -> dict:
     _nonempty_text(catalogue_id, "catalogue_id")
     return _get_json(base_url.rstrip("/") + CATALOGUE_ENDPOINT
-                     + urllib.parse.quote(catalogue_id, safe=""),
+                     + urllib.parse.quote(catalogue_id, safe="")
+                     + (("?" + urllib.parse.urlencode(_owner_query(identity))) if identity is not None else ""),
                      timeout=timeout, what="catalogue fetch")
 
 
@@ -484,9 +506,12 @@ def accept_catalogue(active: Mapping[str, Any], response: Mapping[str, Any], *,
 
 def fetch_accepted_catalogue(base_url: str, active: Mapping[str, Any], *,
                              mcp_server_id: str, timeout: float = 10.0,
-                             now: datetime | None = None,
+                             now: datetime | None = None, identity=None,
                              tool_origin: str = TOOL_ORIGIN_MCP) -> AcceptedCatalogue:
     """P8 for the ACTIVE answer's catalogue_id -- and only that id."""
-    response = get_catalogue(base_url, active["catalogue_id"], timeout=timeout)
-    return accept_catalogue(active, response, mcp_server_id=mcp_server_id, now=now,
-                            tool_origin=tool_origin)
+    options = {"identity": identity} if identity is not None else {}
+    response = get_catalogue(base_url, active["catalogue_id"], timeout=timeout, **options)
+    check_owner(response, identity)
+    if identity is not None and response.get("source_connection_id") != active.get("source_connection_id"):
+        raise CatalogueMismatch("source connection changed between ACTIVE and catalogue")
+    return accept_catalogue(active, response, mcp_server_id=mcp_server_id, now=now, tool_origin=tool_origin)

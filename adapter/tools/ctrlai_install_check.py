@@ -38,6 +38,10 @@ PATCH_FILES = {
     "agent/agent_runtime_helpers.py": ("295bd0adcb698ddeb87966f77a79ef1c8016702641db401bfe692ffb63e0dd49",
                                        "53bedfc3343044c128837d6867c2b96f99cc29b58a84c680f9fb5c65c5b1fa23"),
 }
+
+# Maintained Hermes v0.22.2 variant with Metadata supply hooks and the same fail-closed patch.
+INTEGRATED_PATCH_FILES = {'model_tools.py': '7fd48a6ee599da5f001c9895ae513107f6c71a1638b32d5d75af5736a52606d4', 'agent/tool_executor.py': 'f8ad067dc6021ad0a161a3f6c93397dc3a2bcaf8fc8c09bd9cd977f98b3684d1', 'agent/agent_runtime_helpers.py': '53bedfc3343044c128837d6867c2b96f99cc29b58a84c680f9fb5c65c5b1fa23'}
+
 PLUGIN = "ctrlai_adapter"
 REPO_PLUGIN = Path(__file__).resolve().parents[1] / "hermes_plugin" / PLUGIN
 
@@ -130,8 +134,8 @@ def check_patch(r: Report, src: Path):
         if not path.is_file():
             states[rel] = "MISSING"
             continue
-        digest = sha(path)
-        states[rel] = "PATCHED" if digest == patched else "ORIGINAL" if digest == orig else "OTHER"
+        digest = sha(path, normalize=True)
+        states[rel] = "PATCHED" if digest in (patched, INTEGRATED_PATCH_FILES[rel]) else "ORIGINAL" if digest == orig else "OTHER"
     values = set(states.values())
     if values == {"PATCHED"}:
         r.add("H3", "PASS", "dispatcher fail-closed patch applied to all three files", files=states)

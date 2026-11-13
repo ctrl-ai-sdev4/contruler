@@ -79,13 +79,13 @@ def test_none_state_tells_why_from_checks_or_policy(rows, policy):
     unset = {k for k, v in policy_check.effective({"policy": {}}).items() if isinstance(v, dict) and v.get("status") == "NOT_CONFIGURED"}
     assert "privilege_policy" in unset
     assert (by["AUTH-HB-060"]["why"], by["AUTH-HB-060"]["unset"]) == ("unset", ["privilege_policy"])
-    # 설정이 없어 검사하지 않는 규칙은 '걸림 없음'(정상)과 섞지 않고 따로 '동작 안 함' (리뷰 R-1)
+    # 설정이 없어 검사하지 않는 규칙은 '일치 없음'(정상)과 섞지 않고 따로 '동작 안 함' (리뷰 R-1)
     assert by["AUTH-HB-060"]["state"] == "off" and by["TRJ-050"]["state"] == "none"
     assert by["TRJ-050"]["why"] == "no_target"   # 설정은 있는데 검사한 판정이 없음
 
 
 def test_indeterminate_rule_names_missing_inputs(rows, policy):
-    # 리뷰 R-3: 판단 불가가 많으면 '무엇이 빠졌나'를 건수와 함께 (Reports '확인 못 한 입력'과 같은 이름)
+    # 리뷰 R-3: 판단 보류가 많으면 '무엇이 빠졌나'를 건수와 함께 (Reports '확인 못 한 입력'과 같은 이름)
     policy([version(1, "ent-1")], [apply(1, 1, 0)])
     act = {"status": "INDETERMINATE", "missing_inputs": ["pei.evidence_view.observed.actual_action",
                                                           "pei.evidence_view.observed.actual_action"]}   # 판정당 한 번만

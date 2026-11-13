@@ -1,3 +1,5 @@
+> **2026-11-12 후속 Core 통합:** 내장 Tool 공급·다중 출처 세션·서버 영수증을 Runtime DB에 연결했습니다. 이 문서의 이전 보류 사항과 구분하며, 최신 범위·저장 형식 2·적용 조건은 [Core 통합 기록](../../docs/CORE_MAIN_SYNC.md)을 확인하세요. Docker 재빌드·실제 Profile 변경은 아직 실행하지 않았습니다.
+
 # 다중 출처 세션과 내장 Tool 공급 (2026-11-12 제품 반영)
 
 한 Hermes 세션이 Notion MCP에서 Google Workspace MCP로, 또는 Hermes 내장 Tool에서 MCP로 바뀌어도 EV 세션과 누적 상태 `S(t)`가 이어지게 하는 변경입니다. 각 Tool은 자기 출처의 ACTIVE Catalogue·snapshot·정적 프로필로 평가됩니다.

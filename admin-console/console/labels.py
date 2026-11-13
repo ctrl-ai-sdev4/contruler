@@ -59,7 +59,7 @@ SETTING_RULES = {
     "high_impact_definition": ("UNC-ES-010",),
 }
 
-# 규칙 ID → 이름 (Decisions 걸린 규칙·규칙 필터). 무엇을 막는지만 말하고 판단 조건은 쓰지 않는다
+# 규칙 ID → 이름 (Decisions 일치한 규칙·규칙 필터). 무엇을 막는지만 말하고 판단 조건은 쓰지 않는다
 RULE = {
     "AUTH-HB-010": "허용 도구 제한",
     "AUTH-HB-020": "행동 유형 제한",
@@ -114,6 +114,8 @@ def is_sensitive(level: str | None) -> bool:
 
 def held(level: str | None, unknown: bool) -> str:
     """모르는 결과가 있으면 낮은 등급만으로 보여주지 않는다 ('모름'을 '공개'로 바꾸지 않음)."""
+    if unknown is None:
+        return f'{LEVEL.get(level, level)} (일부 미수집)' if level else '미수집'
     if level is None:
         return "모름" if unknown else "없음"
     name = LEVEL.get(level, level)

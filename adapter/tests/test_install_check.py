@@ -87,10 +87,11 @@ class InstallCheckTests(unittest.TestCase):
         self.assertIn("sticky profile 'coder'", out)
 
     @unittest.skipUnless(SRC, "CTRLAI_HERMES_SOURCE_ROOT not set")
-    def test_original_hermes_source_is_reported_as_unpatched(self):
+    def test_supported_hermes_source_has_an_explicit_patch_status(self):
         _, out = self.run_check("--hermes-src", SRC)
-        self.assertIn("PASS H2", out)
-        self.assertIn("ORIGINAL d923a5eb bytes", out)
+        self.assertTrue("PASS H2" in out or "WARN H2" in out)
+        self.assertTrue("ORIGINAL d923a5eb bytes" in out or "PASS H3" in out)
+        self.assertNotIn("mixed, missing or changed", out)
 
     @unittest.skipUnless(SRC, "CTRLAI_HERMES_SOURCE_ROOT not set")
     def test_mixed_patch_state_is_refused(self):

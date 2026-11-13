@@ -131,4 +131,9 @@ def build_d1(record) -> dict:
         reach=context.get("reach"),
         # subject / evaluation_digest: deliberately never passed.
     )
-    return _json_copy(to_d1(pei["fields"], d1_context))
+    body = _json_copy(to_d1(pei["fields"], d1_context))
+    owner = record.request.get("context", {}).get("identity")
+    if owner is not None:
+        from .owner_identity import validate_identity
+        body["policy_evaluation_input"]["identity"] = validate_identity(owner)
+    return body

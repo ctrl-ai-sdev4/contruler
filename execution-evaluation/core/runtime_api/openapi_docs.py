@@ -133,7 +133,13 @@ REQUEST_SCHEMA = {
                     "required": ["data_source", "continuity"],
                     "properties": {"data_source": {"enum": ["LIVE",
                                                             "SYNTHETIC"]},
-                                   "continuity": _CONTINUITY}},
+                                   "continuity": _CONTINUITY,
+                                   "identity": {
+                                       "type": "object", "additionalProperties": False,
+                                       "required": ["company_id", "user_id", "device_id"],
+                                       "properties": {name: {"type": "string", "minLength": 1, "maxLength": 128}
+                                                      for name in ("company_id", "user_id", "device_id")},
+                                       "description": "Owner context shared with Metadata Push. Required when ARSF_REQUIRE_IDENTITY=true; never an authentication proof."}}},
     },
 }
 

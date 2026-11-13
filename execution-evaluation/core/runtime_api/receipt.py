@@ -19,8 +19,8 @@ session. It becomes visible as `state_before.trajectory[call_index]` of the next
 evaluation in the same session -- the session receipt is built from that.
 
 Never computes anything: a control result that was not read yet is reported as
-`not_read` (the receipt read does not trigger the Decision). Memory only, same
-lifetime as the evaluation record.
+`not_read` (the receipt read does not trigger the Decision). In PostgreSQL mode both evaluation and control are read from the durable store;
+reading a receipt never recalculates a Decision.
 """
 
 from __future__ import annotations
@@ -130,6 +130,7 @@ def build_receipt(record, control) -> dict:
             "call_id": record.call_id,
             "received_at": record.received_at,
             "status": record.status,
+            "identity": dict(record.request.get("context", {}).get("identity") or {}),
             "tool": _tool(record),
             "profile": dict(record.profile_ref) if isinstance(record.profile_ref, Mapping) else None,
             "state_before": _state_before(record),

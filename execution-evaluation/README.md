@@ -1,5 +1,7 @@
 # ARSF Evaluation Core
 
+> **PostgreSQL Runtime 저장 추가 (2026-11-11):** 세션 상태·pending·PD 이력·ACK와 중단 작업 복구를 DB에 보존하는 선택형 backend를 추가했다. 마이그레이션·전환·제한 사항은 [Runtime DB 안내](../docs/RUNTIME_POSTGRES_MIGRATION.md) 참고. 직접 실행의 기본값은 기존 `memory`이며, 로컬 통합 스크립트는 `postgres`를 기본으로 사용한다.
+
 **AI Agent가 호출하는 Tool을 하나의 위험 점수로 바꾸지 않고, 실행 중 관측되는
 사실과 이전 호출 이력을 근거로 "판단에 쓸 정보"를 만들어내는 Runtime Evaluation
 Core.**

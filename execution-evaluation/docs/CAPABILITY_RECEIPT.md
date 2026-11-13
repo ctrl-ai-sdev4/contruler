@@ -1,3 +1,5 @@
+> **2026-11-12 후속 Core 통합:** 내장 Tool 공급·다중 출처 세션·서버 영수증을 Runtime DB에 연결했습니다. 이 문서의 이전 보류 사항과 구분하며, 최신 범위·저장 형식 2·적용 조건은 [Core 통합 기록](../../docs/CORE_MAIN_SYNC.md)을 확인하세요. Docker 재빌드·실제 Profile 변경은 아직 실행하지 않았습니다.
+
 # 호출별 capability 영수증 (`GET /v1/runtime/evaluations/{evaluation_id}/receipt`, 2026-11-12)
 
 한 평가에 대해 흩어져 있던 근거를 한 번에 읽는 조회입니다. 상태 조회, PEI·D1(내부 토큰), 통제 기록(PD+EN), 결과 callback을 이어 줍니다. 코드: `core/runtime_api/receipt.py`, 경로 등록: `core/runtime_api/app.py`.

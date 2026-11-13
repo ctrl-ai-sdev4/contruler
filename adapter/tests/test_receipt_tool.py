@@ -136,7 +136,8 @@ class ReceiptToolTests(unittest.TestCase):
         self.assertIn("TRJ-080", out)
         self.assertNotIn(TOKEN, out + err + out_json.read_text())
         cache = self.dir / rc.session_file_name(SESSION).replace(".jsonl", ".server.json")
-        self.assertEqual(0o600, os.stat(cache).st_mode & 0o777)
+        if os.name == "posix":  # Windows chmod modes do not describe NTFS ACLs.
+            self.assertEqual(0o600, os.stat(cache).st_mode & 0o777)
         self.assertNotIn(TOKEN, cache.read_text())
 
     def test_wrong_token_is_reported_as_incomplete_and_local_part_still_shown(self):

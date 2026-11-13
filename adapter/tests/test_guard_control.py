@@ -276,7 +276,7 @@ class GuardControlTests(unittest.TestCase):
                           "ctrlai_control_poll_seconds",
                           # guard loop (2026-11-03): read; absent -> loop off, behaviour unchanged
                           "ctrlai_result_token", "ctrlai_result_deadline_seconds",
-                          "ctrlai_unknown_settle_seconds",
+                          "ctrlai_unknown_settle_seconds", "ctrlai_use_profile_identity",
                           # 2026-11-12 receipts and built-in control: read; absent -> as before
                           "ctrlai_receipt_dir", "ctrlai_builtin_agent_id", "ctrlai_builtin_tools"],
                          context.queries)
@@ -754,7 +754,11 @@ class ReceiptRecoveryTests(unittest.TestCase):
     def test_a_connection_failure_is_re_sent_but_never_leaves_the_call_unresolved(self):
         callback = self.loop_router()
         self.stop_server()                                                      # nothing listens: connect_failed
-        self.assert_blocked(self.call(callback), "intake_transport_failed")
+        # Windows may spend ~1s refusing each loopback connection, consuming
+        # the overall deadline before the retry-count bound. Isolate the retry
+        # contract from OS socket timing while preserving the transport failure.
+        with patch.object(intake, '_exchange', side_effect=intake.IntakeTransportError('connect_failed')):
+            self.assert_blocked(self.call(callback), "intake_transport_failed")
         record = callback.store.lookup("session-1", "call-1")
         self.assertEqual((4, False, "connect_failed"),
                          (record["attempts"], record["receipt_uncertain"], record["transport_stage"]))

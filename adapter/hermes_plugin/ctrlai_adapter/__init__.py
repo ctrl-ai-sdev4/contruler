@@ -711,6 +711,9 @@ def register(ctx) -> None:
                 optional = {name: value for name, value in (
                     ("timeout", timeout), ("deadline", deadline), ("poll", poll))
                     if value is not _NOT_PROVIDED}
+                if ctx.get_config("ctrlai_use_profile_identity", False) is True:
+                    from ctrlai_identity import load_ctrlai_identity
+                    optional["owner_identity"] = load_ctrlai_identity()
                 if result_token is not _NOT_PROVIDED:
                     optional.update(result_token=result_token, loop=loop)
                 # 2026-11-12: Hermes built-in Tools through the same loop. ctrlai_builtin_agent_id turns it

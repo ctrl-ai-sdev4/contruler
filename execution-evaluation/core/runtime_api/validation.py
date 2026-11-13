@@ -18,6 +18,8 @@ nothing downstream may read LIVE as an execution fact.
 
 from __future__ import annotations
 
+import os
+
 import json
 import math
 from typing import Any
@@ -233,7 +235,16 @@ def parse_and_validate(raw: bytes, content_type: str | None) -> dict:
     # checks only, no renaming, no dropping, no normalising.
     _json_value(body["arguments"], 0)
 
-    _exact_fields(body["context"], {"data_source", CONTINUITY_FIELD}, "context")
+    owner_fields = {"identity"} if isinstance(body["context"], dict) and "identity" in body["context"] else set()
+    _exact_fields(body["context"], {"data_source", CONTINUITY_FIELD} | owner_fields, "context")
+    if owner_fields:
+        from .owner_identity import validate_identity
+        try:
+            validate_identity(body["context"]["identity"])
+        except (ValueError, UnicodeError):
+            raise _invalid("context.identity", "invalid_identity") from None
+    elif os.environ.get("ARSF_REQUIRE_IDENTITY", "").lower() in ("1", "true"):
+        raise _invalid("context.identity", "required")
     source = body["context"]["data_source"]
     if type(source) is not str or source not in _DATA_SOURCES:
         raise _invalid("context.data_source", "unsupported_source")
