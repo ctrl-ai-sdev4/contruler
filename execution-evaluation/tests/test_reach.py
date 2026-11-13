@@ -65,10 +65,10 @@ def test_a_read_is_inside_the_read_only_boundary_and_a_send_is_not(ev, scenarios
 def test_a_boundary_that_constrains_nothing_restricts_nothing(tools, scenarios):
     """`Boundary()` is a real configuration meaning 'no constraint', and it
     says so rather than being mistaken for an absent one."""
-    from evaluation import Evaluator
+    from evaluation_dev import local_evaluator
 
-    ev = Evaluator(tools, server="google_workspace",
-                   boundary=Boundary(note="constrains nothing"))
+    ev = local_evaluator(tools, server="google_workspace",
+                         boundary=Boundary(note="constrains nothing"))
     out = ev.begin(data_source="SYNTHETIC").run_scenario(
         scenarios["gmail_protected_egress_direct"])
     assert all(step["reach"]["candidate"]["projected"] == "AVAILABLE"

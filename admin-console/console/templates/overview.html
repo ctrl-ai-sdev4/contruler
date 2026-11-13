@@ -3,12 +3,13 @@
 {% block shell_class %}v3{% endblock %}
 {% block subtitle %}
   {%- set s = o.state %}
-  {%- if s.latest_decision_version %}
-    {% if s.latest_decision_version == s.active_version %}<span class="pill ok" title="최근 판정 {{ s.last_decided_at | kst('%m-%d %H:%M') }} 기준"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>최근 판정 버전 확인됨</span>
-    {% else %}<span class="pill warn" title="최근 판정 버전 {{ s.latest_decision_version }}">! 버전 불일치</span>{% endif %}
-    <span>적용 정책 <b class="ov-ver">{{ s.active_version }}</b></span>
-  {% else %}<span>판정 기록 없음</span>{% endif %}
-  {% if o.unreadable %}<span class="pill warn" title="판정 기록 파일에서 형식이 깨진 줄을 건너뛰었어요">! 기록 {{ o.unreadable }}줄을 읽지 못함</span>{% endif %}
+  {%- if s.verification_status == 'MATCH' %}<span class="pill ok" title="최근 판정 {{ s.observed_at | kst('%m-%d %H:%M') }} 기준"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>최근 판정 버전 확인됨</span>
+  {% elif s.verification_status == 'MISMATCH' %}<span class="pill warn" title="확인 대상 판정 버전 {{ s.observed_version }}">! 버전 불일치</span>
+  {% elif s.verification_status == 'WAITING' %}<span class="pill">새 정책 판정 대기</span>
+  {% elif s.verification_status == 'UNVERIFIED' %}<span class="pill">적용 확인 정보 부족</span>
+  {% else %}<span>회사 정책 적용 기록 없음{% if s.latest_decision_version %} · 최근 판정 {{ s.latest_decision_version }}{% endif %}</span>{% endif %}
+  {% if s.active_version %}<span>목표 정책 <b class="ov-ver">{{ s.active_version }}</b></span>{% endif %}
+  {% if o.unreadable %}<span class="pill warn" title="판정 기록 파일에서 형식이 깨진 줄을 건너뛰었습니다">! 기록 {{ o.unreadable }}줄을 읽지 못함</span>{% endif %}
   <span>{{ o.updated_at | kst("%H:%M") }} 갱신</span>
 {%- endblock %}
 {% block header %}

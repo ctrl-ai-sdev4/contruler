@@ -10,7 +10,6 @@ import hashlib
 import json
 import os
 import threading
-import time
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from functools import cache, lru_cache
@@ -18,35 +17,36 @@ from itertools import groupby
 from pathlib import Path
 from typing import Any
 
-import psycopg
-from psycopg.rows import dict_row
-from psycopg.types.json import Jsonb
-
 from console import explain, labels, policy_check, review
+from console import database
+from contextvars import ContextVar
+
+_request_cache = ContextVar('console_request_rows', default=None)
+
+
+def _db_rows(**filters):
+    from console.postgres_repository import Repository
+    cache = _request_cache.get()
+    key = tuple(sorted(filters.items()))
+    if cache is not None and key in cache:
+        return cache[key]
+    rows = Repository().rows(**filters)
+    if cache is not None:
+        cache[key] = rows
+    return rows
+
+
+def _session_key(row):
+    return row.get('session_ref') or row['session_id']
+
+
+def _held_unknown(rows):
+    values=[r.get('held_unknown') for r in rows]
+    return True if True in values else None if None in values else False
 
 FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "decisions.json"
 # 정책 버전·적용 기록 JSON이 있는 폴더. 기본은 fixtures/, 테스트·로컬 실험은 CONSOLE_DATA_DIR로 바꾼다
 DATA_DIR = Path(os.environ.get("CONSOLE_DATA_DIR") or FIXTURE.parent)
-def db_settings(env) -> tuple[str | None, str | None]:
-    """(DB 접속 문자열, 회사 범위). 모드는 CONSOLE_BACKEND로 직접 정한다 (demo 기본 · postgres).
-    postgres인데 접속 정보·회사가 없으면 시연 데이터로 바꾸지 않고 켜지지 않는다 — 설정 실수로 가짜 숫자를 진짜로 보지 않게.
-    회사는 서버가 정한다 (URL·이메일에서 추측하지 않음). 비밀번호는 PGPASSWORD로."""
-    mode = (env.get("CONSOLE_BACKEND") or "demo").strip()
-    if mode == "demo":
-        return None, None
-    if mode != "postgres":
-        raise RuntimeError(f"CONSOLE_BACKEND는 demo 또는 postgres여야 합니다 (받은 값: {mode})")
-    dsn, company = (env.get("CONSOLE_DB_DSN") or "").strip(), (env.get("CONSOLE_COMPANY_ID") or "").strip()
-    if not dsn:
-        raise RuntimeError("CONSOLE_BACKEND=postgres면 CONSOLE_DB_DSN 환경변수가 필요합니다 (DB 접속 문자열)")
-    if not company:
-        raise RuntimeError("CONSOLE_BACKEND=postgres면 CONSOLE_COMPANY_ID 환경변수가 필요합니다 (이 Console이 볼 회사)")
-    return dsn, company
-
-
-# 판정 기록 DB (스키마 = migrations/001_console.sql). None = demo (파일을 읽는다)
-DB_DSN, COMPANY_ID = db_settings(os.environ)
-DB_TTL = 5   # 초
 KST = timezone(timedelta(hours=9))
 PERIODS = ("today", "24h", "7d", "30d")
 SESSION_FLAGS = ("needs_review", "all", "by_user")   # by_user = 직원별 표 (DB 모드)
@@ -61,10 +61,9 @@ def _parse(ts: str) -> datetime:
 
 
 def _rows() -> tuple[dict[str, Any], ...]:
-    """CONSOLE_DB_DSN이 있으면 DB audit.decisions를, 아니면 DATA_DIR/decisions.jsonl(목데이터 또는
-    PD DECISION_AUDIT_PATH)을, 그것도 없으면 fixture를 읽는다."""
-    if DB_DSN:
-        return _db_rows(DB_DSN, COMPANY_ID, int(time.monotonic() // DB_TTL))
+    """DATA_DIR/decisions.jsonl이 있으면 그 기록(목데이터 또는 PD DECISION_AUDIT_PATH)을, 없으면 fixture를 읽는다."""
+    if database.enabled():
+        return _db_rows()
     path = DATA_DIR / "decisions.jsonl"
     if path.exists():
         st = path.stat()
@@ -79,14 +78,14 @@ def _clean(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
              "reason_code": None if r.get("reason_code") == "UNKNOWN" else r.get("reason_code"),
              # 직원·기기는 DB 기록에만 있다. 파일 모드는 None → 화면에서 숨김
              "user_id": r.get("user_id"), "device_id": r.get("device_id"),
-             # 세션 구분 키: 직원이 달라도 세션 ID가 같을 수 있어 DB는 session_ref(회사·직원·기기·세션). 보이는 이름은 session_id
-             "session_key": r.get("session_ref") or r["session_id"],
              # 실제 실행 여부는 DB(runtime_status)에만 있다. tracked = 실행 기록을 받는 모드, None = 결과 미보고
              "execution_tracked": "execution" in r, "execution": r.get("execution")} for r in rows]
 
 
 def unreadable_lines() -> int:
     """판정 기록에서 읽지 못하고 건너뛴 줄 수 (Overview에 보여 준다). fixture는 0."""
+    if database.enabled():
+        return 0
     path = DATA_DIR / "decisions.jsonl"
     if not path.exists():
         return 0
@@ -108,18 +107,6 @@ def _jsonl_rows(path: Path, _stamp: tuple[int, int]) -> tuple[tuple[dict[str, An
         except (ValueError, KeyError, TypeError, AttributeError):
             bad += 1
     return tuple(review.latest_per_evaluation(_clean(rows))), bad
-
-
-@lru_cache(maxsize=1)
-def _db_rows(dsn: str, company: str, _bucket: int) -> tuple[dict[str, Any], ...]:
-    """화면 하나가 _rows()를 여러 번 부르므로 DB_TTL초 안에는 한 번만 읽는다. 칸 모양(datetime·list·dict)은 psycopg가 맞춘다.
-    증거 칸(actions·held_level 등)은 summary JSON 하나에 묶여 있어 예전 칸 이름으로 펼친다 (같은 이름이면 기본 칸이 이김).
-    shortcut: 회사 전체 행을 읽고 Python으로 거른다, 판정이 수만 행을 넘으면 기간 WHERE를 SQL로 내린다."""
-    with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=3) as conn:
-        # 실행 결과는 판정과 따로 갱신되는 runtime_status에 있어 붙여 읽는다 (없으면 결과 미보고)
-        rows = conn.execute("SELECT d.*, s.execution FROM audit.decisions d LEFT JOIN audit.runtime_status s"
-                            " USING (evaluation_id) WHERE d.company_id = %s", (company,)).fetchall()
-    return tuple(review.latest_per_evaluation(_clean([{**r.pop("summary"), **r} for r in rows])))
 
 
 @cache
@@ -192,21 +179,26 @@ def bounds(period: str, now: datetime | None = None) -> tuple[datetime, datetime
 
 def _in_period(period: str) -> list[dict[str, Any]]:
     start, end = bounds(period)
-    if _custom(period) is None:
-        end = datetime.max.replace(tzinfo=timezone.utc)   # 정해진 기간은 전처럼 끝을 자르지 않는다 (시계가 앞선 행도 보임)
+    custom = _custom(period) is not None
+    if database.enabled():
+        return list(_db_rows(start=start, end=end)) if custom else list(_db_rows(start=start))
+    if not custom:
+        end = datetime.max.replace(tzinfo=timezone.utc)
     return sorted((r for r in _rows() if start <= r["decided_at"] < end), key=lambda r: r["decided_at"], reverse=True)
 
 
 def _found(r: dict[str, Any], q: str) -> bool:
     """검색 1칸: 세션 ID · 목적지 도메인 · 대상 ID 중 하나에 들어 있으면 (부분 일치, 대소문자 무시)."""
     q = q.lower()
-    return any(q in v.lower() for v in [r["session_id"], r["user_id"] or "", *r["destination_domains"], *r["target_ids"]])
+    return any(q in v.lower() for v in [r["session_id"], r.get('user_id') or '',r.get('device_id') or '',*r["destination_domains"], *r["target_ids"]])
 
 
 def held_group(r: dict[str, Any]) -> str:
     """호출 전 데이터 등급 묶음. 모르는 결과가 섞이면 낮은 등급으로 치지 않는다 (labels.held와 같은 기준)."""
     if labels.is_sensitive(r["held_level"]):
         return "sensitive"
+    if r.get('held_unknown') is None and r.get('summary_status'):
+        return 'unknown'
     if r["held_unknown"]:
         return "unknown"
     return "normal" if r["held_level"] else "none"
@@ -254,8 +246,8 @@ def _match(r: dict[str, Any], decision: str | None, fail_closed: bool | None, re
             and (not reason_code or r["reason_code"] == reason_code)
             and (not rule_id or r["rule_id"] == rule_id)
             and (not tool_name or r["tool_name"] == tool_name)
-            and (not session_id or r["session_key"] == session_id)   # 주소의 session_id = 세션 구분 키
-            and (not user_id or r["user_id"] == user_id)
+            and (not session_id or _session_key(r) == session_id)
+            and (not user_id or r.get("user_id") == user_id)
             and (execution != "unknown" or _result_unknown(r))
             and (has_unknown is None or review.unknown_escalated(r) == has_unknown)
             and (not q or _found(r, q))
@@ -312,7 +304,7 @@ def list_decisions(period: str = "today", decision: str | None = "stopped", fail
             "today": _day(datetime.now(timezone.utc)),
             "counts": counts, "total": len(matched),
             # 세션 조건 칩에 보일 이름 (주소에는 구분 키)
-            "session_name": next((r["session_id"] for r in rows if r["session_key"] == session_id), session_id),
+            "session_name": next((r["session_id"] for r in rows if _session_key(r) == session_id), session_id),
             "reason_codes": sorted({r["reason_code"] for r in rows if r["decision"] != "ALLOW" and r["reason_code"]}),
             "rule_ids": sorted({r["rule_id"] for r in rows if r["rule_id"]}),
             "tool_names": sorted({r["tool_name"] for r in rows}),
@@ -380,7 +372,7 @@ def _rules(r: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def get_decision(decision_id: str) -> dict[str, Any] | None:
-    r = next((r for r in _rows() if r["decision_id"] == decision_id), None)
+    r = next((r for r in (_db_rows(decision_id=decision_id) if database.enabled() else _rows()) if r["decision_id"] == decision_id), None)
     if r is None:
         return None
     return {**with_explanation(r),
@@ -391,7 +383,7 @@ def get_decision(decision_id: str) -> dict[str, Any] | None:
             "missing": explain.missing_inputs(r),
             "allow_reasons": explain.allow_reasons(r),
             "checked": _checked(r),
-            "flows": _flows(r, [p for p in _rows() if p["session_key"] == r["session_key"]]),
+            "flows": _flows(r, list(_db_rows(session=_session_key(r))) if database.enabled() else [p for p in _rows() if _session_key(p) == _session_key(r)]),
             "policy_version_no": version_no(r["policy_version"])}
 
 
@@ -418,7 +410,7 @@ def patterns(decision_id: str, period: str) -> list[dict[str, Any]]:
     if r is None:
         return []
     stopped = [x for x in _in_period(period) if x["decision"] in STOPPED]
-    out = [("session", r["session_key"], lambda x: x["session_key"] == r["session_key"])]
+    out = [("session", _session_key(r), lambda x: _session_key(x) == _session_key(r))]
     if r["destination_domains"]:
         dest = r["destination_domains"][0]
         out.append(("destination", dest, lambda x: dest.lower() in (d.lower() for d in x["destination_domains"])))
@@ -435,8 +427,10 @@ def _session(rows: list[dict[str, Any]]) -> dict[str, Any]:
     rows = sorted(rows, key=lambda r: (r["trajectory_index"] is None, r["trajectory_index"], r["decided_at"]))
     known = [r["held_level"] for r in rows if r["held_level"]]
     return {
-        "session_key": rows[0]["session_key"], "session_id": rows[0]["session_id"],
-        "user_id": rows[0]["user_id"], "device_id": rows[0]["device_id"],   # 한 세션 = 한 직원·한 기기 (파일 모드 None)
+        "session_id": rows[0]["session_id"],
+        "session_ref": _session_key(rows[0]),
+        "company_id": rows[0].get('company_id'),
+        "user_id": rows[0].get('user_id'), "device_id": rows[0].get('device_id'),
         "started_at": min(r["decided_at"] for r in rows),
         "ended_at": max(r["decided_at"] for r in rows),
         "call_count": len(rows),
@@ -444,7 +438,7 @@ def _session(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "tool_sequence": [r["tool_name"] for r in rows],
         "path": [(tool, len(list(run))) for tool, run in groupby(r["tool_name"] for r in rows)],   # 연속 같은 도구는 ×N
         "max_held_level": max(known, key=labels.level_rank) if known else None,
-        "held_unknown": any(r["held_unknown"] for r in rows),
+        "held_unknown": _held_unknown(rows),
         "review_reasons": review.review_reasons(rows),
         # 참고: 기밀을 사내로만 보낸 허용 호출이 있음 (확인 필요는 아님)
         "held_internal": any(review.held_sensitive_allowed(r) and not review.held_sensitive_out(r) for r in rows),
@@ -456,15 +450,20 @@ def _session(rows: list[dict[str, Any]]) -> dict[str, Any]:
 def _sessions(period: str) -> list[dict[str, Any]]:
     by_id: dict[str, list] = defaultdict(list)
     for r in _in_period(period):
-        by_id[r["session_key"]].append(r)
+        by_id[_session_key(r)].append(r)
     return sorted((_session(rows) for rows in by_id.values()), key=lambda s: s["ended_at"], reverse=True)
 
 
 
 
+def _tracked(r: dict[str, Any]) -> bool:
+    """실행 기록을 받는 모드인가. DB 행은 _clean을 안 거치고 늘 runtime_status를 붙여 읽으므로 True."""
+    return r.get("execution_tracked", True)
+
+
 def _result_unknown(r: dict[str, Any]) -> bool:
     """실행 결과 모름 = 실행 기록을 받는 모드인데 확인 못 함 또는 미보고."""
-    return r["execution_tracked"] and r["execution"] not in ("EXECUTED", "NOT_EXECUTED")
+    return _tracked(r) and r.get("execution") not in ("EXECUTED", "NOT_EXECUTED")
 
 
 def users_summary(period: str) -> list[dict[str, Any]]:
@@ -505,8 +504,8 @@ def _outside(r: dict[str, Any]) -> bool:
     return any(c != "INTERNAL" for c in r["destination_classes"])
 
 
-def get_session(key: str) -> dict[str, Any] | None:
-    rows = [r for r in _rows() if r["session_key"] == key]
+def get_session(session_id: str) -> dict[str, Any] | None:
+    rows = list(_db_rows(session=session_id)) if database.enabled() else [r for r in _rows() if _session_key(r) == session_id]
     if not rows:
         return None
     s = _session(rows)
@@ -540,36 +539,12 @@ def _story(rows: list[dict[str, Any]], flows: list[dict[str, Any]]) -> dict[str,
             "inside": sum(1 for r in rows if r["destination_domains"] and not _outside(r))}
 
 
-POLICY_TABLES = {"policy_versions.json": ("policy.enterprise_versions", "version_no"),   # (테이블, 정렬)
-                 "policy_applies.json": ("policy.policy_applies", "applied_at, id")}
-
-
 def _read(name: str) -> list[dict[str, Any]]:
-    """정책 버전·적용 기록. DB 모드면 테이블에서, 시각은 JSON 파일과 같은 ISO 문자열로 (읽는 쪽은 그대로)."""
-    if DB_DSN:
-        return _db_policy(DB_DSN, COMPANY_ID, name, int(time.monotonic() // DB_TTL))
+    if database.enabled():
+        from console.postgres_repository import Repository
+        return Repository().policy_rows(name)
     path = DATA_DIR / name
     return json.loads(path.read_text()) if path.exists() else []
-
-
-@lru_cache(maxsize=4)
-def _db_policy(dsn: str, company: str, name: str, _bucket: int) -> list[dict[str, Any]]:
-    table, order = POLICY_TABLES[name]
-    with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=3) as conn:
-        rows = conn.execute(f"SELECT * FROM {table} WHERE company_id = %s ORDER BY {order}", (company,)).fetchall()
-    # company_id는 거르는 데만 쓴다 — 화면이 받는 모양은 JSON 파일과 같게 (시각도 DB 시간대와 상관없이 UTC)
-    return [{k: v.astimezone(timezone.utc).isoformat() if isinstance(v, datetime) else v
-             for k, v in r.items() if k != "company_id"} for r in rows]
-
-
-def _insert_version(v: dict[str, Any]) -> None:
-    """초안 1행 추가 (이 Console의 회사로). 번호가 겹치면 PK(company_id, version_no)가 막는다 (UniqueViolation)."""
-    with psycopg.connect(DB_DSN, connect_timeout=3) as conn:
-        conn.execute("INSERT INTO policy.enterprise_versions (company_id, version_no, config, sha256, core_version,"
-                     " validation, note, created_by, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                     (COMPANY_ID, v["version_no"], Jsonb(v["config"]), v["sha256"], v["core_version"],
-                      Jsonb(v["validation"]), v["note"] or "", v["created_by"], v["created_at"]))
-    _db_policy.cache_clear()   # 올린 초안이 다음 화면에 바로 보이게
 
 
 def _policy_version(v: dict[str, Any]) -> str:
@@ -579,7 +554,24 @@ def _policy_version(v: dict[str, Any]) -> str:
 
 def _applies() -> list[dict[str, Any]]:
     return sorted(({**a, "applied_at": _parse(a["applied_at"])} for a in _read("policy_applies.json")),
-                  key=lambda a: (a["applied_at"], a["id"]))
+                  key=lambda a: a['id'] if database.enabled() else (a["applied_at"], a["id"]))
+
+
+def _policy_observation(row, state):
+    """Compare only decisions eligible for the current apply; old pinned contexts are valid."""
+    if not state['active_version']:
+        return None
+    if 'policy_apply_id' in row:
+        binding=row['policy_apply_id']
+        if binding is None:
+            return None if row['decided_at'] < state['applied_at'] else 'UNVERIFIED'
+        if binding > state['apply_id']:
+            return 'UNVERIFIED'
+        if binding < state['apply_id']:
+            return 'PREVIOUS_CONTEXT'
+    elif row['decided_at'] < state['applied_at']:
+        return None
+    return 'MATCH' if row['policy_version']==state['active_version'] else 'MISMATCH'
 
 
 def policy_state() -> dict[str, Any]:
@@ -587,13 +579,27 @@ def policy_state() -> dict[str, Any]:
     versions = {v["version_no"]: v for v in _read("policy_versions.json")}
     applies = _applies()
     active = versions.get(applies[-1]["to_version"]) if applies else None
-    latest = max(_rows(), key=lambda r: r["decided_at"], default=None)
-    return {"active_version": _policy_version(active) if active else None,
+    rows = _rows()
+    latest = max(rows, key=lambda r: r["decided_at"], default=None)
+    state = {"active_version": _policy_version(active) if active else None,
+            "apply_id": applies[-1]['id'] if applies else 0,
             "active_label": active["config"]["policy"].get("enterprise_version") if active else None,
             "active_no": active["version_no"] if active else None,
             "applied_at": applies[-1]["applied_at"] if active else None,
             "latest_decision_version": latest["policy_version"] if latest else None,
             "last_decided_at": latest["decided_at"] if latest else None}
+    observed=[(r,_policy_observation(r,state)) for r in rows]
+    current=max((r for r,status in observed if status in ('MATCH','MISMATCH')),
+                key=lambda r:r['decided_at'],default=None)
+    unverified=max((r for r,status in observed if status=='UNVERIFIED'),
+                   key=lambda r:r['decided_at'],default=None)
+    evidence=current or unverified
+    status=('NO_TARGET' if not active else _policy_observation(current,state) if current else
+            'UNVERIFIED' if unverified else 'WAITING')
+    state.update(verification_status=status,
+                 observed_version=evidence['policy_version'] if evidence else None,
+                 observed_at=evidence['decided_at'] if evidence else None)
+    return state
 
 
 def list_versions() -> list[dict[str, Any]]:
@@ -723,7 +729,10 @@ def create_version(raw: bytes, *, note: str, by: str) -> dict[str, Any]:
     적용은 하지 않는다 (적용·되돌리기는 2차)."""
     if len(note) > NOTE_MAX:
         raise policy_check.PolicyError(f"메모는 {NOTE_MAX}자까지입니다")
-    # shortcut: 파일 모드는 프로세스 안 잠금이라 서버 1개(worker 1개)에서만 번호가 안 겹친다. DB 모드는 PK가 막는다
+    if database.enabled():
+        from console.postgres_repository import Repository
+        return Repository().create_version(raw, note=note, by=by)
+    # shortcut: 프로세스 안 잠금이라 서버 1개(worker 1개)에서만 번호가 안 겹친다. DB로 옮기면(CTRLAI-141) PK로 막음
     with _write_lock:
         versions = _read("policy_versions.json")
         no = max((v["version_no"] for v in versions), default=0) + 1
@@ -733,10 +742,7 @@ def create_version(raw: bytes, *, note: str, by: str) -> dict[str, Any]:
              "core_version": report["bundle_version"],
              "validation": {"warnings": report["warnings"], "changes": [c["path"] for c in report["changes"]]},
              "note": note, "created_by": by, "created_at": datetime.now(timezone.utc).isoformat()}
-        if DB_DSN:
-            _insert_version(v)
-        else:
-            _write("policy_versions.json", versions + [v])
+        _write("policy_versions.json", versions + [v])
     return v
 
 
@@ -783,7 +789,7 @@ def overview(period: str = "today") -> dict[str, Any]:
         "methods": {k: methods[k] for k in ("AUTH", "TRJ", "INV", "UNC", "NONE")},   # 결정한 규칙 ID 앞부분, NONE = 규칙 없이 막힘
         "evidence_rate": sum(bool(r["rule_results"]) for r in rows) / len(rows) if rows else None,
         # 11-12 판정 범위. 회사 밖 목적지 = 데이터 흐름 화면의 목적지 표와 같은 기준 (사내로 분류된 호출의 목적지는 뺌)
-        "scope": {"sessions": len({r["session_key"] for r in rows}), "tools": len({r["tool_name"] for r in rows}),
+        "scope": {"sessions": len({_session_key(r) for r in rows}), "tools": len({r["tool_name"] for r in rows}),
                   "outside": len({d.lower() for r in rows if r["destination_classes"] and outer_class(r) != "INTERNAL"
                                   for d in r["destination_domains"]})},
         "tools": tool_rows[:5],
@@ -799,9 +805,9 @@ def overview(period: str = "today") -> dict[str, Any]:
             "held_sensitive_carried": sum(review.held_sensitive_out(r) and bool(r["carried_ids"]) for r in rows),
             # 허용됐는데 실행 결과 모름(확인 못 함·미보고). tracked = 실행 기록을 받는 모드(DB)에서만 카드
             "allowed_result_unknown": sum(r["decision"] == "ALLOW" and _result_unknown(r) for r in rows),
-            "execution_tracked": any(r["execution_tracked"] for r in _rows()),
+            "execution_tracked": any(_tracked(r) for r in _rows()),
             # shortcut: '적용 후 (DE 확인 주기×2) 안의 판정 제외'는 확인 주기가 정해지면 추가 (설계 6.2·11절)
-            "policy_version_mismatch": sum(r["policy_version"] != state["active_version"] for r in rows),
+            "policy_version_mismatch": sum(_policy_observation(r,state)=='MISMATCH' for r in rows),
             "needs_review_sessions": sum(bool(s["review_reasons"]) for s in _sessions(period)),
             # 판단 보류가 많은 규칙: 근거 입력이 들어오지 않는 신호 (Reports · 규칙 상태와 같은 기준)
             "indeterminate_rules": (heavy := indeterminate_heavy(rows)),
@@ -945,7 +951,7 @@ def _sensitive_out(r: dict[str, Any]) -> bool:
 def _by_session(rows) -> dict[str, list[dict[str, Any]]]:
     out: dict[str, list] = defaultdict(list)
     for r in rows:
-        out[r["session_key"]].append(r)
+        out[_session_key(r)].append(r)
     return out
 
 
@@ -1047,7 +1053,7 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
         groups[risk_key(r)].append(r)
     prev_n = Counter(risk_key(r) for r in prev_rows if r["decision"] in STOPPED)
     top = sorted(({"rule_id": k[0], "domain": k[1], "n": len(g), "prev": prev_n[k],
-                   "sessions": len({r["session_key"] for r in g}), "name": explain.short_name(g[0]),
+                   "sessions": len({_session_key(r) for r in g}), "name": explain.short_name(g[0]),
                    "decision": Counter(r["decision"] for r in g).most_common(1)[0][0]}
                   for k, g in groups.items()), key=lambda x: (-x["n"], x["rule_id"] or "", x["domain"] or ""))[:5]
 
@@ -1062,11 +1068,11 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
         n = sum(r["decision"] in STOPPED for r in rs)
         if retried or out or n:
             known = [r["held_level"] for r in rs if r["held_level"]]
-            sess.append({"session_key": sid, "session_id": rs[0]["session_id"], "last_at": max(r["decided_at"] for r in rs), "retried": retried,
+            sess.append({"session_id": rs[0]['session_id'], "session_ref": sid, "last_at": max(r["decided_at"] for r in rs), "retried": retried,
                          "retries": sum(r["tool_name"] == retried for r in rs[blocked + 1:]) if retried else 0,
                          "sensitive_out": out, "stopped": n,
                          "held": labels.held(max(known, key=labels.level_rank) if known else None,
-                                             any(r["held_unknown"] for r in rs))})
+                                             _held_unknown(rs))})
     sess.sort(key=lambda s: (not s["retried"], not s["sensitive_out"], -s["stopped"], -s["last_at"].timestamp()))
 
     # 처음 나타난 목적지·도구
@@ -1093,7 +1099,7 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
         if _outside(r):
             for d in r["destination_domains"]:
                 leak[d].append(r)
-    leaks = sorted(({"domain": d, "n": len(g), "sessions": len({r["session_key"] for r in g}),
+    leaks = sorted(({"domain": d, "n": len(g), "sessions": len({_session_key(r) for r in g}),
                      "classes": sorted({c for r in g for c in r["destination_classes"]}),
                      "levels": Counter(r["held_level"] for r in g)} for d, g in leak.items()),
                    key=lambda x: (-x["n"], x["domain"]))
@@ -1135,7 +1141,7 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
             "leaks": leaks, "leaks_internal": len(allowed) - sum(map(_outside, allowed)),
             "gaps": gaps, "changes": changes,
             # 실제 실행 (실행 기록을 받는 모드에서만). 결과 모름 = 확인 못 함 + 미보고 (세션 화면과 같은 기준)
-            "execution": None if not any(r["execution_tracked"] for r in every) else {
+            "execution": None if not any(_tracked(r) for r in every) else {
                 "allowed": sum(r["decision"] == "ALLOW" for r in rows),
                 "executed": sum(r["decision"] == "ALLOW" and r["execution"] == "EXECUTED" for r in rows),
                 "unknown": sum(r["decision"] == "ALLOW" and _result_unknown(r) for r in rows),

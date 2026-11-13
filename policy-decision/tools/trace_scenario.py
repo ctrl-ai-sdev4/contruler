@@ -139,7 +139,7 @@ def main() -> None:
     tools = load_metadata(arsf / "examples/metadata/google_workspace_tools.json")
     enterprise = config.load(args.enterprise) if args.enterprise else None
 
-    ev = Evaluator(tools, profiles=classify_locally(tools, server=server), server=server,
+    ev = Evaluator(classify_locally(tools, server=server), server=server,
                    boundary=Boundary(capability=C_BASE, note="read-only agent"))
     ev.begin(data_source=scenario.get("data_source", "SYNTHETIC"))
     history = DecisionHistory()

@@ -1,6 +1,7 @@
 """Development-only EN response transport; separate from the M-0.3 Mock ACK.
 
-Only the provisional v0.2 normal result is accepted. HTTP 200, the loopback
+Accept five-field ALLOW/DENY and six-field ESCALATE/TRANSFORM results.
+These are development formats, not a final team API contract. HTTP 200, the loopback
 destination, 16 KiB response limit and 2-second socket inactivity default are
 local test rules, not an operating API contract or an end-to-end deadline.
 No redirect, proxy, retry, Hook integration or Tool execution is performed.
@@ -80,6 +81,49 @@ def _finite_float(text):
     return value
 
 
+def _validate_escalate_message(message):
+    if type(message) is not dict:
+        raise ValueError
+    title = message.get("title")
+    if type(title) is not str or len(title) < 1:
+        raise ValueError
+    for field in ("risks", "unchecked"):
+        items = message.get(field)
+        if (type(items) is not list
+                or any(type(item) is not str or len(item) < 1 for item in items)):
+            raise ValueError
+    if not message["risks"] and not message["unchecked"]:
+        raise ValueError
+    # JSON escapes can decode to lone surrogates. Check all message text,
+    # including nested extras and keys, without replacing the parsed object.
+    json.dumps(message, ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+
+def _validate_transform(transform):
+    if type(transform) is not dict:
+        raise ValueError
+    operation = transform.get("operation")
+    if type(operation) is not str or operation != "TARGETS_REDUCE":
+        raise ValueError
+    if "target" not in transform:
+        raise ValueError
+    if transform["target"] is not None and type(transform["target"]) is not str:
+        raise ValueError
+    for field in ("max", "current"):
+        if field == "current" and transform.get(field) is None:
+            continue
+        value = transform.get(field)
+        # JSON Schema integer includes 1.0, but not bool or fractions.
+        if not ((type(value) is int
+                 or (type(value) is float and value.is_integer())) and value >= 0):
+            raise ValueError
+    instruction = transform.get("instruction")
+    if type(instruction) is not str or len(instruction) < 1:
+        raise ValueError
+    # Include escaped surrogate text in nested extras/keys without rewriting it.
+    json.dumps(transform, ensure_ascii=False, allow_nan=False).encode("utf-8")
+
+
 def _parse_policy_response(raw, *, expected_ids):
     try:
         if type(raw) is not bytes or len(raw) > _MAX_RESPONSE_BYTES:
@@ -88,7 +132,19 @@ def _parse_policy_response(raw, *, expected_ids):
             raise ValueError
         result = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_pairs,
                             parse_constant=_reject_constant, parse_float=_finite_float)
-        if type(result) is not dict or set(result) != {"tool_call", "decision", "directive"}:
+        if (type(result) is not dict
+                or type(result.get("decision")) is not str
+                or type(result.get("directive")) is not str):
+            raise ValueError
+        pair = (result["decision"], result["directive"])
+        fields = {"tool_call", "decision_id", "evaluation_id", "decision", "directive"}
+        if pair == ("ESCALATE", "REQUEST_USER_DECISION"):
+            fields.add("message")
+        elif pair == ("TRANSFORM", "REQUEST_REVISION"):
+            fields.add("transform")
+        elif pair not in (("ALLOW", "CONTINUE"), ("DENY", "BLOCK")):
+            raise ValueError
+        if set(result) != fields:
             raise ValueError
         call = result["tool_call"]
         if type(call) is not dict or set(call) != set(_IDS):
@@ -98,10 +154,15 @@ def _parse_policy_response(raw, *, expected_ids):
                 if type(value) is not str or not value.strip():
                     raise ValueError
                 value.encode("utf-8")
-        if (type(result["decision"]) is not str or type(result["directive"]) is not str
-                or (result["decision"], result["directive"]) not in
-                (("ALLOW", "CONTINUE"), ("DENY", "BLOCK"))):
-            raise ValueError
+        for field in ("decision_id", "evaluation_id"):
+            value = result[field]
+            if type(value) is not str or not value.strip():
+                raise ValueError
+            value.encode("utf-8")
+        if pair == ("ESCALATE", "REQUEST_USER_DECISION"):
+            _validate_escalate_message(result["message"])
+        elif pair == ("TRANSFORM", "REQUEST_REVISION"):
+            _validate_transform(result["transform"])
     except (ValueError, TypeError, UnicodeError, RecursionError):
         raise PolicyResponseError("response_structure", processing_unknown=True) from None
     for name, expected in zip(_IDS, expected_ids):
@@ -147,12 +208,15 @@ def _read_response(response, expected_ids):
 
 def send_policy_request(request: object, *, port: int, host: str = "127.0.0.1",
                         timeout: float = 2.0) -> dict:
-    """Send once and return only an ID-matched ALLOW/CONTINUE or DENY/BLOCK.
+    """Send once; return an ID-matched ALLOW/DENY, ESCALATE or TRANSFORM.
 
     The expected IDs come from the very bytes sent. A normal result describes
     a control instruction; it never executes or authorizes a Tool here.
     Socket inactivity timeout is not an overall deadline. No IDs are generated,
     normalized or replaced; failures never become a normal Decision.
+    Trace IDs are validated as text; there is no independent
+    request evaluation_id to compare. Returning a result does not request
+    approval, suspend/resume execution, revise arguments or contact an agent.
     """
     _configuration(host, port, timeout)
     payload, expected_ids = _prepare(request)

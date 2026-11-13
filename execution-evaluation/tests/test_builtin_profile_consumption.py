@@ -36,6 +36,7 @@ import runtime.gateway
 from capability_supply import hashing
 from evaluation import Evaluator
 from profiler.classifier import classify_tools
+from profiler.local_dev import local_catalogue
 from profiler.loader import default_config
 from runtime.pei_d1 import D1Context, D1ContextError
 
@@ -55,7 +56,7 @@ def hermes():
 def _pre_body(tool, n=0):
     return {"request_id": f"req-bi-{n}", "session_id": f"sess-bi-{n}", "call_id": "c",
             "tool": tool, "arguments": {"command": "ls"},
-            "context": {"data_source": "SYNTHETIC"}}
+            "context": {"data_source": "SYNTHETIC", "continuity": {"session_start": True}}}
 
 
 # ---------------------------------------------------------- current contract
@@ -67,7 +68,7 @@ def test_built_in_is_refused_without_profile_session_pei_or_d1(server, monkeypat
         raise AssertionError("local classify_tools ran for a built_in request")
 
     monkeypatch.setattr(profiler.classifier, "classify_tools", forbidden)
-    monkeypatch.setattr(runtime.gateway, "classify_tools", forbidden)
+    assert not hasattr(runtime.gateway, "classify_tools"), "runtime.gateway must not import the static classifier"
     before = server.resolves
     r = h.client.post(ENDPOINT, content=json.dumps(_pre_body(
         {"origin": "built_in", "tool_name": "terminal"})).encode(),
@@ -123,7 +124,7 @@ def test_hermes_schema_shape_collapses_todays_tool_schema_hash(hermes):
 def test_core_evaluates_a_built_in_identity_with_no_mcp_server(hermes):
     tools = [_arsf_shape(s) for s in hermes["schemas"]]
     stand_in = classify_tools(tools, default_config(), server=None)     # TEST-ONLY
-    ev = Evaluator(tools, server=None, classified=copy.deepcopy(stand_in))
+    ev = Evaluator(local_catalogue(stand_in, tools, server=None), server=None)
     ev.begin(data_source="SYNTHETIC")
     first = ev.evaluate_call("read_file", {"path": "notes/plan.txt"})
     assert first["identity"] == [None, "read_file"]

@@ -13,7 +13,7 @@ from console import store  # noqa: E402
 @pytest.fixture()
 def rows(monkeypatch):
     """store가 읽는 판정 행을 이 목록으로 바꾼다. 테스트가 목록에 행을 넣는다.
-    실제 읽기처럼 store._clean을 거친다 (빈 값 맞추기 · session_key)."""
+    실제 읽기처럼 store._clean을 거친다 (빈 값 맞추기)."""
     data: list[dict] = []
     monkeypatch.setattr(store, "_rows", lambda: tuple(store._clean(data)))
     return data

@@ -1,5 +1,7 @@
 # 데이터
 
+> PostgreSQL 실제 구현은 [POSTGRES.md](POSTGRES.md)와 `migrations/001_console.sql`이 기준이다. 아래는 초기 JSON·3테이블 설계 기록이다. 현재 회사 복합 키, runtime_status·backlog, summary JSONB, 불변 제약·동시 적용 검사가 추가되어 있다.
+
 DB 설계(테이블·DDL·권한)는 Notion 12절. 지금은 같은 모양의 JSON 파일을 쓴다.
 
 ## ERD (1차 테이블 3개)
@@ -30,8 +32,6 @@ erDiagram
         int trajectory_index "0부터"
         text evaluation_id "재시도 구분"
         text tool_name "NOT NULL"
-        text[] actions "확인된 행동"
-        text[] action_candidates "도구가 할 수 있는 행동 (후보)"
         text[] target_ids
         int target_count
         text[] destination_domains
@@ -65,15 +65,12 @@ erDiagram
 | `decision_id`, `decided_at`(UTC) | 판정 ID, 시각 |
 | `session_id`, `trajectory_index`, `evaluation_id` | 세션, 세션 안 몇 번째 호출(0부터), 재시도 구분 |
 | `tool_name`, `target_ids`, `target_count` | 도구, 대상, 대상 건수 |
-| `actions`, `action_candidates` | 확인된 행동(ARSF 행동 범주: READ·UPDATE·DELETE 등), 확인 못 했을 때 도구가 할 수 있는 행동 후보. 판정 목록 행동 줄 · Overview 행동 도넛 |
 | `destination_domains`, `destination_classes` | 목적지, 분류(INTERNAL·TRUSTED_EXTERNAL·EXTERNAL·UNKNOWN) |
 | `carried_ids` | 이 호출이 실어 가는 데이터 ID |
 | `held_level`, `held_unknown` | 아는 최고 등급(없으면 null), 모르는 결과 있음 |
 | `decision`, `reason_code`, `rule_id`, `fail_closed` | 판정(ALLOW·DENY·ESCALATE·TRANSFORM), 대표 사유, 시스템 오류 차단 여부 |
 | `policy_version` | `core-0.1.0+<enterprise_version>` |
 | `rule_results`, `message` | 규칙별 원본, 승인 요청 문구(ESCALATE만) |
-
-`rule_results`에서 Console이 읽는 칸: 규칙별 `status`·`reason_code`(NOT_MATCH 사유 포함, 허용 이유 풀이), `missing_inputs`(주로 빠진 입력), `decisive_inputs[].state`(판단 근거 상태), AUTH-HB-020의 `forbidden_candidates`(금지 행동일 수 있음).
 
 등급 순서는 Core 설정을 따른다: PUBLIC < INTERNAL < CONFIDENTIAL < SENSITIVE < RESTRICTED < CRITICAL. "기밀 이상" = CONFIDENTIAL 이상.
 
@@ -101,5 +98,3 @@ erDiagram
 ## DB로 옮길 때
 
 `store.py`의 `_rows()`(판정)와 `_read()`·`_write()`(정책)만 SQL로 바꾼다. 인덱스는 `(decided_at DESC)`, `(session_id, trajectory_index)`.
-
-`audit.decisions` DDL에는 PD 감사 행(`audit/record.py` `build_row`)의 칸이 모두 있어야 한다. 특히 `actions`·`action_candidates`(text[])가 빠지면 행동 줄과 행동 도넛이 비어 보인다.

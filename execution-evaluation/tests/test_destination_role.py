@@ -33,6 +33,7 @@ import profiler.classifier
 import runtime.gateway
 from evaluation import Evaluator
 from profiler.classifier import classify_tools
+from profiler.local_dev import local_catalogue
 from profiler.loader import default_config
 from profiler.runtime import _names_no_place, _rt, argument_roles, destination_arguments
 from runtime.state import side_effect_namespace
@@ -54,7 +55,7 @@ def classified(tools):
 
 
 def _evaluate(tools, classified, tool, arguments):
-    ev = Evaluator(tools, server=SERVER_ID, classified=copy.deepcopy(classified))
+    ev = Evaluator(local_catalogue(classified, tools, server=SERVER_ID), server=SERVER_ID)
     ev.begin(data_source="SYNTHETIC")
     evaluation = ev.evaluate_call(tool, arguments, server=SERVER_ID)
     return ({f["field"]: f for f in evaluation["policy_evaluation_input"]["fields"]},
@@ -320,7 +321,7 @@ def test_runtime_api_on_a_server_profile_silent_on_egress(tools, classified, cor
             raise AssertionError("local classify_tools ran on the Runtime API path")
 
         monkeypatch.setattr(profiler.classifier, "classify_tools", forbidden)
-        monkeypatch.setattr(runtime.gateway, "classify_tools", forbidden)
+        assert not hasattr(runtime.gateway, "classify_tools"), "runtime.gateway must not import the static classifier"
         calls = [SEND, FALSE_POSITIVES[1][:2], REAL[0][:2]]
         for n, (tool, arguments) in enumerate(calls):
             body = h.pre({"tool": tool, "arguments": arguments}, session=f"r-{n}",

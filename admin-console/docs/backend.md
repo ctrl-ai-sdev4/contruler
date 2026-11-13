@@ -1,64 +1,31 @@
 # 백엔드
 
+> 2026-11-11: PostgreSQL mode, `GET /runtime`, `POST /policy/apply` 추가. DB 모드의 세션 URL은 회사·직원·기기·세션을 함께 식별하는 `session_ref`를 사용한다. 상세 설정·실행·정책 고정 계약은 [POSTGRES.md](POSTGRES.md) 참고.
+
 ## 주소
 
 | 주소 | 조건 | 비고 |
 |---|---|---|
 | `GET /login` · `POST /login` · `POST /logout` | `next` | 로그인 뒤 돌아갈 주소 |
 | `GET /` | `range` | Overview |
-| `GET /decisions` | `range`, `decision`(기본 `stopped`), `fail_closed`, `has_unknown`, `rule_id`, `reason_code`, `tool_name`, `session_id`, `q`, `dest_class`, `held`, `check`, `domain`, `dest_top`, `policy_version`, `n`, `selected` | 아래 "판정 목록 조건" |
-| `GET /decisions/flow` | `range` | 데이터 흐름 (가진 데이터 등급 × 목적지 분류) |
+| `GET /decisions` | `range`, `decision`(기본 `stopped`), `fail_closed`, `has_unknown`, `rule_id`, `reason_code`, `tool_name`, `session_id`, `cursor`, `selected` | 체크박스 값은 `1`만 조건 |
 | `GET /decisions.csv` | 목록과 같은 조건 | 최대 1만 행, ×N 묶지 않음 |
 | `GET /decisions/{id}` | | 목록 + 그 판정 선택으로 이동 |
-| `GET /sessions` | `range`, `flag`(`needs_review`·`all`), `q`, `n`, `selected`, `focus` | `focus` = 판정에서 넘어올 때 강조할 판정 ID |
-| `GET /sessions/{id}` | | 목록 + 그 세션 선택으로 이동 |
+| `GET /sessions` | `range`, `flag`(`needs_review`·`all`), `q`(앞부분), `cursor`, `selected` | |
 | `GET /sessions/{id}.json` | | 세션 상세 그대로 |
-| `GET /reports` | `range`(`7d`·`30d`), `type`(`report`·`audit`), `end` | 운영 보고서 · 감사 근거. PDF는 브라우저 인쇄 |
-| `GET /reports/audit.zip` | `range`, `end` | 감사 근거 원본 묶음 |
-| `GET /policy` | `v`(버전), `all=1`(설정 전체) | 기본은 바뀐 설정만 |
-| `GET /policy/rules` | `range`(`7d`·`30d`), `f`(상태) | 규칙 상태. `f` = `spike`·`indet`·`off`·`none`·`quiet` |
+| `GET /policy` | `v`(버전), `all=1`(설정 전체) | |
 | `POST /policy/versions` | 파일, 메모, `csrf` | 초안 올리기 |
-| `GET /users` | `tab`(`accounts`·`log`) | 계정 · 관리 작업 기록 |
 
-`range` = `today`(KST 0시부터) · `24h` · `7d` · `30d`. 주소에 있으면 로그인 세션에 기억하고, 없으면 기억한 값을 쓴다(그 화면에 없는 기간이면 기본값). 잘못된 값은 400 화면, 없는 ID는 404 화면.
-
-### 판정 목록 조건
-
-| 조건 | 값 |
-|---|---|
-| `decision` | `stopped`(차단+승인 요청) · `ALLOW` · `DENY` · `ESCALATE` · `TRANSFORM` · 빈 값(전체) |
-| `fail_closed`, `has_unknown` | `1`만 조건 (체크박스) |
-| `rule_id` | 대표 사유 규칙 (판정 기록의 `rule_id`) |
-| `check` | `규칙:상태`, 쉼표로 여럿이면 하나라도. 대표 사유가 아니라 함께 검사한 규칙 결과 전체에서 찾는다 |
-| `held` | 그 호출 때 가진 등급 묶음: `sensitive`(기밀 이상) · `unknown`(기밀 미만인데 모르는 결과 섞임) · `normal`(기밀 미만) · `none`(가진 데이터 없음) |
-| `dest_class` | 목적지 분류 하나 (`INTERNAL`·`TRUSTED_EXTERNAL`·`EXTERNAL`·`UNKNOWN`) |
-| `dest_top` | 가장 바깥 목적지 기준: 분류 하나 · `outside`(등록 안 된 외부) · `beyond`(회사 밖) · `any`(목적지 있음) |
-| `q`, `domain` | 세션 ID·목적지·대상 ID 검색, 목적지 도메인 |
-| `n` | 앞에서부터 몇 개 ('더 보기'가 늘림, 최대 1,000) |
+`range` = `today`(KST 0시부터) · `24h` · `7d` · `30d`. 잘못된 값은 400 화면, 없는 ID는 404 화면.
 
 ## store 함수
 
 | 함수 | 화면 |
 |---|---|
 | `overview(range)` | Overview |
-| `list_decisions(...)`, `get_decision(id)`, `patterns(id, range)`, `data_flow(range)` | Decisions (목록 · 상세 · 같은 패턴 · 데이터 흐름) |
+| `list_decisions(...)`, `decision_trend(...)`, `get_decision(id)` | Decisions |
 | `list_sessions(...)`, `get_session(id)` | Sessions |
-| `report(range)`, `audit_bundle(range, end)` | Reports |
-| `policy_state()`, `list_versions()`, `version_settings(v, show_all)`, `policy_history()`, `create_version(raw, note, by)` | Policy (+ Overview 상단 상태) |
-| `rule_health(range)` | Policy 규칙 상태 |
-
-화면 문구 재료는 `console/explain.py`(판정 문장 · 이유 이름 · 행동 줄 · 허용 이유 · 설정 풀이), 이름표는 `console/labels.py`, 감사 기준은 `console/review.py`.
-
-## 목적지 이름
-
-| 이름 | 범위 |
-|---|---|
-| 사내 | `INTERNAL` |
-| 등록된 외부 | `TRUSTED_EXTERNAL` = 정책 허용 목록에 있는 외부 도메인 |
-| 등록 안 된 외부 | `EXTERNAL` + `UNKNOWN` (`dest_top=outside`) |
-| 회사 밖 | 사내가 아닌 모든 곳 = 등록된 외부 + 등록 안 된 외부 (`dest_top=beyond`) |
-
-목적지가 여러 곳이면 가장 바깥 하나로 센다: 사내 < 등록된 외부 < 분류 모름 < 외부.
+| `policy_state()`, `list_versions()`, `version_settings(v)`, `policy_history()`, `create_version(raw, note, by)` | Policy (+ Overview 상단 상태) |
 
 ## 계산 정의
 
@@ -77,8 +44,9 @@
 | 규칙 상태 | 급증(`spike`, 최근 24시간 일치가 앞 6일 평균의 2배 이상이고 10건 이상 늘었거나 새로 나타남) · 판단 보류 많음(`indet`) · 동작 안 함(`off`, 정책에 그 규칙이 쓰는 설정이 없음) · 일치 없음(`none`, 모두 통과 또는 대상 호출 없음) · 정상(`quiet`) |
 | 주로 빠진 입력 | 판단 보류 판정에서 규칙이 확인하지 못한 입력 이름, 판정당 1번 |
 | 정책 버전 불일치 | 판정의 `policy_version` ≠ 적용 중 버전 |
+| 차단 7일 평균 | 오늘 이전 7일의 차단 수 ÷ 기록이 있는 날 수(최대 7) |
 | ×N | 받은 페이지 안에서 같은 세션·도구·사유가 연속이면 한 줄 |
-| 출처 호출 | 실어 간 ID마다, 같은 세션 앞 호출 중 그 ID를 대상으로 가진 **가장 이른** 호출. 목적지는 있는데 실어 간 ID 기록이 없는 호출은 "실은 자료 기록 없음" 줄 |
+| 출처 호출 | 실어 간 ID마다, 같은 세션 앞 호출 중 그 ID를 대상으로 가진 **가장 이른** 호출 |
 | 재시도 중복 | 같은 (session_id, evaluation_id)는 최신 행만 |
 
 ## 정책 초안
@@ -90,11 +58,9 @@
 
 검사 규칙은 Console에 복사하지 않고 PD 코드를 그대로 부른다 (`console/policy_check.py`).
 
-설정 값 풀이(`explain.setting_lines`)는 승인이 필요한 작업 · 외부 전송 경계 · 행동 허용·금지 · 도구 허용·금지만 있다. 나머지 설정은 원본만 보인다.
-
 ## 테스트
 
 `python -m pytest`. 기능마다 테스트를 먼저 쓴다.
 - `tests/factory.py`: 판정 행·정책 버전 만들기
 - `tests/conftest.py`: `rows`(store가 읽는 행 바꾸기), `policy`(임시 폴더의 정책 파일)
-- `test_app.py`: 화면·주소 / `test_wording.py`: 화면 문구 / 나머지: store 계산
+- `test_app.py`: 화면·주소 / 나머지: store 계산

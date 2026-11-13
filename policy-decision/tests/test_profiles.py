@@ -19,6 +19,7 @@ import engine
 from adapter import config
 from audit.history import DecisionHistory
 from pei_util import load_steps
+from service import DecisionService, Settings
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures"
@@ -146,6 +147,19 @@ def test_expected_decisions(profile):
     assert set(actual) == set(EXPECTED[profile])
     diffs = {k: (EXPECTED[profile][k], v) for k, v in actual.items() if v != EXPECTED[profile][k]}
     assert not diffs, f"{profile}: (기대, 실제) {diffs}"
+
+
+@pytest.mark.parametrize("profile", list(EXPECTED))
+def test_expected_decisions_via_service(profile):
+    """같은 표를 Guard 진입점 decide_for_enforcement()로 낸다. 세션 기록은 서비스가 session_id로 이어 간다."""
+    svc = DecisionService(Settings(enterprise_path=None if profile == "core" else PROFILE_DIR / f"{profile}.json"))
+    try:
+        actual = {(scenario, s["policy_evaluation_input"]["trajectory_index"]): cell(svc.decide_for_enforcement(s))
+                  for scenario in SCENARIOS for s in load_steps(scenario)}
+        actual |= {(name, 0): cell(svc.decide_for_enforcement(body)) for name, body in EXTRA.items()}
+    finally:
+        svc.close()
+    assert actual == EXPECTED[profile]
 
 
 def test_every_registered_rule_is_selected_somewhere():

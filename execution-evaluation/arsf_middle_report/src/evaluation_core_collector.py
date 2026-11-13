@@ -210,7 +210,7 @@ def collect(config: dict | None = None, *, scenario_ids: list[str] | None = None
     # Static Profile Server; its static profiles are classified on this
     # machine and are labelled LOCAL_DEV on the Evaluator
     # (`evaluator.gateway.classification_source`). The production Core's own
-    # constructor refuses to run without server-verified profiles.
+    # constructor refuses to run without a server-supplied catalogue.
     from evaluation_dev import local_evaluator
 
     tools = E.load_metadata()

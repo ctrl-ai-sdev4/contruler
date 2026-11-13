@@ -32,7 +32,8 @@ def test_evaluation_serializer_output_is_accepted_as_pei_v11():
 
 
 @pytest.mark.opa
-def test_d1_subject_controls_organization_boundary():
+def test_d1_subject_does_not_set_organization_boundary():
+    """사용자 메일 도메인은 조직 경계가 아니다. gmail.com이면 모르는 사람도 사내가 된다 (ADR-016 Q2 개정)."""
     body = internal_send_request()
     assert engine.decide(body, allow_legacy=False, history=DecisionHistory())["decision"] == "ESCALATE"
     legacy_ctx = {"subject": {"state": "VERIFIED", "domain": "example-corp.test"}}
@@ -40,7 +41,7 @@ def test_d1_subject_controls_organization_boundary():
 
     body = internal_send_request({"state": "VERIFIED", "source": "HOST",
                                   "domain": "example-corp.test"})
-    assert engine.decide(body, allow_legacy=False, history=DecisionHistory())["decision"] == "ALLOW"
+    assert engine.decide(body, allow_legacy=False, history=DecisionHistory())["decision"] == "ESCALATE"
 
     # An explicit absence of Host identity must not be filled from legacy ctx.
     body = internal_send_request({"state": "NOT_PROVIDED", "source": "HOST"})

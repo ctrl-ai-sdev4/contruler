@@ -1,5 +1,7 @@
 # Decision Engine 프로토타입
 
+> **로컬 OPA Docker HTTP 연결 (2026-11-11):** `DECISION_OPA_URL=http://127.0.0.1:8181`로 별도 OPA를 사용할 수 있습니다. 규칙 로드·Compose·Core 실행 방법은 [OPA 연결 안내](docker/opa/README.md)를 참고하세요. 미설정 시 기존 OPA CLI 방식입니다. 회사 설정은 요청별로 전달하며 Console 자동 적용·DB 정책 연동은 후속 작업입니다.
+
 Policy Rule 설계(입력 명세 v0.1, Rule 메타데이터 v0, ADR-015~021)를 실제 ARSF 출력으로 검증하기 위한 프로토타입.
 Guard 내부 호출(1차)은 `service.DecisionService.decide_and_enforce()` (PD → EN, 아래 "Guard 연결"). DecisionResult만 필요하면 `decide_for_enforcement()`. 단독 테스트용 HTTP 서버는 `server.py` (계약: [Decision_API_계약_v0.1.md](docs/contract/Decision_API_계약_v0.1.md)).
 `engine.decide()`는 D1 요청 하나를 받아 D1 응답(또는 error)을 돌려주는 저수준 평가 함수.
@@ -95,7 +97,7 @@ CI에서도 위 검증 명령의 종료 코드를 사용한다 (0 성공, 1 설�
 
 ## Guard 연결 (PD → EN)
 
-Guard 연결 계층은 `DecisionService.decide_and_enforce(body)` 하나를 부른다 (`enforce.py`). PD를 한 번 평가하고 Decision별 EN builder에 넘긴다.
+Guard 연결 계층은 `DecisionService.decide_and_enforce(body)` 하나를 부른다 (`enforce.py`). PD를 한 번 평가하고 EN 공통 함수 `build_adapter_result()`에 넘긴다. Decision별 처리와 응답 형식은 EN이 정한다.
 반환은 `{"pd_result": ..., "en_result": ...}`.
 
 | 키 | 내용 | 어디로 |
@@ -107,12 +109,13 @@ Guard 연결 계층은 `DecisionService.decide_and_enforce(body)` 하나를 부�
 
 | Decision | `en_result` |
 |---|---|
-| ALLOW / DENY | `{tool_call, decision, directive: CONTINUE \| BLOCK}` |
-| ESCALATE | `{tool_call, decision_id, evaluation_id, decision, directive: REQUEST_USER_DECISION, message}` |
-| TRANSFORM | `{tool_call, decision_id, evaluation_id, decision, directive: REQUEST_REVISION, transform}` |
+| ALLOW / DENY | `{tool_call, decision_id, evaluation_id, decision, directive: CONTINUE \| BLOCK}` |
+| ESCALATE | 위 5필드 (`directive: REQUEST_USER_DECISION`) + `message` |
+| TRANSFORM | 위 5필드 (`directive: REQUEST_REVISION`) + `transform` |
 
-ALLOW·DENY의 `decision_id`·`evaluation_id`는 EN builder 변경 대기 중이다. 그 전까지는 `pd_result`에서 읽는다.
-`tool_call`은 D1 본문의 `request_id`·`session_id`·`call_id` 그대로다.
+`tool_call`은 D1 본문의 `request_id`·`session_id`·`call_id` 그대로다. `decision_id`는 이번 PD 결과,
+`evaluation_id`는 D1 본문 값 그대로다 (PD 결과가 같은 본문에서 나오고 재시도 캐시도 `evaluation_id` 기준).
+EN은 PD 결과의 세 ID가 원본과 다르거나 추적 ID가 없으면 `DecisionLinkError`로 거부한다.
 
 실패는 예외로 나가고 ALLOW/DENY로 바뀌지 않는다. 예외가 나면 호출자는 Tool을 실행하지 않는다.
 
@@ -191,7 +194,7 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 
 - built-in Tool (`policy_evaluation_input.tool.origin`, Evidence Contract 3절): `"built_in"`이면 `mcp_server_id` 없이 받고 내부에서 예약어 `"builtin"`으로 채움. 기업 설정 패턴은 `"builtin/terminal"`, `"builtin/*"`. MCP 서버 이름 `"builtin"`, 이름 안의 `/`는 거부 (`adapter/pei.py`). `origin`이 없으면 `"mcp"`.
 
-- `policy_evaluation_input.subject.domain` + `subject.state == "VERIFIED"` + `subject.source == "HOST"`: D1 v1.1에서 Host가 인증한 사용자 도메인. 기업 경계 설정이 없을 때 조직 경계로 씀 (ADR-016 Q2). v1.1에 `subject`가 없으면 조직 경계를 모르는 것으로 처리하며, v1.0/legacy 입력은 기존 `ctx.subject`를 사용함.
+- `policy_evaluation_input.subject` (D1 v1.1, Host가 인증한 사용자): 받기만 하고 조직 경계로 쓰지 않음. 조직 경계는 기업 설정 `destination_policy.org_boundary`(CONFIGURED)뿐이고, 없으면 모든 목적지를 UNKNOWN(외부 취급)으로 봄. 사용자 도메인이 gmail.com 같은 공용 도메인이면 모르는 사람까지 사내가 되기 때문 (ADR-016 Q2 개정 2026-11-04).
 - 보유 데이터 민감도 (`lib/sensitivity.rego`, Evidence Contract v1.1 4.4): 결과를 읽은 이전 호출(`EXECUTED`, 결과가 있는 `EXECUTION_UNKNOWN`)의 `state.trajectory[].returned_sensitivity` 중 최고 등급. 어느 데이터가 어느 호출에서 왔는지는 따지지 않음(과잉 통제 쪽). `NOT_EXECUTED`는 뺌. 항목 state `ASSUMED`(범주 기본값)는 ESCALATE 근거로만 씀. `[]`·`null`·`NO_EVIDENCE`·목록 밖 등급은 모름. UNC-ES-010 필수 근거 경로는 `state.trajectory[].returned_sensitivity`(아는 등급이 하나도 없을 때만 부족).
 
 ## 주의

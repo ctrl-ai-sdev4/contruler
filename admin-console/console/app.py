@@ -19,7 +19,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
-import psycopg
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -29,8 +28,10 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from console import auth, explain, labels, policy_check, review, store
+from console import database
 
 HERE = Path(__file__).resolve().parent
+STATIC_CSS_VERSION = hashlib.sha256((HERE/'static'/'app.css').read_bytes()).hexdigest()[:12]
 CSV_MAX_ROWS = 10_000
 
 
@@ -45,6 +46,8 @@ def session_secret(env) -> str:
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+if database.enabled():
+    database.Database().check()
 # 로그인·로그아웃 POST는 SameSite=Lax 쿠키로 막고, 데이터를 바꾸는 폼(정책 초안)은 CSRF 토큰도 확인한다
 app.add_middleware(SessionMiddleware, secret_key=session_secret(os.environ),
                    session_cookie="console", max_age=8 * 3600, same_site="lax",
@@ -65,6 +68,7 @@ async def _limit_upload(request: Request, call_next):
 
 templates = Jinja2Templates(directory=HERE / "templates")
 templates.env.globals.update(L=labels, DECISION_LABEL=labels.DECISION)
+templates.env.globals['static_css_version'] = STATIC_CSS_VERSION
 PERIOD_LABEL = {"today": "오늘", "24h": "최근 24시간", "7d": "최근 7일", "14d": "최근 14일", "30d": "최근 30일"}
 
 
@@ -115,6 +119,26 @@ class LoginRequired(Exception):
     pass
 
 
+@app.middleware('http')
+async def _database_request_cache(request: Request,call_next):
+    token=store._request_cache.set({})
+    try:
+        return await call_next(request)
+    finally:
+        store._request_cache.reset(token)
+
+
+@app.exception_handler(database.DatabaseUnavailable)
+def _database_unavailable(request: Request,_exc):
+    return render(request,'error.html',status_code=503,code=503,
+                  message='DB 연결 또는 조회가 실패했습니다. 샘플 데이터로 대체하지 않습니다.')
+
+
+@app.exception_handler(database.QueryLimitExceeded)
+def _query_limit(request: Request,exc):
+    return render(request,'error.html',status_code=413,code=413,message=str(exc))
+
+
 @app.exception_handler(LoginRequired)
 def _to_login(request: Request, _exc: LoginRequired):
     target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
@@ -128,11 +152,6 @@ def _error_page(request: Request, exc: StarletteHTTPException):
     return render(request, "error.html", status_code=exc.status_code, code=exc.status_code, message=message)
 
 
-@app.exception_handler(psycopg.OperationalError)
-def _db_down(request: Request, _exc: psycopg.OperationalError):
-    return render(request, "error.html", status_code=503, code=503, message="판정 기록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.")
-
-
 @app.exception_handler(RequestValidationError)
 def _bad_query(request: Request, _exc: RequestValidationError):
     # 예: /policy?v=abc. FastAPI 기본은 422 JSON이라 400 화면으로 바꾼다
@@ -142,6 +161,9 @@ def _bad_query(request: Request, _exc: RequestValidationError):
 def require_login(request: Request) -> str:
     user = request.session.get("user")
     if not user:
+        raise LoginRequired
+    expected=os.environ.get('CONSOLE_EMAIL','').strip().lower()
+    if database.enabled() and (not expected or user!=expected):
         raise LoginRequired
     return user
 
@@ -168,7 +190,9 @@ def flag_of(value: str | None) -> bool | None:
 
 
 def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLResponse:
-    return templates.TemplateResponse(request, name, {"user": request.session.get("user"), **ctx},
+    return templates.TemplateResponse(request, name, {"user": request.session.get("user"),
+                                      'db_mode':database.enabled(),
+                                      'company_id':database.company() if database.enabled() else 'Sample Co.', **ctx},
                                       status_code=status_code)
 
 
@@ -296,14 +320,15 @@ def csv_text(rows) -> str:
     """판정 목록 CSV (Decisions 내보내기 · 감사 근거 stopped.csv 같은 칸). 엑셀이 한글을 읽게 BOM을 붙인다."""
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["decided_at_kst", "decision", "reason_code", "rule_id", "session_id", "user_id", "device_id", "execution", "trajectory_index",
-                "tool_name", "targets", "destinations", "held", "explanation", "decision_id"])
+    identity_columns=['company_id','user_id','device_id','call_id','evaluation_id','execution','summary_status'] if database.enabled() else []
+    w.writerow(["decided_at_kst", "decision", "reason_code", "rule_id", "session_id", "trajectory_index",
+                "tool_name", "targets", "destinations", "held", "explanation", "decision_id",*identity_columns])
     for r in rows:
         w.writerow(map(csv_cell, [r["decided_at"].astimezone(store.KST).isoformat(), r["decision"], r["reason_code"],
-                                  r["rule_id"], r["session_id"], r["user_id"], r["device_id"], r["execution"], r["trajectory_index"], r["tool_name"],
+                                  r["rule_id"], r["session_id"], r["trajectory_index"], r["tool_name"],
                                   " ".join(r["target_ids"]), " ".join(r["destination_domains"]),
                                   labels.held(r["held_level"], r["held_unknown"]), r["explanation"] or "",
-                                  r["decision_id"]]))
+                                  r["decision_id"],*[r.get(k) for k in identity_columns]]))
     return "﻿" + buf.getvalue()
 
 
@@ -313,7 +338,7 @@ def decision_page(request: Request, decision_id: str):
     d = store.get_decision(decision_id)
     if d is None:
         raise HTTPException(404, "판정을 찾을 수 없습니다")
-    return RedirectResponse(f"/decisions?decision=&session_id={quote(d['session_key'])}&selected={quote(decision_id)}"
+    return RedirectResponse(f"/decisions?decision=&session_id={quote(store._session_key(d))}&selected={quote(decision_id)}"
                             f"&range=30d", status_code=303)
 
 
@@ -330,7 +355,7 @@ def sessions(request: Request, range: str | None = None, flag: str = "all", q: s
     if flag == "by_user":                 # 직원별 = 표 하나 (목록·상세 나눔 없음)
         sid = None
     else:
-        sid = selected or (page["items"][0]["session_key"] if page["items"] else None)
+        sid = selected or (page["items"][0]["session_ref"] if page["items"] else None)
     query = {k: v for k, v in request.query_params.items() if k not in ("cursor", "selected", "focus")}
     return render(request, "sessions.html", period=period, page=page, flag=flag, q=q or "", query=query, focus=focus, users=users,
                   detail=store.get_session(sid) if sid else None, active="sessions",
@@ -419,10 +444,10 @@ def audit_zip(request: Request, range: str = "7d", end: str = ""):
                     headers={"Content-Disposition": f'attachment; filename="{b["no"]}.zip"'})
 
 
-@app.get("/sessions/{key}.json")
-def session_json(request: Request, key: str):
+@app.get("/sessions/{session_id}.json")
+def session_json(request: Request, session_id: str):
     require_login(request)
-    s = store.get_session(key)
+    s = store.get_session(session_id)
     if s is None:
         raise HTTPException(404, "세션을 찾을 수 없습니다")
     body = {k: v for k, v in s.items() if k != "rows"}
@@ -474,6 +499,7 @@ def _policy_page(request: Request, v: int | None, all: str | None, status_code: 
     return render(request, "policy.html", status_code=status_code, active="policy", state=state, versions=versions,
                   draft=draft, settings=settings, history=store.policy_history(), show_all=show_all,
                   GROUPS=store.SETTING_GROUPS,
+                  apply_enabled=database.enabled() and os.environ.get('CONSOLE_POLICY_APPLY_ENABLED')=='1',
                   query=dict(request.query_params), csrf=csrf_token(request), error=error,
                   max_kb=policy_check.MAX_BYTES // 1024, note_max=store.NOTE_MAX)
 
@@ -515,3 +541,30 @@ def create_policy_version(request: Request, file: UploadFile = File(...), note: 
     except policy_check.PolicyError as exc:
         return _policy_page(request, None, None, status_code=400, error=str(exc))
     return RedirectResponse(f"/policy?v={v['version_no']}", status_code=303)
+
+
+@app.post('/policy/apply')
+def apply_policy(request: Request,version_no: int=Form(...),expected_apply_id: int=Form(...),
+                 note: str=Form(''),csrf: str=Form('')):
+    user=require_login(request)
+    check_csrf(request,csrf)
+    if not database.enabled() or os.environ.get('CONSOLE_POLICY_APPLY_ENABLED')!='1':
+        raise HTTPException(409,'Guard의 DB 정책 연결 확인 후 적용 기능을 활성화하세요')
+    from console.postgres_repository import Repository,ApplyConflict
+    try:
+        Repository().apply(version_no,expected_apply_id=expected_apply_id,note=note,by=user)
+    except ApplyConflict as exc:
+        return _policy_page(request,version_no,None,status_code=409,error=str(exc))
+    except policy_check.PolicyError as exc:
+        return _policy_page(request,version_no,None,status_code=400,error=str(exc))
+    return RedirectResponse(f'/policy?v={version_no}',status_code=303)
+
+
+@app.get('/runtime')
+def runtime_status(request: Request):
+    require_login(request)
+    if not database.enabled():
+        raise HTTPException(409,'Runtime 상태는 DB 모드에서 조회할 수 있습니다')
+    from console.postgres_repository import Repository
+    repo=Repository()
+    return render(request,'runtime.html',active='runtime',rows=repo.statuses(),health=repo.health())

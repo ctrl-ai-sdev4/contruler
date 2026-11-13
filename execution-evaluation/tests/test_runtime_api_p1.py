@@ -326,7 +326,7 @@ def test_the_p1_path_never_classifies_locally(records, tools, monkeypatch):
     import profiler.classifier
     import runtime.gateway
     monkeypatch.setattr(profiler.classifier, "classify_tools", forbidden)
-    monkeypatch.setattr(runtime.gateway, "classify_tools", forbidden)
+    assert not hasattr(runtime.gateway, "classify_tools"), "runtime.gateway must not import the static classifier"
     with _CountingProfileServer(records) as server:
         client, _ = _client(server.url)
         assert post(client, MCP_REQUEST).json()["status"] == "PROFILE_READY"
@@ -478,7 +478,7 @@ def _small_request(i, tool_name):
             "tool": {"origin": "mcp", "mcp_server_id": SERVER_ID,
                      "tool_name": tool_name},
             "arguments": {"q": "SYNTHETIC"},
-            "context": {"data_source": "SYNTHETIC"}}
+            "context": {"data_source": "SYNTHETIC", "continuity": {"session_start": True}}}
 
 
 def test_overload_fails_fast_and_every_record_terminates(small_snapshot):

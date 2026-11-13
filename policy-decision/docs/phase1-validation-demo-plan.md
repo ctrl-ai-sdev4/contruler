@@ -1,7 +1,8 @@
 # 1차 정책 검증 및 Runtime 통제 데모 범위
 
 상태: 2026-10-31 사용자 요청 기준. 설정 검증·서비스 시작 검증·CLI·유효 설정 및 변경 출력 구현.
-공용 CI 설정 연결, mock dispatcher 및 신규 paired 데모는 미구현이다.
+정상 수정 paired 사례 구현(2026-11-03). mock dispatcher는 Adapter 연동 후로 미룸(실제 실행은 Adapter).
+공용 CI 연결은 하지 않음(repo에 CI 없음, 팀이 도입하면 같은 CLI를 붙인다).
 
 ## 목표와 완료 기준
 
@@ -62,7 +63,7 @@ Enterprise의 기존 floor 필드를 일괄 거부하거나 Core의 floor 범위
 | 실행 맥락 | gmail_protected_egress_direct + demo-1 | 민감정보 획득 후 외부 전송 ESCALATE | 기존 ARSF 통합 테스트 존재 |
 | 설정 오류 | 음수 한도·등급 오타·중복 ID | 사전 검증 실패, 미기동/NOT_READY | 신규 검증 구현 필요 |
 | 장애 | OPA timeout·잘못된 D1 | 평가 불가, Tool 미실행 | 기존 테스트 및 입력 검증 활용 |
-| 정상 수정 | 금지 목적지 요청을 새 ID로 사내 목적지에 수정 | 수정 요청을 새로 평가, 잔여 통제가 없으면 ALLOW | 전용 paired 사례 추가 필요 |
+| 정상 수정 | deny_then_other_destination + demo-1: evil.test 전달 DENY 뒤 회사 동료에게 새 Call로 전달 | 수정 요청을 새로 평가해 ALLOW, EN CONTINUE. 다른 외부인으로 바꾸면 TRJ-070 ESCALATE | `test_demo_integration` 고정 파일·live ARSF |
 | 선택 시연 | standard 프로필 + bulk_relabel_150 | TRANSFORM, 원본 실행 없음 | PD 판정 테스트 존재, EN 후속 흐름 미구현 |
 
 Runtime 비교 사례는 같은 전송 Tool·인자에 대해 이전 획득 데이터의 민감도만 바꾼 별도 세션을

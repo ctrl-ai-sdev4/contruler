@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Policy{% endblock %}
 {% block shell_class %}v3{% endblock %}
-{% block subtitle %}회사 정책(Enterprise) 버전 · 적용은 배포 때 반영{% endblock %}
+{% block subtitle %}회사 정책(Enterprise) 버전 · {{ '초안 등록과 실제 적용 구분' if db_mode else '적용은 배포 때 반영' }}{% endblock %}
 {% block header %}
 <div class="right">
   {% with view="settings" %}{% include "_pol_tabs.html" %}{% endwith %}
@@ -36,13 +36,14 @@
 {% set ST = {"active": ("적용 중", "active"), "previous": ("이전", "prev"), "draft": ("초안", "draft")} %}
 <section class="card pc-act" aria-label="지금 적용 중">
   <div>
-    <div class="pc-k">지금 적용 중</div>
+    <div class="pc-k">{{ 'DB 목표 정책' if db_mode else '지금 적용 중' }}</div>
     {% if st.active_version %}
     <div class="pc-v"><b class="pc-n">{{ st.active_label }}</b><span class="pc-d">{{ st.applied_at | kst("%m/%d %H:%M") }}부터</span></div>
-    {% if not st.latest_decision_version %}<div class="pc-eng off">이 버전의 판정 기록이 아직 없어요</div>
+    {% if st.verification_status == 'WAITING' %}<div class="pc-eng off">새 정책 판정 대기 · 적용 이후 새 정책으로 평가한 기록을 기다리고 있어요{% if st.last_decided_at %}<br>마지막 기록: {{ st.latest_decision_version }} · {{ st.last_decided_at | kst("%m/%d %H:%M") }} (현재 적용 확인 대상 아님){% endif %}</div>
+    {% elif st.verification_status == 'UNVERIFIED' %}<div class="pc-eng off">적용 확인 정보 부족 · 적용 후 판정은 있지만 현재 적용 ID를 확인할 수 없어요. 새 평가 기록을 확인해 주세요.</div>
     {#- 최근 판정 한 건의 버전이라 '판정 중'으로 넓히지 않는다 (11-07 Codex 검토) #}
-    {% elif st.latest_decision_version == st.active_version %}<div class="pc-eng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>최근 판정 기준 적용 버전 {{ st.active_label }} ({{ st.last_decided_at | kst("%m/%d %H:%M") }} 판정 기준)</div>
-    {% else %}<div class="pc-eng warn">! 최근 판정 기준 적용 버전은 {{ st.latest_decision_version.split("+")[-1] }} · 적용 중 버전과 달라요 ({{ st.last_decided_at | kst("%m/%d %H:%M") }} 판정 기준)</div>{% endif %}
+    {% elif st.verification_status == 'MATCH' %}<div class="pc-eng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>최근 판정 기준 적용 버전 {{ st.active_label }} · {{ st.observed_at | kst("%m/%d %H:%M") }} 판정 기준</div>
+    {% else %}<div class="pc-eng warn">! 현재 적용 확인 대상 판정에서 다른 버전 사용: {{ st.observed_version }} ({{ st.observed_at | kst("%m/%d %H:%M") }})</div>{% endif %}
     {% else %}<div class="pc-v"><b class="pc-n">없음</b></div><div class="pc-eng off">적용 기록이 없어요</div>{% endif %}
   </div>
   {% if active_v %}
@@ -59,7 +60,7 @@
   <div>
     <div class="pc-dt"><b>검토 중 초안 {{ draft.label }}</b>
       {% if draft.validation.warnings %}<span class="pc-pill warn">검증 경고 {{ draft.validation.warnings | length }}</span>{% else %}<span class="pc-pill ok">검증 통과</span>{% endif %}</div>
-    <div class="pc-ds">{{ draft.note or "메모 없음" }} · 바뀐 설정 {{ draft.changed_count }}개 · 다음 배포 때 적용돼요</div>
+    <div class="pc-ds">{{ draft.note or "메모 없음" }} · 바뀐 설정 {{ draft.changed_count }}개 · {{ '적용 버튼으로 선택하기 전에는 판정에 사용되지 않아요' if db_mode else '적용은 다음 배포 때 반영돼요' }}</div>
   </div>
   <a class="btn" href="/policy?v={{ draft.version_no }}#settings">바뀐 설정 보기</a>
 </section>
@@ -83,7 +84,17 @@
     </tbody>
   </table></div>
   {% else %}<div class="empty">올린 버전이 없어요. 오른쪽 위 "새 초안 올리기"로 시작하세요.</div>{% endif %}
-  <p class="pc-foot">이 화면에서는 초안 등록과 검증까지 해요. 적용은 배포 때 반영되며, Rule·Core는 이 화면에서 변경하지 않아요.</p>
+  <p class="pc-foot">{{ '적용 후 새로 생성하는 PD context부터 반영합니다. 기존 평가·재시도는 저장한 정책을 유지합니다. 최근 판정 버전은 모든 Task의 반영 완료를 보장하지 않습니다.' if db_mode else '이 화면에서는 초안 등록과 검증까지 해요. 적용은 배포 때 반영됩니다.' }} Rule·Core는 이 화면에서 변경하지 않아요.</p>
+  {% if apply_enabled and versions %}
+  <form method="post" action="/policy/apply" class="policy-apply-form">
+    <h3>정책 적용 / 이전 버전으로 되돌리기</h3>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="expected_apply_id" value="{{ st.apply_id }}">
+    <label>적용할 버전 <select name="version_no">{% for v in versions %}<option value="{{ v.version_no }}"{% if v.version_no == st.active_no %} selected{% endif %}>{{ v.label }} · {{ v.note }}</option>{% endfor %}</select></label>
+    <label>적용·되돌리기 이유 <textarea name="note" required maxlength="500" rows="2"></textarea></label>
+    <button type="submit" class="btn primary">선택한 정책 적용</button>
+  </form>
+  {% elif db_mode %}<p>적용 기능은 Guard의 DB 정책 연결을 확인한 뒤 활성화합니다. 초안 저장은 가능합니다.</p>{% endif %}
 </section>
 <script>
 // 줄 아무 곳이나 눌러도 그 버전 설정 (링크·키보드는 칸 안 링크로 그대로)

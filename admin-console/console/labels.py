@@ -116,6 +116,8 @@ def is_sensitive(level: str | None) -> bool:
 
 def held(level: str | None, unknown: bool) -> str:
     """모르는 결과가 있으면 낮은 등급만으로 보여주지 않는다 ('모름'을 '공개'로 바꾸지 않음)."""
+    if unknown is None:
+        return f'{LEVEL.get(level, level)} (일부 미수집)' if level else '미수집'
     if level is None:
         return "모름" if unknown else "없음"
     name = LEVEL.get(level, level)

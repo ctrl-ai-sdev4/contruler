@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "core"))
 
 from evaluation import Evaluator, load_metadata, load_scenario  # noqa: E402
+from evaluation_dev import local_evaluator
 from reach.authorization import Boundary                        # noqa: E402
 
 #: C_base for the suite. SUPPLIED, exactly as a deployment would supply one:
@@ -35,7 +36,7 @@ def boundary():
 def catalogue(tools, boundary):
     """A classified catalogue. Shared; each test calls `.begin()` for a fresh
     trajectory, so no test sees another's runtime state."""
-    return Evaluator(tools, server="google_workspace", boundary=boundary)
+    return local_evaluator(tools, server="google_workspace", boundary=boundary)
 
 
 @pytest.fixture()

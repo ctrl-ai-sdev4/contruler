@@ -34,10 +34,12 @@ ENDPOINT = "/v1/runtime/evaluations"
 TOKEN = "docs-test-token"
 RESULT_PATH = ENDPOINT + "/{evaluation_id}/result"
 D1_PATH = ENDPOINT + "/{evaluation_id}/d1"
+CONTROL_PATH = ENDPOINT + "/{evaluation_id}/control"
 OPERATIONS = {("get", "/healthz"), ("get", "/readyz"), ("post", ENDPOINT),
               ("get", ENDPOINT + "/{evaluation_id}"),
               ("get", ENDPOINT + "/{evaluation_id}/pei"),
               ("get", D1_PATH),
+              ("get", CONTROL_PATH),
               ("post", RESULT_PATH)}
 
 
@@ -119,6 +121,7 @@ def test_documented_status_codes(spec):
                 ("get", ENDPOINT + "/{evaluation_id}/pei"):
                     {"200", "401", "404", "409", "503"},
                 ("get", D1_PATH): {"200", "401", "404", "409", "503"},
+                ("get", CONTROL_PATH): {"200", "401", "404", "503"},
                 ("get", "/healthz"): {"200"},
                 ("get", "/readyz"): {"200", "503"},
                 ("post", RESULT_PATH):
@@ -136,6 +139,10 @@ def test_not_an_execution_permission_is_stated(spec):
         for term in ("Not an execution permission", "`202`",
                      "`PROFILE_READY`", "`PEI_READY`", "`RESULT_RECORDED`"):
             assert term in description, (p, term)
+    # the control read is the ONE operation that serves a directive; it says
+    # so, and says that it is an instruction, not an execution fact
+    control = _op(spec, "get", CONTROL_PATH)["description"]
+    assert "not an execution fact" in control and "DECISION_SOURCE_UNCONFIGURED" in control
 
 
 def test_pei_auth_is_documented(spec):
@@ -154,9 +161,16 @@ def test_pei_auth_is_documented(spec):
     d1_op = _op(spec, "get", D1_PATH)
     assert d1_op["security"] == [{"PEIBearerToken": []}]
     assert "Authentication required" in d1_op["description"]
+    # the control read has its own (third) scheme, distinct from both
+    control_op = _op(spec, "get", CONTROL_PATH)
+    assert control_op["security"] == [{"ControlReadBearerToken": []}]
+    assert "Authentication required" in control_op["description"]
+    assert spec["components"]["securitySchemes"]["ControlReadBearerToken"][
+        "scheme"] == "bearer"
     # other operations carry no auth requirement
     for m, p in OPERATIONS - {("get", ENDPOINT + "/{evaluation_id}/pei"),
-                              ("get", D1_PATH), ("post", RESULT_PATH)}:
+                              ("get", D1_PATH), ("post", RESULT_PATH),
+                              ("get", CONTROL_PATH)}:
         assert "security" not in _op(spec, m, p)
 
 
@@ -209,8 +223,10 @@ def _variants():
     yield "empty_call_id", {**m, "call_id": ""}
     yield "tool_name_not_string", {**m, "tool": {**m["tool"], "tool_name": 7}}
     yield "arguments_list", {**m, "arguments": ["a"]}
-    yield "bad_data_source", {**m, "context": {"data_source": "PROD"}}
-    yield "context_extra", {**m, "context": {"data_source": "LIVE", "x": 1}}
+    yield "bad_data_source", {**m, "context": {**m["context"], "data_source": "PROD"}}
+    yield "context_extra", {**m, "context": {**m["context"], "x": 1}}
+    yield "no_continuity", {**m, "context": {"data_source": "LIVE"}}
+    yield "bad_continuity", {**m, "context": {**m["context"], "continuity": {"session_start": 1}}}
     yield "tool_extra", {**m, "tool": {**m["tool"], "version": "1"}}
 
 

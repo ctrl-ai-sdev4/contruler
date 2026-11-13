@@ -21,8 +21,8 @@ WHERE EACH VALUE COMES FROM (no value is invented):
   session_id, call_id        the PRE request (record)
   tool.mcp_server_id/name    the PRE request (record)
   static_profile_ref         the ORIGINAL profile_id / profile_version /
-                             profile_digest the Static Profile Server sent and
-                             ARSF verified (record.profile_ref)
+                             profile_digest the Static Profile Server sent,
+                             carried as provenance (record.profile_ref)
   evidence_view              pei["fields"], nested by `evidence_view_of()`;
                              every shell byte-for-byte the stored record
   trajectory_index           evaluate_call()["call_index"] -- the index this
@@ -119,6 +119,7 @@ def build_d1(record) -> dict:
         session_id=record.session_id,
         call_id=record.call_id,
         mcp_server_id=record.mcp_server_id,
+        tool_origin="built_in" if record.tool_origin == "built_in" else "mcp",
         tool_name=record.tool_name,
         profile_id=ref.get("profile_id"),
         profile_version=ref.get("profile_version"),
@@ -130,4 +131,9 @@ def build_d1(record) -> dict:
         reach=context.get("reach"),
         # subject / evaluation_digest: deliberately never passed.
     )
-    return _json_copy(to_d1(pei["fields"], d1_context))
+    body = _json_copy(to_d1(pei["fields"], d1_context))
+    owner = record.request.get("context", {}).get("identity")
+    if owner is not None:
+        from .owner_identity import validate_identity
+        body["policy_evaluation_input"]["identity"] = validate_identity(owner)
+    return body

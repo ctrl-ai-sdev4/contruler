@@ -51,8 +51,9 @@ def test_file_mode_adds_nothing_on_screen(client, rows):
     assert "ses-who" not in page and 'name="user_id"' not in page and "직원 · 기기" not in page
 
 
-def test_csv_has_owner_columns_in_both_modes(client, rows):
+def test_csv_owner_columns_only_in_db_mode(client, rows):
+    """main 기준 (11-13 병합): 직원·기기 칸은 DB 모드 CSV에만. demo 파일 모드는 칸 없음."""
     login(client)
     rows.extend([owned("emp-003", "dev-04", "s-a"), row("ESCALATE", session_id="s-b")])
     got = list(csv.DictReader(io.StringIO(client.get("/decisions.csv?decision=all").text.lstrip("﻿"))))
-    assert {(g["session_id"], g["user_id"], g["device_id"]) for g in got} == {("s-a", "emp-003", "dev-04"), ("s-b", "", "")}
+    assert {g["session_id"] for g in got} == {"s-a", "s-b"} and "user_id" not in got[0]

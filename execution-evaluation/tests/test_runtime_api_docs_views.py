@@ -26,7 +26,7 @@ from test_runtime_api import MCP_REQUEST, _ReceptionOnlySupplier, post
 E = "/v1/runtime/evaluations"
 ID = E + "/{evaluation_id}"
 EXPECTED = {
-    "Adapter": {("post", E), ("get", ID)},
+    "Adapter": {("post", E), ("get", ID), ("get", ID + "/control")},
     "DE": {("get", ID + "/d1")},
     "Enforcement": {("post", ID + "/result")},
     "Internal": {("get", ID + "/pei"), ("get", "/healthz"), ("get", "/readyz")},
@@ -72,7 +72,7 @@ def test_every_real_operation_is_on_exactly_one_page(full):
     union = set().union(*pages)
     assert sum(len(p) for p in pages) == len(union)      # no operation twice
     assert union == _ops(full)                           # none missing, none extra
-    assert len(union) == 7
+    assert len(union) == 8
 
 
 def test_the_full_document_is_unchanged_and_lists_no_docs_route(full):
@@ -129,7 +129,10 @@ def test_bearer_requirements_survive_the_split(client):
     assert enf["paths"][ID + "/result"]["post"]["security"] == [
         {"ResultCallbackBearerToken": []}]
     adapter = client.get("/docs/Adapter/openapi.json").json()
-    assert "components" not in adapter or "securitySchemes" not in adapter["components"]
+    # the Adapter page now carries the control read and ONLY its own scheme
+    assert adapter["paths"][ID + "/control"]["get"]["security"] == [
+        {"ControlReadBearerToken": []}]
+    assert set(adapter["components"]["securitySchemes"]) == {"ControlReadBearerToken"}
 
 
 def test_examples_with_required_nulls_survive(client):
@@ -176,7 +179,7 @@ def test_the_de_page_marks_the_decision_post_as_foreign_and_not_automatic(client
 
 
 @pytest.mark.parametrize("page, phrase", [
-    ("Adapter", "상태 조회 GET을 호출하지 않습니다"),
+    ("Adapter", "실행 결과 callback은 이 단계에\n없으므로"),
     ("Enforcement", "자동으로 보내는 외부 구성요소는 연결되어 있지"),
 ])
 def test_unimplemented_integration_is_not_claimed(client, page, phrase):
@@ -222,8 +225,9 @@ def test_docs_on_through_the_environment_too(monkeypatch):
 # ------------------------------------- the API itself is not affected
 
 def _strip(body):
+    # state_epoch is per process generation (two apps = two generations).
     return {k: v for k, v in body.items()
-            if k not in ("evaluation_id", "status_url", "received_at")}
+            if k not in ("evaluation_id", "status_url", "received_at", "state_epoch")}
 
 
 def test_the_api_answers_the_same_with_docs_on_and_off():

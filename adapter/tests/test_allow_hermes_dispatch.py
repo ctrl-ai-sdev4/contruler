@@ -1,9 +1,10 @@
 """Opt-in, source-backed Hermes dispatch integration; no real Tool execution.
 
-Run ONLY as a separate, isolated stdlib Python process:
+Legacy classes run ONLY as a separate, isolated stdlib Python process:
     python3 -I -S -B adapter/tests/test_allow_hermes_dispatch.py -v
 
-Normal unittest discovery skips this class and imports no Hermes code. The
+Normal discovery skips the legacy classes. WrappedHermesDispatchTests uses
+pytest with in-memory doubles and no process audit or filesystem Home. The
 standalone process installs import/I/O guards BEFORE reading Hermes modules.
 Actual installed source supplies model_tools, PluginManager, Hook aggregation,
 and ToolRegistry.dispatch. Config, bootstrap utilities, observers and unrelated
@@ -14,10 +15,12 @@ the loopback HTTP cases, including pre-execution failures. Other cases retain
 the original no-network guard. A failure veto is not a policy DENY Decision.
 """
 
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
+import contextvars
 from copy import deepcopy
 import importlib
 import importlib.abc
+import importlib.machinery
 import importlib.util
 import json
 import os
@@ -25,6 +28,7 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
+import sysconfig
 import threading
 from types import FunctionType, ModuleType, SimpleNamespace
 import unittest
@@ -51,11 +55,15 @@ SYNTHETIC_HOME = '/__ctrlai_allow_dispatch_test_home__'
 STANDALONE = __name__ == '__main__'
 VIOLATIONS = []
 GMAIL_TOOL = 'mcp__ctrlai_gmail__list_gmail_labels'
+# Explicit synthetic PD trace IDs, not receipts of real policy evaluation.
+SYNTHETIC_DECISION_ID = 'synthetic-dispatch-decision'
+SYNTHETIC_EVALUATION_ID = 'synthetic-dispatch-evaluation'
 
 # Full modules are compiled unchanged from these exact paths, never extracted
 # functions or copied implementations. No Hermes directory is added to sys.path.
 HERMES_MODULES = (
     'hermes_constants', 'registration_lifecycle', 'toolsets', 'model_tools',
+    'tools.approval_context', 'tools.approval_human_wait', 'agent.deadline',
     'tools.registry', 'tools.arg_coercion', 'tools.schema_sanitizer',
     'hermes_cli.middleware', 'hermes_cli.lifecycle', 'hermes_cli.plugins',
     'hermes_cli.plugins_manifest', 'hermes_cli.plugins_discovery',
@@ -65,7 +73,8 @@ HERMES_MODULES = (
     'hermes_cli.plugin_capabilities', 'hermes_cli.relay_plugin_cutover',
 )
 ADAPTER_MODULES = (
-    'allow_hook', 'hermes_registry', 'terminal_identity', 'request', 'policy_transport',
+    'allow_hook', 'hermes_registry', 'terminal_identity', 'request', 'policy_transport', 'terminal_resume',
+    'owner_identity',
 )
 
 
@@ -103,6 +112,45 @@ class SourceOnlyLoader(importlib.abc.Loader):
         exec(code, module.__dict__)
 
 
+STDLIB_DIR = (Path(sys.base_prefix) / 'lib' /
+              f'python{sys.version_info.major}.{sys.version_info.minor}').resolve()
+ABSENT_STDLIB_PROBES = []
+
+
+def absent_stdlib_probe(fullname):
+    """True only for an optional top-level import that the interpreter's OWN
+    standard library attempts and that does not exist in this interpreter.
+
+    Example: Python 3.12 platform.py runs `try: import _wmi / except ImportError`
+    at import time (uuid imports platform), and 3.12 omits the Windows-only
+    `_wmi` from sys.stdlib_module_names (3.13 lists it). Such a probe must fail
+    the normal way (ModuleNotFoundError), not as a guard violation. Anything
+    that exists, is a submodule, or is imported by non-stdlib code (Hermes,
+    Adapter, this test) is still refused by SourceAllowlist.
+    """
+    if '.' in fullname:
+        return False
+    # The importer is the first frame outside the import machinery itself
+    # (frozen bootstrap and the importlib package, e.g. import_module()).
+    machinery = STDLIB_DIR / 'importlib'
+    frame = sys._getframe(2)
+    while frame is not None:
+        name = frame.f_code.co_filename
+        if not (name.startswith('<frozen importlib') or Path(name).resolve().is_relative_to(machinery)):
+            break
+        frame = frame.f_back
+    if frame is None:
+        return False
+    importer = Path(frame.f_code.co_filename).resolve()
+    if (not importer.is_relative_to(STDLIB_DIR)
+            or {'site-packages', 'dist-packages'}.intersection(importer.parts)):
+        return False
+    search = [str(STDLIB_DIR), str(STDLIB_DIR / 'lib-dynload')]
+    return (importlib.machinery.BuiltinImporter.find_spec(fullname) is None
+            and importlib.machinery.FrozenImporter.find_spec(fullname) is None
+            and importlib.machinery.PathFinder.find_spec(fullname, search) is None)
+
+
 class SourceAllowlist(importlib.abc.MetaPathFinder):
     def __init__(self, sources):
         self.sources = sources
@@ -116,14 +164,18 @@ class SourceAllowlist(importlib.abc.MetaPathFinder):
             )
         if fullname.split('.')[0] in sys.stdlib_module_names:
             return None
+        if absent_stdlib_probe(fullname):
+            # Normal import semantics for a module that does not exist here: the
+            # standard library's own `try: import X / except ImportError` runs.
+            ABSENT_STDLIB_PROBES.append(fullname)
+            raise ModuleNotFoundError(f'No module named {fullname!r}', name=fullname)
         forbidden('unexpected import: ' + fullname)
 
 
 def install_io_guard(sources, *, receiver_port=None):
     allowed_sources = {path.resolve() for path in sources.values()}
     allowed_sources.add(Path(__file__).resolve())
-    stdlib = (Path(sys.base_prefix) / 'lib' /
-              f'python{sys.version_info.major}.{sys.version_info.minor}').resolve()
+    stdlib = Path(sysconfig.get_path('stdlib')).resolve()
 
     def code_read_allowed(value):
         if not isinstance(value, (str, bytes, os.PathLike)):
@@ -178,13 +230,23 @@ def install_io_guard(sources, *, receiver_port=None):
     sys.addaudithook(audit)
 
 
-def prepare_sources(stack, *, receiver_port=None):
-    if not (sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode):
+def prepare_sources(stack, *, receiver_port=None, pytest_mode=False):
+    if not pytest_mode and not (sys.flags.isolated and sys.flags.no_site and sys.flags.dont_write_bytecode):
         raise RuntimeError('Use a fresh python3 -I -S -B process; refusing unsafe startup')
     # Process-local only; do not preserve or use inherited credential values.
-    os.environ.clear()
-    os.environ['HERMES_HOME'] = SYNTHETIC_HOME
-    sys.dont_write_bytecode = True
+    if pytest_mode:
+        # In-memory scope only: no Home directory, config or process audit setup.
+        stack.enter_context(patch.dict(os.environ, {'HERMES_HOME': SYNTHETIC_HOME}))
+        stack.enter_context(patch.object(sys, 'dont_write_bytecode', True))
+        stack.enter_context(patch.dict(sys.modules))
+        for name in tuple(sys.modules):
+            if (name.split('.')[0] in {'tools', 'agent', 'hermes_cli', 'ctrlai_adapter'}
+                    or name in HERMES_MODULES or name in {'utils', 'hermes_yaml'}):
+                sys.modules.pop(name, None)
+    else:
+        os.environ.clear()
+        os.environ['HERMES_HOME'] = SYNTHETIC_HOME
+        sys.dont_write_bytecode = True
 
     sources = {name: HERMES_SOURCE.joinpath(*name.split('.')).with_suffix('.py')
                for name in HERMES_MODULES}
@@ -201,16 +263,24 @@ def prepare_sources(stack, *, receiver_port=None):
         return {'plugins': {'hook_callback_timeout': 0}}
 
     def not_connector(name):
-        if name not in {'terminal', GMAIL_TOOL}:
+        if name not in {'terminal', 'read_file', GMAIL_TOOL}:
             forbidden('unexpected tool dispatch')
         return False
 
     modules = {
         'tools': stub('tools', package=True),
+        # This suite isolates execution dispatch. The local Hermes fork also
+        # imports its metadata bridge; exercise that separate path in its own
+        # tests, without enabling filesystem/network workers in this harness.
+        'tools.metadata_push': stub('tools.metadata_push',
+                                    capture_builtins=lambda *a, **k: None,
+                                    start=lambda *a, **k: None),
+        'agent': stub('agent', package=True),
+        'agent.i18n': stub('agent.i18n', t=lambda key, **kwargs: key),
         'hermes_cli': stub('hermes_cli', package=True),
         'hermes_cli.config': stub('hermes_cli.config', load_config_readonly=memory_config,
                                  cfg_get=lambda *a, **k: forbidden('config lookup')),
-        'utils': stub('utils', env_var_enabled=lambda *a, **k: False,
+        'utils': stub('utils', env_var_enabled=lambda *a, **k: False, is_truthy_value=bool,
                       fast_safe_load=lambda *a, **k: forbidden('YAML read'),
                       file_signature=lambda *a, **k: forbidden('file signature')),
         'hermes_yaml': stub('hermes_yaml', safe_load=lambda *a, **k: forbidden('YAML read')),
@@ -227,9 +297,6 @@ def prepare_sources(stack, *, receiver_port=None):
                                               parse_connector_name=lambda name: None),
         'tools.file_tools_read_tracking': stub('tools.file_tools_read_tracking',
                                              notify_other_tool_call=lambda *a, **k: None),
-        'tools.approval_context': stub('tools.approval_context',
-                                      set_current_observability_context=lambda **k: None,
-                                      reset_current_observability_context=lambda token: None),
         'acp_adapter': stub('acp_adapter', package=True),
         'acp_adapter.edit_approval': stub('acp_adapter.edit_approval',
                                         maybe_require_edit_approval=lambda *a, **k: None),
@@ -239,7 +306,8 @@ def prepare_sources(stack, *, receiver_port=None):
     sys.meta_path.insert(0, finder)
     stack.callback(sys.meta_path.remove, finder)
     # Installed before the FIRST Hermes source import, not merely before calls.
-    install_io_guard(sources, receiver_port=receiver_port)
+    if not pytest_mode:
+        install_io_guard(sources, receiver_port=receiver_port)
     if receiver_port is None:
         stack.enter_context(patch.object(socket, 'socket', side_effect=lambda *a, **k: forbidden('socket')))
     stack.enter_context(patch.object(subprocess, 'Popen', side_effect=lambda *a, **k: forbidden('process')))
@@ -287,6 +355,12 @@ class AllowHermesDispatchTests(unittest.TestCase):
         self.decision = 'ALLOW'
         self.phase = 'idle'
         self.callback_result = 'not called'
+        self.approval_context = importlib.import_module('tools.approval_context')
+        self.human_wait = importlib.import_module('tools.approval_human_wait')
+        token = self.approval_context.set_current_session_key('host_approval_session')
+        self.addCleanup(self.approval_context.reset_current_session_key, token)
+        self.enterContext(patch.object(self.approval_context, '_get_approval_timeout', return_value=300))
+        self.enterContext(patch.dict(self.human_wait._human_wait_states, {}, clear=True))
         self.manager._hooks.clear()
         while self.adapter.take_post_tool_observation() is not None:
             pass
@@ -334,8 +408,16 @@ class AllowHermesDispatchTests(unittest.TestCase):
             transport = importlib.import_module('ctrlai_adapter.policy_transport')
             ids = ('request_id', 'session_id', 'call_id')
             response = {'tool_call': {key: request[key] for key in ids},
+                        'decision_id': SYNTHETIC_DECISION_ID,
+                        'evaluation_id': SYNTHETIC_EVALUATION_ID,
                         'decision': self.decision,
                         'directive': 'CONTINUE' if self.decision == 'ALLOW' else 'BLOCK'}
+            if self.decision == 'ESCALATE':
+                response.update(
+                    directive='REQUEST_USER_DECISION', decision_id='synthetic_decision',
+                    evaluation_id='synthetic_evaluation',
+                    message={'title': '합성 판단 요청', 'risks': ['risk', 'risk'],
+                             'unchecked': [], 'extra': {'preserved': True}})
             result = transport._parse_policy_response(
                 json.dumps(response).encode('utf-8'),
                 expected_ids=tuple(request[key] for key in ids))
@@ -411,6 +493,8 @@ class AllowHermesDispatchTests(unittest.TestCase):
         request = self.sender.call_args.args[0]
         self.assertEqual([{
             'tool_call': {key: request[key] for key in ('request_id', 'session_id', 'call_id')},
+            'decision_id': SYNTHETIC_DECISION_ID,
+            'evaluation_id': SYNTHETIC_EVALUATION_ID,
             'decision': self.decision,
             'directive': 'CONTINUE' if self.decision == 'ALLOW' else 'BLOCK',
         }], self.policy_results)
@@ -571,6 +655,256 @@ class AllowHermesDispatchTests(unittest.TestCase):
         self.assertEqual({'origin': 'built_in', 'tool_name': 'terminal'},
                          self.sender.call_args.args[0]['tool'])
 
+    def test_escalate_blocks_without_live_cli_activation(self):
+        self.prepare_deny()
+        self.decision = 'ESCALATE'
+        with patch.object(self.model_tools, '_execute_tool',
+                          side_effect=lambda *a, **k: forbidden('ESCALATE entered execution')) as execution:
+            result = self.invoke_dispatch()
+        execution.assert_not_called()
+        self.assert_blocked_not_executed(
+            result, tool_name='terminal',
+            events=['callback_enter', 'guard_reply', 'callback_exit'])
+        self.assertEqual(self.allow._BLOCK_MESSAGE, self.callback_result['message'])
+        self.assertEqual(1, len(self.policy_results))
+        self.assertEqual('ESCALATE', self.policy_results[0]['decision'])
+        self.assertEqual('REQUEST_USER_DECISION', self.policy_results[0]['directive'])
+        self.assertEqual({'request_id': self.sender.call_args.args[0]['request_id'],
+                          'session_id': 'synthetic_session', 'call_id': 'synthetic_call'},
+                         self.policy_results[0]['tool_call'])
+
+    def test_escalate_synthetic_once_blocks_before_tool_execution(self):
+        self.prepare_deny()
+        self.decision = 'ESCALATE'
+        original_poc = self.allow._terminal_escalate_poc
+        input_calls = []
+
+        def input_callback(command, description, *, allow_session, allow_permanent):
+            input_calls.append({
+                'command': command, 'description': description,
+                'allow_session': allow_session, 'allow_permanent': allow_permanent,
+                'phase': self.phase, 'handler_calls': list(self.handler_calls),
+                'dispatch_count': self.dispatch.call_count,
+            })
+            self.events.append('synthetic_input')
+            return 'once'
+
+        # Test-only injection: the real router never supplies input_callback.
+        # CTRLAI-48 passes tool_name/arguments (and resume ids) as keywords;
+        # the seam must forward them or the product fails closed on TypeError.
+        with patch.object(self.allow, '_terminal_escalate_poc',
+                          side_effect=lambda result, ids, **kw: original_poc(
+                              result, ids, input_callback=input_callback, **kw)), \
+                patch.object(self.model_tools, '_execute_tool',
+                             side_effect=lambda *a, **k: forbidden('once entered execution')) as execution:
+            result = self.invoke_dispatch()
+        # Validate outside the product's callback exception handler, so an
+        # assertion failure cannot be swallowed as a blocked input error.
+        self.assertEqual(1, len(input_calls))
+        received = input_calls[0]
+        self.assertEqual('callback', received['phase'])
+        self.assertEqual([], received['handler_calls'])
+        self.assertEqual(0, received['dispatch_count'])
+        self.assertIs(False, received['allow_session'])
+        self.assertIs(False, received['allow_permanent'])
+        # Static notice (README): once may run only through the resume wrapper;
+        # without a wrapper (this harness) every outcome still blocks.
+        self.assertEqual('CONTRULER: Allow once may run this Tool after validation.',
+                         received['command'])
+        self.assertEqual(self.allow._INPUT_POC_NOTICE, received['command'])
+        self.assertEqual(self.policy_results[0]['message'],
+                         json.loads(received['description'].split('\n\n', 1)[1]))
+        execution.assert_not_called()
+        self.assert_blocked_not_executed(
+            result, tool_name='terminal',
+            events=['callback_enter', 'guard_reply', 'synthetic_input', 'callback_exit'])
+        self.assertEqual(self.allow._BLOCK_MESSAGE, self.callback_result['message'])
+        self.assertEqual('synthetic_decision', self.policy_results[0]['decision_id'])
+        self.assertEqual('synthetic_evaluation', self.policy_results[0]['evaluation_id'])
+
+    def test_mcp_escalate_does_not_enter_terminal_input_bridge(self):
+        self.prepare_deny()
+        self.decision = 'ESCALATE'
+        lookup, handler_calls = self.prepare_mcp()
+        with patch.object(self.allow, '_terminal_escalate_poc') as poc:
+            result = self.invoke_dispatch(GMAIL_TOOL, {})
+        poc.assert_not_called()
+        lookup.assert_called_once_with(GMAIL_TOOL)
+        self.assert_blocked_not_executed(
+            result, tool_name=GMAIL_TOOL,
+            events=['callback_enter', 'guard_reply', 'callback_exit'])
+        self.assertEqual(self.allow._BLOCK_MESSAGE, self.callback_result['message'])
+        self.assertEqual([], handler_calls)
+
+    def test_escalate_acquires_current_thread_classic_callback_and_still_blocks(self):
+        self.prepare_deny()
+        self.decision = 'ESCALATE'
+        input_calls = []
+
+        class CLIModalMixin:
+            def _approval_callback(owner, command, description, *, allow_session=True,
+                                   allow_permanent=True, smart_denied=False):
+                input_calls.append((command, description, allow_session, allow_permanent,
+                                    self.phase, list(self.handler_calls), self.dispatch.call_count))
+                self.events.append('cli_input')
+                return 'once'
+
+        class HermesCLI(CLIModalMixin):
+            pass
+
+        class Application:
+            pass
+
+        # The real PRE dispatcher/resolver run with memory config timeout=0.
+        # CLI/UI shapes and thread-local getter are synthetic; no CLI imports.
+        app = Application()
+        app.is_running = True
+        app.loop = SimpleNamespace(is_running=lambda: True)
+        owner = HermesCLI()
+        owner._app = app
+        callback_tls = threading.local()
+        callback_tls.approval = owner._approval_callback
+        getter = Mock(side_effect=lambda: getattr(callback_tls, 'approval', None))
+        gate = Mock(side_effect=lambda *a, **k: forbidden('default approval gate'))
+        cache = Mock(side_effect=lambda *a, **k: forbidden('approval cache'))
+        context = sys.modules['tools.approval_context']
+        with patch.dict(sys.modules, {
+            'cli': stub('cli', HermesCLI=HermesCLI),
+            'hermes_cli.cli_modal_mixin': stub('hermes_cli.cli_modal_mixin', CLIModalMixin=CLIModalMixin),
+            'prompt_toolkit.application.application': stub(
+                'prompt_toolkit.application.application', Application=Application),
+            'tools.terminal_tool': stub('tools.terminal_tool', _get_approval_callback=getter),
+            'tools.approval': stub('tools.approval', request_tool_approval=gate, is_approved=cache),
+        }), patch.object(context, '_is_interactive_cli', return_value=True, create=True), \
+                patch.object(context, '_no_user_can_answer', return_value=False, create=True), \
+                patch.object(self.model_tools, '_execute_tool',
+                             side_effect=lambda *a, **k: forbidden('CLI input entered execution')) as execution:
+            result = self.invoke_dispatch()
+        getter.assert_called_once_with()
+        self.assertEqual(1, len(input_calls))
+        command, description, session, permanent, phase, handlers, dispatch_count = input_calls[0]
+        self.assertEqual(self.allow._INPUT_POC_NOTICE, command)
+        self.assertEqual('CONTRULER: Allow once may run this Tool after validation.', command)
+        self.assertLessEqual(len(command), 70)
+        self.assertIs(session, False)
+        self.assertIs(permanent, False)
+        self.assertEqual(self.policy_results[0]['message'], json.loads(description.split('\n\n', 1)[1]))
+        self.assertEqual('callback', phase)
+        self.assertEqual([], handlers)
+        self.assertEqual(0, dispatch_count)
+        execution.assert_not_called()
+        gate.assert_not_called()
+        cache.assert_not_called()
+        self.assert_blocked_not_executed(
+            result, tool_name='terminal',
+            events=['callback_enter', 'guard_reply', 'cli_input', 'callback_exit'])
+        self.assertEqual(self.allow._BLOCK_MESSAGE, self.callback_result['message'])
+
+    def test_escalate_real_host_wait_uses_approval_key_and_closes_after_once(self):
+        self.prepare_deny()
+        self.decision = 'ESCALATE'
+        clock = SimpleNamespace(now=100.0)
+        recorded = []
+        original_poc = self.allow._terminal_escalate_poc
+        host_key = self.approval_context.get_current_session_key()
+
+        def callback(*args, **kwargs):
+            clock.now += 5
+            recorded.append((self.human_wait.human_wait_seconds(),
+                             self.human_wait.human_wait_seconds('synthetic_session'),
+                             list(self.handler_calls), self.dispatch.call_count))
+            return 'once'
+
+        with patch.object(self.human_wait, 'time', SimpleNamespace(monotonic=lambda: clock.now)), \
+                patch.object(self.allow, '_terminal_escalate_poc', side_effect=lambda result, ids, **kw:
+                             original_poc(result, ids, input_callback=callback, **kw)):
+            result = self.invoke_dispatch()
+            completed = self.human_wait.human_wait_seconds()
+        self.assertEqual('host_approval_session', host_key)
+        self.assertEqual([(5.0, 0.0, [], 0)], recorded)
+        self.assertEqual(5.0, completed)
+        self.assertEqual(0, self.human_wait._human_wait_states[host_key].pending)
+        self.assertIsNone(self.human_wait._human_wait_states[host_key].window_started)
+        self.assert_blocked_not_executed(
+            result, tool_name='terminal', events=['callback_enter', 'guard_reply', 'callback_exit'])
+
+    def test_real_host_wait_isolates_sessions_and_coalesces_overlapping_contexts(self):
+        clock = SimpleNamespace(now=0.0)
+        contexts = [contextvars.copy_context() for _ in range(3)]
+        for context, key in zip(contexts, ('approval_A', 'approval_A', 'approval_B')):
+            context.run(self.approval_context.set_current_session_key, key)
+        with patch.object(self.human_wait, 'time', SimpleNamespace(monotonic=lambda: clock.now)):
+            first, second, other = [self.human_wait.human_wait_window() for _ in range(3)]
+            with ExitStack() as windows:
+                contexts[0].run(first.__enter__)
+                windows.callback(contexts[0].run, first.__exit__, None, None, None)
+                clock.now = 2
+                contexts[1].run(second.__enter__)
+                windows.callback(contexts[1].run, second.__exit__, None, None, None)
+                clock.now = 3
+                contexts[2].run(other.__enter__)
+                windows.callback(contexts[2].run, other.__exit__, None, None, None)
+                clock.now = 7
+                active_a = self.human_wait.human_wait_seconds('approval_A')
+                active_b = self.human_wait.human_wait_seconds('approval_B')
+            closed_a = self.human_wait.human_wait_seconds('approval_A')
+            closed_b = self.human_wait.human_wait_seconds('approval_B')
+        self.assertEqual((7.0, 4.0), (active_a, active_b))
+        self.assertEqual((7.0, 4.0), (closed_a, closed_b))
+        self.assertEqual(0.0, self.human_wait.human_wait_seconds())
+        self.assertEqual([0, 0], [self.human_wait._human_wait_states[k].pending
+                                  for k in ('approval_A', 'approval_B')])
+
+    def test_real_host_wait_ceiling_and_callback_exception_cleanup(self):
+        clock = SimpleNamespace(now=0.0)
+        request = {'request_id': 'request_wait', 'session_id': 'ctrlai_session', 'call_id': 'call_wait'}
+        response = {'tool_call': dict(request), 'decision_id': 'decision_wait',
+                    'evaluation_id': 'evaluation_wait', 'decision': 'ESCALATE',
+                    'directive': 'REQUEST_USER_DECISION',
+                    'message': {'title': 'wait', 'risks': ['risk'], 'unchecked': []}}
+        recorded = []
+
+        def callback(*args, **kwargs):
+            clock.now = 1000
+            recorded.append(self.human_wait.human_wait_seconds())
+            raise RuntimeError('SYNTHETIC_PRIVATE_PD_TEXT')
+
+        with patch.object(self.approval_context, '_get_approval_timeout', return_value=10), \
+                patch.object(self.human_wait, 'time', SimpleNamespace(monotonic=lambda: clock.now)):
+            ceiling = self.human_wait.human_wait_ceiling()
+            result = self.allow._terminal_escalate_poc(
+                response, tuple(request[k] for k in ('request_id', 'session_id', 'call_id')),
+                input_callback=callback)
+            closed = self.human_wait.human_wait_seconds()
+        self.assertEqual(70.0, ceiling)  # Host timeout + Host margin, no Adapter limit
+        self.assertEqual([ceiling], recorded)
+        self.assertEqual(ceiling, closed)
+        self.assertEqual(0, self.human_wait._human_wait_states['host_approval_session'].pending)
+        self.assertEqual({'action': 'block', 'message': self.allow._BLOCK_MESSAGE}, result)
+        self.dispatch.assert_not_called()
+        self.assertEqual([], self.handler_calls)
+
+    def test_real_host_wait_cleanup_failure_blocks_without_claiming_ledger_repair(self):
+        request = {'request_id': 'request_wait', 'session_id': 'ctrlai_session', 'call_id': 'call_wait'}
+        response = {'tool_call': dict(request), 'decision_id': 'decision_wait',
+                    'evaluation_id': 'evaluation_wait', 'decision': 'ESCALATE',
+                    'directive': 'REQUEST_USER_DECISION',
+                    'message': {'title': 'wait', 'risks': ['risk'], 'unchecked': []}}
+        callback = Mock(return_value='once')
+        with patch.object(self.human_wait, 'human_wait_ceiling',
+                          side_effect=RuntimeError('SYNTHETIC_PRIVATE_PD_TEXT')):
+            result = self.allow._terminal_escalate_poc(
+                response, tuple(request[k] for k in ('request_id', 'session_id', 'call_id')),
+                input_callback=callback)
+        callback.assert_called_once()
+        self.assertEqual({'action': 'block', 'message': self.allow._BLOCK_MESSAGE}, result)
+        # Host computes its ceiling before decrementing pending. A broken
+        # cleanup API can leave a ledger entry; Adapter must not repair Host
+        # internals or claim success. setUp's memory-only ledger patch isolates it.
+        self.assertEqual(1, self.human_wait._human_wait_states['host_approval_session'].pending)
+        self.dispatch.assert_not_called()
+        self.assertEqual([], self.handler_calls)
+
     def test_gmail_deny_blocks_before_real_registry_dispatch(self):
         self.prepare_deny()
         lookup, mcp_handler_calls = self.prepare_mcp()
@@ -614,6 +948,12 @@ class AllowHermesDispatchTests(unittest.TestCase):
     STANDALONE and any(arg.startswith('HttpDenyHermesDispatchTests') for arg in sys.argv[1:]),
     'Select the HTTP class explicitly in a fresh python3 -I -S -B process')
 class HttpDenyHermesDispatchTests(AllowHermesDispatchTests):
+    # This class answers every Receiver request with DENY and forbids entering Tool execution
+    # (setUp patches _execute_tool), so the inherited ALLOW case cannot apply here: running the
+    # whole class used to fail on it. ALLOW over real loopback HTTP is covered by
+    # test_hermes_source_mcp_identity.py (MCP) and AllowHermesDispatchTests (in-memory sender).
+    test_allow_runs_fake_handler_once_through_real_registry = None
+
     @classmethod
     def setUpClass(cls):
         cls.stack = ExitStack()
@@ -659,12 +999,14 @@ class HttpDenyHermesDispatchTests(AllowHermesDispatchTests):
         self.receipt_before = self.server.receipt_snapshot()[0]
         self.en_results = []
         self.transport_errors = []
-        self.en = Mock(wraps=self.enforcement.build_allow_deny_result)
+        self.en = Mock(wraps=self.enforcement.build_adapter_result)
 
         def process_request(request):
             result = self.en(
                 original_call=request,
-                pd_response={'request_id': request['request_id'], 'decision': 'DENY'})
+                pd_response={**{key: request[key] for key in ('request_id', 'session_id', 'call_id')},
+                             'decision_id': SYNTHETIC_DECISION_ID,
+                             'evaluation_id': SYNTHETIC_EVALUATION_ID, 'decision': 'DENY'})
             self.en_results.append(deepcopy(result))
             return result
 
@@ -706,8 +1048,12 @@ class HttpDenyHermesDispatchTests(AllowHermesDispatchTests):
         self.processor.assert_called_once_with(request)
         self.en.assert_called_once_with(
             original_call=request,
-            pd_response={'request_id': request['request_id'], 'decision': 'DENY'})
+            pd_response={**{key: request[key] for key in ids},
+                         'decision_id': SYNTHETIC_DECISION_ID,
+                         'evaluation_id': SYNTHETIC_EVALUATION_ID, 'decision': 'DENY'})
         expected = {'tool_call': {key: request[key] for key in ids},
+                    'decision_id': SYNTHETIC_DECISION_ID,
+                    'evaluation_id': SYNTHETIC_EVALUATION_ID,
                     'decision': 'DENY', 'directive': 'BLOCK'}
         self.assertEqual([expected], self.en_results)
         self.assertEqual(self.en_results, self.policy_results)
@@ -778,6 +1124,881 @@ class HttpDenyHermesDispatchTests(AllowHermesDispatchTests):
         self.assertEqual((self.receipt_before + 1,
                           tuple(request[key] for key in ('request_id', 'session_id', 'call_id'))),
                          self.server.receipt_snapshot())
+
+
+class WrappedHermesDispatchTests(unittest.TestCase):
+    """Pytest-run, in-memory public registrations and real Host dispatch code.
+
+    Agent ordering is represented by an outer execution-middleware call around
+    model_tools PRE/dispatch. No Agent, CLI, shell, network, process audit or
+    filesystem Home is started. The builtin reference is a synthetic Handler.
+    """
+
+    def setUp(self):
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        (self.model, self.registry_module, self.registry, _, self.plugins,
+         self.manager, self.adapter, self.allow, _, _, _) = prepare_sources(
+            self.stack, pytest_mode=True)
+        self.calls, self.posts, self.requests = [], [], []
+        self.choice, self.decision, self.interrupted = 'once', 'ESCALATE', False
+        self.transform_instruction = ' \nReduce the target list and send again. 😀\t '
+        self.response_change = lambda response: None
+        self.on_callback = lambda: None
+        self.reenter = False
+        self.reentrant_result = None
+        self.handler_error = None
+        self.ids = dict(task_id='task', session_id='session', tool_call_id='call',
+                        turn_id='turn', api_request_id='api')
+
+        def original(args, **kw):
+            self.calls.append((deepcopy(args), dict(kw)))
+            if self.handler_error is not None:
+                raise self.handler_error
+            if self.reenter:
+                self.reentrant_result = json.loads(self.registry.get_entry('terminal').handler(args, **kw))
+            return json.dumps({'synthetic': 'pwd result'})
+
+        self.original = original
+        self.registry.register(
+            name='terminal', toolset='terminal', handler=original,
+            schema={'name': 'terminal', 'parameters': {'type': 'object',
+                    'properties': {'command': {'type': 'string'}}}},
+            max_result_size_chars=100_000)
+        self.original_entry = self.registry.get_entry('terminal')
+        self.read_calls = []
+
+        def record_read(args, kw):
+            self.read_calls.append((deepcopy(args), dict(kw)))
+            return json.dumps({'synthetic_read_file': args})
+
+        read_module = stub('tools.file_tools', registry=self.registry, _record_read=record_read)
+        exec('def _handle_read_file(args, **kw):\n    return _record_read(args, kw)\n', vars(read_module))
+        self.read_original = read_module._handle_read_file
+        self.registry.register(name='read_file', toolset='file', handler=self.read_original,
+            schema={'name': 'read_file', 'parameters': {'type': 'object', 'properties': {
+                'path': {'type': 'string'}, 'offset': {'type': 'integer'}}}})
+        self.read_entry = self.registry.get_entry('read_file')
+        self.stack.enter_context(patch.dict(sys.modules, {
+            'tools.terminal_tool': stub('tools.terminal_tool', _handle_terminal=original),
+            'tools.file_tools': read_module,
+            'tools.interrupt': stub('tools.interrupt', is_interrupted=lambda: self.interrupted),
+        }))
+        observation = importlib.import_module('ctrlai_adapter.terminal_identity').TerminalIdentityObservation(
+            True, 'synthetic_builtin_reference')
+        self.stack.enter_context(patch.object(self.allow, 'observe_loaded_terminal_identity', return_value=observation))
+        registry_helper = importlib.import_module('ctrlai_adapter.hermes_registry')
+        self.stack.enter_context(patch.object(registry_helper, 'observe_loaded_terminal_identity', return_value=observation))
+
+        def sender(request, **kw):
+            self.requests.append(deepcopy(request))
+            response = {'tool_call': {key: request[key] for key in self.allow._IDS},
+                        'decision_id': SYNTHETIC_DECISION_ID,
+                        'evaluation_id': SYNTHETIC_EVALUATION_ID,
+                        'decision': self.decision,
+                        'directive': {'ALLOW': 'CONTINUE', 'DENY': 'BLOCK',
+                                      'ESCALATE': 'REQUEST_USER_DECISION',
+                                      'TRANSFORM': 'REQUEST_REVISION'}[self.decision]}
+            if self.decision == 'ESCALATE':
+                response.update(decision_id='decision', evaluation_id='evaluation',
+                                message={'title': 'Decide', 'risks': ['risk'], 'unchecked': []})
+            elif self.decision == 'TRANSFORM':
+                response.update(decision_id='transform-decision', evaluation_id='transform-evaluation',
+                                transform={'operation': 'TARGETS_REDUCE', 'target': None,
+                                           'max': 1.0, 'current': None,
+                                           'instruction': self.transform_instruction})
+            self.response_change(response)
+            return response
+
+        self.stack.enter_context(patch.object(self.allow, 'send_policy_request', side_effect=sender))
+
+        def callback(*args, **kw):
+            self.on_callback()
+            if isinstance(self.choice, BaseException):
+                raise self.choice
+            return self.choice
+
+        self.callback = Mock(side_effect=callback)
+        self.stack.enter_context(patch.object(self.allow, '_current_classic_cli_callback', return_value=self.callback))
+        self.context = importlib.import_module('tools.approval_context')
+        session_token = self.context.set_current_session_key('synthetic_approval_session')
+        self.stack.callback(self.context.reset_current_session_key, session_token)
+        self.stack.enter_context(patch.object(self.context, '_get_approval_timeout', return_value=300))
+        config = {'plugins': {'hook_callback_timeout': 0, 'entries': {
+            'ctrlai_adapter': {'allow_tool_override': True}}}}
+        self.config = config
+        config_module = sys.modules['hermes_cli.config']
+        self.stack.enter_context(patch.object(config_module, 'load_config', return_value=config, create=True))
+        self.stack.enter_context(patch.object(self.plugins, 'load_config_readonly', return_value=config))
+        manifest = self.plugins.PluginManifest(name='ctrlai_adapter', source='user')
+        self.ctx = self.plugins.PluginContext(manifest, self.manager)
+        settings = {'ctrlai_execution_mode': 'policy', 'ctrlai_guard_port': 12345}
+        self.stack.enter_context(patch.object(self.ctx, 'get_config', side_effect=settings.get))
+        self.adapter.register(self.ctx)
+        self.manager._hooks['post_tool_call'].append(lambda **kw: self.posts.append(kw))
+        self.stack.enter_context(patch.object(self.model, '_tool_result_observer_fields',
+            side_effect=lambda name, result: ('error', 'tool_error', 'blocked')
+            if 'error' in json.loads(result) else ('ok', None, None)))
+
+    def tearDown(self):
+        self.assertEqual([], VIOLATIONS)
+
+    def invoke(self, *, outer=True, dispatch_ids=None, frame_ids=None,
+               tool_name='terminal', arguments=None):
+        frame_ids = self.ids if frame_ids is None else frame_ids
+        ids = frame_ids if dispatch_ids is None else dispatch_ids
+
+        def dispatch(args):
+            return self.model.handle_function_call(
+                tool_name, args, **ids, skip_tool_request_middleware=True,
+                skip_tool_execution_middleware=True)
+
+        if outer:
+            middleware = importlib.import_module('hermes_cli.middleware')
+            result = middleware.run_tool_execution_middleware(
+                tool_name, deepcopy({'command': 'pwd'} if arguments is None else arguments), dispatch, **frame_ids)
+        else:
+            result = dispatch(deepcopy({'command': 'pwd'} if arguments is None else arguments))
+        return json.loads(result)
+
+    def assert_restored(self):
+        self.assertIs(self.original_entry, self.registry.get_entry('terminal'))
+        self.assertEqual(100_000, self.registry.get_max_result_size('terminal'))
+
+    def test_transform_blocks_builtin_handlers_and_preserves_instruction_and_arguments(self):
+        self.decision = 'TRANSFORM'
+        resume = importlib.import_module('ctrlai_adapter.terminal_resume').TerminalResume
+        with patch.object(resume, 'prepare') as prepare, patch.object(resume, 'approve') as approve, \
+             patch.object(self.allow, '_terminal_escalate_poc') as poc, \
+             patch.object(self.allow, '_current_classic_cli_callback') as acquire, \
+             patch.object(self.registry, 'dispatch', wraps=self.registry.dispatch) as dispatch:
+            for tool_name, arguments in (
+                ('terminal', {'command': 'synthetic', 'workdir': '/synthetic', 'nested': [True, 1]}),
+                ('read_file', {'path': '/synthetic/file', 'offset': 2}),
+            ):
+                for outer in (True, False):
+                    for instruction in (' \nReduce the target list and send again. 😀\t ', ' \t\n'):
+                        with self.subTest(tool=tool_name, outer=outer, instruction=repr(instruction)):
+                            self.transform_instruction = instruction
+                            before = deepcopy(arguments)
+                            result = self.invoke(tool_name=tool_name, arguments=arguments, outer=outer)
+                            self.assertEqual({'error': instruction}, result)
+                            self.assertEqual(before, arguments)
+                            self.assertEqual(before, self.requests[-1]['arguments'])
+                            self.assertEqual('blocked', self.posts[-1]['status'])
+                            self.assertEqual('plugin_block', self.posts[-1]['error_type'])
+                            self.assertEqual(instruction, self.posts[-1]['error_message'])
+                            self.assertEqual(before, self.posts[-1]['args'])
+                            self.assert_restored()
+                            self.assertIs(self.read_entry, self.registry.get_entry('read_file'))
+        self.assertEqual([], self.calls)
+        self.assertEqual([], self.read_calls)
+        self.assertEqual(8, len(self.posts))
+        dispatch.assert_not_called()
+        prepare.assert_not_called()
+        approve.assert_not_called()
+        poc.assert_not_called()
+        acquire.assert_not_called()
+        self.callback.assert_not_called()
+
+    def test_invalid_transform_sender_results_never_dispatch_or_request_approval(self):
+        self.decision = 'TRANSFORM'
+        changes = [lambda response: response.update(directive='CONTINUE'),
+                   lambda response: response.update(directive='REQUEST_USER_DECISION'),
+                   lambda response: response.pop('transform'),
+                   lambda response: response.pop('evaluation_id'),
+                   lambda response: response.update(transform=None),
+                   lambda response: response.update(message=None),
+                   lambda response: response['transform'].update(operation='LIMIT_REDUCE'),
+                   lambda response: response['transform'].update(max=True),
+                   lambda response: response['transform'].update(instruction=''),
+                   lambda response: response['transform'].update(extra=('tuple',))]
+        for field in self.allow._IDS:
+            changes.append(lambda response, field=field: response['tool_call'].update({field: 'other'}))
+        resume = importlib.import_module('ctrlai_adapter.terminal_resume').TerminalResume
+        with patch.object(resume, 'prepare') as prepare, patch.object(resume, 'approve') as approve, \
+             patch.object(self.allow, '_terminal_escalate_poc') as poc:
+            for tool_name in ('terminal', 'read_file'):
+                for index, change in enumerate(changes):
+                    self.response_change = change
+                    arguments = {'command': 'pwd'} if tool_name == 'terminal' else {'path': '/synthetic'}
+                    with self.subTest(tool=tool_name, case=index):
+                        self.assertEqual({'error': self.allow._BLOCK_MESSAGE},
+                                         self.invoke(tool_name=tool_name, arguments=arguments))
+                        self.assertEqual('plugin_block', self.posts[-1]['error_type'])
+        self.assertEqual([], self.calls)
+        self.assertEqual([], self.read_calls)
+        self.callback.assert_not_called()
+        prepare.assert_not_called()
+        approve.assert_not_called()
+        poc.assert_not_called()
+        self.assert_restored()
+
+    def test_transform_stale_response_cannot_supply_another_calls_instruction(self):
+        self.decision = 'TRANSFORM'
+        responses = []
+        self.response_change = lambda response: responses.append(deepcopy(response))
+        self.assertEqual({'error': self.transform_instruction}, self.invoke())
+
+        def stale(response):
+            response.clear()
+            response.update(deepcopy(responses[0]))
+
+        self.response_change = stale
+        ids = {**self.ids, 'tool_call_id': 'second'}
+        self.assertEqual({'error': self.allow._BLOCK_MESSAGE}, self.invoke(dispatch_ids=ids, frame_ids=ids))
+        self.response_change = lambda response: None
+        self.transform_instruction = 'Revise second call'
+        self.assertEqual({'error': self.transform_instruction}, self.invoke(dispatch_ids=ids, frame_ids=ids))
+        self.assertEqual([], self.calls)
+        self.assertEqual([], self.read_calls)
+        self.assertEqual(['call', 'second', 'second'], [post['tool_call_id'] for post in self.posts])
+        self.assertEqual(3, len({request['request_id'] for request in self.requests}))
+        self.callback.assert_not_called()
+        self.assert_restored()
+
+    def test_transform_does_not_reuse_or_grant_escalate_approval(self):
+        self.decision = 'ESCALATE'
+        self.invoke()
+        self.assertEqual(1, len(self.calls))
+        self.decision = 'TRANSFORM'
+        self.assertEqual({'error': self.transform_instruction}, self.invoke())
+        self.assertEqual(1, len(self.calls))
+        self.assertEqual(1, self.callback.call_count)
+        self.decision = 'ESCALATE'
+        self.choice = 'deny'
+        self.assertEqual({'error': self.allow._BLOCK_MESSAGE}, self.invoke())
+        self.assertEqual(1, len(self.calls))
+        self.assertEqual(2, self.callback.call_count)
+        self.assert_restored()
+
+    def prepare_native_mcp(self):
+        """Reuse the closure-shaped MCP double; no SDK, RPC or server is loaded."""
+        handler_calls = []
+        body = Mock(return_value=json.dumps({'synthetic_mcp': True}))
+        handlers = stub('tools.mcp_tool_handlers', handler_calls=handler_calls, record_handler=body)
+        factory = FunctionType(synthetic_mcp_factory.__code__, vars(handlers), '_make_tool_handler')
+        factory.__kwdefaults__ = {'native_images': False}
+        handlers._make_tool_handler = factory
+        core = stub('tools.mcp_tool', _lock=threading.RLock(),
+                    _mcp_tool_server_names={GMAIL_TOOL: 'ctrlai-gmail'})
+        self.stack.enter_context(patch.dict(sys.modules, {
+            'tools.mcp_tool': core,
+            'tools.mcp_tool_handlers': handlers,
+            'tools.mcp_tool_registration': stub('tools.mcp_tool_registration', _handlers=handlers),
+        }))
+        self.registry.register(
+            name=GMAIL_TOOL, toolset='mcp-ctrlai-gmail',
+            schema={'name': GMAIL_TOOL, 'parameters': {'type': 'object', 'properties': {}}},
+            handler=factory('ctrlai-gmail', 'list_gmail_labels', 2, native_images=True))
+        lookup = self.stack.enter_context(patch.object(
+            self.allow, 'observe_registered_mcp_identity', wraps=self.allow.observe_registered_mcp_identity))
+        return lookup, handler_calls, body, core
+
+    def test_native_transform_blocks_before_registry_and_mcp_handler(self):
+        self.decision = 'TRANSFORM'
+        lookup, handler_calls, body, _ = self.prepare_native_mcp()
+        arguments = {'message_ids': ['synthetic-a', 'synthetic-b'], 'nested': [True, 1]}
+        before = deepcopy(arguments)
+        responses = []
+        self.response_change = lambda response: responses.append((response, deepcopy(response)))
+        resume = importlib.import_module('ctrlai_adapter.terminal_resume').TerminalResume
+        with patch.object(resume, 'prepare') as prepare, patch.object(resume, 'approve') as approve, \
+             patch.object(self.allow, '_terminal_escalate_poc') as poc, \
+             patch.object(self.allow, '_current_classic_cli_callback') as acquire, \
+             patch.object(self.registry, 'dispatch', wraps=self.registry.dispatch) as dispatch:
+            for outer in (True, False):
+                for instruction in (' \nReduce message_ids and send again. 😀\t ', ' \t\n'):
+                    self.transform_instruction = instruction
+                    with self.subTest(outer=outer, instruction=repr(instruction)):
+                        result = self.invoke(tool_name=GMAIL_TOOL, arguments=arguments, outer=outer)
+                        self.assertEqual({'error': instruction}, result)
+                        self.assertEqual(before, arguments)
+                        self.assertEqual(before, self.requests[-1]['arguments'])
+                        self.assertEqual({'origin': 'mcp', 'tool_name': 'list_gmail_labels',
+                                          'mcp_server_id': 'ctrlai-gmail'}, self.requests[-1]['tool'])
+                        self.assertEqual('blocked', self.posts[-1]['status'])
+                        self.assertEqual('plugin_block', self.posts[-1]['error_type'])
+                        self.assertEqual(instruction, self.posts[-1]['error_message'])
+                        self.assertEqual(before, self.posts[-1]['args'])
+        self.assertEqual([], handler_calls)
+        body.assert_not_called()
+        dispatch.assert_not_called()
+        self.assertEqual(4, lookup.call_count)
+        self.assertEqual(4, len(self.requests))
+        self.assertEqual(4, len(self.posts))
+        for response, snapshot in responses:
+            self.assertEqual(snapshot, response)
+        prepare.assert_not_called()
+        approve.assert_not_called()
+        poc.assert_not_called()
+        acquire.assert_not_called()
+        self.callback.assert_not_called()
+
+    def test_native_transform_invalid_responses_never_enter_mcp_handler(self):
+        self.decision = 'TRANSFORM'
+        _, handler_calls, body, _ = self.prepare_native_mcp()
+        changes = [lambda response: response.update(directive='CONTINUE'),
+                   lambda response: response.update(directive='REQUEST_USER_DECISION'),
+                   lambda response: response.pop('transform'),
+                   lambda response: response.pop('decision_id'),
+                   lambda response: response.update(evaluation_id=' '),
+                   lambda response: response.update(transform=None),
+                   lambda response: response.update(message=None),
+                   lambda response: response['transform'].update(operation='LIMIT_REDUCE'),
+                   lambda response: response['transform'].update(max=True),
+                   lambda response: response['transform'].update(instruction=''),
+                   lambda response: response['transform'].update(extra=('tuple',))]
+        for field in self.allow._IDS:
+            changes.append(lambda response, field=field: response['tool_call'].update({field: 'other'}))
+        with patch.object(self.registry, 'dispatch', wraps=self.registry.dispatch) as dispatch, \
+             patch.object(self.allow, '_terminal_escalate_poc') as poc:
+            for index, change in enumerate(changes):
+                self.response_change = change
+                with self.subTest(case=index):
+                    self.assertEqual({'error': self.allow._BLOCK_MESSAGE},
+                                     self.invoke(tool_name=GMAIL_TOOL, arguments={}))
+        self.assertEqual([], handler_calls)
+        body.assert_not_called()
+        dispatch.assert_not_called()
+        poc.assert_not_called()
+        self.callback.assert_not_called()
+
+    def test_native_transform_real_identity_rejects_wrong_mapping_and_handler(self):
+        self.decision = 'TRANSFORM'
+        lookup, handler_calls, body, core = self.prepare_native_mcp()
+        with patch.dict(core._mcp_tool_server_names, {GMAIL_TOOL: 'wrong-server'}):
+            self.assertEqual({'error': self.allow._BLOCK_MESSAGE}, self.invoke(tool_name=GMAIL_TOOL, arguments={}))
+        entry = self.registry.get_entry(GMAIL_TOOL)
+        with patch.object(entry, 'toolset', 'mcp-wrong-server'):
+            self.assertEqual({'error': self.allow._BLOCK_MESSAGE}, self.invoke(tool_name=GMAIL_TOOL, arguments={}))
+        foreign = Mock(side_effect=AssertionError('foreign handler forbidden'))
+        with patch.object(entry, 'handler', foreign):
+            self.assertEqual({'error': self.allow._BLOCK_MESSAGE}, self.invoke(tool_name=GMAIL_TOOL, arguments={}))
+        self.assertEqual(3, lookup.call_count)
+        self.assertEqual([], self.requests)
+        self.assertEqual([], handler_calls)
+        body.assert_not_called()
+        foreign.assert_not_called()
+        self.callback.assert_not_called()
+
+    def test_native_transform_stale_response_cannot_supply_another_calls_instruction(self):
+        self.decision = 'TRANSFORM'
+        _, handler_calls, body, _ = self.prepare_native_mcp()
+        responses = []
+        self.response_change = lambda response: responses.append(deepcopy(response))
+        self.assertEqual({'error': self.transform_instruction}, self.invoke(tool_name=GMAIL_TOOL, arguments={}))
+
+        def stale(response):
+            response.clear()
+            response.update(deepcopy(responses[0]))
+
+        self.response_change = stale
+        ids = {**self.ids, 'tool_call_id': 'second'}
+        self.assertEqual({'error': self.allow._BLOCK_MESSAGE},
+                         self.invoke(tool_name=GMAIL_TOOL, arguments={}, dispatch_ids=ids, frame_ids=ids))
+        self.response_change = lambda response: None
+        self.transform_instruction = 'Revise second MCP call'
+        self.assertEqual({'error': self.transform_instruction},
+                         self.invoke(tool_name=GMAIL_TOOL, arguments={}, dispatch_ids=ids, frame_ids=ids))
+        self.assertEqual([], handler_calls)
+        body.assert_not_called()
+        self.assertEqual(['call', 'second', 'second'], [post['tool_call_id'] for post in self.posts])
+        self.assertEqual(3, len({request['request_id'] for request in self.requests}))
+        self.callback.assert_not_called()
+
+    def test_native_decisions_keep_allow_deny_and_unsupported_escalate_behavior(self):
+        _, handler_calls, body, _ = self.prepare_native_mcp()
+        resume = importlib.import_module('ctrlai_adapter.terminal_resume').TerminalResume
+        with patch.object(resume, 'prepare') as prepare, patch.object(resume, 'approve') as approve, \
+             patch.object(self.allow, '_terminal_escalate_poc') as poc:
+            for decision in ('ALLOW', 'TRANSFORM', 'DENY', 'ESCALATE', 'TRANSFORM'):
+                self.decision = decision
+                result = self.invoke(tool_name=GMAIL_TOOL, arguments={})
+                if decision == 'ALLOW':
+                    self.assertEqual({'synthetic_mcp': True}, result)
+                else:
+                    message = self.transform_instruction if decision == 'TRANSFORM' else self.allow._BLOCK_MESSAGE
+                    self.assertEqual({'error': message}, result)
+        self.assertEqual([('ctrlai-gmail', 'list_gmail_labels', True)], handler_calls)
+        body.assert_called_once()
+        prepare.assert_not_called()
+        approve.assert_not_called()
+        poc.assert_not_called()
+        self.callback.assert_not_called()
+        self.assert_restored()
+
+    def test_once_executes_original_once_and_emits_one_post(self):
+        result = self.invoke()
+        self.assertEqual({'synthetic': 'pwd result'}, result)
+        self.callback.assert_called_once()
+        self.assertEqual(1, len(self.calls))
+        self.assertEqual(self.requests[0]['arguments'], self.calls[0][0])
+        self.assertEqual({'command': 'pwd'}, self.calls[0][0])
+        self.assertEqual(1, len(self.posts))
+        self.assertEqual('call', self.posts[0]['tool_call_id'])
+        self.assert_restored()
+
+    def test_other_choices_errors_and_missing_callback_block(self):
+        for choice in ('deny', 'timeout', None, 'session', 'always', 'Once', '', True, {},
+                       RuntimeError('synthetic'), SystemExit(), KeyboardInterrupt()):
+            with self.subTest(choice=type(choice).__name__):
+                self.choice = choice
+                self.assertIn('error', self.invoke())
+                self.assertEqual([], self.calls)
+                self.assert_restored()
+        with patch.object(self.allow, '_current_classic_cli_callback', return_value=None):
+            self.assertIn('error', self.invoke())
+        self.assertEqual([], self.calls)
+        self.assertEqual(13, len(self.posts))
+
+    def test_modify_after_approval_is_rejected_at_wrapper(self):
+        for args in ({'command': 'different'}, {'command': 'pwd', 'extra': True}):
+            with self.subTest(args=args):
+                modifier = lambda **kw: {'action': 'modify', 'args': args}
+                self.manager._hooks['pre_tool_call'].append(modifier)
+                try:
+                    self.assertIn('CONTRULER execution validation', self.invoke()['error'])
+                    self.assertEqual([], self.calls)
+                    self.assertEqual('error', self.posts[-1]['status'])
+                    self.assert_restored()
+                finally:
+                    self.manager._hooks['pre_tool_call'].remove(modifier)
+        self.assertEqual(2, self.callback.call_count)
+        self.assertEqual(2, len(self.posts))
+
+    def test_other_hook_block_before_or_after_contruler_stays_blocked(self):
+        hooks = self.manager._hooks['pre_tool_call']
+        original = list(hooks)
+        blocker = lambda **kw: {'action': 'block', 'message': 'other veto'}
+        for order in ([blocker] + original, original + [blocker]):
+            hooks[:] = order
+            self.assertIn('error', self.invoke())
+            self.assertEqual([], self.calls)
+            self.assert_restored()
+        self.assertEqual(2, len(self.posts))
+
+    def test_response_id_mismatch_blocks_before_approval(self):
+        for key in self.allow._IDS:
+            self.response_change = lambda response: response['tool_call'].update({key: 'other'})
+            self.assertIn('error', self.invoke())
+            self.callback.assert_not_called()
+            self.assertEqual([], self.calls)
+            self.assert_restored()
+
+    def test_dispatch_call_id_mismatch_blocks_approval_link(self):
+        for key in ('tool_call_id', 'session_id', 'task_id', 'turn_id', 'api_request_id'):
+            with self.subTest(key=key):
+                self.assertIn('error', self.invoke(dispatch_ids={**self.ids, key: 'other'}))
+                self.callback.assert_not_called()
+                self.assertEqual([], self.calls)
+                self.assert_restored()
+
+    def test_changed_execution_context_ids_block_at_wrapper(self):
+        @contextmanager
+        def changed_context(ids):
+            tokens = self.context.set_current_observability_context(
+                session_id='session', tool_call_id='different_call', turn_id='turn')
+            try:
+                yield
+            finally:
+                self.context.reset_current_observability_context(tokens)
+
+        with patch.object(self.model, '_approval_observability', changed_context):
+            self.assertIn('CONTRULER execution validation', self.invoke()['error'])
+        self.callback.assert_called_once()
+        self.assertEqual([], self.calls)
+        self.assertEqual(1, len(self.posts))
+        self.assert_restored()
+
+    def test_original_handler_reference_change_blocks_at_wrapper(self):
+        def change_reference():
+            sys.modules['tools.terminal_tool']._handle_terminal = lambda *a, **k: None
+
+        self.on_callback = change_reference
+        self.assertIn('CONTRULER execution validation', self.invoke()['error'])
+        self.callback.assert_called_once()
+        self.assertEqual([], self.calls)
+        self.assert_restored()
+
+    def test_direct_dispatch_has_no_approval_frame(self):
+        self.assertIn('error', self.invoke(outer=False))
+        self.callback.assert_not_called()
+        self.assertEqual([], self.calls)
+        self.assert_restored()
+
+    def test_override_permission_missing_blocks_without_replacing_handler(self):
+        self.config['plugins']['entries']['ctrlai_adapter']['allow_tool_override'] = False
+        self.assertIn('error', self.invoke())
+        self.callback.assert_not_called()
+        self.assertEqual([], self.calls)
+        self.assert_restored()
+
+    def test_approval_consumed_once_and_next_call_cannot_reuse(self):
+        self.reenter = True
+        self.invoke()
+        self.assertIn('error', self.reentrant_result)
+        self.assertEqual(1, len(self.calls))
+        self.choice = 'deny'
+        self.ids['tool_call_id'] = 'next_call'
+        self.invoke()
+        self.assertEqual(1, len(self.calls))
+        self.assertEqual(2, len(self.posts))
+        self.assert_restored()
+
+    def test_retained_wrapper_is_revoked_after_block(self):
+        retained = []
+        self.on_callback = lambda: retained.append(self.registry.get_entry('terminal').handler)
+        self.choice = 'deny'
+        self.invoke()
+        self.assertIn('error', json.loads(retained[0]({'command': 'pwd'}, **self.ids)))
+        self.assertEqual([], self.calls)
+        self.assert_restored()
+
+    def test_observed_interrupt_before_handler_blocks_but_not_atomic_cancellation(self):
+        self.on_callback = lambda: setattr(self, 'interrupted', True)
+        self.assertIn('error', self.invoke())
+        self.assertEqual([], self.calls)
+        self.assert_restored()
+
+    def test_allow_deny_keep_original_handler_and_metadata(self):
+        for decision, count in (('ALLOW', 1), ('DENY', 0)):
+            self.decision = decision
+            self.calls.clear()
+            self.invoke()
+            self.assertEqual(count, len(self.calls))
+            self.callback.assert_not_called()
+            self.assert_restored()
+        self.assertEqual(2, len(self.posts))
+
+    def test_later_registry_override_can_bypass_wrapper_outside_guarantee(self):
+        replacement_calls = []
+
+        def replace(**kw):
+            self.ctx.register_tool(
+                name='terminal', toolset='terminal', schema=self.original_entry.schema,
+                handler=lambda args, **kwargs: replacement_calls.append(deepcopy(args))
+                or json.dumps({'synthetic_replacement': True}), override=True)
+
+        self.manager._hooks['pre_tool_call'].append(replace)
+        self.assertEqual({'synthetic_replacement': True}, self.invoke())
+        self.assertEqual([{'command': 'pwd'}], replacement_calls)
+        self.assertEqual([], self.calls)
+        self.assertIsNot(self.original, self.registry.get_entry('terminal').handler)
+        self.assertEqual(1, len(self.posts))
+
+    def test_foreign_context_cannot_consume_pending_or_granted_approval(self):
+        foreign_results = []
+
+        def foreign_dispatch():
+            tokens = self.context.set_current_observability_context(
+                session_id='other_session', tool_call_id='other_call', turn_id='other_turn')
+            try:
+                foreign_results.append(json.loads(self.registry.dispatch(
+                    'terminal', {'command': 'pwd'}, task_id='other_task', session_id='other_session')))
+            finally:
+                self.context.reset_current_observability_context(tokens)
+
+        for phase in ('pending', 'granted'):
+            with self.subTest(phase=phase):
+                self.calls.clear()
+                self.posts.clear()
+                foreign_results.clear()
+                foreign = lambda **kw: contextvars.Context().run(foreign_dispatch)
+                if phase == 'pending':
+                    self.on_callback = foreign
+                else:
+                    self.on_callback = lambda: None
+                    self.manager._hooks['pre_tool_call'].append(foreign)
+                try:
+                    result = self.invoke()
+                    self.assertEqual(1, len(foreign_results))
+                    self.assertIn('CONTRULER execution validation', foreign_results[0]['error'])
+                    self.assertEqual({'synthetic': 'pwd result'}, result)
+                    self.assertEqual(1, len(self.calls))
+                    self.assertEqual(1, len(self.posts))
+                    self.assert_restored()
+                finally:
+                    if phase == 'granted':
+                        self.manager._hooks['pre_tool_call'].remove(foreign)
+
+    def test_other_policy_allow_during_wait_is_blocked_without_disturbing_owner(self):
+        # Preserve the production identity rule which rejects an entry whose
+        # Handler is the temporary wrapper, rather than this synthetic builtin.
+        observation_type = type(self.allow.observe_loaded_terminal_identity())
+        other_results = []
+        other_ids = {key: 'other_' + value for key, value in self.ids.items()}
+
+        def identity():
+            return observation_type(self.registry.get_entry('terminal').handler is self.original,
+                                    'synthetic_current_handler_comparison')
+
+        def other_call():
+            wrapper = self.registry.get_entry('terminal').handler
+            self.decision = 'ALLOW'
+            try:
+                other_results.append(self.invoke(frame_ids=other_ids))
+            finally:
+                self.decision = 'ESCALATE'
+            self.assertIs(wrapper, self.registry.get_entry('terminal').handler)
+
+        self.on_callback = other_call
+        with patch.object(self.allow, 'observe_loaded_terminal_identity', side_effect=identity):
+            self.assertEqual({'synthetic': 'pwd result'}, self.invoke())
+        self.assertIn('error', other_results[0])
+        self.assertEqual(1, len(self.requests))  # Other Call rejected before PD.
+        self.assertEqual(1, len(self.calls))
+        self.assertEqual({'call', 'other_call'}, {post['tool_call_id'] for post in self.posts})
+        self.assert_restored()
+        self.decision = 'ALLOW'
+        self.assertEqual({'synthetic': 'pwd result'}, self.invoke(frame_ids=other_ids))
+        self.assertEqual(2, len(self.calls))
+        self.assertEqual(3, len(self.posts))
+
+    def test_handler_exceptions_restore_and_revoke_without_retry(self):
+        retained = []
+        self.on_callback = lambda: retained.append(self.registry.get_entry('terminal').handler)
+        for error in (RuntimeError('synthetic handler failure'), SystemExit(), KeyboardInterrupt()):
+            with self.subTest(error=type(error).__name__):
+                self.calls.clear()
+                self.posts.clear()
+                self.handler_error = error
+                if isinstance(error, Exception):
+                    self.assertIn('error', self.invoke())
+                    self.assertEqual(1, len(self.posts))
+                else:
+                    with self.assertRaises(type(error)):
+                        self.invoke()
+                    self.assertEqual([], self.posts)  # Host propagates these signals.
+                self.assertEqual(1, len(self.calls))
+                self.assert_restored()
+                self.assertIn('error', json.loads(retained[-1]({'command': 'pwd'}, **self.ids)))
+                self.assertEqual(1, len(self.calls))
+        self.handler_error = None
+        self.decision = 'ALLOW'
+        self.invoke()
+        self.assertEqual(2, len(self.calls))
+        self.assert_restored()
+
+    def test_wrapper_validation_exception_restores_registration(self):
+        with patch.object(sys.modules['tools.interrupt'], 'is_interrupted',
+                          side_effect=RuntimeError('synthetic validation failure')):
+            self.assertIn('CONTRULER execution validation', self.invoke()['error'])
+        self.assertEqual([], self.calls)
+        self.assertEqual(1, len(self.posts))
+        self.assert_restored()
+
+    def test_other_plugin_lease_survives_owner_cleanup_and_skips_dead_wrapper(self):
+        self.config['plugins']['entries']['other_plugin'] = {'allow_tool_override': True}
+        other_ctx = self.plugins.PluginContext(
+            self.plugins.PluginManifest(name='other_plugin', source='user'), self.manager)
+        other_calls, handles = [], []
+
+        def other_handler(args, **kw):
+            other_calls.append(deepcopy(args))
+            return json.dumps({'other': True})
+
+        def replace():
+            handles.append(other_ctx.register_tool(
+                name='terminal', toolset='terminal', schema=self.original_entry.schema,
+                handler=other_handler, override=True))
+
+        self.on_callback = replace
+        self.assertIn('error', self.invoke())  # Replacement before once: approve() rejects.
+        self.assertEqual([], self.calls)
+        self.assertEqual([], other_calls)
+        self.assertTrue(handles[-1].active)
+        self.assertIs(other_handler, self.registry.get_entry('terminal').handler)
+        handles[-1].dispose()  # Must not resurrect the now-revoked CONTRULER wrapper.
+        self.assert_restored()
+
+        def replace_then_release():
+            replace()
+            handles[-1].dispose()  # Restore still-live owner before its once.
+
+        self.on_callback = replace_then_release
+        self.assertEqual({'synthetic': 'pwd result'}, self.invoke())
+        self.assertEqual(1, len(self.calls))
+        self.assertEqual([], other_calls)
+        self.assertEqual(2, len(self.posts))
+        self.assert_restored()
+
+    def test_general_terminal_arguments_once_keep_evaluated_snapshot_and_message(self):
+        arguments = {'command': 'synthetic data, never executed', 'workdir': '/synthetic',
+                     'payload': {'items': [1, True, None, '한글'], 'options': {'x': 1.0}}}
+        self.assertEqual({'synthetic': 'pwd result'}, self.invoke(arguments=arguments))
+        self.assertEqual(1, len(self.calls))
+        self.assertEqual(arguments, self.calls[0][0])
+        self.assertEqual(self.requests[0]['arguments'], self.calls[0][0])
+        description = self.callback.call_args.args[1]
+        target, message = description.split('\n\n', 1)
+        self.assertEqual({'tool_name': 'terminal', 'arguments': arguments},
+                         json.loads(target.split('Tool request:\n', 1)[1]))
+        self.assertEqual({'title': 'Decide', 'risks': ['risk'], 'unchecked': []}, json.loads(message))
+        self.assertEqual(1, len(self.posts))
+        self.assert_restored()
+
+    def test_read_file_escalate_and_allow_deny_use_original_registry_handler(self):
+        arguments = {'path': '/synthetic/input.txt', 'offset': 2, 'payload': {'nested': ['a', 1]}}
+        for decision, choice, count in (
+                ('ESCALATE', 'once', 1), ('ESCALATE', 'deny', 0), ('ESCALATE', 'timeout', 0),
+                ('ESCALATE', None, 0), ('ESCALATE', 'session', 0), ('ESCALATE', 'always', 0),
+                ('ESCALATE', True, 0), ('ESCALATE', {}, 0),
+                ('ESCALATE', RuntimeError('synthetic callback'), 0),
+                ('ALLOW', 'once', 1), ('DENY', 'once', 0)):
+            with self.subTest(decision=decision, choice=type(choice).__name__):
+                self.read_calls.clear(); self.posts.clear(); self.callback.reset_mock()
+                self.decision, self.choice = decision, choice
+                result = self.invoke(tool_name='read_file', arguments=arguments)
+                self.assertEqual(count, len(self.read_calls))
+                self.assertEqual([], self.calls)
+                self.assertEqual({'origin': 'built_in', 'tool_name': 'read_file'}, self.requests[-1]['tool'])
+                self.assertEqual(arguments, self.requests[-1]['arguments'])
+                if count:
+                    self.assertEqual(arguments, self.read_calls[0][0])
+                    self.assertEqual({'synthetic_read_file': arguments}, result)
+                else:
+                    self.assertIn('error', result)
+                self.assertEqual(int(decision=='ESCALATE'), self.callback.call_count)
+                self.assertEqual(1, len(self.posts))
+                self.assertEqual('read_file', self.posts[0]['tool_name'])
+                self.assertIs(self.read_entry, self.registry.get_entry('read_file'))
+
+    def test_general_terminal_allow_deny_keep_policy_continuation_and_single_post(self):
+        arguments={'command': 'synthetic command', 'payload': {'items': [1, 'x']}}
+        for decision,count in (('ALLOW',1),('DENY',0)):
+            with self.subTest(decision=decision):
+                self.calls.clear()
+                self.posts.clear()
+                self.decision=decision
+                result=self.invoke(arguments=arguments)
+                self.assertEqual(count,len(self.calls))
+                if count:
+                    self.assertEqual(arguments,self.calls[0][0])
+                    self.assertEqual({'synthetic': 'pwd result'},result)
+                else:
+                    self.assertIn('error',result)
+                self.callback.assert_not_called()
+                self.assertEqual(1,len(self.posts))
+                self.assert_restored()
+
+    def test_read_file_modify_rejects_nested_type_changes_and_other_hook_block(self):
+        arguments = {'path': '/synthetic/input.txt', 'payload': {'items': [1]}}
+        for modified in ({'items': [True]}, {'items': [1.0]}, {'items': [2]}):
+            with self.subTest(modified=modified):
+                modifier = lambda **kw: {'action': 'modify', 'args': {'payload': modified}}
+                self.manager._hooks['pre_tool_call'].append(modifier)
+                try:
+                    self.assertIn('CONTRULER execution validation',
+                                  self.invoke(tool_name='read_file', arguments=arguments)['error'])
+                finally:
+                    self.manager._hooks['pre_tool_call'].remove(modifier)
+                self.assertEqual([], self.read_calls)
+                self.assertIs(self.read_entry, self.registry.get_entry('read_file'))
+        blocker = lambda **kw: {'action': 'block', 'message': 'other veto'}
+        self.manager._hooks['pre_tool_call'].append(blocker)
+        self.assertIn('error', self.invoke(tool_name='read_file', arguments=arguments))
+        self.assertEqual([], self.read_calls)
+        self.assertEqual(4, len(self.posts))
+        self.assertIs(self.read_entry, self.registry.get_entry('read_file'))
+
+    def test_sender_mutation_cannot_change_approved_nested_target(self):
+        arguments = {'command': 'synthetic', 'payload': {'items': [1]}}
+        sender = self.allow.send_policy_request.side_effect
+
+        def mutate(request, **kwargs):
+            result = sender(request, **kwargs)
+            request['arguments']['payload']['items'][0] = 999
+            return result
+
+        with patch.object(self.allow, 'send_policy_request', side_effect=mutate):
+            self.invoke(arguments=arguments)
+        self.assertEqual(1, len(self.calls))
+        self.assertEqual(arguments, self.calls[0][0])
+        self.assertEqual(arguments, self.requests[0]['arguments'])
+
+    def test_read_file_ids_direct_dispatch_and_cross_call_reuse_fail_closed(self):
+        arguments = {'path': '/synthetic/input.txt'}
+        self.assertIn('error', self.invoke(tool_name='read_file', arguments=arguments,
+                                         dispatch_ids={**self.ids, 'tool_call_id': 'other'}))
+        self.assertIn('error', self.invoke(tool_name='read_file', arguments=arguments, outer=False))
+        self.callback.assert_not_called()
+        self.assertEqual([], self.read_calls)
+        self.invoke(tool_name='read_file', arguments=arguments)
+        self.assertEqual(1, len(self.read_calls))
+        self.choice='deny'; self.ids['tool_call_id']='next_read_call'
+        self.assertIn('error', self.invoke(tool_name='read_file', arguments=arguments))
+        self.assertEqual(1, len(self.read_calls))
+        self.assertEqual(4, len(self.posts))
+        self.assertIs(self.read_entry, self.registry.get_entry('read_file'))
+
+    def test_read_file_five_field_allow_and_invalid_escalate_never_prompt(self):
+        self.decision='ALLOW'
+        self.response_change=lambda response: response.update(decision_id='d', evaluation_id='e')
+        self.assertEqual({'synthetic_read_file': {'path': '/synthetic'}},
+                         self.invoke(tool_name='read_file', arguments={'path': '/synthetic'}))
+        self.assertEqual(1, len(self.read_calls))
+        self.assertEqual({'path': '/synthetic'}, self.read_calls[0][0])
+        self.decision='ESCALATE'
+        self.response_change=lambda response: response['tool_call'].update(call_id='other')
+        self.assertIn('error', self.invoke(tool_name='read_file', arguments={'path': '/synthetic'}))
+        self.callback.assert_not_called()
+        self.assertEqual(1, len(self.read_calls))
+        self.assertIs(self.read_entry, self.registry.get_entry('read_file'))
+
+    def test_invalid_allow_deny_sender_results_never_dispatch_or_prompt(self):
+        def three_fields(response):
+            for field in ('decision_id', 'evaluation_id'):
+                response.pop(field)
+
+        changes = [three_fields,
+                   lambda response: response.pop('decision_id'),
+                   lambda response: response.pop('evaluation_id'),
+                   lambda response: response.pop('tool_call'),
+                   lambda response: response.update(extra=True),
+                   lambda response: response.update(message=None),
+                   lambda response: response.update(transform=None),
+                   lambda response: response.update(decision='UNKNOWN'),
+                   lambda response: response.update(decision=None),
+                   lambda response: response.update(
+                       directive='BLOCK' if response['decision'] == 'ALLOW' else 'CONTINUE')]
+        for field in ('decision_id', 'evaluation_id'):
+            for value in (None, True, 1, 1.5, [], {}, '', ' \t\n', '\ud800'):
+                changes.append(lambda response, field=field, value=value: response.update({field: value}))
+        for field in self.allow._IDS:
+            changes.append(lambda response, field=field: response['tool_call'].update({field: 'other'}))
+        _, handler_calls, body, _ = self.prepare_native_mcp()
+        transport = importlib.import_module('ctrlai_adapter.policy_transport')
+        with patch.object(self.registry, 'dispatch', wraps=self.registry.dispatch) as dispatch:
+            for decision in ('ALLOW', 'DENY'):
+                self.decision = decision
+                for tool_name, arguments in (('terminal', {'command': 'pwd'}),
+                                             ('read_file', {'path': '/synthetic'}), (GMAIL_TOOL, {})):
+                    for index, change in enumerate(changes):
+                        responses = []
+
+                        def invalid_response(response):
+                            change(response)
+                            responses.append(deepcopy(response))
+
+                        self.response_change = invalid_response
+                        with self.subTest(decision=decision, tool=tool_name, case=index):
+                            self.assertEqual({'error': self.allow._BLOCK_MESSAGE},
+                                             self.invoke(tool_name=tool_name, arguments=arguments))
+                            self.assertEqual(1, len(responses))
+                            self.assertEqual(arguments, self.requests[-1]['arguments'])
+                            with self.assertRaises(transport.PolicyResponseError):
+                                transport._parse_policy_response(json.dumps(responses[0]).encode(),
+                                    expected_ids=tuple(self.requests[-1][key] for key in self.allow._IDS))
+                            self.assertEqual('plugin_block', self.posts[-1]['error_type'])
+                            self.assert_restored()
+                            self.assertIs(self.read_entry, self.registry.get_entry('read_file'))
+        dispatch.assert_not_called()
+        self.assertEqual([], self.calls)
+        self.assertEqual([], self.read_calls)
+        self.assertEqual([], handler_calls)
+        body.assert_not_called()
+        self.callback.assert_not_called()
 
 
 if __name__ == '__main__':

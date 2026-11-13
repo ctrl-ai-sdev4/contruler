@@ -2,13 +2,14 @@
 through the real app, store, supplier and engine against an in-process MOCK
 1.1 Profile Server serving SYNTHETIC catalogues (catalogue_v11_synthetic.py).
 
-Not a Golden Fixture, not the real server: P8/P9 do not exist yet there.
+Not the Golden Fixture and not the real server (that path is verified separately: test_catalogue_v11_golden.py and the live joint verification of 2026-10-28).
 """
 
 from __future__ import annotations
 
 import copy
 import json
+import re
 import os
 import threading
 import urllib.parse
@@ -54,9 +55,11 @@ def cores(tools):
 
 @pytest.fixture(scope="module")
 def catalogues(tools, cores):
+    # Two catalogues of the SAME snapshot (same Source and metadata_hash) that
+    # differ only in the classifier -- so their catalogue_ids differ. Keys are
+    # test aliases; the real ids are derived (cid/sid below).
     return {"cat-SYN-A": syn.build(tools, cores),
-            "cat-SYN-B": syn.build(tools, cores, catalogue_id="cat-SYN-B",
-                                   snapshot_id="snap-SYN-B",
+            "cat-SYN-B": syn.build(tools, cores,
                                    classifier={"name": "ctrlai-static-classifier",
                                                "version": "SYNTHETIC-2"})}
 
@@ -83,9 +86,17 @@ def no_local_classification(monkeypatch, cores, extra_corpus):
     monkeypatch.setattr(classifier_module, "classify_tools", forbidden)
     monkeypatch.setattr(classifier_module, "classify_tool", forbidden)
     import runtime.gateway as gateway_module
-    monkeypatch.setattr(gateway_module, "classify_tools", forbidden)
+    assert not hasattr(gateway_module, "classify_tools"), "runtime.gateway must not import the static classifier"
     yield calls
     assert calls == [], "local classify_tools was reached"
+
+
+def cid(cats, alias):
+    return cats[alias]["p8"]["catalogue"]["catalogue_id"]
+
+
+def sid(cats, alias):
+    return cats[alias]["p8"]["catalogue"]["snapshot_id"]
 
 
 class Mock11:
@@ -122,13 +133,17 @@ class Mock11:
                     if outer.after_active:
                         outer.after_active(outer)
                     return
-                cid = urllib.parse.unquote(self.path[len(CATALOGUE_PREFIX):])
-                outer.counts["p8"][cid] = outer.counts["p8"].get(cid, 0) + 1
+                real = urllib.parse.unquote(self.path[len(CATALOGUE_PREFIX):])
+                alias = next((a for a, c in outer.catalogues.items()
+                              if c["p8"]["catalogue"]["catalogue_id"] == real), real)
+                outer.counts["p8"][alias] = outer.counts["p8"].get(alias, 0) + 1
                 if outer.p8_override:
-                    return self._send(*outer.p8_override(cid))
-                if cid in outer.catalogues:
-                    return self._send(200, outer.catalogues[cid]["p8"])
-                self._send(404, {"error": "unknown catalogue"})
+                    return self._send(*outer.p8_override(alias))
+                if alias in outer.catalogues:
+                    return self._send(200, outer.catalogues[alias]["p8"])
+                self._send(404, {"request_id": None, "status": "CATALOGUE_NOT_FOUND",
+                                 "error": {"code": "CATALOGUE_NOT_FOUND", "message": "x",
+                                           "retryable": False}})
 
             def do_POST(self):
                 outer.counts["resolve"] += 1
@@ -159,15 +174,39 @@ class H11:
                                             result_auth_token=RESULT_TOKEN),
                                  raise_server_exceptions=True)
 
-    def pre(self, session, call_id, tool, arguments, *, origin="mcp", request_id=None):
+    # Session continuity (2026-11-05): what a correct Adapter does -- the first
+    # PRE of a session declares a start, later PREs carry the epoch from that
+    # start's receipt, and a replay keeps the bytes it first sent.
+    def _continuity(self, session, call_id):
+        # Lazily created: subclasses may build their own __init__.
+        continuities = self.__dict__.setdefault("_continuities", {})
+        epochs = self.__dict__.setdefault("_epochs", {})
+        key = (session, call_id)
+        if key not in continuities:
+            epoch = epochs.get(session)
+            continuities[key] = ({"state_epoch": epoch} if epoch is not None
+                                 else {"session_start": True})
+        return continuities[key]
+
+    def _bind(self, session, receipt):
+        epochs = self.__dict__.setdefault("_epochs", {})
+        if (receipt.get("status") != "FAILED" and session not in epochs
+                and isinstance(receipt.get("state_epoch"), str)):
+            epochs[session] = receipt["state_epoch"]
+
+    def pre(self, session, call_id, tool, arguments, *, origin="mcp", request_id=None, continuity=None):
         t = {"origin": origin, "tool_name": tool}
         if origin == "mcp":
             t["mcp_server_id"] = syn.SERVER_ID
         body = {"request_id": request_id or f"req-{session}-{call_id}",
                 "session_id": session, "call_id": call_id, "tool": t,
-                "arguments": arguments, "context": {"data_source": "SYNTHETIC"}}
+                "arguments": arguments,
+                "context": {"data_source": "SYNTHETIC",
+                            "continuity": continuity or self._continuity(session, call_id)}}
         r = self.client.post(ENDPOINT, content=json.dumps(body).encode(),
                              headers={"Content-Type": "application/json"})
+        if r.status_code == 202:
+            self._bind(session, r.json())
         return r
 
     def status(self, eid):
@@ -204,9 +243,9 @@ def test_a_1_1_pre_uses_only_the_verified_snapshot_and_profiles(catalogues, core
     real = engine_module.Evaluator
 
     class Spy(real):
-        def __init__(self, tools, *a, classified=None, **k):
-            seen.append((copy.deepcopy(list(tools)), copy.deepcopy(classified)))
-            super().__init__(tools, *a, classified=classified, **k)
+        def __init__(self, catalogue, *a, **k):
+            seen.append((copy.deepcopy(list(catalogue.tools)), copy.deepcopy(list(catalogue.entries))))
+            super().__init__(catalogue, *a, **k)
     monkeypatch.setattr(engine_module, "Evaluator", Spy)
     with Mock11(catalogues) as srv:
         h = H11(srv.url)
@@ -222,9 +261,14 @@ def test_a_1_1_pre_uses_only_the_verified_snapshot_and_profiles(catalogues, core
                                        "catalogue_id", "snapshot_id", "metadata_hash",
                                        "catalogue_size")} == {
             "supply_mode": "catalogue-1.1", "profile_schema_version": "1.1",
-            "catalogue_id": "cat-SYN-A", "snapshot_id": "snap-SYN-A",
+            "catalogue_id": cid(catalogues, "cat-SYN-A"), "snapshot_id": sid(catalogues, "cat-SYN-A"),
             "metadata_hash": catalogues["cat-SYN-A"]["p8"]["snapshot"]["metadata_hash"],
             "catalogue_size": len(cores)}
+        # accepted_at: when this evaluation's supply accepted the served
+        # catalogue; verified_at is the same instant under its older name and
+        # does not claim an independent static verification (2026-10-30).
+        assert supply["accepted_at"] == supply["verified_at"]
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z", supply["accepted_at"])
         pei = h.read(body["evaluation_id"], "pei").json()
         assert pei["stage"] == "PRE_EXECUTION"
         served = next(e for e in catalogues["cat-SYN-A"]["p8"]["profiles"]
@@ -233,8 +277,8 @@ def test_a_1_1_pre_uses_only_the_verified_snapshot_and_profiles(catalogues, core
             "profile_id": served["profile"]["profile_id"],
             "profile_version": served["profile"]["profile_version"],
             "profile_digest": served["integrity"]["profile_digest"],
-            "profile_schema_version": "1.1", "catalogue_id": "cat-SYN-A",
-            "snapshot_id": "snap-SYN-A"}
+            "profile_schema_version": "1.1", "catalogue_id": cid(catalogues, "cat-SYN-A"),
+            "snapshot_id": sid(catalogues, "cat-SYN-A")}
         d1 = h.read(body["evaluation_id"], "d1").json()
         ref = d1["policy_evaluation_input"]["static_profile_ref"]
         assert ref == {k: pei["profile_ref"][k] for k in ("profile_id", "profile_version", "profile_digest")}
@@ -270,7 +314,8 @@ def test_the_server_snapshot_not_a_local_file_is_the_source_of_truth(extra_corpu
         body = {"request_id": "r10", "session_id": "s10", "call_id": "c1",
                 "tool": {"origin": "mcp", "mcp_server_id": syn.SERVER_ID,
                          "tool_name": extra["name"]},
-                "arguments": {"record_id": "rec-SYN-1"}, "context": {"data_source": "SYNTHETIC"}}
+                "arguments": {"record_id": "rec-SYN-1"},
+                "context": {"data_source": "SYNTHETIC", "continuity": {"session_start": True}}}
         r10 = h10.post(ENDPOINT, content=json.dumps(body).encode(),
                        headers={"Content-Type": "application/json"}).json()
         assert h10.get(r10["status_url"]).json()["failure"]["code"] == "TOOL_NOT_IN_METADATA"
@@ -283,12 +328,37 @@ def _tamper_digest(cats):
     cats["cat-SYN-A"]["p8"]["profiles"][5]["integrity"]["profile_digest"] = "sha256:" + "2" * 64
 
 
+def _other_snapshot_ref(cats):
+    # a profile that names another snapshot than the catalogue it is served in
+    cats["cat-SYN-A"]["p8"]["profiles"][5]["profile"]["snapshot_id"] = "snap-" + "3" * 64
+
+
 def _drop_profile(cats):
     cats["cat-SYN-A"]["p8"]["profiles"].pop(5)
 
 
+def test_a_digest_that_does_not_recompute_is_carried_not_checked(catalogues):
+    """TRUST MODEL (2026-10-30): the Static Profile Server owns the static
+    content and its digests. ARSF no longer recomputes profile_digest (nor
+    profile_id/version, tool_schema_hash, metadata_hash): a served digest that
+    would not recompute is NOT a failure here -- the catalogue is accepted and
+    the digest is carried into profile_ref exactly as served, as provenance.
+    (Before 2026-10-30 this case was PROFILE_INTEGRITY_MISMATCH.)"""
+    cats = copy.deepcopy(catalogues)
+    _tamper_digest(cats)
+    tampered = cats["cat-SYN-A"]["p8"]["profiles"][5]
+    with Mock11(cats) as srv:
+        h = H11(srv.url)
+        body = h.pre("s-trust", "c1", tampered["profile"]["tool"]["tool_name"],
+                     {"query": "x", "user_google_email": ME}).json()
+        assert body["status"] == "PEI_READY"
+        pei = h.read(body["evaluation_id"], "pei").json()
+        assert pei["profile_ref"]["profile_digest"] == "sha256:" + "2" * 64
+        assert srv.counts["resolve"] == 0
+
+
 @pytest.mark.parametrize("prepare,tool,expected", [
-    (_tamper_digest, "search_drive_files", ("PROFILE_INTEGRITY_MISMATCH", False)),
+    (_other_snapshot_ref, "search_drive_files", ("PROFILE_BINDING_MISMATCH", False)),
     (_drop_profile, "search_drive_files", ("PROFILE_CATALOGUE_INCOMPLETE", False)),
     (lambda s: setattr(s, "active_override", (404, {"error": "none"})), "search_drive_files",
      ("CATALOGUE_UNAVAILABLE", False)),
@@ -297,13 +367,13 @@ def _drop_profile(cats):
     (lambda s: setattr(s, "active_override", (503, {"error": "busy"})), "search_drive_files",
      ("PROFILE_SERVER_UNAVAILABLE", True)),
     (None, "not_in_the_snapshot_SYN", ("TOOL_NOT_IN_METADATA", False)),
-], ids=["digest", "missing_profile", "no_active", "p8_other_catalogue", "server_503", "tool_absent"])
+], ids=["other_snapshot_ref", "missing_profile", "no_active", "p8_other_catalogue", "server_503", "tool_absent"])
 def test_every_1_1_failure_is_loud_makes_no_pei_and_never_falls_back(catalogues, prepare, tool, expected):
     cats = copy.deepcopy(catalogues)
-    if prepare in (_tamper_digest, _drop_profile):
+    if prepare in (_other_snapshot_ref, _drop_profile):
         prepare(cats)
     with Mock11(cats) as srv:
-        if prepare not in (None, _tamper_digest, _drop_profile):
+        if prepare not in (None, _other_snapshot_ref, _drop_profile):
             prepare(srv)
         h = H11(srv.url)
         body = h.pre("s-fail", "c1", tool, {"query": "x", "user_google_email": ME}).json()
@@ -344,8 +414,8 @@ def test_active_switching_during_the_lookup_does_not_move_the_pin(catalogues):
         h = H11(srv.url)
         body = search(h, "s-pin").json()
         assert body["status"] == "PEI_READY"
-        assert h.status(body["evaluation_id"])["profile_supply"]["catalogue_id"] == "cat-SYN-A"
-        assert h.read(body["evaluation_id"], "pei").json()["profile_ref"]["catalogue_id"] == "cat-SYN-A"
+        assert h.status(body["evaluation_id"])["profile_supply"]["catalogue_id"] == cid(catalogues, "cat-SYN-A")
+        assert h.read(body["evaluation_id"], "pei").json()["profile_ref"]["catalogue_id"] == cid(catalogues, "cat-SYN-A")
         assert srv.counts["p8"] == {"cat-SYN-A": 1}         # never fetched B
         assert srv.active_id == "cat-SYN-B"
 
@@ -367,32 +437,41 @@ def test_a_session_whose_catalogue_was_superseded_fails_explicitly(catalogues):
             assert "SESSION_CATALOGUE_CHANGED" in docs.FAILURE_CODES
         state = h.engine._get_session("s-old")
         assert state.evaluator.session.index == index_before          # S(t) untouched
-        assert state.catalogue_key[3] == "cat-SYN-A"                  # not rebuilt, not mixed
+        assert state.catalogue_key[3] == cid(catalogues, "cat-SYN-A")   # not rebuilt, not mixed
         fresh = search(h, "s-new").json()
         assert fresh["status"] == "PEI_READY"
-        assert h.status(fresh["evaluation_id"])["profile_supply"]["catalogue_id"] == "cat-SYN-B"
+        assert h.status(fresh["evaluation_id"])["profile_supply"]["catalogue_id"] == cid(catalogues, "cat-SYN-B")
 
 
-def test_the_verified_catalogue_is_cached_by_catalogue_id(catalogues):
+def test_the_accepted_catalogue_is_cached_by_catalogue_id(catalogues):
     with Mock11(catalogues) as srv:
         h = H11(srv.url)
         a1, a2 = search(h, "s-c1").json(), search(h, "s-c2").json()
         assert srv.counts["active"] == 2 and srv.counts["p8"] == {"cat-SYN-A": 1}
-        assert h.status(a2["evaluation_id"])["profile_supply"].get("reused") is True
+        s1, s2 = h.status(a1["evaluation_id"])["profile_supply"], h.status(a2["evaluation_id"])["profile_supply"]
+        assert s2.get("reused") is True and "reused" not in s1
+        # A cache hit still stamps ITS OWN accepted_at (the moment this
+        # evaluation's supply accepted the catalogue), not the first fetch's.
+        assert "accepted_at" in s1 and "accepted_at" in s2
+        assert s2["accepted_at"] >= s1["accepted_at"]
+        assert s2["verified_at"] == s2["accepted_at"]
         # same Source and metadata_hash, other catalogue and classifier: a new fetch
-        assert (catalogues["cat-SYN-A"]["active"]["catalogue"]["metadata_hash"]
-                == catalogues["cat-SYN-B"]["active"]["catalogue"]["metadata_hash"])
+        assert (catalogues["cat-SYN-A"]["active"]["metadata_hash"]
+                == catalogues["cat-SYN-B"]["active"]["metadata_hash"])
+        assert cid(catalogues, "cat-SYN-A") != cid(catalogues, "cat-SYN-B")
         srv.active_id = "cat-SYN-B"
         b1 = search(h, "s-c3").json()
         assert srv.counts["p8"] == {"cat-SYN-A": 1, "cat-SYN-B": 1}
-        assert h.status(b1["evaluation_id"])["profile_supply"]["catalogue_id"] == "cat-SYN-B"
+        assert h.status(b1["evaluation_id"])["profile_supply"]["catalogue_id"] == cid(catalogues, "cat-SYN-B")
 
 
 def test_one_catalogue_id_with_changed_content_is_a_binding_failure(catalogues):
     with Mock11(catalogues) as srv:
         h = H11(srv.url)
         assert search(h, "s-x1").json()["status"] == "PEI_READY"
-        srv.catalogues["cat-SYN-A"]["active"]["catalogue"]["classifier"] = {"name": "x", "version": "y"}
+        # Same catalogue_id, a binding that no identifier recipe covers: only
+        # the cache-binding comparison can notice it.
+        srv.catalogues["cat-SYN-A"]["active"]["tool_count"] += 1
         body = search(h, "s-x2").json()
         assert h.status(body["evaluation_id"])["failure"]["code"] == "CATALOGUE_BINDING_MISMATCH"
 
@@ -432,13 +511,34 @@ def test_idempotency_and_callbacks_behave_as_in_1_0(catalogues):
 
 # ------------------------------------------------------- mode selection
 
-def test_the_default_mode_is_the_unchanged_1_0_supplier():
-    assert supply_mode_from_environment({}) == "resolve-1.0"
-    assert type(supplier_from_environment({})) is ProfileSupplier
-    assert type(supplier_from_environment({ENV_SUPPLY_MODE: "resolve-1.0"})) is ProfileSupplier
+def test_the_default_mode_is_catalogue_1_1_and_1_0_is_explicit_legacy(caplog):
+    """COMPATIBILITY CHANGE (2026-10-30): unset = catalogue-1.1. The legacy
+    1.0 supplier is still selectable, only by name, and announces itself."""
+    assert supply_mode_from_environment({}) == "catalogue-1.1"
+    assert supply_mode_from_environment({ENV_SUPPLY_MODE: ""}) == "catalogue-1.1"
+    s = supplier_from_environment({"ARSF_PROFILE_SERVER_URL": "http://127.0.0.1:8000"})
+    assert type(s) is CatalogueSupplier and s.base_url == "http://127.0.0.1:8000"
     s = supplier_from_environment({ENV_SUPPLY_MODE: "Catalogue-1.1",
                                    "ARSF_PROFILE_SERVER_URL": "http://127.0.0.1:8000"})
     assert type(s) is CatalogueSupplier and s.base_url == "http://127.0.0.1:8000"
+    import logging
+    with caplog.at_level(logging.WARNING, logger="arsf.runtime_api"):
+        assert type(supplier_from_environment({ENV_SUPPLY_MODE: "resolve-1.0"})) is ProfileSupplier
+    assert any("LEGACY" in r.getMessage() for r in caplog.records)
+    # The CLI builds its supplier itself (build_supplier); the announcement
+    # must reach a real server start too, not only the environment helper.
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="arsf.runtime_api"):
+        served = {}
+        assert entry.main([], environ={ENV_SUPPLY_MODE: "resolve-1.0",
+                                       "ARSF_PROFILE_SERVER_URL": "http://127.0.0.1:8000"},
+                          serve=lambda app, host, port: served.update(host=host, port=port)) == 0
+    assert served and any("LEGACY" in r.getMessage() for r in caplog.records)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="arsf.runtime_api"):
+        assert entry.main([], environ={"ARSF_PROFILE_SERVER_URL": "http://127.0.0.1:8000"},
+                          serve=lambda *a: None) == 0
+    assert not any("LEGACY" in r.getMessage() for r in caplog.records)
 
 
 def test_an_unknown_mode_stops_start_up_without_echoing_it(capsys):
@@ -453,7 +553,7 @@ def test_an_unknown_mode_stops_start_up_without_echoing_it(capsys):
 
 def test_print_config_shows_the_supply_mode(capsys):
     assert entry.main(["--print-config"], environ={}, serve=lambda *a: None) == 0
-    assert json.loads(capsys.readouterr().out)["profile_supply"] == {"mode": "resolve-1.0"}
-    assert entry.main(["--print-config"], environ={ENV_SUPPLY_MODE: "catalogue-1.1"},
-                      serve=lambda *a: None) == 0
     assert json.loads(capsys.readouterr().out)["profile_supply"] == {"mode": "catalogue-1.1"}
+    assert entry.main(["--print-config"], environ={ENV_SUPPLY_MODE: "resolve-1.0"},
+                      serve=lambda *a: None) == 0
+    assert json.loads(capsys.readouterr().out)["profile_supply"] == {"mode": "resolve-1.0"}

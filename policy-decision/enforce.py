@@ -1,15 +1,10 @@
 """PD → EN 직접 연결 (같은 프로세스). Orchestrator 없이 PD가 결과를 EN에 바로 넘긴다.
 
 decide_for_enforcement()의 DecisionResult를 원본 Call(request_id·session_id·call_id)과 함께
-Decision에 맞는 EN builder에 넣는다 (EN CTRLAI-61·65·69, enforcement/README.md "PD→EN 기본 연결").
-  ALLOW / DENY → build_allow_deny_result()          {tool_call, decision, directive: CONTINUE | BLOCK}
-  ESCALATE     → build_escalate_adapter_result()    {tool_call, decision_id, evaluation_id, decision,
-                                                     directive: REQUEST_USER_DECISION, message}
-  TRANSFORM    → build_transform_adapter_result()   {tool_call, decision_id, evaluation_id, decision,
-                                                     directive: REQUEST_REVISION, transform}
-ESCALATE·TRANSFORM은 EN→Adapter 응답(6필드)이다. 원본 Call을 바로 실행하지 않는다.
-shortcut: 결정별 builder 선택을 PD가 한다. EN 형식(임시 3·6필드 공존, EN README)이 바뀌면 여기도 고쳐야 한다.
-  EN에 입구 함수가 생기면 그 함수 하나로 바꾼다 (EN 담당자에게 제안 예정).
+EN 공통 함수 build_adapter_result()에 넣는다. Decision별 builder 선택과 응답 형식은 EN이 정한다.
+4종 모두 {tool_call, decision_id, evaluation_id, decision, directive}이고
+ESCALATE는 message, TRANSFORM은 transform이 더 붙는다 (enforcement/README.md).
+원본 Call을 바로 실행하지 않는다.
 
 반환은 {pd_result, en_result}. PD 평가는 한 번이다.
   en_result  Adapter 응답에 쓰는 EN 결과
@@ -54,10 +49,6 @@ def _load_en():
 
 _en = _load_en()
 PDDecisionError = _en.PDDecisionError
-build_allow_deny_result = _en.build_allow_deny_result
-
-# 그 밖(PD error의 decision None 등)은 build_allow_deny_result가 EN 예외로 처리한다
-BUILDERS = {"ESCALATE": _en.build_escalate_adapter_result, "TRANSFORM": _en.build_transform_adapter_result}
 
 
 class DecisionUnavailable(PDDecisionError):
@@ -93,5 +84,5 @@ def decide_and_enforce(service: DecisionService, body: Any) -> dict[str, Any]:
     # 잘못된 본문도 KeyError가 아니라 EN DecisionLinkError로 나간다 (없는 ID는 None)
     ids = _ids(body)
     original_call = {k: ids[k] for k in ("request_id", "session_id", "call_id")}
-    build = BUILDERS.get(result["decision"], build_allow_deny_result)
-    return {"pd_result": result, "en_result": build(original_call=original_call, pd_response=result)}
+    return {"pd_result": result,
+            "en_result": _en.build_adapter_result(original_call=original_call, pd_response=result)}

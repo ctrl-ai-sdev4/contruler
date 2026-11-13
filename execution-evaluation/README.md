@@ -1,12 +1,23 @@
 # ARSF Evaluation Core
 
+> **PostgreSQL Runtime 저장 추가 (2026-11-11):** 세션 상태·pending·PD 이력·ACK와 중단 작업 복구를 DB에 보존하는 선택형 backend를 추가했다. 마이그레이션·전환·제한 사항은 [Runtime DB 안내](../docs/RUNTIME_POSTGRES_MIGRATION.md) 참고. 직접 실행의 기본값은 기존 `memory`이며, 로컬 통합 스크립트는 `postgres`를 기본으로 사용한다.
+
 **AI Agent가 호출하는 Tool을 하나의 위험 점수로 바꾸지 않고, 실행 중 관측되는
 사실과 이전 호출 이력을 근거로 "판단에 쓸 정보"를 만들어내는 Runtime Evaluation
 Core.**
 
 이 저장소는 **판단하지 않는다.** 판단에 필요한 증거를 만들고 거기서 멈춘다.
 
-> **ARSF Runtime API 서버(실행 방법, 설정, 7개 API, `/docs` 화면, 인증, 오류, 테스트)는
+**책임 분리 (2026-10-30):** Tool metadata의 수집·정규화, Static Profile 생성, 그 정적 내용의 검증·저장·버전·공급은
+**Static Profile Server(SPS)**의 책임이다. ARSF는 SPS가 공급한 Static Profile과 도구 Snapshot을 **신뢰하고 그대로 사용**하며,
+현재 호출 인자의 동적 관측, 이전 호출 이력·누적 상태 `S(t)`의 유지, 실행 결과 callback의 반영(`S(t+1)`), 다음 호출의 동적
+평가, PEI·D1 생성, SPS 프로필 캐시만 맡는다. ARSF는 metadata로 프로필을 만들지 않고 SPS의 정적 결과를 재계산·재검증하지
+않는다(통신 오류 처리와 계산 입력의 최소 형식·식별자 대응·누락·중복·만료 확인은 유지). 이는 기본 운영 경로(`catalogue-1.1`)의 설명이다:
+동적 계산은 SPS Snapshot의 일부 필드(`description`, `inputSchema` 파라미터 설명 등)를 입력으로 계속 사용하고, 명시 선택하는 레거시
+`resolve-1.0`은 로컬 metadata와 기존 1.0 검증을 유지하는 호환 경로이며, 정적 분류·해시 코드는 개발 진입점·레거시·진단용으로 저장소에 남아 있다.
+상세: [`docs/DYNAMIC_ONLY_RESPONSIBILITY_SPLIT.md`](docs/DYNAMIC_ONLY_RESPONSIBILITY_SPLIT.md).
+
+> **ARSF Runtime API 서버(실행 방법, 설정, 8개 API, `/docs` 화면, 인증, 오류, 테스트)는
 > [`core/README.md`](core/README.md)를 참조한다.** 이 문서는 Evaluation Core 자체를 설명한다
 > (서버 요약은 16절).
 
@@ -245,7 +256,7 @@ arsf-evaluation-core/
 │   ├─ policy/                  ⛔ 저장소 경계 표식. 호출하면 예외를 던진다
 │   ├─ README.md                ★ Runtime API 서버 안내서
 │   ├─ runtime_api/             Runtime API 개발 서버 (FastAPI)
-│   ├─ capability_supply/       Static Profile Server HTTP 조회·검증
+│   ├─ capability_supply/       Static Profile Server HTTP 조회·수용 (정적 재검증 없음)
 │   └─ decision_submit/         D1 → Decision HTTP 제출 검증 클라이언트 (명시적 실행)
 │
 ├─ config/
@@ -570,17 +581,21 @@ attempted                 !=  executed
 
 ## 16. Runtime API 서버 (요약)
 
-> **실행 방법, 설정, 7개 API, `/docs` 화면, 인증, 오류, 테스트는 [`core/README.md`](core/README.md)를 참조한다.**
+> **실행 방법, 설정, 8개 API, `/docs` 화면, 인증, 오류, 테스트는 [`core/README.md`](core/README.md)를 참조한다.**
 > 그 문서가 Runtime API의 상세 기준 문서이며, 이 절은 위치만 알려 주는 요약이다.
 
 `core/runtime_api/`는 위 Evaluation Core를 HTTP로 감싼 **개발용** 서버다. 기본 주소는
 `127.0.0.1:8200`이고, 저장은 프로세스 메모리(재시작 시 소실)·단일 worker이며, TLS와 운영 인증은 없다
-(개발용 Bearer 토큰만 있다). 이 서버도 Decision과 Enforcement는 하지 않는다.
+(개발용 Bearer 토큰만 있다). 이 서버는 Decision을 만들지 않는다(Decision 공급자에게 D1을 넘기고, 받은 Decision을
+실제 Enforcement 모듈로 directive로 바꿔 통제 결과로 제공할 뿐이다). 공급자는 `ARSF_DECISION_SOURCE`로 고르며
+기본은 미설정, `pd-inprocess`는 같은 프로세스의 실제 Policy Decision 서비스, `pd-inprocess-enforce`는 그 서비스의
+PD→EN 통합 함수다(`core/README.md` 8.8·8.9절).
 
 | 단계 | 방향 | 현재 상태 |
 | --- | --- | --- |
-| PRE 접수 | Adapter → ARSF | ARSF 쪽 구현됨(`202`는 접수 확인, 실행 허가 아님). Adapter는 아직 이 응답을 쓰도록 연결되지 않았다 |
-| Static Profile 조회·검증 | ARSF → Static Profile Server(상대 서버 소유 API) | 구현됨. 실제 HTTP로 조회하고 해시·바인딩을 검증한다 |
+| PRE 접수 | Adapter → ARSF | ARSF 쪽 구현됨(`202`는 접수 확인, 실행 허가 아님). Adapter `pre_intake`(접수 후 항상 차단)·`guard_control`(접수 후 통제 결과 조회) 모드가 이 응답을 쓴다 |
+| 최종 통제 결과 조회 | Adapter → ARSF `GET …/{id}/control` | 구현됨(2026-10-30, `core/runtime_api/control.py`). 평가의 D1 → **교체 가능한 Decision 공급자** → 실제 Enforcement 모듈 → `{decision, directive}`를 평가당 한 번 계산해 제공. 기본값은 Decision 공급자 미설정이라 항상 FAILED(기본 허용 없음). `ARSF_DECISION_SOURCE=pd-inprocess`이면 실제 PD `DecisionService.decide_for_enforcement`(OPA)가 Decision을 낸다(2026-10-30). `pd-inprocess-enforce`(2026-11-01)이면 PD `decide_and_enforce`가 EN까지 PD 안에서 실행하고 EV는 EN을 다시 부르지 않는다. PD가 돌려준 `{pd_result, en_result}` 중 EN 결과로 통제하고 PD 결과는 서버 메모리의 감사 기록으로만 둔다. PD가 Decision을 못 만들면 PD 원래 코드·retryable로 FAILED. 2026-11-02부터 응답은 `control_schema_version` "1.0"(이전 9키와 비호환)이며 `result`에 EN 정상 결과 4종(ALLOW/CONTINUE, DENY/BLOCK, ESCALATE/REQUEST_USER_DECISION + message, TRANSFORM/REQUEST_REVISION + transform)을 담는다. 승인·수정 워크플로는 없어 Adapter는 ALLOW만 실행한다. `core/README.md` 8.7~8.10절 |
+| Static Profile 조회·수용 | ARSF → Static Profile Server(상대 서버 소유 API) | 구현됨(기본 `catalogue-1.1`). 실제 HTTP로 조회하고 형식·요청↔응답 대응·완전성·만료만 확인하며, 해시·digest·분류 내용은 SPS를 신뢰해 재검증하지 않는다 |
 | PRE 평가, PEI·D1 조회 | 호출자 → ARSF | 구현됨. 세션의 `S(t)`로 평가하고, PEI와 D1 v1.1 본문을 토큰으로 보호해 제공한다 |
 | D1 → Decision Engine | 검증용 클라이언트 → Decision Engine(상대 서버 소유 API) | 자동 전송 없음. `core/decision_submit`을 사람이 실행할 때만 보내며, `202 ACCEPTED`는 접수 ACK다 |
 | 실행 결과 callback | 실행 확인 구성요소 → ARSF | ARSF 쪽 구현됨(`S(t) → S(t+1)`). 결과를 자동으로 보내는 구성요소는 아직 없다 |
@@ -595,10 +610,17 @@ attempted                 !=  executed
 ```python
 import sys; sys.path.insert(0, "core")          # 또는 pip install -e .
 from evaluation import Evaluator, load_metadata, load_scenario
+from evaluation_dev import local_evaluator       # 서버 없는 개발·중간보고용 진입점
 from reach.authorization import Boundary
 
-tools = load_metadata()                          # examples/metadata/...
-ev = Evaluator(
+tools = load_metadata()                          # examples/metadata/... (개발·예제용 파일)
+# 운영 경로: Static Profile Server가 공급한 프로필 + 도구 Snapshot(runtime.supplied.SuppliedCatalogue)이
+# 첫 인자로 필수 전달된다. Runtime API(core/runtime_api)가 SPS 응답으로 그 객체를 만들며, 운영 경로는
+# examples/ 의 어떤 파일도 읽지 않는다. 프로필·Snapshot 없이는 생성되지 않는다(CatalogueRequired).
+#   ev = Evaluator(<SuppliedCatalogue>, server="google_workspace", boundary=...)
+# 아래는 서버 없이 이 머신에서 정적 분류를 수행하는 **개발 전용** 진입점이다
+# (ev.gateway.classification_source == "LOCAL_DEV").
+ev = local_evaluator(
     tools,
     server="google_workspace",
     boundary=Boundary(capability={"action": ["DISCOVER", "READ"],

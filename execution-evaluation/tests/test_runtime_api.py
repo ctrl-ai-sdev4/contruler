@@ -34,7 +34,7 @@ MCP_REQUEST = {
     "tool": {"origin": "mcp", "mcp_server_id": "google_workspace",
              "tool_name": "send_gmail_message"},
     "arguments": {"to": "someone@example-corp.test", "subject": "s", "body": "b"},
-    "context": {"data_source": "SYNTHETIC"},
+    "context": {"data_source": "SYNTHETIC", "continuity": {"session_start": True}},
 }
 
 BUILT_IN_REQUEST = {
@@ -43,7 +43,7 @@ BUILT_IN_REQUEST = {
     "call_id": "call-TEST-2",
     "tool": {"origin": "built_in", "tool_name": "terminal"},
     "arguments": {"command": "pwd"},
-    "context": {"data_source": "LIVE"},
+    "context": {"data_source": "LIVE", "continuity": {"session_start": True}},
 }
 
 
@@ -149,8 +149,28 @@ def refused(client, body=None, *, raw=None, content_type="application/json"):
      "mcp without server id"),
     (lambda r: {**r, "tool": {**r["tool"], "note": "x"}}, "extra tool field"),
     (lambda r: {**r, "arguments": ["not", "an", "object"]}, "arguments list"),
-    (lambda r: {**r, "context": {"data_source": "REPLAY"}}, "bad data_source"),
-    (lambda r: {**r, "context": {"data_source": "LIVE", "x": 1}},
+    (lambda r: {**r, "context": {"data_source": "REPLAY", "continuity": {"session_start": True}}},
+     "bad data_source"),
+    (lambda r: {**r, "context": {"data_source": "LIVE"}}, "context without continuity (old Adapter)"),
+    (lambda r: {**r, "context": {"data_source": "LIVE", "continuity": {}}}, "empty continuity"),
+    (lambda r: {**r, "context": {"data_source": "LIVE", "continuity": {"session_start": 1}}},
+     "session_start not true"),
+    (lambda r: {**r, "context": {"data_source": "LIVE", "continuity": {"session_start": False}}},
+     "session_start false"),
+    (lambda r: {**r, "context": {"data_source": "LIVE", "continuity": {"state_epoch": ""}}},
+     "empty state_epoch"),
+    (lambda r: {**r, "context": {"data_source": "LIVE", "continuity": {"state_epoch": "a b"}}},
+     "state_epoch with whitespace"),
+    (lambda r: {**r, "context": {"data_source": "LIVE", "continuity": {"state_epoch": "x" * 129}}},
+     "state_epoch too long"),
+    (lambda r: {**r, "context": {"data_source": "LIVE",
+                                 "continuity": {"session_start": True, "state_epoch": "x"}}},
+     "both continuity forms"),
+    (lambda r: {**r, "context": {"data_source": "LIVE", "continuity": {"generation": "x"}}},
+     "unknown continuity key"),
+    (lambda r: {**r, "context": {"data_source": "LIVE", "continuity": "start"}},
+     "continuity not an object"),
+    (lambda r: {**r, "context": {"data_source": "LIVE", "continuity": {"session_start": True}, "x": 1}},
      "extra context field"),
 ])
 def test_malformed_requests_are_refused(client, store, mutate, note):
@@ -168,7 +188,8 @@ def test_broken_json_is_refused(client):
 def test_duplicate_json_keys_are_refused(client):
     raw = (b'{"request_id": "r", "request_id": "r2", "session_id": "s",'
            b' "call_id": "c", "tool": {"origin": "built_in", "tool_name": "t"},'
-           b' "arguments": {}, "context": {"data_source": "SYNTHETIC"}}')
+           b' "arguments": {}, "context": {"data_source": "SYNTHETIC",'
+           b' "continuity": {"session_start": true}}}')
     response = refused(client, raw=raw)
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "INVALID_REQUEST"
@@ -231,7 +252,7 @@ def _m03(request_id=b'"r"', tool_name=b'"t"', server=b'"google_workspace"',
             b' "call_id": "c", "tool": {"origin": "mcp", "mcp_server_id": '
             + server + b', "tool_name": ' + tool_name + b'},'
             b' "arguments": {' + arg_key + b': ' + arg_value + b'},'
-            b' "context": {"data_source": "SYNTHETIC"}}')
+            b' "context": {"data_source": "SYNTHETIC", "continuity": {"session_start": true}}}')
 
 
 @pytest.mark.parametrize("raw, note", [
@@ -419,7 +440,9 @@ def test_readyz_reports_saturation_and_replay_keeps_its_original_id():
     assert ready.status_code == 503
     assert ready.json() == {"status": "NOT_READY",
                             "dependencies": {"evaluation_store": "SATURATED",
-                                             "profile_supply": "UNCONFIGURED"}}
+                                             "profile_supply": "UNCONFIGURED",
+                                             "decision_source": "UNCONFIGURED",
+                                             "session_registry": "DISABLED"}}
 
     # A NEW evaluation is indeed refused while /readyz says NOT_READY...
     new_request = {**MCP_REQUEST, "request_id": "req-TEST-D",

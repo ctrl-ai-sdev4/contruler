@@ -46,7 +46,7 @@
 {% include "_paper_logo.html" %}
 {%- endmacro %}
 {% macro head() -%}
-<div class="rp-head"><div class="b">{{ logo("rp-lg-s") }}CONTRULER · {{ kind }}</div><div>Sample Co. · {{ span }}</div></div>
+<div class="rp-head"><div class="b">{{ logo("rp-lg-s") }}CONTRULER · {{ kind }}</div><div>{{ company_id }} · {{ span }}</div></div>
 {%- endmacro %}
 {#- 변화: 판정·멈춤은 %, 나머지는 건수 차이. 빨강(up)은 위험 지표(risk)가 늘 때만 (11-12) -#}
 {% macro change(k, pct, risk) -%}

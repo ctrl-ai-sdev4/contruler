@@ -1,6 +1,6 @@
-"""세션 구분 = session_key (11-13). 실제 Runtime 기록은 직원이 달라도 세션 ID가 같을 수 있어
+"""세션 구분 = store._session_key (11-13, main과 같은 방식). 실제 Runtime 기록은 직원이 달라도 세션 ID가 같을 수 있어
 회사·직원·기기·세션을 묶은 session_ref로 구분한다. 화면에 보이는 이름은 session_id 그대로.
-파일 모드(session_ref 없음)는 session_key = session_id라 주소·동작이 그대로다."""
+파일 모드(session_ref 없음)는 구분 키 = session_id라 주소·동작이 그대로다."""
 
 import re
 
@@ -18,7 +18,7 @@ def two_people_same_session_id():
 
 def test_key_is_session_ref_or_session_id():
     got = store._clean([{"session_id": "s-1", "session_ref": "sr-a"}, {"session_id": "s-2"}])
-    assert [r["session_key"] for r in got] == ["sr-a", "s-2"]
+    assert [store._session_key(r) for r in got] == ["sr-a", "s-2"]
     assert [r["session_id"] for r in got] == ["s-1", "s-2"]          # 보이는 이름은 그대로
 
 
@@ -26,7 +26,7 @@ def test_same_session_id_different_people_are_two_sessions(rows):
     a, b = two_people_same_session_id()
     rows.extend(a + b)
     sessions = store.list_sessions("today", flag="all")["items"]
-    assert sorted(s["session_key"] for s in sessions) == ["sr-a", "sr-b"]
+    assert sorted(s["session_ref"] for s in sessions) == ["sr-a", "sr-b"]
     assert {s["session_id"] for s in sessions} == {"s-1"}
     assert len(store.get_session("sr-a")["rows"]) == 2 and len(store.get_session("sr-b")["rows"]) == 1
 

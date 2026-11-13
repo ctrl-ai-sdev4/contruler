@@ -41,10 +41,10 @@ ID = E + "/{evaluation_id}"
 #: page -> (operations shown, title, direction, one-line purpose)
 PAGES: dict[str, dict[str, Any]] = {
     "Adapter": {
-        "operations": [("post", E), ("get", ID)],
+        "operations": [("post", E), ("get", ID), ("get", ID + "/control")],
         "title": "Adapter → ARSF",
         "direction": "Adapter (Hermes pre_tool_call hook) → ARSF",
-        "summary": "PRE 요청 접수와 평가 상태 조회 (ARSF 제공 API)",
+        "summary": "PRE 요청 접수, 평가 상태 조회, 최종 통제 결과 조회 (ARSF 제공 API)",
     },
     "SPServer": {
         "operations": [],
@@ -87,12 +87,28 @@ DESCRIPTIONS = {
   **수신 확인이며 tool 실행 허가가 아닙니다.** 응답에 decision·directive가 없습니다.
 - `GET {ID}` — 평가 상태와 안전한 진단만 조회합니다(인수·PEI 미반환).
 
-**구현된 사실과 연동 예정의 구분 (2026-10-20, 읽기 전용 확인 기준):**
-`adapter/hermes_plugin/ctrlai_adapter/policy_transport.py`는 같은 경로로 POST를 보내지만
-HTTP 200 + 결정 응답만 정상으로 받으며 ARSF의 `202`는 `http_rejected`로 처리합니다.
-Adapter는 `evaluation_id`를 보관하지 않고 상태 조회 GET을 호출하지 않습니다.
-즉 이 페이지의 계약은 ARSF가 **제공하는** 것이며, Adapter의 자동 후속 조회는 아직
-연결되어 있지 않습니다.
+- `GET {ID}/control` — **최종 통제 결과** 조회(Bearer `ARSF_CONTROL_AUTH_TOKEN`, PEI·결과
+  토큰과 별개). PEI_READY 이후 첫 조회가 이 평가의 D1을 Decision 공급자에 넘기고 실제
+  Enforcement 모듈의 결과를 **한 번만** 보관하며, 이후 조회는 같은 본문을 돌려줍니다.
+  본문은 `control_schema_version` "1.0"(2026-11-02)인 `{{control_schema_version,
+  evaluation_id, control_status, result, failure}}`입니다. 이전 9키 본문과 **호환되지 않습니다**.
+  PENDING은 `result`·`failure`가 모두 null, READY는 `result`에 EN 정상 결과, FAILED는
+  `failure`만 있습니다. 정상 결과는 ALLOW/CONTINUE, DENY/BLOCK,
+  ESCALATE/REQUEST_USER_DECISION + `message`, TRANSFORM/REQUEST_REVISION + `transform`이며
+  모두 `tool_call`·`decision_id`·`evaluation_id`를 담습니다. ESCALATE·TRANSFORM을 DENY나
+  BLOCK으로 바꾸지 않습니다. 승인·수정 워크플로는 아직 없으므로 ALLOW/CONTINUE 외에는
+  원본을 실행하지 않습니다. Decision 공급자 미설정(기본값)이면 항상
+  FAILED(`DECISION_SOURCE_UNCONFIGURED`)입니다. PD가 Decision을 못 만들면 `failure`에 PD의
+  원래 코드와 retryable(PD가 true일 때만 true)을 담고, PD 감사 정보는 서버 안에만 둡니다.
+
+**구현된 사실과 연동 경계 (2026-11-02):**
+Adapter `pre_intake` 모드는 202 접수 뒤 항상 차단하고, `policy` 모드는 개발 Receiver의
+HTTP 200 결정 응답만 받습니다. `guard_control` 모드(Adapter 쪽)는 202 접수 →
+`evaluation_id` 보관 → 전체 deadline 안에서 `GET {ID}/control` 반복 조회 → 버전 1.0 확인 →
+READY + ALLOW/CONTINUE + ID 일치일 때만 계속을 반환합니다. ESCALATE·TRANSFORM은 정상
+결과로 받아 보관하지만 승인·수정 워크플로가 없어 원본은 실행하지 않습니다.
+실행 결과 callback은 이 단계에
+없으므로 PEI_READY 호출은 pending으로 남고 같은 세션의 다음 PRE는 `SESSION_BUSY`입니다.
 
 {NOT_PERMISSION}
 

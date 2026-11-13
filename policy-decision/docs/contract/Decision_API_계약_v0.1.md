@@ -149,7 +149,7 @@ Rego 입력은 `{"pei": <PEI>, "ctx": <판단 문맥>}`이다 (`DecisionRequest.
 | `decision_history` | TRJ-060, TRJ-070 | **서버.** 서버가 보관한 세션 기록 (`DecisionHistory.lookup(session_id)`) | 받지 않음 | Audit 저장소 (OQ-25) |
 | `approvals` | AUTH-HB-080 | **서버.** `{"lookup_status": "NOT_PROVIDED", "records": []}` 고정 (승인 서비스 없음) | 받지 않음 (10.2) | 서버가 승인 서비스에서 직접 조회 (10.2) |
 | `authorization` | AUTH-HB-030 (`authorization_responsibility: CTRL_AI`일 때만) | **서버.** `{"status": "NOT_PROVIDED"}` 고정 (IAM 연동 없음) | 받지 않음 (10.2) | 서버가 IAM에서 직접 조회 (10.2) |
-| `subject` | `lib/destination.rego` 조직 경계 (`schema_version`이 `1.1`이 아니고 `pei.subject`도 없을 때만) | **넣지 않는다** | 받지 않음 | 쓰지 않음. 실행 주체는 `pei.subject`(v1.1)로만 받음 |
+| `subject` | 읽지 않음 (2026-11-04부터 조직 경계로 쓰지 않음, ADR-016 Q2 개정) | **넣지 않는다** | 받지 않음 | 쓰지 않음 |
 
 ### 4.1 왜 요청 본문에서 받지 않는가
 
@@ -177,7 +177,7 @@ Rego 입력은 `{"pei": <PEI>, "ctx": <판단 문맥>}`이다 (`DecisionRequest.
 
 | 값 | 위험 | 지금 처리 |
 |---|---|---|
-| `pei.subject` | Host가 인증한 값이어야 하지만(Evidence Contract 4.7) Decision Engine은 출처를 확인할 수 없다. 조직 도메인을 바꿔 외부 목적지를 INTERNAL로 만들 수 있다 | 기업 설정에 `destination_policy.org_boundary`(`CONFIGURED`)가 있으면 그것이 우선한다. 운영 배포는 이 설정을 두기를 권장. 출처 검증은 EV·Host 담당과 별도 논의 |
+| `pei.subject` | (2026-11-04 해소) 예전에는 조직 경계 기본값이라 호출자가 도메인을 바꾸거나 공용 도메인(gmail.com)이면 외부 목적지가 INTERNAL이 됐다 | 조직 경계로 쓰지 않는다 (ADR-016 Q2 개정). 경계는 `destination_policy.org_boundary`(`CONFIGURED`)뿐 |
 | `pei.session_id` | 요청마다 새 `session_id`를 쓰면 세션 기록이 비어 TRJ-060·070을 피할 수 있다. 다른 세션의 `session_id`를 쓰면 그 세션 기록에 섞인다 | Decision Engine은 세션을 발급하지 않으므로 막지 못한다. Orchestrator(와 Guard HTTP 입구)가 인증된 세션과 1:1로 유지하는 것을 호출자 요구사항(9.2)에 둔다. 장기적으로 OQ-25와 함께 다룸 |
 | `evidence_view` 전체 | EV가 침해되면 근거 자체를 바꿀 수 있다 | 설계상 EV가 Evidence 생산자다 (v0.1 §1). 이 계약 범위 밖 |
 
