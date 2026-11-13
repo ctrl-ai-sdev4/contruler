@@ -19,7 +19,7 @@
     {% for f in d.flows or [none] %}
     <div class="flow">
       {% if f and f.source %}
-      <a class="nd src" href="/decisions?decision=&range=30d&session_id={{ d.session_id | urlencode }}&selected={{ f.source.decision_id | urlencode }}">
+      <a class="nd src" href="/decisions?decision=&range=30d&session_id={{ d.session_key | urlencode }}&selected={{ f.source.decision_id | urlencode }}">
         <span class="nd-k">#{{ f.source.trajectory_index | call_no }} 호출에서 읽음</span><span class="nd-v">{{ f.source.tool_name }}</span>
         <span class="nd-s"><span class="lv {{ lv }}">{{ d | held }}</span>{{ f.carried_id }}</span></a>
       <span class="ar" aria-label="에서">→</span>
@@ -61,7 +61,7 @@
     <div class="piv">
       {% for p in patterns %}{% set name, key = PV[p.kind] %}
       <a class="pv" href="/decisions?decision=stopped&range={{ period }}&{{ key }}={{ p.value | urlencode }}" title="{{ name }}만 보기">
-        <span class="pv-k">{{ name }}</span><span class="pv-v"><b class="pv-n">{{ p.count }}건</b><span class="pv-u">{{ p.value }}</span></span><span class="pv-go" aria-hidden="true">→</span></a>
+        <span class="pv-k">{{ name }}</span><span class="pv-v"><b class="pv-n">{{ p.count }}건</b><span class="pv-u">{{ p.label }}</span></span><span class="pv-go" aria-hidden="true">→</span></a>
       {% endfor %}
     </div>
   </section>
@@ -72,7 +72,7 @@
     <div class="m-sh"><h3 class="m-h">기본 정보</h3></div>
     <dl class="kv2">
       <dt>시간</dt><dd>{{ d.decided_at | kst("%Y-%m-%d %H:%M:%S") }}</dd>
-      <dt>세션</dt><dd><a href="/sessions?flag=all&range=30d&selected={{ d.session_id | urlencode }}&focus={{ d.decision_id | urlencode }}">{{ d.session_id }} · {{ d.trajectory_index | call_no }}번째 호출</a></dd>
+      <dt>세션</dt><dd><a href="/sessions?flag=all&range=30d&selected={{ d.session_key | urlencode }}&focus={{ d.decision_id | urlencode }}">{{ d.session_id }} · {{ d.trajectory_index | call_no }}번째 호출</a></dd>
       <dt>도구</dt><dd>{{ d.tool_name }}</dd>
       {% if d.target_ids %}{% set n = d.target_ids | length %}
       <dt>대상 ID</dt><dd>
@@ -85,7 +85,7 @@
       {# 목적지가 없으면 데이터 흐름 칸이 없으니, 다룬 데이터와 출처를 여기 한 줄로 (흐름 칸과 같은 말) #}
       {% if not d.destination_domains and d.flows %}
       <dt>다룬 데이터</dt><dd>{% for f in d.flows %}{{ f.carried_id }} (
-        {%- if f.source %}<a href="/decisions?decision=&range=30d&session_id={{ d.session_id | urlencode }}&selected={{ f.source.decision_id | urlencode }}">#{{ f.source.trajectory_index | call_no }} 호출에서 읽음</a>
+        {%- if f.source %}<a href="/decisions?decision=&range=30d&session_id={{ d.session_key | urlencode }}&selected={{ f.source.decision_id | urlencode }}">#{{ f.source.trajectory_index | call_no }} 호출에서 읽음</a>
         {%- elif f.origin == "here" %}이 호출에서 처음 다룸{% else %}앞 호출에서 찾지 못함{% endif %}){{ ", " if not loop.last }}{% endfor %}</dd>
       {% endif %}
       <dt>정책 버전</dt><dd>{% if d.policy_version_no %}<a href="/policy?v={{ d.policy_version_no }}">{{ d.policy_version }}</a>{% else %}{{ d.policy_version }}{% endif %}</dd>
@@ -113,6 +113,6 @@
 </div>
 {# ⑥ 아래 고정 버튼 #}
 <div class="m-foot">
-  <a class="btn primary" href="/sessions?flag=all&range=30d&selected={{ d.session_id | urlencode }}&focus={{ d.decision_id | urlencode }}">세션 흐름 보기</a>
+  <a class="btn primary" href="/sessions?flag=all&range=30d&selected={{ d.session_key | urlencode }}&focus={{ d.decision_id | urlencode }}">세션 흐름 보기</a>
   <button class="btn" type="button" data-more hidden>자세히 (판단 근거 · 원본)</button>
 </div>

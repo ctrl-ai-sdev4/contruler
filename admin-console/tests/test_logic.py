@@ -6,9 +6,10 @@ import copy
 import json
 from pathlib import Path
 
-from console import explain, labels, review
+from console import explain, labels, review, store
 
-ROWS = json.loads((Path(__file__).resolve().parent.parent / "fixtures" / "decisions.json").read_text())
+# 화면처럼 store._clean을 거친 행 (빈 값 맞추기 · session_key)
+ROWS = store._clean(json.loads((Path(__file__).resolve().parent.parent / "fixtures" / "decisions.json").read_text()))
 
 
 def first(**match) -> dict:

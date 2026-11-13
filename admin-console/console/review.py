@@ -37,10 +37,10 @@ def review_reasons(rows: Iterable[dict[str, Any]]) -> list[str]:
 
 
 def latest_per_evaluation(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """같은 (session_id, evaluation_id)가 여러 행이면 최신 행만 (재시작 뒤 재시도, 설계 8절)."""
+    """같은 (세션, evaluation_id)가 여러 행이면 최신 행만 (재시작 뒤 재시도, 설계 8절)."""
     latest: dict[tuple, dict[str, Any]] = {}
     for r in rows:
-        key = (r["session_id"], r["evaluation_id"] or r["decision_id"])
+        key = (r["session_key"], r["evaluation_id"] or r["decision_id"])
         if key not in latest or r["decided_at"] > latest[key]["decided_at"]:
             latest[key] = r
     return list(latest.values())
@@ -50,7 +50,7 @@ def group_repeats(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """연속된 같은 세션·도구·사유는 한 줄로 묶고 repeat에 횟수를 둔다 (받은 페이지 안에서만).
     날짜(day, 있으면)가 바뀌면 끊는다: 자정을 사이에 둔 두 판정이 날짜 구분 줄을 넘어 합쳐지지 않게."""
     out = []
-    for _, run in groupby(rows, key=lambda r: (r["session_id"], r["tool_name"], r["reason_code"], r.get("day"))):
+    for _, run in groupby(rows, key=lambda r: (r["session_key"], r["tool_name"], r["reason_code"], r.get("day"))):
         run = list(run)
         out.append({**run[0], "repeat": len(run)})
     return out

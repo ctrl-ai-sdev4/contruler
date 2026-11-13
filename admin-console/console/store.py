@@ -72,7 +72,9 @@ def _clean(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{**r, "held_unknown": True if r.get("held_unknown") is None else r["held_unknown"],
              "reason_code": None if r.get("reason_code") == "UNKNOWN" else r.get("reason_code"),
              # 직원·기기는 DB 기록에만 있다. 파일 모드는 None → 화면에서 숨김
-             "user_id": r.get("user_id"), "device_id": r.get("device_id")} for r in rows]
+             "user_id": r.get("user_id"), "device_id": r.get("device_id"),
+             # 세션 구분 키: 직원이 달라도 세션 ID가 같을 수 있어 DB는 session_ref(회사·직원·기기·세션). 보이는 이름은 session_id
+             "session_key": r.get("session_ref") or r["session_id"]} for r in rows]
 
 
 def unreadable_lines() -> int:
@@ -242,7 +244,7 @@ def _match(r: dict[str, Any], decision: str | None, fail_closed: bool | None, re
             and (not reason_code or r["reason_code"] == reason_code)
             and (not rule_id or r["rule_id"] == rule_id)
             and (not tool_name or r["tool_name"] == tool_name)
-            and (not session_id or r["session_id"] == session_id)
+            and (not session_id or r["session_key"] == session_id)   # 주소의 session_id = 세션 구분 키
             and (has_unknown is None or review.unknown_escalated(r) == has_unknown)
             and (not q or _found(r, q))
             and (not dest_class or dest_class in r["destination_classes"])
@@ -296,6 +298,8 @@ def list_decisions(period: str = "today", decision: str | None = "stopped", fail
             "day_counts": Counter(_day(r["decided_at"]) for r in matched),   # 날짜 구분 줄: 그날 조건에 맞는 전체 수
             "today": _day(datetime.now(timezone.utc)),
             "counts": counts, "total": len(matched),
+            # 세션 조건 칩에 보일 이름 (주소에는 구분 키)
+            "session_name": next((r["session_id"] for r in rows if r["session_key"] == session_id), session_id),
             "reason_codes": sorted({r["reason_code"] for r in rows if r["decision"] != "ALLOW" and r["reason_code"]}),
             "rule_ids": sorted({r["rule_id"] for r in rows if r["rule_id"]}),
             "tool_names": sorted({r["tool_name"] for r in rows}),
@@ -373,7 +377,7 @@ def get_decision(decision_id: str) -> dict[str, Any] | None:
             "missing": explain.missing_inputs(r),
             "allow_reasons": explain.allow_reasons(r),
             "checked": _checked(r),
-            "flows": _flows(r, [p for p in _rows() if p["session_id"] == r["session_id"]]),
+            "flows": _flows(r, [p for p in _rows() if p["session_key"] == r["session_key"]]),
             "policy_version_no": version_no(r["policy_version"])}
 
 
@@ -400,7 +404,7 @@ def patterns(decision_id: str, period: str) -> list[dict[str, Any]]:
     if r is None:
         return []
     stopped = [x for x in _in_period(period) if x["decision"] in STOPPED]
-    out = [("session", r["session_id"], lambda x: x["session_id"] == r["session_id"])]
+    out = [("session", r["session_key"], lambda x: x["session_key"] == r["session_key"])]
     if r["destination_domains"]:
         dest = r["destination_domains"][0]
         out.append(("destination", dest, lambda x: dest.lower() in (d.lower() for d in x["destination_domains"])))
@@ -408,14 +412,16 @@ def patterns(decision_id: str, period: str) -> list[dict[str, Any]]:
         out.append(("tool", r["tool_name"], lambda x: x["tool_name"] == r["tool_name"]))
     if r["rule_id"]:
         out.append(("rule", r["rule_id"], lambda x: x["rule_id"] == r["rule_id"]))
-    return [{"kind": k, "value": v, "count": sum(map(f, stopped))} for k, v, f in out]
+    # value = 목록 조건(세션은 구분 키), label = 화면에 보일 값
+    return [{"kind": k, "value": v, "label": r["session_id"] if k == "session" else v, "count": sum(map(f, stopped))}
+            for k, v, f in out]
 
 
 def _session(rows: list[dict[str, Any]]) -> dict[str, Any]:
     rows = sorted(rows, key=lambda r: (r["trajectory_index"] is None, r["trajectory_index"], r["decided_at"]))
     known = [r["held_level"] for r in rows if r["held_level"]]
     return {
-        "session_id": rows[0]["session_id"],
+        "session_key": rows[0]["session_key"], "session_id": rows[0]["session_id"],
         "started_at": min(r["decided_at"] for r in rows),
         "ended_at": max(r["decided_at"] for r in rows),
         "call_count": len(rows),
@@ -435,7 +441,7 @@ def _session(rows: list[dict[str, Any]]) -> dict[str, Any]:
 def _sessions(period: str) -> list[dict[str, Any]]:
     by_id: dict[str, list] = defaultdict(list)
     for r in _in_period(period):
-        by_id[r["session_id"]].append(r)
+        by_id[r["session_key"]].append(r)
     return sorted((_session(rows) for rows in by_id.values()), key=lambda s: s["ended_at"], reverse=True)
 
 
@@ -459,8 +465,8 @@ def _outside(r: dict[str, Any]) -> bool:
     return any(c != "INTERNAL" for c in r["destination_classes"])
 
 
-def get_session(session_id: str) -> dict[str, Any] | None:
-    rows = [r for r in _rows() if r["session_id"] == session_id]
+def get_session(key: str) -> dict[str, Any] | None:
+    rows = [r for r in _rows() if r["session_key"] == key]
     if not rows:
         return None
     s = _session(rows)
@@ -737,7 +743,7 @@ def overview(period: str = "today") -> dict[str, Any]:
         "methods": {k: methods[k] for k in ("AUTH", "TRJ", "INV", "UNC", "NONE")},   # 결정한 규칙 ID 앞부분, NONE = 규칙 없이 막힘
         "evidence_rate": sum(bool(r["rule_results"]) for r in rows) / len(rows) if rows else None,
         # 11-12 판정 범위. 회사 밖 목적지 = 데이터 흐름 화면의 목적지 표와 같은 기준 (사내로 분류된 호출의 목적지는 뺌)
-        "scope": {"sessions": len({r["session_id"] for r in rows}), "tools": len({r["tool_name"] for r in rows}),
+        "scope": {"sessions": len({r["session_key"] for r in rows}), "tools": len({r["tool_name"] for r in rows}),
                   "outside": len({d.lower() for r in rows if r["destination_classes"] and outer_class(r) != "INTERNAL"
                                   for d in r["destination_domains"]})},
         "tools": tool_rows[:5],
@@ -897,7 +903,7 @@ def _sensitive_out(r: dict[str, Any]) -> bool:
 def _by_session(rows) -> dict[str, list[dict[str, Any]]]:
     out: dict[str, list] = defaultdict(list)
     for r in rows:
-        out[r["session_id"]].append(r)
+        out[r["session_key"]].append(r)
     return out
 
 
@@ -999,7 +1005,7 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
         groups[risk_key(r)].append(r)
     prev_n = Counter(risk_key(r) for r in prev_rows if r["decision"] in STOPPED)
     top = sorted(({"rule_id": k[0], "domain": k[1], "n": len(g), "prev": prev_n[k],
-                   "sessions": len({r["session_id"] for r in g}), "name": explain.short_name(g[0]),
+                   "sessions": len({r["session_key"] for r in g}), "name": explain.short_name(g[0]),
                    "decision": Counter(r["decision"] for r in g).most_common(1)[0][0]}
                   for k, g in groups.items()), key=lambda x: (-x["n"], x["rule_id"] or "", x["domain"] or ""))[:5]
 
@@ -1014,7 +1020,7 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
         n = sum(r["decision"] in STOPPED for r in rs)
         if retried or out or n:
             known = [r["held_level"] for r in rs if r["held_level"]]
-            sess.append({"session_id": sid, "last_at": max(r["decided_at"] for r in rs), "retried": retried,
+            sess.append({"session_key": sid, "session_id": rs[0]["session_id"], "last_at": max(r["decided_at"] for r in rs), "retried": retried,
                          "retries": sum(r["tool_name"] == retried for r in rs[blocked + 1:]) if retried else 0,
                          "sensitive_out": out, "stopped": n,
                          "held": labels.held(max(known, key=labels.level_rank) if known else None,
@@ -1045,7 +1051,7 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
         if _outside(r):
             for d in r["destination_domains"]:
                 leak[d].append(r)
-    leaks = sorted(({"domain": d, "n": len(g), "sessions": len({r["session_id"] for r in g}),
+    leaks = sorted(({"domain": d, "n": len(g), "sessions": len({r["session_key"] for r in g}),
                      "classes": sorted({c for r in g for c in r["destination_classes"]}),
                      "levels": Counter(r["held_level"] for r in g)} for d, g in leak.items()),
                    key=lambda x: (-x["n"], x["domain"]))

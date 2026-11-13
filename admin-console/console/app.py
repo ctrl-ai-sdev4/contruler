@@ -311,7 +311,7 @@ def decision_page(request: Request, decision_id: str):
     d = store.get_decision(decision_id)
     if d is None:
         raise HTTPException(404, "판정을 찾을 수 없습니다")
-    return RedirectResponse(f"/decisions?decision=&session_id={quote(d['session_id'])}&selected={quote(decision_id)}"
+    return RedirectResponse(f"/decisions?decision=&session_id={quote(d['session_key'])}&selected={quote(decision_id)}"
                             f"&range=30d", status_code=303)
 
 
@@ -324,7 +324,7 @@ def sessions(request: Request, range: str | None = None, flag: str = "all", q: s
     if flag not in store.SESSION_FLAGS:
         raise HTTPException(400, f"알 수 없는 목록 조건: {flag}")
     page = store.list_sessions(period, flag=flag, q=q or None, n=n)
-    sid = selected or (page["items"][0]["session_id"] if page["items"] else None)
+    sid = selected or (page["items"][0]["session_key"] if page["items"] else None)
     query = {k: v for k, v in request.query_params.items() if k not in ("cursor", "selected", "focus")}
     return render(request, "sessions.html", period=period, page=page, flag=flag, q=q or "", query=query, focus=focus,
                   detail=store.get_session(sid) if sid else None, active="sessions",
@@ -413,15 +413,15 @@ def audit_zip(request: Request, range: str = "7d", end: str = ""):
                     headers={"Content-Disposition": f'attachment; filename="{b["no"]}.zip"'})
 
 
-@app.get("/sessions/{session_id}.json")
-def session_json(request: Request, session_id: str):
+@app.get("/sessions/{key}.json")
+def session_json(request: Request, key: str):
     require_login(request)
-    s = store.get_session(session_id)
+    s = store.get_session(key)
     if s is None:
         raise HTTPException(404, "세션을 찾을 수 없습니다")
     body = {k: v for k, v in s.items() if k != "rows"}
     # 세션 ID는 데이터에서 오므로, 응답 머리(latin-1)를 깨는 글자는 영문·숫자 말고 모두 _로
-    filename = re.sub(r"[^\w.-]", "_", session_id, flags=re.ASCII)
+    filename = re.sub(r"[^\w.-]", "_", s["session_id"], flags=re.ASCII)   # 파일 이름은 보이는 세션 ID
     return JSONResponse(json_safe(body), headers={"Content-Disposition": f'attachment; filename="{filename}.json"'})
 
 

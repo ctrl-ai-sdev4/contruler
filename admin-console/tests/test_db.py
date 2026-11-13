@@ -95,7 +95,7 @@ def test_fixture_sessions_spread_over_demo_employees():
 
 def test_rows_without_owner_have_empty_owner(rows):
     """파일 모드 행에는 직원·기기가 없다 → 칸은 있고 값은 None (화면은 숨김)."""
-    got = store._clean([{"held_unknown": False, "reason_code": "X"}])[0]
+    got = store._clean([{"session_id": "s-1", "held_unknown": False, "reason_code": "X"}])[0]
     assert got["user_id"] is None and got["device_id"] is None
 
 
