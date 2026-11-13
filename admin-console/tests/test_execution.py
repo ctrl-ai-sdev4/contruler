@@ -77,3 +77,29 @@ def test_file_mode_has_no_execution_line(client, rows):
     r = row("ALLOW")
     rows.append(r)
     assert detail_line(client, r) is None
+
+
+# ---- 3-3 세션 호출 순서: 봐야 할 때만 (11-13, 글씨 최소)
+def step_mark(client, r):
+    page = client.get(f"/sessions?flag=all&selected={r['session_id']}").text
+    li = re.search(r'<li class="ss-st[\s\S]*?</li>', page).group(0)
+    m = re.search(r'<span class="ss-ex">([\s\S]*?)</span>\s*</span>', li)
+    return m and re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", m.group(1))).strip()
+
+
+def test_step_marks_only_what_needs_a_look(client, rows):
+    login(client)
+    cases = [(row("ALLOW", execution="EXECUTED"), None),
+             (row("DENY", rule_id="AUTH-HB-050", execution="NOT_EXECUTED"), None),
+             (row("ALLOW", execution="EXECUTION_UNKNOWN"), "실행 결과를 확인하지 못함"),
+             (row("ALLOW", execution=None), "결과 미보고"),
+             (row("DENY", rule_id="AUTH-HB-050", execution="EXECUTED"), "실행됨")]
+    rows.extend(r for r, _ in cases)
+    assert [step_mark(client, r) for r, _ in cases] == [w for _, w in cases]
+
+
+def test_step_has_no_mark_in_file_mode(client, rows):
+    login(client)
+    r = row("ALLOW")
+    rows.append(r)
+    assert step_mark(client, r) is None

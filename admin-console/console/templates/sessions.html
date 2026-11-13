@@ -119,7 +119,10 @@
               <a class="ss-go" href="/decisions/{{ t.decision_id | urlencode }}">판정 상세 →</a></div>{% endif %}
           </div>
           <span class="ss-held">{{ lv(t.held_level, t.held_unknown) }}</span>
-          <span class="ss-dec"><span class="badge b-{{ t.decision }}">{{ DECISION_LABEL[t.decision] }}</span></span>
+          <span class="ss-dec"><span class="badge b-{{ t.decision }}">{{ DECISION_LABEL[t.decision] }}</span>
+            {#- 실제 실행은 봐야 할 때만: 결과를 모름·미보고, 또는 멈춘 판정인데 실행됨 (정상은 글씨 없음) -#}
+            {%- if t.execution_tracked and t.execution not in ("EXECUTED", "NOT_EXECUTED") %}<span class="ss-ex"><span class="lv unk">{{ L.EXECUTION[t.execution] }}</span></span>
+            {%- elif t.execution == "EXECUTED" and t.decision in ("DENY", "ESCALATE") %}<span class="ss-ex"><b class="ex-odd">실행됨</b></span>{% endif %}</span>
         </li>
       {% endfor %}
       </ol>
