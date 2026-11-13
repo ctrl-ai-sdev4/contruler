@@ -81,3 +81,25 @@ def test_db_down_shows_503(client, monkeypatch):  # noqa: F811
     login(client)
     r = client.get("/")
     assert r.status_code == 503 and "잠시 후" in r.text
+
+
+def test_fixture_sessions_spread_over_demo_employees():
+    """시연 데이터: 세션째 직원·기기에 나눈다 (한 세션은 한 직원·한 기기). 직원 3명, 기기 4대."""
+    from tools.load_fixture_db import owners
+    sessions = sorted({r["session_id"] for r in store._fixture_rows()})
+    got = owners(sessions)
+    assert set(got) == set(sessions)
+    assert len({u for u, _ in got.values()}) == 3 and len({d for _, d in got.values()}) == 4
+    assert owners(list(reversed(sessions))) == got                      # 넣는 순서와 상관없이 같은 결과
+
+
+def test_rows_without_owner_have_empty_owner(rows):
+    """파일 모드 행에는 직원·기기가 없다 → 칸은 있고 값은 None (화면은 숨김)."""
+    got = store._clean([{"held_unknown": False, "reason_code": "X"}])[0]
+    assert got["user_id"] is None and got["device_id"] is None
+
+
+@needs_db
+def test_db_rows_carry_owner(db):
+    r = store._rows()[0]
+    assert r["user_id"] and r["device_id"]

@@ -70,7 +70,9 @@ def _clean(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """실제 Runtime 기록의 빈 값 맞추기. held_unknown 없음(NULL) = 수집 안 됨 → 모름 ('없음'으로 보이면 안전해 보임).
     reason_code 'UNKNOWN' = 기록 없음 (PD 사유 코드에 'UNKNOWN' 단독은 없음)."""
     return [{**r, "held_unknown": True if r.get("held_unknown") is None else r["held_unknown"],
-             "reason_code": None if r.get("reason_code") == "UNKNOWN" else r.get("reason_code")} for r in rows]
+             "reason_code": None if r.get("reason_code") == "UNKNOWN" else r.get("reason_code"),
+             # 직원·기기는 DB 기록에만 있다. 파일 모드는 None → 화면에서 숨김
+             "user_id": r.get("user_id"), "device_id": r.get("device_id")} for r in rows]
 
 
 def unreadable_lines() -> int:
