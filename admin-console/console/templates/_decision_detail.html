@@ -73,6 +73,7 @@
     <dl class="kv2">
       <dt>시간</dt><dd>{{ d.decided_at | kst("%Y-%m-%d %H:%M:%S") }}</dd>
       <dt>세션</dt><dd><a href="/sessions?flag=all&range=30d&selected={{ d.session_key | urlencode }}&focus={{ d.decision_id | urlencode }}">{{ d.session_id }} · {{ d.trajectory_index | call_no }}번째 호출</a></dd>
+      {% if d.user_id %}<dt>직원 · 기기</dt><dd>{{ d.user_id }} · {{ d.device_id }}</dd>{% endif %}
       <dt>도구</dt><dd>{{ d.tool_name }}</dd>
       {% if d.target_ids %}{% set n = d.target_ids | length %}
       <dt>대상 ID</dt><dd>

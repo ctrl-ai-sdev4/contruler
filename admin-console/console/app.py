@@ -221,7 +221,7 @@ HELD = ("sensitive", "normal", "unknown", "none")
 
 def _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
                       q=None, dest_class=None, sensitive=None, held=None, check=None, domain=None,
-                      dest_top=None, policy_version=None) -> dict:
+                      dest_top=None, policy_version=None, user_id=None) -> dict:
     if flag_of(sensitive) and not held:   # 예전 주소 sensitive=1 (11-07 등급 드롭다운으로 합침)
         held = "sensitive"
     return dict(decision=decision or None, fail_closed=flag_of(fail_closed), reason_code=reason_code or None,
@@ -230,7 +230,7 @@ def _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, se
                 dest_class=dest_class or None, held=held if held in HELD else None,
                 check=(check or "")[:Q_MAX] or None, domain=(domain or "").strip()[:Q_MAX] or None,
                 dest_top=dest_top if dest_top in (*store.FLOW_COLS, "outside", "beyond", "any") else None,
-                policy_version=(policy_version or "")[:Q_MAX] or None)
+                policy_version=(policy_version or "")[:Q_MAX] or None, user_id=(user_id or "")[:Q_MAX] or None)
 
 
 @app.get("/decisions")
@@ -239,11 +239,11 @@ def decisions(request: Request, range: str | None = None, decision: str = "", fa
               session_id: str | None = None, has_unknown: str | None = None, q: str | None = None,
               dest_class: str | None = None, sensitive: str | None = None,
               held: str | None = None, check: str | None = None, domain: str | None = None, dest_top: str | None = None, policy_version: str | None = None, n: int = store.LIMIT,
-              selected: str | None = None):
+              selected: str | None = None, user_id: str | None = None):
     require_login(request)
     period = range_of(request, range, report=True)
     filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
-                                 q, dest_class, sensitive, held, check, domain, dest_top, policy_version)
+                                 q, dest_class, sensitive, held, check, domain, dest_top, policy_version, user_id)
     page = store.list_decisions(period, n=n, **filters)
     page["loaded"] = len(page["items"])   # 묶기 전 불러온 건수 — 머리줄 'X건을 Y줄로 묶음'
     page["items"] = review.group_repeats(page["items"])
@@ -274,10 +274,11 @@ def decisions_csv(request: Request, range: str | None = None, decision: str = ""
                   reason_code: str | None = None, rule_id: str | None = None, tool_name: str | None = None,
                   session_id: str | None = None, has_unknown: str | None = None, q: str | None = None,
                   dest_class: str | None = None, sensitive: str | None = None,
-              held: str | None = None, check: str | None = None, domain: str | None = None, dest_top: str | None = None, policy_version: str | None = None):
+              held: str | None = None, check: str | None = None, domain: str | None = None, dest_top: str | None = None, policy_version: str | None = None,
+                  user_id: str | None = None):
     require_login(request)
     filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
-                                 q, dest_class, sensitive, held, check, domain, dest_top, policy_version)
+                                 q, dest_class, sensitive, held, check, domain, dest_top, policy_version, user_id)
     period = range_of(request, range, report=True)
     cursor, out = None, []
     while True:   # 최대 1만 행
@@ -294,11 +295,11 @@ def csv_text(rows) -> str:
     """판정 목록 CSV (Decisions 내보내기 · 감사 근거 stopped.csv 같은 칸). 엑셀이 한글을 읽게 BOM을 붙인다."""
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["decided_at_kst", "decision", "reason_code", "rule_id", "session_id", "trajectory_index",
+    w.writerow(["decided_at_kst", "decision", "reason_code", "rule_id", "session_id", "user_id", "device_id", "trajectory_index",
                 "tool_name", "targets", "destinations", "held", "explanation", "decision_id"])
     for r in rows:
         w.writerow(map(csv_cell, [r["decided_at"].astimezone(store.KST).isoformat(), r["decision"], r["reason_code"],
-                                  r["rule_id"], r["session_id"], r["trajectory_index"], r["tool_name"],
+                                  r["rule_id"], r["session_id"], r["user_id"], r["device_id"], r["trajectory_index"], r["tool_name"],
                                   " ".join(r["target_ids"]), " ".join(r["destination_domains"]),
                                   labels.held(r["held_level"], r["held_unknown"]), r["explanation"] or "",
                                   r["decision_id"]]))
