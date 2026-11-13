@@ -647,7 +647,7 @@ def test_session_list_item_v3(client):
     login(client)
     listing, _ = _session_page(client, "s-copy_value_after_egress_open")
     assert "호출 5번" in listing and "가진 데이터 기밀" in listing and "회사 밖 2곳" in listing
-    assert "세션 ID · 목적지 · 대상 ID" in client.get("/sessions").text   # 검색 안내
+    assert "세션 ID · 직원 · 목적지 · 대상 ID" in client.get("/sessions").text   # 검색 안내 (11-13 직원 추가)
 
 
 def test_session_summary_sentence_and_facts(client):

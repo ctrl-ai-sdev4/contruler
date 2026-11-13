@@ -190,7 +190,7 @@ def _in_period(period: str) -> list[dict[str, Any]]:
 def _found(r: dict[str, Any], q: str) -> bool:
     """검색 1칸: 세션 ID · 목적지 도메인 · 대상 ID 중 하나에 들어 있으면 (부분 일치, 대소문자 무시)."""
     q = q.lower()
-    return any(q in v.lower() for v in [r["session_id"], *r["destination_domains"], *r["target_ids"]])
+    return any(q in v.lower() for v in [r["session_id"], r["user_id"] or "", *r["destination_domains"], *r["target_ids"]])
 
 
 def held_group(r: dict[str, Any]) -> str:
@@ -422,6 +422,7 @@ def _session(rows: list[dict[str, Any]]) -> dict[str, Any]:
     known = [r["held_level"] for r in rows if r["held_level"]]
     return {
         "session_key": rows[0]["session_key"], "session_id": rows[0]["session_id"],
+        "user_id": rows[0]["user_id"], "device_id": rows[0]["device_id"],   # 한 세션 = 한 직원·한 기기 (파일 모드 None)
         "started_at": min(r["decided_at"] for r in rows),
         "ended_at": max(r["decided_at"] for r in rows),
         "call_count": len(rows),

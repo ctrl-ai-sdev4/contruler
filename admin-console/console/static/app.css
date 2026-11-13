@@ -433,6 +433,7 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 .ss-ext{font-size:var(--fs-meta);color:var(--ink2)}
 .ss-note{font-size:var(--fs-meta);color:var(--sub)}
 .ss-c{display:flex;flex-wrap:wrap;gap:12px}
+.ss-who{margin-left:auto;font-size:var(--fs-meta);color:var(--sub)}   /* 세션 ID 폭을 줄이지 않게 판정 줄 오른쪽 끝 (11-13) */
 .ss .c-ALLOW,.ss .c-DENY,.ss .c-ESCALATE,.ss .c-TRANSFORM{font-size:var(--fs-body);white-space:nowrap}
 .ss .c-ALLOW::before,.ss .c-DENY::before,.ss .c-ESCALATE::before,.ss .c-TRANSFORM::before{width:7px;height:7px;margin-right:6px}
 .ss-more{padding:14px 18px;text-align:center}.ss-more .btn{width:100%;gap:8px}
