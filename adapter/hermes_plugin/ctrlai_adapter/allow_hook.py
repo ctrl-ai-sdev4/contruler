@@ -13,6 +13,7 @@ Independent Runtime Handler non-entry and whole-Hermes protection are unverified
 
 import json
 import sys
+import time
 from types import MethodType, ModuleType
 
 from .hermes_registry import (
@@ -113,22 +114,8 @@ def _terminal_escalate_poc(result, expected_ids, *, input_callback=None,
         input_callback = _current_classic_cli_callback()
     if input_callback is not None:
         try:
-            # Keep command static. Present the evaluated target separately
-            # from the untouched PD message; full CLI display is unverified.
-            # JSON presentation retains every message field/value, including
-            # nested extras, whitespace, order and duplicates in arrays. It is
-            # not a claim that the real CLI can display this entire string.
-            target = json.dumps({"tool_name": tool_name, "arguments": arguments},
-                                ensure_ascii=False, allow_nan=False, indent=2)
-            description = _INPUT_POC_NOTICE + "\nTool request:\n" + target + "\n\n" + json.dumps(
-                snapshot["message"], ensure_ascii=False, allow_nan=False, indent=2)
-            from tools.approval_human_wait import human_wait_window
-            # Use the Host's current approval session key, never CONTRULER IDs.
-            # Match its prompt boundary: includes the callback's approval-lock
-            # wait; overlapping windows and the ceiling remain Host-owned.
-            with human_wait_window():
-                choice = input_callback(_INPUT_POC_NOTICE, description,
-                                        allow_session=False, allow_permanent=False)
+            choice, _ = _request_user_decision(
+                snapshot["message"], tool_name, arguments, input_callback)
             if (type(choice) is str and choice == "once" and call is not None
                     and resume.approve(call)):
                 return None
@@ -137,6 +124,32 @@ def _terminal_escalate_poc(result, expected_ids, *, input_callback=None,
             pass
     # Every other outcome fails closed; Host still owns dispatch and POST.
     return _block()
+
+
+def _request_user_decision(message, tool_name, arguments, input_callback, *, clock=time.monotonic):
+    """Shared input/display boundary only; callers validate their OWN response contract.
+
+    Return the choice and time actually inside the existing CLI callback. No
+    policy parsing, approval cache, permit issuance or Tool dispatch happens here.
+    The Host owns prompt timeout, approval-lock serialization and wait accounting.
+    Compact JSON preserves every field/value without spending rows on indentation.
+    CONTRULER opts into Hermes' native render/selection completeness gate. A
+    clipped or unverifiable display returns display_incomplete, never once or deny.
+    Hosts without this keyword fail closed through the callers' error handling.
+    """
+    target = json.dumps({"tool_name": tool_name, "arguments": arguments},
+                        ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    policy = json.dumps(message, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    description = "Policy:\n" + policy + "\n\nTool request:\n" + target
+    from tools.approval_human_wait import human_wait_window
+    # Use the Host's current session key. Serialization and validation stay outside.
+    with human_wait_window():
+        started = clock()
+        choice = input_callback(_INPUT_POC_NOTICE, description,
+                                allow_session=False, allow_permanent=False,
+                                require_complete_display=True)
+        elapsed = clock() - started
+    return choice, elapsed
 
 
 def run_terminal_allow(*, tool_name, session_id, tool_call_id, args, port,

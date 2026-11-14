@@ -28,7 +28,6 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
-import sysconfig
 import threading
 from types import FunctionType, ModuleType, SimpleNamespace
 import unittest
@@ -175,7 +174,8 @@ class SourceAllowlist(importlib.abc.MetaPathFinder):
 def install_io_guard(sources, *, receiver_port=None):
     allowed_sources = {path.resolve() for path in sources.values()}
     allowed_sources.add(Path(__file__).resolve())
-    stdlib = Path(sysconfig.get_path('stdlib')).resolve()
+    # Resolved before SourceAllowlist: do not trigger lazy _sysconfigdata imports here.
+    stdlib = STDLIB_DIR
 
     def code_read_allowed(value):
         if not isinstance(value, (str, bytes, os.PathLike)):
@@ -679,10 +679,11 @@ class AllowHermesDispatchTests(unittest.TestCase):
         original_poc = self.allow._terminal_escalate_poc
         input_calls = []
 
-        def input_callback(command, description, *, allow_session, allow_permanent):
+        def input_callback(command, description, *, allow_session, allow_permanent, require_complete_display):
             input_calls.append({
                 'command': command, 'description': description,
                 'allow_session': allow_session, 'allow_permanent': allow_permanent,
+                'require_complete_display': require_complete_display,
                 'phase': self.phase, 'handler_calls': list(self.handler_calls),
                 'dispatch_count': self.dispatch.call_count,
             })
@@ -707,13 +708,15 @@ class AllowHermesDispatchTests(unittest.TestCase):
         self.assertEqual(0, received['dispatch_count'])
         self.assertIs(False, received['allow_session'])
         self.assertIs(False, received['allow_permanent'])
+        self.assertIs(True, received['require_complete_display'])
         # Static notice (README): once may run only through the resume wrapper;
         # without a wrapper (this harness) every outcome still blocks.
         self.assertEqual('CONTRULER: Allow once may run this Tool after validation.',
                          received['command'])
         self.assertEqual(self.allow._INPUT_POC_NOTICE, received['command'])
         self.assertEqual(self.policy_results[0]['message'],
-                         json.loads(received['description'].split('\n\n', 1)[1]))
+                         json.loads(received['description'].split('\n\nTool request:\n', 1)[0]
+                                    .removeprefix('Policy:\n')))
         execution.assert_not_called()
         self.assert_blocked_not_executed(
             result, tool_name='terminal',
@@ -743,7 +746,7 @@ class AllowHermesDispatchTests(unittest.TestCase):
 
         class CLIModalMixin:
             def _approval_callback(owner, command, description, *, allow_session=True,
-                                   allow_permanent=True, smart_denied=False):
+                                   allow_permanent=True, smart_denied=False, require_complete_display=False):
                 input_calls.append((command, description, allow_session, allow_permanent,
                                     self.phase, list(self.handler_calls), self.dispatch.call_count))
                 self.events.append('cli_input')
@@ -788,7 +791,8 @@ class AllowHermesDispatchTests(unittest.TestCase):
         self.assertLessEqual(len(command), 70)
         self.assertIs(session, False)
         self.assertIs(permanent, False)
-        self.assertEqual(self.policy_results[0]['message'], json.loads(description.split('\n\n', 1)[1]))
+        self.assertEqual(self.policy_results[0]['message'],
+                         json.loads(description.split('\n\nTool request:\n', 1)[0].removeprefix('Policy:\n')))
         self.assertEqual('callback', phase)
         self.assertEqual([], handlers)
         self.assertEqual(0, dispatch_count)
@@ -1831,10 +1835,12 @@ class WrappedHermesDispatchTests(unittest.TestCase):
         self.assertEqual(arguments, self.calls[0][0])
         self.assertEqual(self.requests[0]['arguments'], self.calls[0][0])
         description = self.callback.call_args.args[1]
-        target, message = description.split('\n\n', 1)
+        policy, target = description.split('\n\nTool request:\n', 1)
+        self.assertTrue(policy.startswith('Policy:\n'))
         self.assertEqual({'tool_name': 'terminal', 'arguments': arguments},
-                         json.loads(target.split('Tool request:\n', 1)[1]))
-        self.assertEqual({'title': 'Decide', 'risks': ['risk'], 'unchecked': []}, json.loads(message))
+                         json.loads(target))
+        self.assertEqual({'title': 'Decide', 'risks': ['risk'], 'unchecked': []},
+                         json.loads(policy.removeprefix('Policy:\n')))
         self.assertEqual(1, len(self.posts))
         self.assert_restored()
 
@@ -1843,6 +1849,7 @@ class WrappedHermesDispatchTests(unittest.TestCase):
         for decision, choice, count in (
                 ('ESCALATE', 'once', 1), ('ESCALATE', 'deny', 0), ('ESCALATE', 'timeout', 0),
                 ('ESCALATE', None, 0), ('ESCALATE', 'session', 0), ('ESCALATE', 'always', 0),
+                ('ESCALATE', 'display_incomplete', 0),
                 ('ESCALATE', True, 0), ('ESCALATE', {}, 0),
                 ('ESCALATE', RuntimeError('synthetic callback'), 0),
                 ('ALLOW', 'once', 1), ('DENY', 'once', 0)):

@@ -1,4 +1,4 @@
-"""guard_control mode: PRE intake, then the FINAL control result; continue ONLY on ALLOW/CONTINUE.
+"""guard_control: validated Guard control, gated execution and limited classic CLI approval.
 
 Stage 2 of the Guard loop (2026-10-30). The Hook:
 
@@ -9,10 +9,11 @@ Stage 2 of the Guard loop (2026-10-30). The Hook:
   2. reads `GET <arsf>/v1/runtime/evaluations/{evaluation_id}/control` with
      its own bearer token until the server says READY or FAILED, or until the
      Hook's OVERALL deadline (measured from before the PRE send) runs out;
-  3. returns None (continue) ONLY when the control body is schema "1.0",
+  3. returns None (continue) when the control body is schema "1.0",
      READY, and its `result` is a valid ALLOW/CONTINUE whose tool_call
      (request_id / session_id / call_id) and evaluation_id are exactly the ones
-     this Hook sent and received.
+     this Hook sent and received; a verified ESCALATE may also continue after
+     the restricted approval flow below issues its one execution permit.
 
 Control body, schema 1.0 (2026-11-02; replaces the 9-key body, which this
 module no longer accepts): {control_schema_version, evaluation_id,
@@ -22,23 +23,33 @@ TRANSFORM/REQUEST_REVISION + transform -- each with tool_call, decision_id and
 evaluation_id. Each is validated (keys, pair, ids, message / transform
 structure) and the validated result is kept in the IntakeRecord.
 
-Only ALLOW continues. DENY blocks as a policy DENY. ESCALATE and TRANSFORM are
-ACCEPTED as normal results (decision, directive, trace ids and the message /
-transform are kept unchanged), but this Adapter has no approval and no
-revision workflow yet: the original Tool is not run, nobody is asked, the
-arguments are not changed and no new call is made; the Hook says so in its
-own words (no PD text is passed on). Everything else blocks with its own
+DENY blocks as a policy DENY. ESCALATE and TRANSFORM are accepted as normal
+results (decision, directive, trace ids and message / transform stay unchanged).
+ESCALATE approval is limited to terminal/read_file in a single sequential classic
+CLI call, with the loop and a current public tool_execution middleware frame.
+It reuses allow_hook's existing CLI lookup and input/display boundary, never the
+policy response parser or TerminalResume's Handler override. Pending approval
+issues no permit and decides no execution. Exact once plus revalidated call,
+evaluation, arguments, probe, execution authority, cancellation and deadline
+issues one LinkTable permit; Hermes dispatches normally through HandlerProbe.
+Other choices and failures block; native MCP and unavailable approval environments
+keep user_decision_unsupported. TRANSFORM retains its existing blocking behavior.
+Everything else blocks with its own
 label: FAILED, still PENDING at the deadline, an unknown or missing schema
 version, any id mismatch, contradictory pairs, unexpected keys, a malformed
 result, non-200 answers, malformed bodies, transport failures, and every
 intake failure.
 
-Timing. `ctrlai_control_deadline_seconds` bounds the WHOLE Hook (PRE send +
-all control reads); `ctrlai_arsf_timeout_seconds` bounds each socket
+Timing. `ctrlai_control_deadline_seconds` bounds PRE send, all control reads
+and non-human work; `ctrlai_arsf_timeout_seconds` bounds each socket
 operation; `ctrlai_control_poll_seconds` is the pause between PENDING reads
-(no busy polling). The deadline must stay below Hermes' own hook callback
-timeout, which this module cannot read; an installed value must be checked
-separately. A late ALLOW that arrives after the Hook has blocked is not used
+(no busy polling). Without approval the deadline must stay below Hermes' own
+hook callback timeout. The existing classic CLI lookup requires the ALREADY
+configured hook timeout=0 (caller thread/TLS); this Adapter changes no setting.
+Only time in the verified CLI callback is excluded using human_wait_window(),
+bounded by the Host's approvals.timeout / human_wait_ceiling(). After once, the
+remaining non-human budget also bounds Handler entry; no fixed TTL is added.
+A late ALLOW that arrives after the Hook has blocked is not used
 by anyone: the Hook has already returned and nothing here runs, re-runs or
 schedules a Tool.
 
@@ -48,8 +59,8 @@ read token nor the result callback token (the server refuses a shared value).
 
 Guard loop (2026-11-03): when a result write token is configured, the router
 also admits each call to its session's order, links it to its execution
-observation and sends ARSF's result callback (guard_loop.py). Still not here:
-user approval / resume, revision requests to the agent.
+observation and sends ARSF's result callback (guard_loop.py). Revision requests
+to the agent and native-MCP approval remain unsupported.
 
 Receipt recovery (2026-11-06, E6): when the PRE send fails in a way that
 leaves it unknown whether ARSF stored the request (the answer was lost), the
@@ -80,10 +91,13 @@ cancellation is never used. Without the loop (no result token) only the stop
 bit is checked, once, before a verified ALLOW is returned.
 """
 import copy
+import json
 import logging
 import math
 import sys
 import time
+from contextvars import ContextVar
+from threading import get_ident
 
 from .pre_intake import (ArsfEndpoint, IntakeConfigError, IntakeStore, IntakeTransportError,
                          OUTCOME_ACCEPTED, OUTCOME_CONTINUITY_LOST, OUTCOME_NOT_SENT, _PATH, _exchange,
@@ -114,8 +128,10 @@ _MAX_TOKEN_LENGTH = 512
 #: reach the Hook message; ids, arguments, tokens and bodies never do.
 CONTROL_ALLOW = "allow"                       # READY + ALLOW/CONTINUE + ids verified -> continue
 CONTROL_DENY = "deny"                         # READY + DENY/BLOCK (policy DENY)
-#: READY + a valid ESCALATE / TRANSFORM: accepted as a NORMAL result and kept,
-#: but no approval / revision workflow exists here -> not executed.
+CONTROL_ESCALATE = "escalate"                 # policy stays ESCALATE, even after user approval
+CONTROL_USER_DENIED = "user_denied"
+CONTROL_APPROVAL_FAILED = "user_decision_failed"
+#: Unsupported approval environments / revision flow: accepted result, no execution.
 CONTROL_USER_DECISION_UNSUPPORTED = "user_decision_unsupported"
 CONTROL_REVISION_UNSUPPORTED = "revision_unsupported"
 CONTROL_FAILED = "failed"                     # FAILED (evaluation / Decision source / Enforcement)
@@ -161,14 +177,14 @@ def _thread_stop_requested():
     except Exception:
         return False
 
-_MESSAGE = ("CTRL+AI guard control: Tool not executed (no verified ALLOW/CONTINUE control "
-            "result for this call). control=%s")
+_MESSAGE = ("CTRL+AI guard control: Tool not executed (no validated execution permission "
+            "for this call). control=%s")
 #: ESCALATE / TRANSFORM are normal results; say what was (not) done -- not that a
 #: user is being asked or that a revision was requested. PD's text is not included.
 _MESSAGES = {
     CONTROL_USER_DECISION_UNSUPPORTED: (
         "CTRL+AI guard control: Tool not executed (the control result requires a user "
-        "decision; this Adapter has no approval workflow yet, so no approval was requested "
+        "decision; no approval workflow is available here, so no approval was requested "
         "and the call will not resume). control=%s"),
     CONTROL_REVISION_UNSUPPORTED: (
         "CTRL+AI guard control: Tool not executed (the control result requires a revised "
@@ -313,11 +329,11 @@ def _interpret(body, record):
     if decision == "DENY":
         return CONTROL_DENY, False
     if decision == "ESCALATE":
-        return CONTROL_USER_DECISION_UNSUPPORTED, False
+        return CONTROL_ESCALATE, False
     return CONTROL_REVISION_UNSUPPORTED, False
 
 
-_ACCEPTED_RESULTS = (CONTROL_ALLOW, CONTROL_DENY, CONTROL_USER_DECISION_UNSUPPORTED,
+_ACCEPTED_RESULTS = (CONTROL_ALLOW, CONTROL_DENY, CONTROL_ESCALATE, CONTROL_USER_DECISION_UNSUPPORTED,
                      CONTROL_REVISION_UNSUPPORTED)
 
 
@@ -423,9 +439,106 @@ def _resend_within_deadline(settings, store, record, deadline_at, *, sleep, cloc
     return outcome
 
 
+class ClassicApprovalScope:
+    """The public tool_execution middleware's call frame; no Handler override or dispatch.
+
+    Agent's middleware surrounds PRE; direct model_tools PRE runs before its
+    execution middleware and therefore cannot authorize an ESCALATE approval.
+    """
+
+    def __init__(self):
+        self.current = ContextVar("contruler_guard_approval_call", default=None)
+
+    def middleware(self, *, tool_name, args, next_call, task_id="", session_id="",
+                   tool_call_id="", turn_id="", api_request_id="", **kwargs):
+        if tool_name not in ("terminal", "read_file"):
+            return next_call(args)
+        frame = (get_ident(), tool_name, (task_id, session_id, tool_call_id, turn_id, api_request_id))
+        token = self.current.set(frame)
+        try:
+            return next_call(args)
+        finally:
+            self.current.reset(token)
+
+    def capture(self, tool_name, ids):
+        frame = self.current.get()
+        if frame is not None and frame == (get_ident(), tool_name, ids):
+            return frame
+        return None
+
+    def active(self, frame):
+        return frame is not None and self.current.get() is frame and frame[0] == get_ident()
+
+
+def _classic_approval_gate(registry_name, ids, links, scope, frame):
+    """Current dispatch context, registered built-in probe and installed execution authority.
+
+    These are point-in-time checks. Hermes can still replace a registration after
+    our last hook; the existing main re-registration bypass is NOT fixed here.
+    """
+    from . import hermes_registry as bridge
+    if (not scope.active(frame) or frame[1] != registry_name or frame[2][1:3] != ids
+            or bridge._GATE != links.authorize_entry):
+        return None
+    return bridge.builtin_handler_gate(bridge.observe_builtin_identity(registry_name))
+
+
+def _request_guard_user_decision(registry_name, args, record, link, links, deadline_at, clock, scope, frame):
+    """Validated Guard ESCALATE -> existing CLI input -> one normal dispatch permit.
+
+    Only the human callback time is excluded from the existing control budget.
+    The Host bounds that wait with approvals.timeout and human_wait_ceiling();
+    the budget left after Guard I/O also bounds entry after approval. No new TTL.
+    """
+    from .allow_hook import _current_classic_cli_callback, _request_user_decision
+    from .hermes_registry import canonical_arguments
+    if (links is None or registry_name not in ("terminal", "read_file")
+            or scope is None or frame is None):
+        return CONTROL_USER_DECISION_UNSUPPORTED, None
+    choice = None
+    try:
+        callback = _current_classic_cli_callback()
+        if callback is None:
+            return CONTROL_USER_DECISION_UNSUPPORTED, None
+        ids = (record.session_id, record.call_id)
+        gate = _classic_approval_gate(registry_name, ids, links, scope, frame)
+        evaluated = json.loads(record.payload)["arguments"]
+        expected = canonical_arguments(evaluated)
+        current = canonical_arguments(args)
+        if gate is None or expected is None or current is None or current[1] != expected[1]:
+            return CONTROL_APPROVAL_FAILED, None
+        from tools.approval_human_wait import human_wait_ceiling
+        ceiling = human_wait_ceiling()
+        if type(ceiling) not in (int, float) or not math.isfinite(ceiling) or ceiling <= 0:
+            return CONTROL_APPROVAL_FAILED, None
+        approval = links.await_user_decision(link, record, gate=gate, deadline_at=deadline_at,
+                                             scope=scope, frame=frame)
+        choice, waited = _request_user_decision(
+            copy.deepcopy(record.control_message), registry_name, evaluated, callback, clock=clock)
+        # Only exact once is approval; timeout/cancel/unknown values are failures.
+        if type(choice) is not str or choice != "once":
+            return (CONTROL_USER_DENIED, "deny") if type(choice) is str and choice == "deny" else (
+                CONTROL_APPROVAL_FAILED, "failed")
+        if not math.isfinite(waited) or not 0 <= waited <= ceiling:
+            return CONTROL_APPROVAL_FAILED, "once"
+        current = canonical_arguments(args)
+        if (current is None or current[1] != expected[1]
+                or _classic_approval_gate(registry_name, ids, links, scope, frame) is not gate):
+            return CONTROL_APPROVAL_FAILED, "once"
+        links.permitted(link, record, gate=gate, deadline_at=deadline_at + waited, approval=approval)
+        return None, "once"
+    except (Exception, SystemExit, KeyboardInterrupt):
+        # Callback and Host errors never escape into Hermes' logs or Tool results.
+        return CONTROL_APPROVAL_FAILED, "once" if type(choice) is str and choice == "once" else "failed"
+
+
 def run_guard_control(*, registry_name, session_id, tool_call_id, args, settings, store,
-                      sleep=time.sleep, clock=time.monotonic, links=None, builtin_agent_id=None):
-    """PRE intake + control read; None ONLY on a verified ALLOW/CONTINUE. Never dispatches a Tool.
+                      sleep=time.sleep, clock=time.monotonic, links=None, builtin_agent_id=None,
+                      approval_scope=None, approval_frame=None):
+    """PRE + verified control; continue on ALLOW or validated once for a limited ESCALATE.
+
+    Never dispatches a Tool. Approval needs the caller's active middleware frame;
+    the router captures all five execution ids before the human is asked.
 
     With `links` (guard loop, 2026-11-03) the call is first admitted to its
     session's order -- the previous call's result callback must be ACKed (or
@@ -459,10 +572,10 @@ def run_guard_control(*, registry_name, session_id, tool_call_id, args, settings
         except (Exception, SystemExit):
             return False
 
-    def blocked(outcome, record=None):
+    def blocked(outcome, record=None, *, user_decision=None):
         if link is not None:
             try:
-                links.control_blocked(link, outcome, record)
+                links.control_blocked(link, outcome, record, user_decision=user_decision)
             except (Exception, SystemExit):
                 pass        # still a block; the record stays undecided -> session waits
         return _block(outcome)
@@ -497,6 +610,16 @@ def run_guard_control(*, registry_name, session_id, tool_call_id, args, settings
     except (Exception, SystemExit):
         _record_control(record, None, CONTROL_TRANSPORT_FAILED)
         return blocked(CONTROL_TRANSPORT_FAILED, record)
+    if control == CONTROL_ESCALATE:
+        if builtin_agent_id is None:
+            outcome, choice = CONTROL_USER_DECISION_UNSUPPORTED, None
+        else:
+            outcome, choice = _request_guard_user_decision(
+                registry_name, args, record, link, links, deadline_at, clock, approval_scope, approval_frame)
+        if outcome is None:
+            return None
+        record.control_outcome = outcome
+        return blocked(outcome, record, user_decision=choice)
     if control == CONTROL_ALLOW and record.control_outcome == CONTROL_ALLOW \
             and record.control_decision == "ALLOW" and record.control_directive == "CONTINUE":
         if link is None:
@@ -644,10 +767,15 @@ def make_control_router(url, token, *, timeout=None, deadline=_DEFAULT_DEADLINE,
                 # 2026-11-12: a controlled built-in -> the same loop, origin built_in. Whether it is a
                 # real Hermes built-in is decided from the Registry (observe_builtin_identity), never
                 # from the model's arguments; anything else is refused before the PRE.
+                scope = control_router.approval_scope
+                execution_ids = tuple(payload.get(k, "") for k in
+                                      ("task_id", "session_id", "tool_call_id", "turn_id", "api_request_id"))
+                frame = None if scope is None else scope.capture(tool_name, execution_ids)
                 return run_guard_control(
                     registry_name=tool_name, session_id=payload.get("session_id"),
                     tool_call_id=payload.get("tool_call_id"), args=payload.get("args"),
-                    settings=settings, store=store, links=links, builtin_agent_id=builtin[0])
+                    settings=settings, store=store, links=links, builtin_agent_id=builtin[0],
+                    approval_scope=scope, approval_frame=frame)
             if type(tool_name) is not str or not tool_name.startswith("mcp__"):
                 # Other built-in Tools are outside this mode: no HTTP, no execution.
                 return _block(CONTROL_INTAKE + OUTCOME_NOT_SENT)
@@ -659,6 +787,7 @@ def make_control_router(url, token, *, timeout=None, deadline=_DEFAULT_DEADLINE,
             return _block(CONTROL_INTAKE + OUTCOME_NOT_SENT)
 
     control_router.settings = settings
+    control_router.approval_scope = None
     control_router.builtin = builtin
     control_router.endpoint = settings.endpoint
     control_router.store = store

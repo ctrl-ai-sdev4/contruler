@@ -949,16 +949,44 @@ def _build_compact_banner() -> str:
     )
 
 
-def _panel_box_width(title: str, content_lines: list[str], min_width: int = 46, max_width: int = 76) -> int:
+def _panel_box_width(title: str, content_lines: list[str], min_width: int = 46, max_width: int = 76,
+                     *, cell_width: bool = False) -> int:
     """Stable TUI panel width wide enough for the title and content (incl. borders)."""
+    measure = len
+    if cell_width:
+        from prompt_toolkit.utils import get_cwidth
+        measure = get_cwidth
     term_cols = shutil.get_terminal_size((100, 20)).columns
-    longest = max([len(title)] + [len(line) for line in content_lines] + [min_width - 4])
+    longest = max([measure(title)] + [measure(line) for line in content_lines] + [min_width - 4])
     inner = min(max(longest + 4, min_width - 2), max_width - 2, max(24, term_cols - 6))
     return inner + 2  # leading/trailing space inside the borders
 
 
-def _wrap_panel_text(text: str, width: int, subsequent_indent: str = "", *, keep_ws: bool = False) -> list[str]:
+def _wrap_panel_cell_text(text: str, width: int, subsequent_indent: str) -> list[str]:
+    """CONTRULER: preserve every source character while fitting prompt_toolkit's cell model."""
+    from prompt_toolkit.utils import get_cwidth
+
+    rows = []
+    for paragraph in text.split("\n"):
+        row = subsequent_indent if rows else ""
+        cells = get_cwidth(row)
+        for char in paragraph:
+            char_cells = get_cwidth(char)
+            if cells + char_cells > width:
+                rows.append(row)
+                row = subsequent_indent
+                cells = get_cwidth(row)
+            row += char
+            cells += char_cells
+        rows.append(row)
+    return rows
+
+
+def _wrap_panel_text(text: str, width: int, subsequent_indent: str = "", *, keep_ws: bool = False,
+                     cell_width: bool = False) -> list[str]:
     """Wrap panel text; ``keep_ws`` preserves whitespace (command/detail previews)."""
+    if cell_width:
+        return _wrap_panel_cell_text(text, max(8, width), subsequent_indent)
     kw = dict(replace_whitespace=False, drop_whitespace=False) if keep_ws else dict(break_long_words=False, break_on_hyphens=False)
     wrapped = textwrap.wrap(text, width=max(8, width), subsequent_indent=subsequent_indent, **kw)
     return wrapped or [""]
@@ -967,8 +995,15 @@ def _wrap_panel_text(text: str, width: int, subsequent_indent: str = "", *, keep
 _wrap_panel_text_keep_ws = functools.partial(_wrap_panel_text, keep_ws=True)
 
 
-def _append_panel_line(lines, border_style: str, content_style: str, text: str, box_width: int) -> None:
-    lines.extend(((border_style, "│ "), (content_style, text.ljust(max(0, box_width - 2))), (border_style, " │\n")))
+def _append_panel_line(lines, border_style: str, content_style: str, text: str, box_width: int,
+                       *, cell_width: bool = False) -> None:
+    # CONTRULER uses the same cell width for wrapping, padding, and approval verification.
+    text_width = len(text)
+    if cell_width:
+        from prompt_toolkit.utils import get_cwidth
+        text_width = get_cwidth(text)
+    padding = max(0, box_width - 2 - text_width)
+    lines.extend(((border_style, "│ "), (content_style, text + " " * padding), (border_style, " │\n")))
 
 
 def _append_blank_panel_line(lines, border_style: str, box_width: int) -> None:
