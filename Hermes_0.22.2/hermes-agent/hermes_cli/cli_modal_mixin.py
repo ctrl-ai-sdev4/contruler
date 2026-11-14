@@ -1067,7 +1067,8 @@ class CLIModalMixin:
     def _approval_callback(self, command: str, description: str,
                            *, allow_permanent: bool = True,
                            allow_session: bool = True,
-                           smart_denied: bool = False) -> str:
+                           smart_denied: bool = False,
+                           require_complete_display: bool = False) -> str:
         """Dangerous-command approval through the prompt_toolkit UI (agent thread).
 
         Choices: once / session / always / deny (see ``_approval_choices``), plus 'view' for long
@@ -1088,7 +1089,9 @@ class CLIModalMixin:
                     allow_session=allow_session,
                     smart_denied=smart_denied),
                 "selected": 0,
-                "response_queue": response_queue}
+                "response_queue": response_queue,
+                # CONTRULER ESCALATE opts in; native Hermes approvals retain their defaults.
+                "require_complete_display": require_complete_display}
             self._approval_deadline = _time.monotonic() + timeout
             self._ring_bell(prompt=True, context=t("cli.approval.bell_context"), detail=command)
             self._paint_now()
@@ -1103,7 +1106,9 @@ class CLIModalMixin:
                     "⚠", t("cli.approval.label"), command, t("cli.approval.timed_out_no_response"))
                 return "timeout"
             self._persist_prompt_summary(
-                "⚠", t("cli.approval.label"), command, _approval_outcome_label(result))
+                "⚠", t("cli.approval.label"), command,
+                "CONTRULER: Approval blocked; the full request and policy could not be verified on screen."
+                if result == "display_incomplete" else _approval_outcome_label(result))
             return result
 
     def _approval_choices(self, command: str, *, allow_permanent: bool = True,
@@ -1140,6 +1145,11 @@ class CLIModalMixin:
                 state["selected"] = max(0, len(state["choices"]) - 1)
             self._invalidate()
             return
+        # CONTRULER: validate at input time, including View and an unpainted terminal resize.
+        # Keep display failure distinct from the user's explicit Deny.
+        if (state.get("require_complete_display", False) and chosen in ("once", "session", "always")
+                and not self._approval_display_is_complete()):
+            chosen = "display_incomplete"
         state["response_queue"].put(chosen)
         self._approval_state = None
         self._invalidate()

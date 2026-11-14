@@ -656,8 +656,9 @@ def register(ctx) -> None:
     pre_intake sends native-MCP PRE requests to the configured ARSF address and
     always blocks: a 202 receipt is not an execution decision (see pre_intake).
     guard_control sends the same PRE request, then reads the evaluation's final
-    control result and continues only on a verified ALLOW/CONTINUE (see
-    guard_control). With `ctrlai_result_token` guard_control also closes the
+    control result and continues on verified ALLOW/CONTINUE or a validated
+    classic CLI once for terminal/read_file ESCALATE (see guard_control).
+    With `ctrlai_result_token` guard_control also closes the
     loop: per-session order, PRE<->execution linking via the Handler probe and
     POST, and ARSF's result callback (guard_loop). pre_intake has no callback.
     """
@@ -691,7 +692,7 @@ def register(ctx) -> None:
                     callback = router
         elif type(mode) is str and mode == "guard_control":
             # Explicit opt-in: PRE intake + final control read (guard_control.py).
-            # Continues ONLY on a verified ALLOW/CONTINUE; every refused or
+            # Continues on verified ALLOW or the limited validated once workflow; every refused or
             # missing setting keeps the rejecting callback (never unguarded).
             url = ctx.get_config("ctrlai_arsf_url", _NOT_PROVIDED)
             timeout = ctx.get_config("ctrlai_arsf_timeout_seconds", _NOT_PROVIDED)
@@ -732,6 +733,15 @@ def register(ctx) -> None:
                 router = make_control_router(url, token, g3_disabled=_policy_g3_disabled,
                                              **optional)
                 if router is not None:
+                    if router.links is not None and router.builtin is not None:
+                        try:
+                            from .guard_control import ClassicApprovalScope
+                            scope = ClassicApprovalScope()
+                            handle = ctx.register_middleware("tool_execution", scope.middleware)
+                            if handle is not None and handle.active is True:
+                                router.approval_scope = scope
+                        except (Exception, SystemExit, KeyboardInterrupt):
+                            pass  # No execution frame -> ESCALATE stays blocked.
                     callback = router
                     links = getattr(router, "links", None)
                     if links is not None:

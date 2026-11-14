@@ -84,13 +84,31 @@ def _term_rows() -> int:
     return shutil.get_terminal_size((100, 24)).lines
 
 
+def _approval_screen_matches(screen, info) -> bool:
+    """CONTRULER: a painted window's source must also survive in the final screen cells."""
+    from prompt_toolkit.utils import get_cwidth
+
+    for row in range(info.ui_content.line_count):
+        text = "".join(part[1] for part in info.ui_content.get_line(row))
+        if not text:
+            continue
+        y, x = info._rowcol_to_yx[row, 0]
+        actual = "".join(screen.data_buffer[y][x + col].char for col in range(get_cwidth(text)))
+        if actual != text:
+            return False
+    return True
+
+
 class _Panel:
     """Fragment accumulator for one bordered overlay panel (``(style, text)`` tuples)."""
 
-    def __init__(self, border: str, box_width: int, title: str = "", title_style: str = ""):
+    def __init__(self, border: str, box_width: int, title: str = "", title_style: str = "",
+                 *, cell_width: bool = False):
         from cli import _append_blank_panel_line, _append_panel_line
+        from functools import partial
         self.lines, self.border, self.width = [], border, box_width
-        self._row, self._blank = _append_panel_line, _append_blank_panel_line
+        self._row = partial(_append_panel_line, cell_width=True) if cell_width else _append_panel_line
+        self._blank = _append_blank_panel_line
         if title:
             # Title inlined into the top rule: ``╭─ Title ───╮``.
             self.lines.append((border, "╭─ "))
@@ -193,10 +211,13 @@ class CLITuiMixin:
         and is truncated to the remaining row budget, so HSplit never clips approve/deny off-screen.
         """
         from cli import _panel_box_width, _wrap_panel_text_keep_ws
+        from functools import partial
         state = self._approval_state
         if not state:
             return []
-        wrap = _wrap_panel_text_keep_ws
+        # CONTRULER opts into cell metrics; other Hermes panels retain their existing layout.
+        cell_width = state.get("require_complete_display", False)
+        wrap = partial(_wrap_panel_text_keep_ws, cell_width=True) if cell_width else _wrap_panel_text_keep_ws
         command = state["command"]
         description = state["description"]
         choices = state["choices"]
@@ -210,7 +231,7 @@ class CLITuiMixin:
             prefix = '❯ ' if i == selected else '  '
             label = _approval_choice_label(choice)
             preview_lines.extend(wrap(f"{prefix}{label}", 60, subsequent_indent="  "))
-        box_width = _panel_box_width(title, preview_lines)
+        box_width = _panel_box_width(title, preview_lines, cell_width=cell_width)
         inner_text_width = max(8, box_width - 2)
 
         # Pre-wrap the mandatory content — command + choices must always render.
@@ -251,7 +272,7 @@ class CLITuiMixin:
 
         # Render title → command → choices → description; description last so any overflow
         # clips the least-critical content, never the command or choices.
-        panel = _Panel('class:approval-border', box_width)
+        panel = _Panel('class:approval-border', box_width, cell_width=cell_width)
         panel.row('class:approval-title', title)
         if not use_compact_chrome:
             panel.blank()
@@ -267,7 +288,65 @@ class CLITuiMixin:
                 panel.blank()
             for wrapped in desc_wrapped:
                 panel.row('class:approval-desc', wrapped)
-        return panel.close()
+        fragments = panel.close()
+        if state.get("require_complete_display", False):
+            # CONTRULER: native truncation (including View) must never authorize a Tool.
+            state["display_complete"] = (
+                cmd_wrapped == wrap(command, inner_text_width)
+                and desc_wrapped == (wrap(description, inner_text_width) if description else []))
+        return fragments
+
+    def _approval_display_is_complete(self) -> bool:
+        """CONTRULER opt-in: recheck native fragments against the painted window at selection."""
+        from prompt_toolkit.utils import get_cwidth
+        import unicodedata
+
+        try:
+            state = self._approval_state
+            app = self._app
+            size = app.output.get_size()
+            window = self._approval_window
+            info = window.render_info
+            screen = app.renderer.last_rendered_screen
+            # A resize without a repaint, missing layout, or unpainted panel cannot prove visibility.
+            if info is None or screen is None or app.renderer._last_size != size:
+                return False
+            position = screen.visible_windows_to_write_positions.get(window)
+            if position is None:
+                return False
+            fragments = self._get_approval_display_fragments()
+            if not state.get("display_complete", False):
+                return False
+            # Terminal controls / invisible format characters have no reliable visual receipt.
+            if any(unicodedata.category(ch).startswith("C") and ch != "\n"
+                   for ch in state["command"] + state["description"]):
+                return False
+
+            def visible_text(parts):
+                # Number-key selection can move the cursor before the next repaint.
+                return "".join(text.replace("❯", " ") if style in (
+                    "class:approval-choice", "class:approval-selected") else text
+                    for style, text, *_ in parts)
+
+            expected = visible_text(fragments)
+            painted = "\n".join(visible_text(info.ui_content.get_line(i))
+                                for i in range(info.ui_content.line_count))
+            lines = expected.splitlines()
+            return all((
+                painted == expected, window.horizontal_scroll == 0, info.vertical_scroll == 0,
+                position.xpos >= 0, position.ypos >= 0,
+                position.xpos + position.width <= size.columns,
+                position.ypos + position.height <= size.rows,
+                len(lines) <= min(info.window_height, max(0, size.rows - _PANEL_RESERVED_BELOW)),
+                # Hermes wraps by Python length; wide glyphs can overflow its panel body.
+                all(get_cwidth(line) <= min(info.window_width, size.columns, get_cwidth(lines[0]))
+                    for line in lines),
+                _approval_screen_matches(screen, info),
+                set(range(len(lines))) <= {
+                    row for row, col in info.visible_line_to_row_col.values() if col == 0}))
+        except Exception:
+            # Unknown renderer/output state is an approval failure, never implicit consent.
+            return False
 
     def _get_tui_prompt_symbols(self) -> tuple[str, str]:
         """Return ``(normal_prompt, state_suffix)`` for the active skin.
@@ -2118,9 +2197,12 @@ class CLITuiMixin:
 
     def _tui_overlay_widget(self, fragments_fn, state_attr: str):
         """Wrapped, auto-sized panel shown while ``self.<state_attr>`` is not None."""
+        window = Window(FormattedTextControl(fragments_fn), wrap_lines=True)
+        if state_attr == "_approval_state":
+            # CONTRULER selection checks the actual allocated/painted approval viewport.
+            self._approval_window = window
         return ConditionalContainer(
-            Window(FormattedTextControl(fragments_fn), wrap_lines=True),
-            filter=Condition(lambda: getattr(self, state_attr) is not None))
+            window, filter=Condition(lambda: getattr(self, state_attr) is not None))
 
     def _tui_build_layout(self, kb):
         """Build the TUI widgets, Layout and Style; registers wrapper keybindings on ``kb``."""

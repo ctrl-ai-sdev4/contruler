@@ -287,7 +287,8 @@ class LinkRecord:
                  "permit_state", "permit_reason", "permit_issued_at", "permit_consumed_at",
                  "permit_epoch", "permit_gate", "permit_args", "gate_refusals", "gate_last_reason",
                  # 2026-11-08 cancellation: why / when this call was found cancelled before its Handler
-                 "cancel_reason", "cancel_at")
+                 "cancel_reason", "cancel_at",
+                 "user_decision", "approval_binding", "permit_deadline_at")
 
     def __init__(self, session_id, call_id, registry_name, now):
         self.session_id, self.call_id, self.registry_name = session_id, call_id, registry_name
@@ -328,13 +329,14 @@ class LinkRecord:
         self.gate_refusals = 0
         self.gate_last_reason = None
         self.cancel_reason = self.cancel_at = None
+        self.user_decision = self.approval_binding = self.permit_deadline_at = None
 
     def view(self):
         """Ids and states only: no arguments, no result, no token."""
         return {name: (list(getattr(self, name)) if name in ("anomalies", "send_log") else getattr(self, name))
                 for name in self.__slots__
                 if name not in ("callback_body", "post_result_json", "sending", "intake",
-                                "permit_gate", "permit_args")}
+                                "permit_gate", "permit_args", "approval_binding")}
 
 
 def _serialize_result(payload):
@@ -502,6 +504,7 @@ class LinkTable:
         if state in _SETTLED or state == CB_FAILED:
             record.callback_body = None             # release result bytes
             record.post_result_json = None
+            record.approval_binding = None          # release approval payload/probe references
             record.settled_at = self._clock()
         if state in _SETTLED:
             key = (record.session_id, record.call_id)
@@ -602,7 +605,9 @@ class LinkTable:
     # ------------------------------------------------------------ PRE results
     def bind_intake(self, record, intake):
         with self._lock:
-            if intake is not None:
+            # Approval pins the original settlement ids as well as execution:
+            # a changed intake must be refused, never rebound to a different evaluation.
+            if intake is not None and record.approval_binding is None:
                 record.request_id = intake.request_id
                 record.evaluation_id = intake.evaluation_id
                 record.intake_outcome = intake.outcome
@@ -610,19 +615,81 @@ class LinkTable:
                 record.receipt_uncertain = getattr(intake, "receipt_uncertain", False) is True
                 record.intake = intake
 
-    def control_blocked(self, record, outcome, intake=None):
+    def control_blocked(self, record, outcome, intake=None, *, user_decision=None):
         """This Adapter's PRE Hook is returning a block for this call: NOT_EXECUTED."""
         self.bind_intake(record, intake)
         with self._lock:
             record.control_outcome = outcome
+            if record.user_decision == "pending":
+                record.user_decision = user_decision or "failed"
             record.permitted = False
             if record.entries:
                 self._anomaly(record, "HANDLER_ENTERED_BEFORE_BLOCK", block=True)
             self._decide(record)
             if record.entries:
                 self._withhold(record, "EXECUTION_CONTRADICTED_BY_HANDLER_ENTRY")
+            ready = record.post_received and record.callback_state in (CB_READY, CB_RETRY)
+        if ready:
+            # Hermes may abandon the worker while the human prompt is open.
+            # That POST arrived before we could decide NOT_EXECUTED; settle it
+            # now through the normal sender, without needing a second POST.
+            self.drive(record, self._clock() + self.settings.callback_deadline)
 
-    def permitted(self, record, intake, *, gate=None, deadline_at=None):
+    def _permit_check(self, record, intake, gate, deadline_at):
+        """Under the table lock: the same checks before prompting and issuing a permit."""
+        bound, lost = (None, None) if self.bindings is None else self.bindings.lookup(record.session_id)
+        if self._closed:
+            reason = "UNLOADED"
+        elif deadline_at is not None and self._clock() >= deadline_at:
+            reason = "DEADLINE_PASSED"
+        elif record.session_id in self._blocked:
+            reason = "SESSION_BLOCKED"
+        elif lost is not None:
+            reason = "CONTINUITY_LOST"
+        elif (record.permitted is not None or record.execution is not None or record.post_received
+              or record.entries or record.callback_state != CB_UNDECIDED or record.permit_state is not None):
+            reason = "RECORD_NOT_OPEN"
+        elif record.cancel_reason is not None or self._stop_now():
+            if record.cancel_reason is None:
+                record.cancel_reason, record.cancel_at = "THREAD_STOP_REQUESTED", self._clock()
+            reason = "CANCELLED"
+        elif (intake is None or intake.session_id != record.session_id or intake.call_id != record.call_id
+              or record.evaluation_id is None or getattr(gate, "registry_name", None) != record.registry_name):
+            reason = "IDS_MISMATCH"
+        elif self.bindings is not None and (bound is None or bound != getattr(intake, "receipt_epoch", None)):
+            reason = "EPOCH_MISMATCH"
+        else:
+            reason = None
+        if reason is not None:
+            raise PermitRefused(reason)
+        return bound
+
+    @staticmethod
+    def _approval_context(record, intake, gate):
+        """Immutable call/evaluation snapshot; no approval can migrate to another record."""
+        return (record.session_id, record.call_id, record.registry_name, record.request_id,
+                record.evaluation_id, intake.session_id, intake.call_id, intake.request_id,
+                intake.evaluation_id, intake.payload, intake.receipt_epoch,
+                intake.control_schema_version, intake.control_status, intake.control_decision,
+                intake.control_directive, intake.control_decision_id,
+                json.dumps(intake.control_message, ensure_ascii=False, allow_nan=False, sort_keys=True), gate)
+
+    def await_user_decision(self, record, intake, *, gate, deadline_at, scope, frame):
+        """Bind a validated ESCALATE before input. No permit and no execution decision yet."""
+        self.bind_intake(record, intake)
+        with self._lock:
+            self._permit_check(record, intake, gate, deadline_at)
+            if (record.user_decision is not None or gate is None
+                    or not scope.active(frame)
+                    or intake.control_decision != "ESCALATE"
+                    or intake.control_directive != "REQUEST_USER_DECISION"):
+                raise PermitRefused("APPROVAL_NOT_OPEN")
+            record.approval_binding = (scope, frame, self._approval_context(record, intake, gate))
+            record.user_decision = "pending"
+            record.control_outcome = "escalate"
+            return record.approval_binding
+
+    def permitted(self, record, intake, *, gate=None, deadline_at=None, approval=None):
         """The PRE Hook returns None (continue) for this call; execution is not assumed.
 
         With `gate` (the verified entry's HandlerProbe; 2026-11-07) the call's ONE execution
@@ -646,36 +713,24 @@ class LinkTable:
             args = checked[1]
         with self._lock:
             if gate is not None:
-                reason = None
-                bound, lost = (None, None) if self.bindings is None else self.bindings.lookup(record.session_id)
-                if self._closed:
-                    reason = "UNLOADED"
-                elif deadline_at is not None and self._clock() >= deadline_at:
-                    reason = "DEADLINE_PASSED"
-                elif record.session_id in self._blocked:
-                    reason = "SESSION_BLOCKED"
-                elif lost is not None:
-                    reason = "CONTINUITY_LOST"
-                elif (record.permitted is not None or record.execution is not None or record.post_received
-                      or record.entries or record.callback_state != CB_UNDECIDED or record.permit_state is not None):
-                    reason = "RECORD_NOT_OPEN"
-                elif record.cancel_reason is not None or self._stop_now():
-                    # 2026-11-08: the stop came before the permit: a late ALLOW is never turned into one
-                    if record.cancel_reason is None:
-                        record.cancel_reason, record.cancel_at = "THREAD_STOP_REQUESTED", self._clock()
-                    reason = "CANCELLED"
-                elif (intake is None or intake.session_id != record.session_id or intake.call_id != record.call_id
-                      or record.evaluation_id is None or getattr(gate, "registry_name", None) != record.registry_name):
-                    reason = "IDS_MISMATCH"
-                elif self.bindings is not None and (bound is None or bound != getattr(intake, "receipt_epoch", None)):
-                    reason = "EPOCH_MISMATCH"
-                if reason is not None:
-                    raise PermitRefused(reason)
+                bound = self._permit_check(record, intake, gate, deadline_at)
+            if approval is not None or record.user_decision is not None:
+                if (approval is None or approval is not record.approval_binding
+                        or record.user_decision != "pending" or gate is None or deadline_at is None
+                        or not approval[0].active(approval[1])
+                        or self._approval_context(record, intake, gate) != approval[2]):
+                    raise PermitRefused("APPROVAL_MISMATCH")
+                record.user_decision = "once"
+                # Carry the remaining control budget across the human wait, never a new fixed TTL.
+                record.permit_deadline_at = deadline_at
+            elif getattr(intake, "control_decision", None) == "ESCALATE":
+                raise PermitRefused("APPROVAL_REQUIRED")
+            if gate is not None:
                 record.permit_state, record.permit_reason = PERMIT_ISSUED, None
                 record.permit_issued_at = self._clock()
                 record.permit_epoch, record.permit_gate, record.permit_args = bound, gate, args
                 self._count("permits_issued")
-            record.control_outcome = "allow"
+            record.control_outcome = "escalate" if approval is not None else "allow"
             record.permitted = True
             self._decide(record)
 
@@ -706,6 +761,12 @@ class LinkTable:
                 reason = "LATE_DISPATCH_AFTER_ABANDON"
             elif record.permit_state != PERMIT_ISSUED:
                 reason = "PERMIT_" + record.permit_state
+            elif record.permit_deadline_at is not None and self._clock() >= record.permit_deadline_at:
+                reason = "APPROVAL_EXPIRED"
+            elif (record.approval_binding is not None
+                  and (not record.approval_binding[0].active(record.approval_binding[1])
+                       or self._approval_context(record, record.intake, gate) != record.approval_binding[2])):
+                reason = "APPROVAL_MISMATCH"
             elif record.permit_gate is not gate or gate.registry_name != record.registry_name:
                 reason = "TOOL_MISMATCH"
             elif ids[0] in self._blocked:
