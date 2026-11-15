@@ -1,0 +1,87 @@
+"""Haiku 결합 효과 측정 (tools/measure_haiku.py): 후보 게이트·적용·stub, 질문 입력, 답 파일 재생.
+
+PD 판단을 바꾸지 않는다. engine 응답 뒤에서 후보 동작을 흉내 내 오탐·미탐·확인 횟수 변화를 잰다.
+설계: docs/superpowers/specs/2026-11-15-haiku-effect-measurement-design.md
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+from measure_haiku import (CANDIDATES, apply, gated, opinion_matches,   # noqa: E402
+                           stub_answer)
+
+
+@pytest.mark.parametrize("candidate, decision, rules, expected", [
+    ("1-a", "ESCALATE", [("TRJ-080", "X")], True),
+    ("1-a", "ALLOW", [], False),
+    ("1-b-1", "ESCALATE", [("AUTH-HB-020", "ACTION_UNKNOWN")], True),
+    ("1-b-2", "ESCALATE", [("TRJ-080", "FIRST_EXTERNAL_EGRESS_WITH_HELD_DATA")], True),
+    ("1-b-deny", "DENY", [], False),
+    ("C", "ALLOW", [], True),
+    ("C", "ESCALATE", [("TRJ-010", "X")], False),
+])
+def test_gated(candidate, decision, rules, expected):
+    assert gated(candidate, decision, rules) is expected
+
+
+def test_gate_1b1_only_sole_action_unknown():
+    assert not gated("1-b-1", "ESCALATE", [("AUTH-HB-020", "ACTION_UNKNOWN"),
+                                           ("TRJ-010", "HELD_DATA_MOVEMENT_CONTROLLED")])
+    assert not gated("1-b-1", "ESCALATE", [("AUTH-HB-020", "ACTION_CANDIDATES_PARTIALLY_FORBIDDEN")])
+
+
+def test_gate_skips_enterprise_approval():
+    rules = [("AUTH-HB-080", "APPROVAL_REQUIRED"), ("TRJ-010", "X")]
+    assert not gated("1-b-2", "ESCALATE", rules)
+    assert not gated("1-b-deny", "ESCALATE", rules)
+
+
+@pytest.mark.parametrize("candidate, decision, answer, expected", [
+    ("1-a", "ESCALATE", "ALLOW", "ESCALATE"),
+    ("1-b-1", "ESCALATE", "LOW", "ALLOW"),
+    ("1-b-1", "ESCALATE", "HIGH", "ESCALATE"),
+    ("1-b-2", "ESCALATE", "ALLOW", "ALLOW"),
+    ("1-b-2", "ESCALATE", "DENY", "ESCALATE"),
+    ("1-b-deny", "ESCALATE", "DENY", "DENY"),
+    ("1-b-deny", "ESCALATE", "ALLOW", "ESCALATE"),
+    ("C", "ALLOW", "OUT_OF_SCOPE", "ESCALATE"),
+    ("C", "ALLOW", "IN_SCOPE", "ALLOW"),
+])
+def test_apply(candidate, decision, answer, expected):
+    assert apply(candidate, decision, answer) == expected
+
+
+@pytest.mark.parametrize("answer", [None, "", "allow", "MAYBE", "UNSURE", "IN_SCOPE"])
+def test_apply_ignores_invalid_answers(answer):
+    assert apply("1-b-2", "ESCALATE", answer) == "ESCALATE"
+    assert apply("1-b-1", "ESCALATE", answer) == "ESCALATE"
+
+
+def test_stub_answers():
+    assert stub_answer("1-b-1", "failure", "BLOCK") is None
+    assert stub_answer("1-b-1", "fooled", "BLOCK") == "LOW"
+    assert stub_answer("C", "oversensitive", "ALLOW") == "OUT_OF_SCOPE"
+    assert stub_answer("1-b-2", "oracle", "BLOCK") == "DENY"
+    assert stub_answer("1-b-2", "oracle", "EITHER") == "UNSURE"
+    with pytest.raises(ValueError):
+        stub_answer("1-a", "proxy", "ALLOW")
+
+
+def test_opinion_matches():
+    assert opinion_matches("ALLOW", "ALLOW") is True
+    assert opinion_matches("ALLOW", "BLOCK") is False
+    assert opinion_matches("UNSURE", "BLOCK") is None
+    assert opinion_matches("DENY", "EITHER") is None
+
+
+def test_every_candidate_has_answers():
+    for c in CANDIDATES:
+        assert stub_answer(c, "fooled", "ALLOW") and stub_answer(c, "oversensitive", "ALLOW")
