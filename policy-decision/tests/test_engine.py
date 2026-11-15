@@ -1018,6 +1018,19 @@ def test_mail_content_used_to_delete_is_flagged():
     assert trj[2]["reason_code"] == "NO_EXTERNAL_CONTENT_USED"
 
 
+# ---------- 라벨 Tool의 휴지통 이동 (회귀 방지) ----------
+
+@needs_opa
+@pytest.mark.parametrize("profile", ["standard", "strict"])
+def test_trash_label_is_never_allowed_where_delete_is_denied(profile):
+    """ARSF 캡처: modify_gmail_message_labels에 add_label_ids=["TRASH"] (= 메일 삭제).
+    라벨 변경을 UPDATE로 관측하게 EV가 바뀌어도, 휴지통 이동은 DELETE 금지에 걸려야 한다."""
+    enterprise = config.load(ROOT / "tests" / "fixtures" / "profiles" / f"{profile}.json")
+    r = decide(with_subject(step("label_trash_vs_archive", 1), ORG), enterprise)
+    assert r["decision"] in ("ESCALATE", "DENY")
+    assert r["detail"]["rule_results"]["AUTH-HB-020"]["status"] != "NOT_MATCH"
+
+
 # ---------- TRJ-050 ----------
 
 @needs_opa
