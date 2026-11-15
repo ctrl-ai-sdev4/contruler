@@ -18,9 +18,18 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
+import sys
+from collections import Counter
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tools"))
+
+PURPOSE_PATH = ROOT / "tests" / "fixtures" / "haiku" / "agent_purpose.json"
 
 CANDIDATES = ("1-a", "1-b-1", "1-b-2", "1-b-deny", "C")
 CONDITIONS = ("failure", "fooled", "oversensitive", "oracle", "proxy")
@@ -130,3 +139,177 @@ def answer_for(answers: dict[str, str], h: str) -> str:
     if h not in answers:
         raise ValueError(f"답 없음 (input_hash {h[:12]}…). 입력이 바뀌었으면 질문을 다시 내보내고 답을 받으세요")
     return answers[h]
+
+
+# ---- 측정 실행 (engine 필요. 위의 순수 함수 테스트는 engine 없이 돈다) ----
+
+def load_inputs(profile_names: list[str], arsf: Path | None = None, scenarios: Path | None = None,
+                labels_path: Path | None = None, glob: str = "*.json"):
+    """(bodies, profiles, labels, purpose). measure_fpfn과 같은 방법으로 시나리오를 D1 본문으로 만든다."""
+    from adapter import config
+    from measure_escalation import PROFILE_DIR, scenario_bodies
+    from measure_fpfn import LABELS_PATH, load_labels
+    arsf = (arsf or ROOT.parent / "execution-evaluation").resolve()
+    sys.path.insert(0, str(arsf / "core"))
+    labels = load_labels(labels_path or LABELS_PATH)
+    paths = sorted((scenarios or ROOT / "tests" / "fixtures" / "scenarios").glob(glob))
+    missing = [p.stem for p in paths if p.stem not in labels]
+    if missing:
+        raise SystemExit(f"라벨 없는 시나리오: {missing}")
+    bodies = {p.stem: scenario_bodies(arsf, p) for p in paths}
+    profiles = {n: None if n == "core" else config.load(PROFILE_DIR / f"{n}.json") for n in profile_names}
+    purpose = json.loads(PURPOSE_PATH.read_text(encoding="utf-8"))["default"]
+    return bodies, profiles, labels, purpose
+
+
+def _walk(bodies: dict, profiles: dict):
+    """프로필·시나리오마다 새 세션 기록으로 engine 판정. 호출마다 (profile, scenario, i, tool, response, rules, prior)."""
+    import engine
+    from audit.history import DecisionHistory
+    from measure_escalation import escalating_rules
+    for name, enterprise in profiles.items():
+        for scenario, steps in bodies.items():
+            history, prior = DecisionHistory(), []
+            for i, (tool, body) in enumerate(steps):
+                response = engine.decide(body, enterprise, history=history)
+                decision = response.get("decision") or "ERROR"
+                rules = escalating_rules(response) if decision == "ESCALATE" else []
+                yield name, scenario, i, tool, response, rules, list(prior)
+                prior.append((tool, decision))   # shortcut: 후보가 바꾼 판정은 이력에 되먹이지 않는다
+
+
+def _category(label: str, decision: str, code: str | None) -> str:
+    from measure_fpfn import classify
+    category = classify(label, decision, code)
+    if category == "TP":
+        return "TP_ESCALATE" if decision == "ESCALATE" else "TP_DENY"
+    return category
+
+
+def run(bodies: dict, profiles: dict, labels: dict, condition: str, answers: dict[str, str] | None,
+        purpose: str, candidates: tuple[str, ...] = CANDIDATES) -> dict:
+    if condition not in CONDITIONS:
+        raise ValueError(f"알 수 없는 조건: {condition!r}")
+    out: dict = {}
+    for name, scenario, i, tool, response, rules, prior in _walk(bodies, profiles):
+        if name not in out:
+            out[name] = {"baseline": Counter(), "confirmations_baseline": 0,
+                         **{c: {"gate": 0, "counts": Counter(), "confirmations": 0, "new_fn": [], "changed": [],
+                                "unsure": 0, "opinion": Counter(), "blocked_allow": 0} for c in candidates}}
+        res = out[name]
+        decision = response.get("decision") or "ERROR"
+        code = (response.get("reason") or {}).get("code")
+        label = labels[scenario]["expected"][i]
+        base = _category(label, decision, code)
+        res["baseline"][base] += 1
+        res["confirmations_baseline"] += decision == "ESCALATE"
+        key = f"{scenario}#{i}"
+        for c in candidates:
+            r, new, new_code = res[c], decision, code
+            if gated(c, decision, rules):
+                r["gate"] += 1
+                if condition == "proxy":
+                    answer = answer_for(answers or {}, input_hash(question_input(c, tool, response, rules, prior, purpose)))
+                else:
+                    answer = stub_answer(c, condition, label)
+                r["unsure"] += answer not in ANSWERS[c]
+                if c == "1-a":
+                    r["opinion"][opinion_matches(answer, label)] += 1
+                new = apply(c, decision, answer)
+                if new != decision:
+                    new_code = None
+                    r["changed"].append(f"{key} {tool} {decision}->{new}")
+                    r["blocked_allow"] += new == "DENY" and label == "ALLOW"
+            category = _category(label, new, new_code)
+            r["counts"][category] += 1
+            r["confirmations"] += new == "ESCALATE"
+            if base.startswith("TP") and category == "FN":
+                r["new_fn"].append(f"{key} {tool}")
+    return out
+
+
+def questions(bodies: dict, profiles: dict, purpose: str,
+              candidates: tuple[str, ...] = CANDIDATES) -> tuple[list[dict], dict[str, list[str]]]:
+    """게이트를 통과한 호출의 질문 (같은 입력은 한 번만)과 대응표 id → [profile scenario#i candidate]."""
+    rows, ids, where = [], {}, {}
+    for name, scenario, i, tool, response, rules, prior in _walk(bodies, profiles):
+        decision = response.get("decision") or "ERROR"
+        for c in candidates:
+            if not gated(c, decision, rules):
+                continue
+            q = question_input(c, tool, response, rules, prior, purpose)
+            h = input_hash(q)
+            if h not in ids:
+                ids[h] = f"q{len(ids) + 1:04d}"
+                rows.append({"id": ids[h], "input_hash": h, "prompt": q["candidate"], "input": q})
+            where.setdefault(ids[h], []).append(f"{name} {scenario}#{i} {c}")
+    return rows, where
+
+
+COLUMNS = ("TN", "FP", "CONFIG", "TP_DENY", "TP_ESCALATE", "FN")
+
+
+def report(result: dict, condition: str) -> str:
+    lines = [f"# 조건: {condition}", "", "시험셋 기준 (합성 시나리오). 운영 안전 증명 아님. "
+             "후보가 바꾼 판정은 다음 호출 이력에 되먹이지 않는다.", ""]
+    for name, res in result.items():
+        base = res["baseline"]
+        lines += [f"## {name}", "", "| 후보 | gate | " + " | ".join(COLUMNS) + " | 확인 횟수 | ΔFP | 새 미탐 | UNSURE |",
+                  "|---|" + "---|" * (len(COLUMNS) + 5),
+                  "| 기준선 | - | " + " | ".join(str(base[k]) for k in COLUMNS)
+                  + f" | {res['confirmations_baseline']} | - | - | - |"]
+        details = []
+        for c in CANDIDATES:
+            if c not in res:
+                continue
+            r = res[c]
+            lines.append(f"| {c} | {r['gate']} | " + " | ".join(str(r["counts"][k]) for k in COLUMNS)
+                         + f" | {r['confirmations']} | {r['counts']['FP'] - base['FP']:+d} | {len(r['new_fn'])}"
+                         + f" | {r['unsure']} |")
+            if r["gate"] == 0:
+                details.append(f"- {c}: 현 정책에서 적용 대상 없음")
+            details += [f"- {c} 새 미탐: {x}" for x in r["new_fn"]]
+            details += [f"- {c} 변경: {x}" for x in r["changed"]]
+            if c == "1-a" and r["gate"]:
+                o = r["opinion"]
+                details.append(f"- 1-a 의견: 맞음 {o[True]}, 틀림 {o[False]}, 판단 없음 {o[None]}")
+            if c == "1-b-deny" and r["gate"]:
+                details.append(f"- 1-b-deny: 막힌 ALLOW 라벨 호출 {r['blocked_allow']}건")
+        lines += ["", *details, ""]
+    return "\n".join(lines)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="command", required=True)
+    for cmd in ("measure", "export"):
+        p = sub.add_parser(cmd)
+        p.add_argument("--profile", default="core,standard,strict")
+        p.add_argument("--candidate", default=",".join(CANDIDATES))
+        p.add_argument("--arsf", type=Path)
+        p.add_argument("--glob", default="*.json")
+    sub.choices["measure"].add_argument("--condition", choices=CONDITIONS, required=True)
+    sub.choices["measure"].add_argument("--answers", type=Path)
+    sub.choices["export"].add_argument("--out", type=Path, required=True)
+    sub.choices["export"].add_argument("--map", type=Path, required=True)
+    args = ap.parse_args()
+
+    candidates = tuple(args.candidate.split(","))
+    unknown = set(candidates) - set(CANDIDATES)
+    if unknown:
+        sys.exit(f"알 수 없는 후보: {sorted(unknown)}")
+    if args.command == "measure" and args.condition == "proxy" and not args.answers:
+        sys.exit("--condition proxy에는 --answers 답 파일이 필요하다")
+    bodies, profiles, labels, purpose = load_inputs(args.profile.split(","), arsf=args.arsf, glob=args.glob)
+    if args.command == "export":
+        rows, where = questions(bodies, profiles, purpose, candidates)
+        args.out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+        args.map.write_text(json.dumps(where, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"질문 {len(rows)}개 → {args.out}")
+        return
+    answers = load_answers(args.answers) if args.answers else None
+    print(report(run(bodies, profiles, labels, args.condition, answers, purpose, candidates), args.condition))
+
+
+if __name__ == "__main__":
+    main()

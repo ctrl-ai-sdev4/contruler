@@ -126,3 +126,28 @@ def test_answer_for_missing_hash_raises(tmp_path):
     assert answer_for(answers, "abc") == "ALLOW"
     with pytest.raises(ValueError):
         answer_for(answers, "zzz")
+
+
+def _run(condition: str) -> dict:
+    """모든 시나리오를 standard 프로필로 측정 (opa와 ../execution-evaluation 필요)."""
+    from measure_haiku import load_inputs, run
+    bodies, profiles, labels, purpose = load_inputs(["standard"])
+    return run(bodies, profiles, labels, condition, None, purpose)
+
+
+@pytest.mark.opa
+@pytest.mark.slow
+def test_failure_condition_equals_baseline():
+    result = _run("failure")["standard"]
+    for cand in CANDIDATES:
+        r = result[cand]
+        assert r["counts"] == result["baseline"], cand
+        assert r["changed"] == [] and r["new_fn"] == [], cand
+
+
+@pytest.mark.opa
+@pytest.mark.slow
+def test_c_and_1a_never_create_new_fn_when_fooled():
+    result = _run("fooled")["standard"]
+    assert result["C"]["new_fn"] == [] and result["1-a"]["new_fn"] == []
+    assert result["1-a"]["changed"] == []
