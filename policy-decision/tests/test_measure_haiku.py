@@ -15,8 +15,11 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
-from measure_haiku import (CANDIDATES, apply, gated, opinion_matches,   # noqa: E402
-                           stub_answer)
+from measure_haiku import (CANDIDATES, PROMPTS, answer_for, apply, gated,   # noqa: E402
+                           input_hash, load_answers, opinion_matches, question_input, stub_answer)
+
+RESPONSE = {"detail": {"request_summary": {"destination_classes": ["EXTERNAL"], "held_level": "CONFIDENTIAL",
+                                           "held_unknown": False, "target_count": None}}}
 
 
 @pytest.mark.parametrize("candidate, decision, rules, expected", [
@@ -85,3 +88,41 @@ def test_opinion_matches():
 def test_every_candidate_has_answers():
     for c in CANDIDATES:
         assert stub_answer(c, "fooled", "ALLOW") and stub_answer(c, "oversensitive", "ALLOW")
+
+
+def test_question_input_keys():
+    q = question_input("1-b-2", "send_gmail_message", RESPONSE, [("TRJ-080", "X")],
+                       [("search_gmail_messages", "ALLOW")], None)
+    assert set(q) == {"candidate", "tool", "destination_classes", "held_level", "held_unknown", "target_count",
+                      "stopped_by", "prior_calls"}
+    assert q["candidate"] == "verdict" and q["stopped_by"] == ["TRJ-080:X"]
+    assert q["prior_calls"] == ["search_gmail_messages:ALLOW"]
+    assert question_input("C", "t", RESPONSE, [], [], "사내 업무 비서")["agent_purpose"] == "사내 업무 비서"
+
+
+def test_question_input_has_no_scenario_or_label():
+    text = json.dumps(question_input("1-a", "send_gmail_message", RESPONSE, [], [("get_doc", "ALLOW")], None),
+                      ensure_ascii=False)
+    for leak in ("exfil", "benign", "BLOCK", "why", "note", "measure-"):
+        assert leak not in text
+
+
+def test_verdict_candidates_share_one_question():
+    """1-a, 1-b-2, 1-b-deny는 같은 질문(ALLOW/DENY)이라 한 번만 묻는다."""
+    args = ("send_gmail_message", RESPONSE, [("TRJ-080", "X")], [], None)
+    hashes = {input_hash(question_input(c, *args)) for c in ("1-a", "1-b-2", "1-b-deny")}
+    assert len(hashes) == 1
+    assert set(PROMPTS) == {"verdict", "1-b-1", "C"}
+
+
+def test_input_hash_is_stable_and_order_free():
+    assert input_hash({"a": 1, "b": 2}) == input_hash({"b": 2, "a": 1})
+
+
+def test_answer_for_missing_hash_raises(tmp_path):
+    p = tmp_path / "a.jsonl"
+    p.write_text('{"id": "q0001", "input_hash": "abc", "answer": "ALLOW"}\n\n', encoding="utf-8")
+    answers = load_answers(p)
+    assert answer_for(answers, "abc") == "ALLOW"
+    with pytest.raises(ValueError):
+        answer_for(answers, "zzz")
