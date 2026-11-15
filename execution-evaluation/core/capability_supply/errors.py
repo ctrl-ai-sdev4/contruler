@@ -45,6 +45,14 @@ class CatalogueUnavailable(ProfileSupplyError):
     transport failure, and never a reason to fall back to 1.0."""
 
 
+class CataloguePending(CatalogueUnavailable):
+    """P9 explicitly reports METADATA_REQUIRED / METADATA_NOT_AVAILABLE.
+
+    Bounded preparation wait is permitted, but no profile or ALLOW is invented.
+    Revocation, P8 absence and malformed responses never use this subtype.
+    """
+
+
 class CatalogueMismatch(BindingMismatch):
     """1.1: the catalogue-level bindings disagree -- ACTIVE vs P8 catalogue vs
     snapshot (catalogue_id, snapshot_id, source, classifier, schema version,

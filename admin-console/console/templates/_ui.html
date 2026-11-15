@@ -1,0 +1,90 @@
+{#- 화면 부품 (목업 v3). 쓰는 법: {% import "_ui.html" as ui %}
+    부품마다 받는 값 = 나중에 React 컴포넌트의 props. 계산은 화면(템플릿)이나 store에서 하고 부품은 그리기만 한다.
+    클래스는 app.css "부품 (ui-*)" 부분 -#}
+
+{#- 카드 머리: 제목 + 설명, 오른쪽 '전체 보기' 같은 링크나 범례(caller) -#}
+{% macro card_head(title, cap=none, more=none) -%}
+<div class="ui-head"><div><h2>{{ title }}</h2>{% if cap %}<p class="cap">{{ cap }}</p>{% endif %}</div>
+  {%- if more %}<a class="ui-more" href="{{ more.href }}">{{ more.label }} →</a>{% endif %}
+  {%- if caller %}{{ caller() }}{% endif %}</div>
+{%- endmacro %}
+
+{#- 범례: items = [(이름, 색 CSS 값)] -#}
+{% macro legend(items) -%}
+<div class="lg">{% for name, color in items %}<span><i style="background:{{ color }}"></i>{{ name }}</span>{% endfor %}</div>
+{%- endmacro %}
+
+{#- 숫자 카드: kind = k-sub|k-deny|k-esc|k-tf (점·선·비율 글자 색), trend = 추이 값 목록 -#}
+{% macro kpi(label, value, note, cap, href, kind, trend) -%}
+{% set sp = trend | spark %}
+<a class="card ui-kpi {{ kind }}" href="{{ href }}">
+  <span class="dot {{ kind }}">{{ label }}</span>
+  <span class="ui-num"><b>{{ value }}</b>{% if note %}<small>{{ note }}</small>{% endif %}</span>
+  <svg viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="{{ sp.area }}"/><path class="line" d="{{ sp.line }}"/></svg>
+  <small class="ui-kpi-cap">{{ cap }}</small>
+</a>
+{%- endmacro %}
+
+{#- 쌓인 막대: buckets = [{t, <key>...}], series = [(key, 클래스)] 위 → 아래 순, every = 축 글자 간격.
+    눈금 4줄(top · 2/3 · 1/3 · 0)이 정수가 되게 top을 3의 배수로 올림 -#}
+{% macro stack_bars(buckets, series, aria, every=1) -%}
+{% set ns = namespace(top=0) %}
+{% for b in buckets %}{% set s = namespace(n=0) %}{% for key, _, _ in series %}{% set s.n = s.n + b[key] %}{% endfor %}
+  {%- if s.n > ns.top %}{% set ns.top = s.n %}{% endif %}{% endfor %}
+{% set top = ((ns.top + 2) // 3 * 3) or 3 %}
+<div class="ui-bars" role="img" aria-label="{{ aria }}">
+  <div class="y" aria-hidden="true"><span>{{ top }}</span><span>{{ top * 2 // 3 }}</span><span>{{ top // 3 }}</span><span>0</span></div>
+  <div class="bars" data-tipbox>
+    {% for b in buckets %}
+    <div class="col" tabindex="0" data-tip="{{ b.t }}" data-hint="{% for key, _, name in series | reverse %}{{ name }} {{ b[key] }}{{ '|' if not loop.last }}{% endfor %}">
+      {%- for key, cls, _ in series if b[key] %}<span class="{{ cls }}" style="height:{{ b[key] / top * 100 }}%"></span>{% endfor -%}
+    </div>
+    {% endfor %}
+    <div class="ui-tip" role="tooltip" hidden></div>
+  </div>
+  <span></span>
+  <div class="x" aria-hidden="true">{% for b in buckets %}<span>{{ b.t if loop.index0 % every == 0 }}</span>{% endfor %}</div>
+</div>
+{%- endmacro %}
+
+{#- 도넛: parts = [{name, n, color, href(없으면 링크 없음), code(영문 코드, 있으면 이름 옆), hint(올렸을 때 덧붙일 줄들, "|"로 구분)}],
+    total = 비율의 분모, unit = 건수 단위, big = 가운데 큰 글자 (없으면 total). 조각 사이 틈. 조각이나 범례 줄에 마우스·키보드 포커스를 올리면 .ui-tip 카드가 바로 뜬다 (static/tip.js) -#}
+{% macro donut(parts, total, center, aria, unit="건", big=none) -%}
+{% set gap = 0.8 if parts | length > 1 else 0 %}
+{% set ns = namespace(at=0) %}
+<figure class="ui-donut" data-tipbox aria-label="{{ aria }}">
+  <div class="ring"><svg viewBox="0 0 42 42" aria-hidden="true">
+    <circle class="track" cx="21" cy="21" r="15.915" pathLength="100"/>
+    {% for p in parts %}{% set len = p.n / total * 100 %}
+    <circle data-i="{{ loop.index0 }}" data-tip="{{ p.name }}{% if p.code %} ({{ p.code }}){% endif %} · {{ p.n }}{{ unit }} ({{ "{:.0f}".format(p.n / total * 100) }}%)"{% if p.hint %} data-hint="{{ p.hint }}"{% endif %} tabindex="0" cx="21" cy="21" r="15.915" pathLength="100" stroke="{{ p.color }}" stroke-dasharray="{{ [len - gap, 0.01] | max }} {{ 100 - [len - gap, 0.01] | max }}" stroke-dashoffset="{{ 25 - ns.at }}"/>
+    {% set ns.at = ns.at + len %}{% endfor %}
+  </svg><span><b>{{ big or "{:,}".format(total) }}</b>{{ center }}</span></div>
+  <figcaption>
+    {% for p in parts %}
+    {% if p.href %}<a class="ui-donut-li" data-i="{{ loop.index0 }}" href="{{ p.href }}" title="{{ p.name }}">{% else %}<span class="ui-donut-li" data-i="{{ loop.index0 }}">{% endif %}<i style="background:{{ p.color }}"></i><span>{{ p.name }}{% if p.code %} <em>{{ p.code }}</em>{% endif %}</span><b>{{ p.n }}</b>{% if p.href %}</a>{% else %}</span>{% endif %}
+    {% endfor %}
+  </figcaption>
+  <div class="ui-tip" role="tooltip" hidden></div>
+</figure>
+{%- endmacro %}
+
+{#- 막대 목록: items = [{name, id, n, href, title, cls}], cls = 막대 색 클래스 (d 차단 · e 승인 요청). 가장 큰 값이 꽉 찬 막대 -#}
+{% macro meters(items, empty="이 기간에 멈춘 호출이 없어요", note=none) -%}
+{% set top = ((items | map(attribute="n") | list) + [1]) | max %}
+<ol class="ui-meters">
+  {% for r in items %}
+  <li><a href="{{ r.href }}" title="{{ r.title }}">
+    <span class="ui-meter-h"><span>{{ r.name }}</span><span class="ui-id">{{ r.id or "—" }}</span><b>{{ r.n }}</b></span>
+    <span class="ui-track"><span class="{{ r.cls }}" style="width:{{ r.n / top * 100 }}%"></span></span>
+  </a></li>
+  {% else %}<li class="empty">{{ empty }}{% if note %}<small class="empty-note">{{ note }}</small>{% endif %}</li>{% endfor %}
+</ol>
+{%- endmacro %}
+
+{#- 확인 카드: tone = n-deny|n-esc|n-tf (숫자 칸·등급 색), sev = 등급 글자. 설명은 caller (굵은 글자 등 넣을 수 있게) -#}
+{% macro check(n, tone, sev, title, href, cta) -%}
+<a class="ui-check" href="{{ href }}">
+  <span class="ui-check-top"><b class="num {{ tone }}">{{ n }}</b><span class="ui-sev {{ tone }}">{{ sev }}</span></span>
+  <b>{{ title }}</b>
+  <small>{{ caller() }}</small><span class="go">{{ cta }} →</span></a>
+{%- endmacro %}

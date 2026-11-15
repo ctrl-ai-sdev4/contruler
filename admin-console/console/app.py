@@ -1,0 +1,570 @@
+"""Admin Console 서버 (서버 렌더링). 실행: uvicorn console.app:app
+
+페이지 주소는 설계 문서 5절. 화면 상태(기간·필터·선택)는 전부 주소 조건에 둔다.
+Policy는 1차 보기 + 초안 올리기만. 적용·되돌리기는 2차.
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import hmac
+import io
+import json
+import os
+import re
+import secrets
+import zipfile
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import quote, urlencode
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.sessions import SessionMiddleware
+
+from console import auth, explain, labels, policy_check, review, store
+from console import database
+
+HERE = Path(__file__).resolve().parent
+STATIC_CSS_VERSION = hashlib.sha256((HERE/'static'/'app.css').read_bytes()).hexdigest()[:12]
+CSV_MAX_ROWS = 10_000
+
+
+def session_secret(env) -> str:
+    """쿠키 서명 키. 없을 때 임시 키로 켜지면 재시작마다 로그아웃되고 worker끼리 키가 달라서, 켜지 않고 멈춘다."""
+    secret = env.get("CONSOLE_SECRET") or ""
+    if not secret:
+        raise RuntimeError("CONSOLE_SECRET 환경변수가 필요합니다 (README \"값 만들기\": python -c \"import secrets; print(secrets.token_hex(32))\")")
+    if len(secret) < 32:
+        raise RuntimeError("CONSOLE_SECRET은 32자 이상이어야 합니다")
+    return secret
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+if database.enabled():
+    database.Database().check()
+# 로그인·로그아웃 POST는 SameSite=Lax 쿠키로 막고, 데이터를 바꾸는 폼(정책 초안)은 CSRF 토큰도 확인한다
+app.add_middleware(SessionMiddleware, secret_key=session_secret(os.environ),
+                   session_cookie="console", max_age=8 * 3600, same_site="lax",
+                   https_only=os.environ.get("CONSOLE_INSECURE_COOKIE") != "1")
+app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+UPLOAD_PATH, UPLOAD_MAX = "/policy/versions", policy_check.MAX_BYTES + 64 * 1024   # 파일 + 메모·토큰·경계 여유
+
+
+@app.middleware("http")
+async def _limit_upload(request: Request, call_next):
+    """FastAPI는 폼을 다 받아 둔 뒤 핸들러를 부르므로, 큰 업로드는 본문을 읽기 전에 Content-Length로 거른다."""
+    if request.method == "POST" and request.url.path == UPLOAD_PATH:
+        size = request.headers.get("content-length", "")
+        if not size.isdigit() or int(size) > UPLOAD_MAX:   # 길이를 안 밝힌(chunked) 업로드도 거절
+            return HTMLResponse(f"<p>파일이 너무 큽니다 (최대 {policy_check.MAX_BYTES // 1024}KB). "
+                                '<a href="/policy">돌아가기</a></p>', status_code=413)
+    return await call_next(request)
+
+templates = Jinja2Templates(directory=HERE / "templates")
+templates.env.globals.update(L=labels, DECISION_LABEL=labels.DECISION)
+templates.env.globals['static_css_version'] = STATIC_CSS_VERSION
+PERIOD_LABEL = {"today": "오늘", "24h": "최근 24시간", "7d": "최근 7일", "14d": "최근 14일", "30d": "최근 30일"}
+
+
+def period_label(period: str) -> str:
+    """기간 이름. 직접 고른 기간은 '11/03 – 11/09' (하루면 '11/03')."""
+    ab = store._custom(period)
+    if ab is None:
+        return PERIOD_LABEL[period]
+    fmt = "%m/%d" if ab[0].year == ab[1].year else "%Y.%m.%d"   # 연도가 걸치면 연도까지
+    return ab[0].strftime(fmt) + ("" if ab[0] == ab[1] else f" – {ab[1].strftime(fmt)}")
+
+
+templates.env.globals.update(period_label=period_label, report_days=store.report_days)
+templates.env.filters["kst"] = lambda t, fmt="%H:%M:%S": t.astimezone(store.KST).strftime(fmt) if t else "—"
+def _spark(values: list[int], w: int = 120, h: int = 32) -> dict[str, str]:
+    """카드 속 추이선 SVG 경로 (선 + 아래 채움). 값이 없거나 모두 같으면 바닥 근처 평평한 선."""
+    if not values:
+        return {"line": "", "area": ""}
+    lo, hi, n = min(values), max(values), len(values)
+    pts = [(i / max(n - 1, 1) * w, h - 3 - (v - lo) / ((hi - lo) or 1) * (h - 8)) for i, v in enumerate(values)]
+    line = "M" + " L".join(f"{x:.1f} {y:.1f}" for x, y in pts)
+    return {"line": line, "area": f"{line} L{w} {h} L0 {h} Z"}
+
+
+templates.env.filters["spark"] = _spark
+templates.env.filters["pct"] = lambda x: "—" if x is None else f"{x * 100:.1f}%"
+templates.env.filters["held"] = lambda r: labels.held(r["held_level"], r["held_unknown"])
+# 화면의 호출 번호는 1부터 (데이터 trajectory_index는 0부터)
+templates.env.filters["call_no"] = lambda i: "—" if i is None else str(i + 1)
+
+
+def _public(x):
+    """PD 설정의 `_`로 시작하는 키는 메모(주석)라 화면 값에서 뺀다."""
+    if isinstance(x, dict):
+        return {k: _public(v) for k, v in x.items() if not k.startswith("_")}
+    return [_public(v) for v in x] if isinstance(x, list) else x
+
+
+# 설정 값 표시용 JSON. 한글은 그대로 (HTML 이스케이프는 Jinja 자동 이스케이프가 맡음)
+templates.env.globals["setting_lines"] = explain.setting_lines
+templates.env.filters["setting_json"] = lambda v, indent=None: json.dumps(_public(v), ensure_ascii=False, indent=indent)
+# 지금 주소 조건에서 일부만 바꾼 링크. 값이 None이면 그 조건을 뺀다
+templates.env.globals["qs"] = lambda query, **change: "?" + urlencode(
+    {k: v for k, v in {**query, **change}.items() if v is not None})
+
+
+class LoginRequired(Exception):
+    pass
+
+
+@app.middleware('http')
+async def _database_request_cache(request: Request,call_next):
+    token=store._request_cache.set({})
+    try:
+        return await call_next(request)
+    finally:
+        store._request_cache.reset(token)
+
+
+@app.exception_handler(database.DatabaseUnavailable)
+def _database_unavailable(request: Request,_exc):
+    return render(request,'error.html',status_code=503,code=503,
+                  message='DB 연결 또는 조회가 실패했습니다. 샘플 데이터로 대체하지 않습니다.')
+
+
+@app.exception_handler(database.QueryLimitExceeded)
+def _query_limit(request: Request,exc):
+    return render(request,'error.html',status_code=413,code=413,message=str(exc))
+
+
+@app.exception_handler(LoginRequired)
+def _to_login(request: Request, _exc: LoginRequired):
+    target = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+    return RedirectResponse(f"/login?next={quote(target)}", status_code=303)
+
+
+@app.exception_handler(StarletteHTTPException)
+def _error_page(request: Request, exc: StarletteHTTPException):
+    """400·403·404 등은 화면으로 (설계 3절). 메시지는 우리가 쓴 문장이고, 화면에 넣을 때 이스케이프된다."""
+    message = "찾는 화면이 없습니다." if exc.detail == "Not Found" else str(exc.detail)   # 없는 주소는 Starlette 기본 문구
+    return render(request, "error.html", status_code=exc.status_code, code=exc.status_code, message=message)
+
+
+@app.exception_handler(RequestValidationError)
+def _bad_query(request: Request, _exc: RequestValidationError):
+    # 예: /policy?v=abc. FastAPI 기본은 422 JSON이라 400 화면으로 바꾼다
+    return render(request, "error.html", status_code=400, code=400, message="주소 조건이 올바르지 않습니다.")
+
+
+def require_login(request: Request) -> str:
+    user = request.session.get("user")
+    if not user:
+        raise LoginRequired
+    expected=os.environ.get('CONSOLE_EMAIL','').strip().lower()
+    if database.enabled() and (not expected or user!=expected):
+        raise LoginRequired
+    return user
+
+
+def range_of(request: Request, value: str | None, allowed=store.PERIODS, default: str = "today",
+             message: str | None = None, report: bool = False) -> str:
+    """기간. 주소에 있으면 그 값(잘못되면 400)이고 로그인 세션에 기억한다. 없으면 기억한 값, 이 화면에 없는 기간이면 default.
+    Overview에서 고른 기간이 사이드바로 옮겨 간 다른 화면에도 이어진다. 기억한 값은 default로 대신 보여 줄 때 지우지 않는다.
+    report=True: 보고서 기간(14일 · 직접 고른 시작~끝)도 받는다. 보고서 링크로 넘어온 화면이 같은 기간을 보여 주게 (11-12)."""
+    def ok(v) -> bool:
+        return v in allowed or (report and (v in store.REPORT_PERIODS or store.custom_range(v)))
+    if value is not None:
+        if not ok(value):
+            raise HTTPException(400, message or f"알 수 없는 기간: {value}")
+        request.session["range"] = value
+        return value
+    saved = request.session.get("range")
+    return saved if isinstance(saved, str) and ok(saved) else default
+
+
+def flag_of(value: str | None) -> bool | None:
+    """체크박스 조건. "1"만 켬, 나머지는 조건 없음 (화면에 안 보이는 '끔' 조건을 만들지 않는다)."""
+    return True if value == "1" else None
+
+
+def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLResponse:
+    return templates.TemplateResponse(request, name, {"user": request.session.get("user"),
+                                      'db_mode':database.enabled(),
+                                      'company_id':database.company() if database.enabled() else 'Sample Co.', **ctx},
+                                      status_code=status_code)
+
+
+# ---------- 로그인 ----------
+
+@app.get("/login")
+def login_page(request: Request, next: str = "/"):
+    return render(request, "login.html", next=auth.safe_next(next), error=None)
+
+
+@app.post("/login")
+def login(request: Request, email: str = Form(...), password: str = Form(...), next: str = Form("/")):
+    # 프록시(로드밸런서) 뒤에서는 uvicorn --proxy-headers --forwarded-allow-ips 로 실제 접속 IP가 들어와야 한다
+    ip = request.client.host if request.client else "-"
+    if auth.locked(ip):   # 막힌 동안은 scrypt를 돌리지 않는다
+        return render(request, "login.html", status_code=429, next=auth.safe_next(next),
+                      error=f"로그인 시도가 너무 많습니다. {auth.LOCK_WINDOW // 60}분 뒤 다시 시도하세요.")
+    if not auth.verify(email, password):
+        auth.failed(ip)
+        return render(request, "login.html", status_code=401, next=auth.safe_next(next),
+                      error="이메일 또는 비밀번호가 맞지 않습니다.")
+    auth.cleared(ip)
+    request.session["user"] = email.strip().lower()
+    request.session["login_at"] = datetime.now(store.KST).isoformat()   # Users 화면 '이번 로그인' (세션에만 있음)
+    return RedirectResponse(auth.safe_next(next), status_code=303)
+
+
+@app.post("/logout")
+def logout(request: Request):
+    request.session.clear()
+    return RedirectResponse("/login", status_code=303)
+
+
+# ---------- 화면 ----------
+
+@app.get("/")
+def overview(request: Request, range: str | None = None):
+    require_login(request)
+    range = range_of(request, range)
+    return render(request, "overview.html", period=range, o=store.overview(range),
+                  trend=store.decision_trend(range),
+                  query=dict(request.query_params), active="overview")
+
+
+Q_MAX = 200   # 검색어 길이 상한 (부분 일치 검색이라 너무 긴 값은 자른다)
+
+
+HELD = ("sensitive", "normal", "unknown", "none")
+
+
+def _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
+                      q=None, dest_class=None, sensitive=None, held=None, check=None, domain=None,
+                      dest_top=None, policy_version=None, user_id=None, execution=None) -> dict:
+    if flag_of(sensitive) and not held:   # 예전 주소 sensitive=1 (11-07 등급 드롭다운으로 합침)
+        held = "sensitive"
+    return dict(decision=decision or None, fail_closed=flag_of(fail_closed), reason_code=reason_code or None,
+                rule_id=rule_id or None, tool_name=tool_name or None, session_id=session_id or None,
+                has_unknown=flag_of(has_unknown), q=(q or "").strip()[:Q_MAX] or None,
+                dest_class=dest_class or None, held=held if held in HELD else None,
+                check=(check or "")[:Q_MAX] or None, domain=(domain or "").strip()[:Q_MAX] or None,
+                dest_top=dest_top if dest_top in (*store.FLOW_COLS, "outside", "beyond", "any") else None,
+                policy_version=(policy_version or "")[:Q_MAX] or None, user_id=(user_id or "")[:Q_MAX] or None,
+                execution="unknown" if execution == "unknown" else None)   # 주소로만 (Overview 카드)
+
+
+@app.get("/decisions")
+def decisions(request: Request, range: str | None = None, decision: str = "", fail_closed: str | None = None,
+              reason_code: str | None = None, rule_id: str | None = None, tool_name: str | None = None,
+              session_id: str | None = None, has_unknown: str | None = None, q: str | None = None,
+              dest_class: str | None = None, sensitive: str | None = None,
+              held: str | None = None, check: str | None = None, domain: str | None = None, dest_top: str | None = None, policy_version: str | None = None, n: int = store.LIMIT,
+              selected: str | None = None, user_id: str | None = None, execution: str | None = None):
+    require_login(request)
+    period = range_of(request, range, report=True)
+    filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
+                                 q, dest_class, sensitive, held, check, domain, dest_top, policy_version, user_id, execution)
+    page = store.list_decisions(period, n=n, **filters)
+    page["loaded"] = len(page["items"])   # 묶기 전 불러온 건수 — 머리줄 'X건을 Y줄로 묶음'
+    page["items"] = review.group_repeats(page["items"])
+    detail = store.get_decision(selected) if selected else None   # 줄을 눌렀을 때만 모달
+    query = {k: v for k, v in request.query_params.items() if k not in ("cursor", "selected")}
+    return render(request, "decisions.html", period=period, page=page, detail=detail, query=query,
+                  patterns=store.patterns(selected, period) if detail else [], filters=filters, active="decisions",
+                  STEP=store.LIMIT, LIST_MAX=store.LIST_MAX)
+
+
+@app.get("/decisions/flow")
+def decisions_flow(request: Request, range: str | None = None):
+    """Decisions 안 '데이터 흐름' 보기 (11-07 Data Flow 메뉴를 합침). /decisions/{decision_id}보다 먼저 등록."""
+    require_login(request)
+    period = range_of(request, range, report=True)
+    return render(request, "decisions_flow.html", period=period, flow=store.data_flow(period),
+                  query={"range": period}, active="decisions")
+
+
+def csv_cell(value) -> str:
+    """엑셀이 수식으로 읽는 글자로 시작하면 앞에 '를 붙인다. 대상 ID·도구 이름은 Agent가 정하는 값이라 (CSV 수식 주입)."""
+    text = "" if value is None else str(value)
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+@app.get("/decisions.csv")
+def decisions_csv(request: Request, range: str | None = None, decision: str = "", fail_closed: str | None = None,
+                  reason_code: str | None = None, rule_id: str | None = None, tool_name: str | None = None,
+                  session_id: str | None = None, has_unknown: str | None = None, q: str | None = None,
+                  dest_class: str | None = None, sensitive: str | None = None,
+              held: str | None = None, check: str | None = None, domain: str | None = None, dest_top: str | None = None, policy_version: str | None = None,
+                  user_id: str | None = None, execution: str | None = None):
+    require_login(request)
+    filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
+                                 q, dest_class, sensitive, held, check, domain, dest_top, policy_version, user_id, execution)
+    period = range_of(request, range, report=True)
+    cursor, out = None, []
+    while True:   # 최대 1만 행
+        page = store.list_decisions(period, cursor=cursor, limit=store.MAX_LIMIT, **filters)
+        out += page["items"]
+        cursor = page["next_cursor"]
+        if not cursor or len(out) >= CSV_MAX_ROWS:
+            break
+    return Response(csv_text(out[:CSV_MAX_ROWS]), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="decisions.csv"'})
+
+
+def csv_text(rows) -> str:
+    """판정 목록 CSV (Decisions 내보내기 · 감사 근거 stopped.csv 같은 칸). 엑셀이 한글을 읽게 BOM을 붙인다."""
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    identity_columns=['company_id','user_id','device_id','call_id','evaluation_id','execution','summary_status'] if database.enabled() else []
+    w.writerow(["decided_at_kst", "decision", "reason_code", "rule_id", "session_id", "trajectory_index",
+                "tool_name", "targets", "destinations", "held", "explanation", "decision_id",*identity_columns])
+    for r in rows:
+        w.writerow(map(csv_cell, [r["decided_at"].astimezone(store.KST).isoformat(), r["decision"], r["reason_code"],
+                                  r["rule_id"], r["session_id"], r["trajectory_index"], r["tool_name"],
+                                  " ".join(r["target_ids"]), " ".join(r["destination_domains"]),
+                                  labels.held(r["held_level"], r["held_unknown"]), r["explanation"] or "",
+                                  r["decision_id"],*[r.get(k) for k in identity_columns]]))
+    return "﻿" + buf.getvalue()
+
+
+@app.get("/decisions/{decision_id}")
+def decision_page(request: Request, decision_id: str):
+    require_login(request)
+    d = store.get_decision(decision_id)
+    if d is None:
+        raise HTTPException(404, "판정을 찾을 수 없습니다")
+    return RedirectResponse(f"/decisions?decision=&session_id={quote(store._session_key(d))}&selected={quote(decision_id)}"
+                            f"&range=30d", status_code=303)
+
+
+@app.get("/sessions")
+def sessions(request: Request, range: str | None = None, flag: str = "all", q: str | None = None,
+             n: int = store.LIMIT, selected: str | None = None, focus: str | None = None):
+    """focus = 판정에서 넘어올 때 그 판정 ID. 호출 순서에서 그 호출만 강조한다."""
+    require_login(request)
+    period = range_of(request, range, report=True)
+    if flag not in store.SESSION_FLAGS:
+        raise HTTPException(400, f"알 수 없는 목록 조건: {flag}")
+    page = store.list_sessions(period, flag=flag, q=q or None, n=n)
+    users = store.users_summary(period)   # [직원별] 칩 수 · 표. 파일 모드 = 빈 목록 → 칩 숨김
+    if flag == "by_user":                 # 직원별 = 표 하나 (목록·상세 나눔 없음)
+        sid = None
+    else:
+        sid = selected or (page["items"][0]["session_ref"] if page["items"] else None)
+    query = {k: v for k, v in request.query_params.items() if k not in ("cursor", "selected", "focus")}
+    return render(request, "sessions.html", period=period, page=page, flag=flag, q=q or "", query=query, focus=focus, users=users,
+                  detail=store.get_session(sid) if sid else None, active="sessions",
+                  STEP=store.LIMIT, LIST_MAX=store.LIST_MAX)
+
+
+REPORT_RANGE_MESSAGE = "보고서 기간은 7일 · 14일이거나 시작일 ~ 끝일 날짜로 고를 수 있습니다"   # 날짜가 아닐 때만 (넓은 기간은 맞춤)
+
+
+@app.get("/reports")
+def reports(request: Request, range: str | None = None, type: str = "report", end: str | None = None):
+    """CONTRULER 운영 보고서(표지 + 4쪽) · 감사 근거 묶음(표지 + 제출 목록, 원본은 ZIP). PDF는 브라우저 인쇄.
+    기간 = range(7d · 14d · "시작~끝") 또는 날짜 칸에서 보낸 from · to."""
+    user = require_login(request)
+    q = request.query_params
+    if "from" in q or "to" in q:
+        range = f"{q.get('from', '')}~{q.get('to', '')}"
+    fitted, note = store.fit_range(range) if range and "~" in range else (None, None)
+    range = fitted or range   # 뒤집힘 · 오늘 뒤 · 1년 넘음은 오류 대신 맞추고 한 줄 알림 (11-13)
+    range = range_of(request, range, store.REPORT_PERIODS, "7d", REPORT_RANGE_MESSAGE, report=True)
+    range, preset = report_range(range)
+    if type not in ("report", "audit"):
+        raise HTTPException(400, "보고서 종류를 알 수 없습니다")
+    dates = (*range.split("~"), datetime.now(store.KST).date().isoformat())   # 날짜 칸: 시작일, 끝일, 오늘(최대)
+    if type == "report":
+        return render(request, "reports.html", r=store.report(range), period=range, preset=preset, kind=type,
+                      account=user, dates=dates, note=note, active="reports")
+    end_at = _report_end(end) if end else datetime.now(timezone.utc).replace(microsecond=0)
+    b = store.audit_bundle(range, end_at)
+    files = [{"name": name, "count": count, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+             for name, count, data in audit_files(b)]
+    return render(request, "reports.html", a=b, files=files, end_ts=int(end_at.timestamp()), period=range,
+                  preset=preset, kind=type, account=user, dates=dates, note=note, active="reports")
+
+
+def report_range(period: str) -> tuple[str, str | None]:
+    """보고서 기간을 날짜 "시작~끝"으로 (7일 · 14일 = 오늘 포함 그 일 수, KST 0시부터. 11-12 날짜 칸 · 표지와 같게).
+    둘째 값 = 켜질 버튼 (오늘로 끝나는 7일 · 14일이면 7d · 14d)."""
+    today = datetime.now(store.KST).date()
+    if period in store.REPORT_PERIODS:
+        period = f"{today - timedelta(days=store.REPORT_PERIODS[period][1] - 1)}~{today}"
+    a, b = store._custom(period)
+    days = (b - a).days + 1
+    preset = next((p for p, (_, n) in store.REPORT_PERIODS.items() if n == days), None) if b == today else None
+    return period, preset
+
+
+def _report_end(value: str) -> datetime:
+    """감사 근거 기간의 끝 (초). 화면을 연 시각을 주소에 고정해, 나중에 받은 ZIP이 화면 확인값과 같은 행으로 만들어지게 한다."""
+    now = datetime.now(timezone.utc)
+    if not value.isdigit() or not 0 < int(value) <= now.timestamp() + 60:
+        raise HTTPException(400, "기간 끝 시각이 올바르지 않습니다")
+    return datetime.fromtimestamp(int(value), timezone.utc)
+
+
+def audit_files(b: dict) -> list[tuple[str, int, bytes]]:
+    """감사 근거 묶음 파일 (이름, 건수, 내용). 같은 기간이면 같은 바이트가 나오게 키 순서를 고정한다."""
+    def dump(x) -> bytes:
+        return json.dumps(json_safe(x), ensure_ascii=False, sort_keys=True, indent=1).encode()
+    return [("decisions.jsonl", len(b["rows"]),
+             "".join(json.dumps(json_safe(r), ensure_ascii=False, sort_keys=True) + "\n" for r in b["rows"]).encode()),
+            ("policy_versions.json", len(b["versions"]), dump(b["versions"])),
+            ("rules.json", len(b["rules"]), dump(b["rules"])),
+            ("stopped.csv", len(b["stopped"]), csv_text(b["stopped"]).encode())]
+
+
+@app.get("/reports/audit.zip")
+def audit_zip(request: Request, range: str = "7d", end: str = ""):
+    require_login(request)
+    range = store.fit_range(range)[0] or range
+    if not (range in store.REPORT_PERIODS or store.custom_range(range)):
+        raise HTTPException(400, REPORT_RANGE_MESSAGE)
+    range, _ = report_range(range)
+    end_at = _report_end(end)
+    b = store.audit_bundle(range, end_at)
+    files = [(name, data) for name, _, data in audit_files(b)]
+    sums = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in files).encode()
+    stamp = end_at.astimezone(store.KST).timetuple()[:6]   # 파일 시각 = 기간 끝 (같은 기간이면 ZIP도 같은 바이트)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in files + [("SHA256SUMS.txt", sums)]:
+            info = zipfile.ZipInfo(name, date_time=stamp)
+            info.compress_type, info.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
+            z.writestr(info, data)
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{b["no"]}.zip"'})
+
+
+@app.get("/sessions/{session_id}.json")
+def session_json(request: Request, session_id: str):
+    require_login(request)
+    s = store.get_session(session_id)
+    if s is None:
+        raise HTTPException(404, "세션을 찾을 수 없습니다")
+    body = {k: v for k, v in s.items() if k != "rows"}
+    # 세션 ID는 데이터에서 오므로, 응답 머리(latin-1)를 깨는 글자는 영문·숫자 말고 모두 _로
+    filename = re.sub(r"[^\w.-]", "_", s["session_id"], flags=re.ASCII)   # 파일 이름은 보이는 세션 ID
+    return JSONResponse(json_safe(body), headers={"Content-Disposition": f'attachment; filename="{filename}.json"'})
+
+
+@app.get("/sessions/{session_id}")
+def session_page(request: Request, session_id: str):
+    require_login(request)
+    return RedirectResponse(f"/sessions?flag=all&range=30d&selected={quote(session_id)}", status_code=303)
+
+
+def json_safe(x):
+    if isinstance(x, datetime):
+        return x.isoformat()
+    if isinstance(x, dict):
+        return {k: json_safe(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [json_safe(v) for v in x]
+    return x
+
+
+# ---------- 정책 (1차: 보기 + 초안 올리기) ----------
+
+def csrf_token(request: Request) -> str:
+    """로그인 세션마다 무작위 토큰 하나. 폼에 hidden으로 넣고 POST에서 비교한다."""
+    if "csrf" not in request.session:
+        request.session["csrf"] = secrets.token_urlsafe(32)
+    return request.session["csrf"]
+
+
+def check_csrf(request: Request, token: str) -> None:
+    expected = request.session.get("csrf")
+    if not expected or not hmac.compare_digest(expected.encode(), token.encode()):   # str 비교는 ASCII만 받음
+        raise HTTPException(403, "요청을 확인할 수 없습니다. 화면을 새로고침한 뒤 다시 시도하세요.")
+
+
+def _policy_page(request: Request, v: int | None, all: str | None, status_code: int = 200, error: str | None = None):
+    state = store.policy_state()
+    versions = store.list_versions()
+    draft = next((x for x in versions if x["status"] == "draft"), None)
+    selected = v or (draft or {}).get("version_no") or state["active_no"]
+    show_all = all == "1"   # 11-07 기본은 바뀐 것만 (Codex 검토: 바뀐 설정만 펼침), 전체 = all=1
+    settings = store.version_settings(selected, show_all=show_all) if selected else None
+    if v is not None and settings is None:
+        raise HTTPException(404, "정책 버전을 찾을 수 없습니다")
+    return render(request, "policy.html", status_code=status_code, active="policy", state=state, versions=versions,
+                  draft=draft, settings=settings, history=store.policy_history(), show_all=show_all,
+                  GROUPS=store.SETTING_GROUPS,
+                  apply_enabled=database.enabled() and os.environ.get('CONSOLE_POLICY_APPLY_ENABLED')=='1',
+                  query=dict(request.query_params), csrf=csrf_token(request), error=error,
+                  max_kb=policy_check.MAX_BYTES // 1024, note_max=store.NOTE_MAX)
+
+
+@app.get("/policy")
+def policy(request: Request, v: int | None = None, all: str | None = None):
+    require_login(request)
+    return _policy_page(request, v, all)
+
+
+@app.get("/policy/rules")
+def policy_rules(request: Request, range: str | None = None, f: str | None = None):
+    """Policy '규칙 상태' 탭 (11-08 Coverage 메뉴를 합침). 기간은 7일 · 30일 (11-12 보고서는 7일 · 14일로 바뀌어 따로)."""
+    require_login(request)
+    period = range_of(request, range if range in (None, *store.RULE_PERIODS) else "7d", store.RULE_PERIODS, "7d")
+    health = store.rule_health(period)
+    state = f if f in store.RULE_STATES else None
+    return render(request, "policy_rules.html", period=period, health=health, state=state,
+                  rules=[r for r in health["rules"] if not state or r["state"] == state], active="policy")
+
+
+@app.get("/users")
+def users(request: Request, tab: str = "accounts"):
+    """1차: 서버 설정 관리자 계정 1개만 보여 준다. 초대·역할은 계정 기능(Cognito)을 붙일 때 (11-07)."""
+    require_login(request)
+    at = request.session.get("login_at")
+    return render(request, "users.html", tab="log" if tab == "log" else "accounts",
+                  login_at=datetime.fromisoformat(at) if at else None,
+                  history=store.policy_history(), active="users")
+
+
+@app.post(UPLOAD_PATH)
+def create_policy_version(request: Request, file: UploadFile = File(...), note: str = Form(""), csrf: str = Form("")):
+    user = require_login(request)
+    check_csrf(request, csrf)
+    raw = file.file.read(policy_check.MAX_BYTES + 1)   # 상한+1까지만 읽어 큰 파일로 메모리를 잡지 않음
+    try:
+        v = store.create_version(raw, note=note.strip(), by=user)
+    except policy_check.PolicyError as exc:
+        return _policy_page(request, None, None, status_code=400, error=str(exc))
+    return RedirectResponse(f"/policy?v={v['version_no']}", status_code=303)
+
+
+@app.post('/policy/apply')
+def apply_policy(request: Request,version_no: int=Form(...),expected_apply_id: int=Form(...),
+                 note: str=Form(''),csrf: str=Form('')):
+    user=require_login(request)
+    check_csrf(request,csrf)
+    if not database.enabled() or os.environ.get('CONSOLE_POLICY_APPLY_ENABLED')!='1':
+        raise HTTPException(409,'Guard의 DB 정책 연결 확인 후 적용 기능을 활성화하세요')
+    from console.postgres_repository import Repository,ApplyConflict
+    try:
+        Repository().apply(version_no,expected_apply_id=expected_apply_id,note=note,by=user)
+    except ApplyConflict as exc:
+        return _policy_page(request,version_no,None,status_code=409,error=str(exc))
+    except policy_check.PolicyError as exc:
+        return _policy_page(request,version_no,None,status_code=400,error=str(exc))
+    return RedirectResponse(f'/policy?v={version_no}',status_code=303)
+
+
+@app.get('/runtime')
+def runtime_status(request: Request):
+    require_login(request)
+    if not database.enabled():
+        raise HTTPException(409,'Runtime 상태는 DB 모드에서 조회할 수 있습니다')
+    from console.postgres_repository import Repository
+    repo=Repository()
+    return render(request,'runtime.html',active='runtime',rows=repo.statuses(),health=repo.health())

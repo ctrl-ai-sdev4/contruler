@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>로그인 — CONTRULER</title>
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/app.css">
+{% include "_theme.html" %}
+</head>
+<body>
+<main class="login">
+  <form method="post" action="/login">
+    {% include "_logo.html" %}
+    <div>
+      <p class="product">CONTRULER</p>
+      <h1>관리자 로그인</h1>
+      <p class="lead">등록된 관리자 계정으로 로그인해 주세요.</p>
+    </div>
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    <label>이메일<input type="email" name="email" autocomplete="username" required></label>
+    <label>비밀번호<input type="password" name="password" autocomplete="current-password" required></label>
+    <input type="hidden" name="next" value="{{ next }}">
+    <button class="btn primary" type="submit">로그인</button>
+    <p class="note">허용된 IP에서만 접속할 수 있습니다. 로그인하지 않으면 모든 화면과 API 접근이 막힙니다.</p>
+  </form>
+</main>
+</body>
+</html>

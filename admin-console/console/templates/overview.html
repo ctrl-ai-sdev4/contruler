@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block title %}Overview{% endblock %}
+{% block shell_class %}v3{% endblock %}
+{% block subtitle %}
+  {%- set s = o.state %}
+  {%- if s.verification_status == 'MATCH' %}<span class="pill ok" title="최근 판정 {{ s.observed_at | kst('%m-%d %H:%M') }} 기준"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>최근 판정 버전 확인됨</span>
+  {% elif s.verification_status == 'MISMATCH' %}<span class="pill warn" title="확인 대상 판정 버전 {{ s.observed_version }}">! 버전 불일치</span>
+  {% elif s.verification_status == 'WAITING' %}<span class="pill">새 정책 판정 대기</span>
+  {% elif s.verification_status == 'UNVERIFIED' %}<span class="pill">적용 확인 정보 부족</span>
+  {% else %}<span>회사 정책 적용 기록 없음{% if s.latest_decision_version %} · 최근 판정 {{ s.latest_decision_version }}{% endif %}</span>{% endif %}
+  {% if s.active_version %}<span>목표 정책 <b class="ov-ver">{{ s.active_version }}</b></span>{% endif %}
+  {% if o.unreadable %}<span class="pill warn" title="판정 기록 파일에서 형식이 깨진 줄을 건너뛰었습니다">! 기록 {{ o.unreadable }}줄을 읽지 못함</span>{% endif %}
+  <span>{{ o.updated_at | kst("%H:%M") }} 갱신</span>
+{%- endblock %}
+{% block header %}
+<div class="right">
+  {% include "_period.html" %}
+  {% set rp = '14d' if period == '30d' else '7d' %}{# 보고서 기간은 7일 · 14일 (11-12) #}
+  <a class="btn" href="/reports?range={{ rp }}">보고서 PDF</a>
+  <a class="btn" href="/reports/audit.zip?range={{ rp }}" title="판정 원본 · 정책 버전 · SHA-256 확인값">감사 근거 ZIP</a>
+</div>
+{% endblock %}
+{% block content %}
+{% import "_ui.html" as ui %}
+{#- 빈 칸: 조용한 기간인지 기록이 끊긴 건지 알 수 있게 마지막 판정 시각을 같이 (11-07 Codex 검토) -#}
+{% set last_note = ("마지막 판정 " ~ (o.state.last_decided_at | kst("%m-%d %H:%M"))) if o.state.last_decided_at else "판정 기록이 아직 없어요" %}
+{% macro empty_stopped() %}<div class="empty">{{ "이 기간에 멈춘 호출이 없어요" if o.total else "이 기간에 판정이 없어요" }}<small class="empty-note">{{ last_note }}</small></div>{% endmacro %}
+{% set qp = "&range=" ~ period %}
+{% set label = {"today": "오늘", "24h": "최근 24시간", "7d": "최근 7일", "30d": "최근 30일"}[period] %}
+{% set prev_name = {"today": "어제 같은 시간", "24h": "직전 24시간", "7d": "직전 7일", "30d": "직전 30일"}[period] %}
+{% set hourly = period in ("today", "24h") %}
+{% set t = o.tiles %}
+{% set so = o.sensitive_outbound %}
+
+<section class="card ov-hero" aria-label="한 줄 요약">
+  <div class="ov-lead-box">
+    <span class="ov-tag">{{ label }} · 판정한 도구 호출 {{ "{:,}".format(o.total) }}건</span>
+    {% if o.total %}
+    <p class="ov-lead"><span class="em">{{ "{:,}".format(o.stopped) }}건</span>이 실행 전에 멈췄어요</p>
+    <p class="ov-sub">전체의 {{ o.stop_rate | pct }}
+      {%- if so.total %} · 기밀 이상 데이터를 가진 채 등록 안 된 외부로 향한 호출 <b>{{ so.total }}건</b> 포함 (차단 {{ so.deny }} · 승인 요청 {{ so.escalate }}){% endif %}</p>
+    <p class="ov-note">정책 규칙 기준으로 멈춘 호출 · 판정마다 근거가 기록에 남아요</p>
+    {% else %}<p class="ov-lead">이 기간에 판정이 없어요</p><p class="ov-sub">{{ last_note }}</p>{% endif %}
+  </div>
+  {#- 가운데 = 판정 범위 3줄, 오른쪽 = 신뢰 지표 3줄. 같은 줄 높이를 나눠 써서 가로선이 이어진다 (11-12 "비어 보임") -#}
+  <div class="ov-facts">
+    {% set sc = o.scope %}{# 판정이 없어도 칸은 두고 값만 "—" (11-13) #}
+    <div class="cell"><a class="ov-item" href="/sessions?range={{ period }}"><span>에이전트 세션</span><b>{{ ("{:,}개".format(sc.sessions)) if o.total else "—" }}</b></a></div>
+    <div class="cell"><div class="ov-item"><span>도구</span><b>{{ ("{:,}종".format(sc.tools)) if o.total else "—" }}</b></div></div>
+    <div class="cell"><a class="ov-item" href="/decisions/flow?range={{ period }}"><span>회사 밖 목적지</span><b>{{ ("{:,}곳".format(sc.outside)) if o.total else "—" }}</b></a></div>
+    <div class="cell"><div class="ov-item"><span class="dot k-allow">판정 근거 남김</span><b>{{ o.evidence_rate | pct if o.evidence_rate is not none else "—" }}</b><small>판정마다 규칙·근거</small></div></div>
+    <div class="cell"><div class="ov-item"><span class="dot k-blue">정책 버전 추적</span><b>{{ o.state.active_label or "—" }}</b>
+      <small>{% if o.checks.policy_version_mismatch %}<span class="warn">다른 버전 판정 {{ o.checks.policy_version_mismatch }}건</span>{% else %}판정마다 버전 기록{% endif %}</small></div></div>
+    <div class="cell"><a class="ov-item" href="/decisions?decision=&fail_closed=1{{ qp }}"><span class="dot k-esc">시스템 오류로 막은 호출</span><b>{{ t.fail_closed }}건</b><small>판정 중 오류가 나면 실행 안 함</small></a></div>
+  </div>
+</section>
+
+{% set kpis = [
+  ("전체 판정", o.total, "total", "k-sub", "/decisions?decision=" ~ qp, "연결된 에이전트의 호출은 모두 실행 전에 판정돼요"),
+  ("차단", t.DENY, "deny", "k-deny", "/decisions?decision=DENY" ~ qp, "시스템 오류로 막은 " ~ t.fail_closed ~ "건 포함"),
+  ("승인 요청", t.ESCALATE, "escalate", "k-esc", "/decisions?decision=ESCALATE" ~ qp, "사람 확인 필요 · 승인 결과는 기록 전"),
+  ("변환", t.TRANSFORM, "transform", "k-tf", "/decisions?decision=TRANSFORM" ~ qp, "한도 안으로 줄여서 실행 · 멈춤에서 제외")] %}
+<section class="ov-kpis" aria-label="판정 건수">
+  {% for name, n, key, kind, href, cap in kpis %}
+    {% if key == "total" %}
+      {% if o.prev_total %}{% set d = (o.total - o.prev_total) / o.prev_total %}
+        {% set note = prev_name ~ "보다 " ~ "{:.0f}".format((d if d >= 0 else -d) * 100) ~ "% " ~ ("↑" if d > 0 else ("↓" if d < 0 else "")) %}
+      {% else %}{% set note = prev_name ~ " 기록 없음" %}{% endif %}
+    {% else %}{% set note = ("전체의 " ~ (n / o.total) | pct) if o.total else none %}{% endif %}
+    {{ ui.kpi(name, "{:,}".format(n), note, cap, href, kind, trend | map(attribute=key) | list) }}
+  {% endfor %}
+</section>
+
+<div class="ov-row">
+  <section class="card ov-grow">
+    {% call ui.card_head(("시간대별" if hourly else "날짜별") ~ " 멈춘 호출", label ~ " · " ~ ("1시간" if hourly else "하루") ~ " 단위 · 막대에 마우스를 올리면 숫자") %}
+      {{ ui.legend([("차단", "var(--c-deny)"), ("승인 요청", "var(--c-esc)"), ("변환", "var(--c-tf)")]) }}
+    {% endcall %}
+    {{ ui.stack_bars(trend, [("transform", "t", "변환"), ("escalate", "e", "승인 요청"), ("deny", "d", "차단")],
+                     label ~ " 멈춘 호출: 차단 " ~ t.DENY ~ "건, 승인 요청 " ~ t.ESCALATE ~ "건, 변환 " ~ t.TRANSFORM ~ "건",
+                     every=3 if hourly else (1 if trend | length <= 8 else 5)) }}
+    {% set pk = namespace(i=0, n=0, work=0, all=0) %}
+    {% for b in trend %}{% set n = b.deny + b.escalate + b.transform %}{% set pk.all = pk.all + n %}
+      {% if n > pk.n %}{% set pk.n = n %}{% set pk.i = loop.index0 %}{% endif %}
+      {% if hourly and 9 <= b.t[:2] | int < 18 %}{% set pk.work = pk.work + n %}{% endif %}{% endfor %}
+    {% if pk.n %}<p class="ui-hint">가장 많았던 {{ "시간" if hourly else "날" }} <b>{{ trend[pk.i].t }} ({{ pk.n }}건)</b>
+      {%- if hourly and pk.work %} · 업무 시간(9–18시)에 {{ "{:.0f}".format(pk.work / pk.all * 100) }}%가 몰려 있어요{% endif %}</p>{% endif %}
+  </section>
+
+  <section class="card ov-side">
+    {% set h = o.held_mix %}
+    {{ ui.card_head("멈춘 호출이 가진 데이터", label ~ " · 멈춘 " ~ "{:,}".format(o.stopped) ~ "건을 호출 전 데이터 등급별로") }}
+    {% if o.stopped %}
+    <p class="ov-held-lead">멈춘 {{ "{:,}".format(o.stopped) }}건 중 <b>{{ "{:,}".format(h.sensitive) }}건</b>이 기밀 이상 데이터를 가진 채였어요</p>
+    {% set kinds = [
+      ("sensitive", "기밀 이상", "var(--c-r1)", "기밀 등급 이상을 이미 읽은 세션의 호출"),
+      ("unknown", "모름 포함", "var(--c-u1)", "읽은 데이터 중 등급을 모르는 것이 있음|모름은 공개로 취급하지 않아요"),
+      ("normal", "사내 · 공개", "var(--c-u2)", "사내·공개 등급만 읽은 세션의 호출"),
+      ("none", "가진 데이터 없음", "var(--c-u3)", "이 호출 전에 읽은 데이터가 없음")] %}
+    {% set ns = namespace(parts=[]) %}
+    {% for key, name, color, hint in kinds if h[key] %}{% set ns.parts = ns.parts + [{"name": name, "n": h[key], "color": color, "hint": hint,
+        "href": "/decisions?decision=stopped&held=" ~ key ~ qp}] %}{% endfor %}
+    {{ ui.donut(ns.parts, o.stopped, "기밀 이상", "멈춘 호출이 가진 데이터", big="{:.0f}%".format(h.sensitive / o.stopped * 100)) }}
+    <details class="howto"><summary>읽는 법</summary>
+    <p class="ui-donut-note">등급 = 그 호출 전까지 같은 세션이 읽은 데이터 중 가장 높은 것.<br>
+      <b>모름 포함</b> = 읽은 데이터 중 등급을 모르는 것이 있음. 모름은 공개로 취급하지 않아요</p></details>
+    {% else %}{{ empty_stopped() }}{% endif %}
+  </section>
+</div>
+
+<div class="ov-row">
+  {% set m = o.methods %}
+  {% set mtotal = m.values() | sum %}
+  <section class="card ov-methods">
+    {{ ui.card_head("어떤 방식으로 잡았나", "차단·승인 요청 " ~ "{:,}".format(o.stopped) ~ "건의 대표 사유 규칙 종류 · 변환 " ~ t.TRANSFORM ~ "건 제외") }}
+    {% set kinds = [
+      ("AUTH", "단일 호출 검사", "var(--c-auth)", "허용 도구·행동·자원·목적지·처리 한도처럼 호출 하나만 보고 판단"),
+      ("TRJ", "세션 흐름 분석", "var(--c-trj)", "앞에서 읽은 데이터, 차단 뒤 반복, 누적 한도처럼 세션의 앞 호출을 함께 봄"),
+      ("INV", "필수 보안 조건", "var(--c-inv)", "실행 평가가 보고한 필수 보안 조건 위반에 대응"),
+      ("UNC", "근거 부족", "var(--c-unc)", "고영향 행동인데 근거가 없거나 실행 여부를 모를 때 사람에게 넘김")] %}
+    {% if mtotal %}
+    <div class="ov-stack" aria-hidden="true">{% for code, _, c, _ in kinds if m[code] %}<span style="width:{{ m[code] / mtotal * 100 }}%;background:{{ c }}"></span>{% endfor %}</div>
+    <div class="ov-kinds">
+      {% for code, name, c, desc in kinds %}
+      <div class="ov-kind">
+        <span class="ov-kind-h"><i style="background:{{ c }}"></i><b>{{ name }}</b><span class="ui-id">{{ code }}</span></span>
+        <span class="ui-num"><b>{{ m[code] }}</b><small>건 · {{ "{:.0f}".format(m[code] / mtotal * 100) }}%</small></span>
+        <span class="ui-track"><span style="width:{{ m[code] / mtotal * 100 }}%;background:{{ c }}"></span></span>
+        <small>{{ desc }}</small>
+      </div>
+      {% endfor %}
+    </div>
+    {% if m.NONE %}<p class="ui-hint">규칙 없이 막힌 시스템 오류 <b>{{ m.NONE }}건</b> (안전 차단)</p>{% endif %}
+    {% else %}{{ empty_stopped() }}{% endif %}
+  </section>
+
+  <section class="card ov-half">
+    {{ ui.card_head("많이 멈춘 이유", label ~ " · 판정마다 많은 순 3개", {"href": "/decisions?decision=stopped" ~ qp, "label": "전체 보기"}) }}
+    {% if o.stopped %}
+    {% for d, name, cls, items in [("DENY", "차단", "d", o.reasons_deny), ("ESCALATE", "승인 요청", "e", o.reasons_escalate)] %}
+    <div class="ov-rgroup">
+      <a class="ov-rgroup-h" href="/decisions?decision={{ d }}{{ qp }}"><i class="{{ cls }}"></i>{{ name }} <span>{{ "{:,}".format(t[d]) }}건</span></a>
+      {% set ns = namespace(items=[]) %}
+      {% for r in items %}{% set ns.items = ns.items + [{"name": r.name, "id": r.rule_id, "n": r.count, "title": r.reason_code,
+          "href": "/decisions?reason_code=" ~ (r.reason_code | urlencode) ~ qp, "cls": cls}] %}{% endfor %}
+      {{ ui.meters(ns.items, "이 기간에 " ~ name ~ "이 없어요") }}
+    </div>
+    {% endfor %}
+    {% else %}{{ empty_stopped() }}{% endif %}
+  </section>
+</div>
+
+<section class="card">
+  {{ ui.card_head("지금 확인할 것", "사람이 한 번 봐야 하는 항목 · 누르면 해당 화면으로") }}
+  {% set c = o.checks %}
+  {% set ind = c.indeterminate_rules %}
+  <div class="ov-checks">
+    {% call ui.check(c.needs_review_sessions, "n-deny", "높음", "확인 필요 세션", "/sessions?flag=needs_review" ~ qp, "세션 보기") -%}
+      허용이 아닌 판정이 있거나, 기밀을 가진 채 회사 밖으로 보내려 한 허용 호출이 있는 세션
+    {%- endcall %}
+    {% call ui.check(c.held_sensitive_allowed, "n-esc", "확인", "기밀을 가진 채 회사 밖으로 보내려 한 호출", "/decisions?decision=ALLOW&held=sensitive&dest_top=beyond" ~ qp, "판정 보기") -%}
+      기밀 이상 데이터를 가진 채 사내가 아닌 곳으로 보내려 해 허용된 호출 · 그중 실린 자료가 확인된 것 <b>{{ c.held_sensitive_carried }}건</b>
+    {%- endcall %}
+    {#- 실행 기록을 받는 모드(DB)에서만 -#}
+    {% if c.execution_tracked %}{% call ui.check(c.allowed_result_unknown, "n-esc", "확인", "실행 결과 모르는 허용 호출", "/decisions?decision=ALLOW&execution=unknown" ~ qp, "판정 보기") -%}
+      허용 뒤 실행 보고가 없거나 확인 못 한 호출
+    {%- endcall %}{% endif %}
+    {% call ui.check(c.indeterminate_calls, "n-tf", "점검", "판단 보류가 많은 규칙", "/decisions?decision=" ~ (("&check=" ~ (ind | map(attribute=0) | join(":INDETERMINATE,") ~ ":INDETERMINATE") | urlencode) if ind else "") ~ qp, "판정 보기") -%}
+      {% if ind %}규칙 {{ ind | length }}개 · 판단 보류 {{ c.indeterminate_calls }}건 — {% for id, n in ind %}{{ id }} {{ n }}건{{ " · " if not loop.last }}{% endfor %} — 근거 입력이 들어오지 않는 신호{% else %}판단 보류가 5건 이상인 규칙이 없어요{% endif %}
+    {%- endcall %}
+  </div>
+</section>
+{% endblock %}

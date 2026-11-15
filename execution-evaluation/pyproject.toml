@@ -16,6 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.1,<4", "python-dotenv>=1.0,<2"]
 # 테스트 전용: httpx는 FastAPI TestClient가 요구한다.
 test = ["pytest>=7.0", "httpx>=0.24"]
 

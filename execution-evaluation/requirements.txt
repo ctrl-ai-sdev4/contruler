@@ -9,3 +9,7 @@ pytest>=7.0
 fastapi>=0.110
 uvicorn>=0.23
 httpx>=0.24
+
+# PostgreSQL Runtime backend (explicit ARSF_STATE_BACKEND=postgres)
+psycopg[binary]>=3.1,<4
+python-dotenv>=1.0,<2

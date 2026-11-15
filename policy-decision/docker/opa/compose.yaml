@@ -1,0 +1,13 @@
+services:
+  opa:
+    image: ${OPA_IMAGE:-openpolicyagent/opa:latest}
+    container_name: ctrlai-opa
+    ports:
+      - "127.0.0.1:8181:8181"
+    volumes:
+      - type: bind
+        source: ../../policy
+        target: /policies
+        read_only: true
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "/policies"]
+    restart: unless-stopped

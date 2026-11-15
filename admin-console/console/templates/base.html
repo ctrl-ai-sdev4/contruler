@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{#- subtitle: 자식 화면이 채우는 머리줄 설명. 여기서는 정의만 하고 그리지 않음 (그리는 곳은 header의 .hd-sub) -#}
+{%- if false %}{% block subtitle %}{% endblock %}{% endif -%}
+<title>{% block head_title %}{% block title %}{% endblock %} — CONTRULER{% endblock %}</title>
+<meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/app.css?v={{ static_css_version }}">
+{% include "_theme.html" %}
+<script src="/static/tip.js" defer></script>
+</head>
+<body>
+{# v3 = 목업 v3 크기로 다시 만든 화면 (app.css의 .v3). 화면마다 옮기면 이 블록에 v3를 넣는다 #}
+<div class="shell {% block shell_class %}{% endblock %}">
+  {#- 사이드바 = 본문 위에 덮는 서랍 (11-11). ☰로 열고, 바깥·Esc로 닫음 -#}
+  <nav class="side" id="side" aria-label="메인 메뉴">
+    <div class="group">MONITORING</div>
+    <a href="/" class="{{ 'on' if active == 'overview' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg>Overview</a>
+    {#- 하위 메뉴 (11-11): > 를 누르면 펼침, 이름을 누르면 이동. 지금 화면의 묶음은 펼친 채로 -#}
+    {%- macro subnav(key, items) -%}
+    {%- for href, name in items %}
+      <a class="sub" href="{{ href }}"{% if request.url.path == href %} aria-current="page"{% endif %}>{{ name }}</a>
+    {%- endfor %}
+    {%- endmacro %}
+    {%- set chev %}<span class="chev" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span>{% endset %}
+    <details class="nav-sub" data-sub="decisions"{{ ' open' if active == 'decisions' }}>
+      <summary aria-label="Decisions 하위 메뉴"><a href="/decisions" class="{{ 'on' if active == 'decisions' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"/></svg>Decisions</a>{{ chev }}</summary>
+      {{- subnav("decisions", [("/decisions", "Decision List"), ("/decisions/flow", "Data Flow")]) }}
+    </details>
+    <a href="/sessions" class="{{ 'on' if active == 'sessions' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="12" cy="13" r="2"/><circle cx="19" cy="18" r="2"/><path d="M6.5 7.5l4 4M13.5 14.5l4 2.5"/></svg>Sessions</a>
+    {% if db_mode %}<a href="/runtime" class="{{ 'on' if active == 'runtime' }}">Runtime 상태</a>{% endif %}
+    <div class="group">SETTINGS</div>
+    <details class="nav-sub" data-sub="policy"{{ ' open' if active == 'policy' }}>
+      <summary aria-label="Policy 하위 메뉴"><a href="/policy" class="{{ 'on' if active == 'policy' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>Policy</a>{{ chev }}</summary>
+      {{- subnav("policy", [("/policy", "Settings & Versions"), ("/policy/rules", "Rule Status")]) }}
+    </details>
+    <a href="/users" class="{{ 'on' if active == 'users' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.9.7 3.1 2.4 3.5 5.2"/></svg>Users</a>
+    <a href="/reports" class="{{ 'on' if active == 'reports' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg>Reports</a>
+    <form class="me" method="post" action="/logout">
+      <span class="avatar" aria-hidden="true">관</span>
+      {# shortcut: 1차 임시 로그인은 계정 1개·역할 없음이라 고정 글자. 2차 역할 도입 때 교체 #}
+      {# shortcut: 1차는 고객 하나라 고정 회사 이름. 2차 Users 때 로그인 계정의 회사로 바꿈 (설계 7·13절) #}
+      <span class="who"><b>Admin</b><small>{{ company_id }}</small><small>{{ user }}</small></span>
+      <button type="submit">Log out</button>
+    </form>
+  </nav>
+  <div class="scrim" aria-hidden="true"></div>
+  <div class="main">
+    <header class="top">
+      {#- 머리줄 맨 왼쪽 = ☰ + 로고 마크, 세로줄로 화면 이름과 나눔 (11-11) -#}
+      <div class="hd-brand">
+        <button id="menu" class="btn icon" type="button" aria-label="메뉴 열기" aria-controls="side" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <a class="brand" href="/" aria-label="CONTRULER 처음 화면">{% include "_logo.html" %}<span class="wordmark">CONTRULER</span></a>
+      </div>
+      {#- 머리줄 왼쪽 = 제목 + 한 줄 설명 (11-08). heading 기본값 = 탭 제목, subtitle 없으면 안 그림 -#}
+      {%- set sub = self.subtitle() | trim %}
+      <div class="hd-t"><h1>{% block heading %}{{ self.title() }}{% endblock %}</h1>{% if sub %}<p class="hd-sub">{{ sub }}</p>{% endif %}</div>
+      {% block header %}{% endblock %}
+      <button id="theme" class="btn icon" type="button" onclick="toggleTheme()" aria-label="화면 밝기 바꾸기" title="라이트/다크 모드">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg>
+      </button>
+    </header>
+    <main class="content">
+      {% if db_mode %}<p class="muted">실제 DB · {{ company_id }} · 판정은 실행 완료를 뜻하지 않습니다. 상세 지표는 미수집 항목이 있을 수 있습니다. <a href="/runtime">반영 상태 확인</a></p>{% endif %}
+      {% block content %}{% endblock %}</main>
+  </div>
+</div>
+<script>
+{# 메뉴 서랍 (모든 폭 같음): ☰로 열고 닫음, 바깥 눌림·Esc로 닫힘. 서랍은 머리줄 바로 아래에서 나옴 #}
+(function () {
+  var b = document.getElementById("menu"), sh = document.querySelector(".shell"), sc = document.querySelector(".scrim"),
+      hd = document.querySelector("header.top");
+  function set(open) {
+    if (open) sh.style.setProperty("--nav-top", Math.max(0, hd.getBoundingClientRect().bottom) + "px");
+    sh.classList.toggle("nav-open", open);
+    b.setAttribute("aria-expanded", open);
+    b.setAttribute("aria-label", open ? "메뉴 닫기" : "메뉴 열기");
+  }
+  b.onclick = function () { set(!sh.classList.contains("nav-open")); };
+  sc.onclick = function () { set(false); };
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") set(false); });
+})();
+</script>
+</body>
+</html>

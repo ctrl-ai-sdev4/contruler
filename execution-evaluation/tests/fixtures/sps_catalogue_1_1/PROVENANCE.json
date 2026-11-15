@@ -1,0 +1,13 @@
+{
+ "what": "P9 GET /v1/capability-profiles/catalogues/active?tool_origin=MCP&mcp_server_id=google_workspace -- the exact response bytes of the REAL Static Profile Server",
+ "server_code": "C:\\guard\\profile-management\\Static Capability Server at git commit 86c2b48 (main), run unmodified: python -B -m capability_server --fixture-repository <outside C:\\guard> --legacy-fixture-repository <outside C:\\guard>",
+ "catalogue_source": "scripts/import_catalogue.py --metadata google_workspace_tools.json --tool-origin MCP --source-id google_workspace into a JSON fixture repository outside C:\\guard (no database)",
+ "captured_by": "ARSF execution-evaluation joint verification, 2026-10-28",
+ "p9_sha256": "2468c462d27343f23e86b430c1bab6eb4f41d9b4538707e28ab4ca05205563a6",
+ "pairs_with": "the server-issued Golden Fixture tests/fixtures/contracts/catalogues/google_workspace.catalogue-1.1.json (read in place, NOT copied)",
+ "golden_fixture_sha256_at_capture": "29e6f3709c00ec5e1cbfc358b1eb8e8d8083ee3787d8f56a16d547c297a22820",
+ "golden_fixture_git_commit": "86c2b48",
+ "catalogue_id": "cat-1335994942a29a4f62a59f0e34e270afdf8264825ce856484bdd00c0a47a0fb0",
+ "content": "server-made identifiers, hashes, counts, timestamps and the classifier fingerprint only; no tool arguments, user data or credentials",
+ "why_the_same_catalogue": "catalogue_id/catalogue_version/snapshot_id/metadata_hash are deterministic from the snapshot, normalizer and classifier; only activated_at (not a binding) differs from the Golden header"
+}

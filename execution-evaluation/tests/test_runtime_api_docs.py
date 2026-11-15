@@ -223,8 +223,10 @@ def _variants():
     yield "empty_call_id", {**m, "call_id": ""}
     yield "tool_name_not_string", {**m, "tool": {**m["tool"], "tool_name": 7}}
     yield "arguments_list", {**m, "arguments": ["a"]}
-    yield "bad_data_source", {**m, "context": {"data_source": "PROD"}}
-    yield "context_extra", {**m, "context": {"data_source": "LIVE", "x": 1}}
+    yield "bad_data_source", {**m, "context": {**m["context"], "data_source": "PROD"}}
+    yield "context_extra", {**m, "context": {**m["context"], "x": 1}}
+    yield "no_continuity", {**m, "context": {"data_source": "LIVE"}}
+    yield "bad_continuity", {**m, "context": {**m["context"], "continuity": {"session_start": 1}}}
     yield "tool_extra", {**m, "tool": {**m["tool"], "version": "1"}}
 
 

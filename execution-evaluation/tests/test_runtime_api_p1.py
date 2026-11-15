@@ -478,7 +478,7 @@ def _small_request(i, tool_name):
             "tool": {"origin": "mcp", "mcp_server_id": SERVER_ID,
                      "tool_name": tool_name},
             "arguments": {"q": "SYNTHETIC"},
-            "context": {"data_source": "SYNTHETIC"}}
+            "context": {"data_source": "SYNTHETIC", "continuity": {"session_start": True}}}
 
 
 def test_overload_fails_fast_and_every_record_terminates(small_snapshot):

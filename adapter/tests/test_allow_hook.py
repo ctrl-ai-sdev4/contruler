@@ -60,7 +60,9 @@ def classic_cli_fixture():
 
     class CLIModalMixin:
         def _approval_callback(self, command, description, *, allow_session=True,
-                               allow_permanent=True, smart_denied=False):
+                               allow_permanent=True, smart_denied=False, require_complete_display=False):
+            if not require_complete_display:
+                raise AssertionError('CONTRULER approval must request complete display')
             state.calls.append((command, description, allow_session, allow_permanent))
             if state.error is not None:
                 raise state.error
@@ -401,7 +403,7 @@ class AllowHookTests(unittest.TestCase):
             with patch("builtins.__import__", side_effect=fail_import):
                 result = self.call()
                 self.assertEqual({"action": "block",
-                                  "message": "CTRL+AI policy check did not permit continuation."}, result)
+                                  "message": "CONTRULER policy check did not permit continuation."}, result)
                 self.assertTrue(result["message"])
         self.observer.assert_not_called()
         self.sender.assert_not_called()
@@ -411,7 +413,7 @@ class AllowHookTests(unittest.TestCase):
             self.observer.side_effect = error
             result = self.call()
             self.assertEqual({"action": "block",
-                              "message": "CTRL+AI policy check did not permit continuation."}, result)
+                              "message": "CONTRULER policy check did not permit continuation."}, result)
             self.assertTrue(result["message"])
         self.sender.assert_not_called()
 
@@ -419,7 +421,7 @@ class AllowHookTests(unittest.TestCase):
         with patch.object(allow, "run_terminal_allow", side_effect=RuntimeError("SYNTHETIC_PRIVATE_VALUE")):
             result = self.call()
             self.assertEqual({"action": "block",
-                              "message": "CTRL+AI policy check did not permit continuation."}, result)
+                              "message": "CONTRULER policy check did not permit continuation."}, result)
             self.assertTrue(result["message"])
         self.observer.assert_called_once()
         self.sender.assert_not_called()
@@ -835,7 +837,10 @@ class AllowHookTests(unittest.TestCase):
                 self.assertEqual(allow._INPUT_POC_NOTICE, command)
                 self.assertIn("may run this Tool", command)
                 self.assertLessEqual(len(command), 70)  # no extra Host 'view' choice
-                self.assertEqual(results[0]["message"], json.loads(description.split("\n\n", 1)[1]))
+                self.assertTrue(description.startswith("Policy:\n"))
+                policy, target = description.split("\n\nTool request:\n", 1)
+                self.assertEqual(results[0]["message"], json.loads(policy.removeprefix("Policy:\n")))
+                self.assertEqual({"tool_name": "terminal", "arguments": inputs["args"]}, json.loads(target))
                 self.assertEqual(before, inputs)
                 cli.gate.assert_not_called()
                 cli.cache.assert_not_called()
@@ -925,9 +930,14 @@ class AllowHookTests(unittest.TestCase):
                 self.assert_block(result)
                 command, description = callback.call_args.args
                 callback.assert_called_once_with(command, description,
-                                                 allow_session=False, allow_permanent=False)
+                                                 allow_session=False, allow_permanent=False,
+                                                 require_complete_display=True)
                 self.assertEqual(allow._INPUT_POC_NOTICE, command)
-                self.assertTrue(description.startswith(command + "\nTool request:\n"))
+                self.assertTrue(description.startswith("Policy:\n"))
+                policy, target = description.split("\n\nTool request:\n", 1)
+                self.assertEqual(escalate_result(request)["message"],
+                                 json.loads(policy.removeprefix("Policy:\n")))
+                self.assertEqual({"tool_name": "terminal", "arguments": None}, json.loads(target))
                 self.assertIn("may run this Tool", command)
                 for identifier in request.values():
                     self.assertNotIn(identifier, command)
@@ -943,7 +953,9 @@ class AllowHookTests(unittest.TestCase):
         with patch("builtins.input", side_effect=AssertionError("stdin forbidden")):
             self.assertEqual(allow._BLOCK_MESSAGE, allow._terminal_escalate_poc(
                 result, tuple(request[key] for key in allow._IDS), input_callback=callback)["message"])
-        displayed = json.loads(callback.call_args.args[1].split("\n\n", 1)[1])
+        policy, target = callback.call_args.args[1].split("\n\nTool request:\n", 1)
+        displayed = json.loads(policy.removeprefix("Policy:\n"))
+        self.assertEqual({"tool_name": "terminal", "arguments": None}, json.loads(target))
         self.assertEqual(before[1]["message"], displayed)
         self.assertEqual(["risk", "risk", "  "], displayed["risks"])
         self.assertEqual(before, (request, result))

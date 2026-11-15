@@ -1,0 +1,123 @@
+{% set d = detail %}
+{% set ext = 'EXTERNAL' in d.destination_classes or 'UNKNOWN' in d.destination_classes %}
+{% set lv = "hi" if L.is_sensitive(d.held_level) else ("unk" if d.held_unknown else "") %}
+<div class="m-scroll">
+  {# ① 판정 · 시간 · ID + 설명 문장 #}
+  <div class="m-top"><span class="badge b-{{ d.decision }}">{{ DECISION_LABEL[d.decision] }}</span>
+    <span class="m-when">{{ d.decided_at | kst("%m/%d %H:%M:%S") }}</span><span class="m-id">{{ d.decision_id }}</span></div>
+  <p class="m-say">{{ d.explanation or d.reason_code }}</p>
+  {#- 승인 요청은 일치한 규칙 하나하나가 혼자서도 멈춤 → PD가 남긴 이유 전부를 맨 위에 (대표 사유 하나만 보이면 다른 이유가 묻힘) #}
+  {% set why = (d.message.risks or []) + (d.message.unchecked or []) if d.decision == "ESCALATE" and d.message else d.allow_reasons %}
+  {% if why %}<ul class="m-why">{% for s in why %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
+
+  {# ② 데이터 흐름 (목적지 있을 때) #}
+  {% if d.destination_domains %}
+  <section class="m-sec">
+    <div class="m-sh"><h3 class="m-h">데이터 흐름</h3></div>
+    {% set now %}<div class="nd now {{ d.decision }}"><span class="nd-k">#{{ d.trajectory_index | call_no }} 이 호출</span>
+      <span class="nd-v">{{ d.destination_domains | join(", ") }}</span><span class="nd-s"><span class="dc {{ 'ext' if ext }}">{{ L.join(d.destination_classes, L.DEST_CLASS) }}</span></span></div>{% endset %}
+    {% for f in d.flows or [none] %}
+    <div class="flow">
+      {% if f and f.source %}
+      <a class="nd src" href="/decisions?decision=&range=30d&session_id={{ d.get("session_ref", d.session_id) | urlencode }}&selected={{ f.source.decision_id | urlencode }}">
+        <span class="nd-k">#{{ f.source.trajectory_index | call_no }} 호출에서 읽음</span><span class="nd-v">{{ f.source.tool_name }}</span>
+        <span class="nd-s"><span class="lv {{ lv }}">{{ d | held }}</span>{{ f.carried_id }}</span></a>
+      <span class="ar" aria-label="에서">→</span>
+      {% elif f and f.origin == "here" %}
+      <div class="nd"><span class="nd-k">이 호출에서 처음 다룸</span><span class="nd-v">{{ d.tool_name }}</span>
+        <span class="nd-s"><span class="lv {{ lv }}">{{ d | held }}</span>{{ f.carried_id }}</span></div>
+      <span class="ar" aria-label="에서">→</span>
+      {% elif f %}
+      <div class="nd none"><span class="nd-k">앞 호출에서 찾지 못함</span><span class="nd-v">{{ f.carried_id }}</span></div>
+      <span class="ar" aria-label="에서">→</span>
+      {% endif %}
+      {{ now }}
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {# ③ 함께 검사한 규칙: rule_results 전부 #}
+  {% set ck = d.checked %}
+  {% if ck.total %}
+  <section class="m-sec">
+    <div class="m-sh"><h3 class="m-h">함께 검사한 규칙 {{ ck.total }}개</h3><span class="m-hs">일치 {{ ck.match }} · 판단 보류 {{ ck.indeterminate }} · 통과 {{ ck.pass }}</span></div>
+    <div class="rk-bar" role="img" aria-label="규칙 결과: 일치 {{ ck.match }}, 판단 보류 {{ ck.indeterminate }}, 통과 {{ ck.pass }}">
+      {%- for id, st in ck.bar %}<span class="{{ {'MATCH': 'hit', 'INDETERMINATE': 'ind'}.get(st, '') }}" title="{{ id }} {{ L.RULE.get(id, '') }} · {{ {'MATCH': '일치', 'INDETERMINATE': '판단 보류'}.get(st, '통과') }}"></span>{% endfor -%}
+    </div>
+    {% for r in d.rules %}{% set st = (d.rule_results.get(r.rule_id) or {}).get("status") %}
+    <div class="rk-row"><span class="rk-id">{{ r.rule_id }}</span>
+      <span><span class="rk-n">{{ L.RULE.get(r.rule_id, "") }}</span><span class="rk-why">{{ "대표 사유" if r.representative else "함께 일치" }}</span>{% if r.reason_code %}<code class="rk-code" title="{{ r.reason_code }}">{{ r.reason_code }}</code>{% endif %}</span>
+      <span class="rk-res {{ 'ind' if st == 'INDETERMINATE' }}">{{ "판단 보류" if st == "INDETERMINATE" else "일치" }}</span></div>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {# ④ 같은 패턴: 기간 안 멈춘 판정 수. 누르면 그 조건 목록 #}
+  {% if patterns %}
+  {% set PV = {"session": ("같은 세션", "session_id"), "destination": ("같은 목적지", "q"), "tool": ("같은 도구", "tool_name"), "rule": ("같은 규칙", "rule_id")} %}
+  <section class="m-sec">
+    <div class="m-sh"><h3 class="m-h">같은 패턴</h3><span class="m-hs">{{ period_label(period) }} · 차단·승인 요청</span></div>
+    <div class="piv">
+      {% for p in patterns %}{% set name, key = PV[p.kind] %}
+      <a class="pv" href="/decisions?decision=stopped&range={{ period }}&{{ key }}={{ p.value | urlencode }}" title="{{ name }}만 보기">
+        <span class="pv-k">{{ name }}</span><span class="pv-v"><b class="pv-n">{{ p.count }}건</b><span class="pv-u">{{ p.label }}</span></span><span class="pv-go" aria-hidden="true">→</span></a>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  {# ⑤ 기본 정보 #}
+  <section class="m-sec">
+    <div class="m-sh"><h3 class="m-h">기본 정보</h3></div>
+    <dl class="kv2">
+      <dt>시간</dt><dd>{{ d.decided_at | kst("%Y-%m-%d %H:%M:%S") }}</dd>
+      <dt>세션</dt><dd><a href="/sessions?flag=all&range=30d&selected={{ d.get("session_ref", d.session_id) | urlencode }}&focus={{ d.decision_id | urlencode }}">{{ d.session_id }} · {{ d.trajectory_index | call_no }}번째 호출</a></dd>
+      {% if d.user_id %}<dt>직원 · 기기</dt><dd>{{ d.user_id }} · {{ d.device_id }}</dd>{% endif %}
+      {#- 실제 실행은 DB 기록에만 있다 (파일 모드 = 줄 없음). 판정색은 판정에만 → 글자로만, 모름·미보고는 연한 글씨(배경 없음) -#}
+      {% if d.get("execution_tracked", true) %}<dt>실제 실행</dt><dd>
+        {%- if d.execution in ("EXECUTED", "NOT_EXECUTED") %}{{ L.EXECUTION[d.execution] }}{% else %}<span class="ex-unk">{{ L.EXECUTION[d.execution] }}</span>{% endif %}
+        {%- if d.execution == "EXECUTED" and d.decision in ("DENY", "ESCALATE") %} <b class="ex-odd">멈춘 판정인데 실행 기록이 있음</b>{% endif %}</dd>{% endif %}
+      <dt>도구</dt><dd>{{ d.tool_name }}</dd>{% if db_mode %}<dt>근거 수집</dt><dd>{{ d.summary_status }} · 없는 값을 정상·0건으로 판단하지 않습니다.</dd>{% endif %}
+      {% if d.target_ids %}{% set n = d.target_ids | length %}
+      <dt>대상 ID</dt><dd>
+        {%- if n > 3 %}{{ d.target_ids[:3] | join(", ") }} 외 {{ n - 3 }}개
+        <details class="ids"><summary>전체 {{ n }}개 보기</summary><p>{{ d.target_ids | join(", ") }}</p></details>
+        {%- else %}{{ d.target_ids | join(", ") }}{% endif %}</dd>{% endif %}
+      {#- 처리 범위 = PD가 관측한 실제 처리 건수(처리 한도 규칙이 보는 값). ID 수와 다를 수 있음: 라벨·폴더 ID는 건수에 안 듦 -#}
+      {% if d.target_count is number %}<dt>처리 범위</dt><dd>{{ "{:,}".format(d.target_count) }}건</dd>{% endif %}
+      <dt>가진 데이터</dt><dd>{{ d | held }}</dd>
+      {# 목적지가 없으면 데이터 흐름 칸이 없으니, 다룬 데이터와 출처를 여기 한 줄로 (흐름 칸과 같은 말) #}
+      {% if not d.destination_domains and d.flows %}
+      <dt>다룬 데이터</dt><dd>{% for f in d.flows %}{{ f.carried_id }} (
+        {%- if f.source %}<a href="/decisions?decision=&range=30d&session_id={{ d.get("session_ref", d.session_id) | urlencode }}&selected={{ f.source.decision_id | urlencode }}">#{{ f.source.trajectory_index | call_no }} 호출에서 읽음</a>
+        {%- elif f.origin == "here" %}이 호출에서 처음 다룸{% else %}앞 호출에서 찾지 못함{% endif %}){{ ", " if not loop.last }}{% endfor %}</dd>
+      {% endif %}
+      <dt>정책 버전</dt><dd>{% if d.policy_version_no %}<a href="/policy?v={{ d.policy_version_no }}">{{ d.policy_version }}</a>{% else %}{{ d.policy_version }}{% endif %}</dd>
+    </dl>
+  </section>
+
+  {# 판단 근거 · 원본: 아래 '자세히'가 열고 이 자리로 스크롤. 스크립트 없으면 여기서 직접 연다 #}
+  <details class="m-sec more" id="dt-more">
+    <summary>판단 근거 · 원본</summary>
+    <h3 class="dt-h">판단 근거</h3>
+    {% if d.evidence or d.missing %}
+    <ul class="plain">
+      {% for name, state in d.evidence %}<li>{{ name }} <span class="muted">· {{ state }}</span></li>{% endfor %}
+      {% for name in d.missing %}<li>{{ name }} <span class="error">· 근거 없음</span></li>{% endfor %}
+    </ul>
+    {% else %}<p class="muted">기록된 근거가 없어요.</p>{% endif %}
+    {% if d.decision == "ESCALATE" and d.message %}
+    <h3 class="dt-h">사용자에게 보인 승인 요청</h3>
+    <div class="msg"><b>{{ d.message.title }}</b>
+      <ul class="plain">{% for s in (d.message.risks or []) + (d.message.unchecked or []) %}<li>{{ s }}</li>{% endfor %}</ul></div>
+    {% endif %}
+    <h3 class="dt-h">원본 (rule_results)</h3>
+    <pre>{{ d.rule_results | tojson(indent=1) }}</pre>
+  </details>
+</div>
+{# ⑥ 아래 고정 버튼 #}
+<div class="m-foot">
+  <a class="btn primary" href="/sessions?flag=all&range=30d&selected={{ d.get("session_ref", d.session_id) | urlencode }}&focus={{ d.decision_id | urlencode }}">세션 흐름 보기</a>
+  <button class="btn" type="button" data-more hidden>자세히 (판단 근거 · 원본)</button>
+</div>

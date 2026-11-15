@@ -97,6 +97,14 @@ class Gateway:
         # read off the file and is never inferred.
         self.server = server
         self.suppression = corpus_suppression(self.tools)
+        #: 2026-11-11 (multi-source sessions, overlay E2): the servers whose
+        #: catalogues this Gateway holds, and each one's OWN corpus suppression.
+        #: One server -> exactly the behaviour before (`suppression_for` answers
+        #: `self.suppression` for it). A source added later never changes the
+        #: suppression of a source already held: corpora are not merged.
+        self.servers = [server]
+        self._suppression_by_server = {server: self.suppression}
+        self._catalogues_by_server = {server: catalogue}
         #: Where this catalogue came from (`SPS_CATALOGUE_1_1`,
         #: `SPS_RESOLVE_1_0` or `LOCAL_DEV`). Recorded because a measurement
         #: that cannot say which path produced it is not a measurement;
@@ -150,7 +158,7 @@ class Gateway:
         """
         if isinstance(tool, tuple):
             server, tool = tool if server is None else (server, tool[1])
-        if server and self.server and server != self.server:
+        if server and self.server and server not in self.servers:
             raise ValueError(
                 f"this gateway holds {self.server!r} and the trace calls "
                 f"{tool!r} on {server!r}")
@@ -181,6 +189,51 @@ class Gateway:
                 f"({', '.join(servers)}); the call record must say which one "
                 f"it was sent to")
         return hits[0]                                           # case C
+
+    def suppression_for(self, server: str | None):
+        """The corpus suppression of the catalogue that holds `server`.
+
+        A server this Gateway was built with or `add_source`d answers with its
+        OWN corpus' suppression; anything else (an unlabelled identity) with the
+        first catalogue's, which is the single-source answer."""
+        return self._suppression_by_server.get(server, self.suppression)
+
+    def add_source(self, catalogue: SuppliedCatalogue, server: str) -> None:
+        """Hold one more server's supplied catalogue (2026-11-11, overlay E2).
+
+        The added profiles, beliefs and tool snapshot entries are indexed by the
+        same (server, tool) identity as the first catalogue's; nothing already
+        held is replaced, re-derived or re-keyed. Refused (CatalogueRequired /
+        ValueError, nothing changed): not a SuppliedCatalogue, no server, a
+        server already held, a catalogue supplied for another server, an entry
+        whose identity is not on `server`, or any identity already held."""
+        if not isinstance(catalogue, SuppliedCatalogue):
+            raise CatalogueRequired("add_source requires a SuppliedCatalogue")
+        if not isinstance(server, str) or not server:
+            raise CatalogueRequired("add_source requires the server the catalogue was supplied for")
+        if server in self.servers:
+            raise ValueError(f"server {server!r} is already held by this gateway")
+        if catalogue.server is not None and catalogue.server != server:
+            raise CatalogueRequired(f"this catalogue was supplied for server {catalogue.server!r}, not {server!r}")
+        classified = list(catalogue.entries)
+        tools = [{**t, "_server": t.get("_server", server)} for t in catalogue.tools]
+        profiles = by_identity(classified)
+        beliefs = by_identity(with_belief(classified))
+        metadata = by_identity(tools)
+        wrong = sorted(str(k) for k in list(profiles) + list(metadata) if k[0] != server)
+        if wrong:
+            raise CatalogueRequired(f"identities not on server {server!r}: {wrong[:3]}")
+        clash = sorted(str(k) for k in set(profiles) | set(metadata)
+                       if k in self.profiles or k in self._metadata_by_identity)
+        if clash:
+            raise ValueError(f"identities already held: {clash[:3]}")
+        self.profiles.update(profiles)
+        self.beliefs.update(beliefs)
+        self._metadata_by_identity.update(metadata)
+        self.tools.extend(tools)
+        self.servers.append(server)
+        self._suppression_by_server[server] = corpus_suppression(list(catalogue.tools))
+        self._catalogues_by_server[server] = catalogue
 
     def _metadata(self, event) -> dict:
         """This catalogue's raw `tools/list` entry for the event's tool.

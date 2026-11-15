@@ -1,0 +1,81 @@
+{#- 감사 근거 묶음: 표지 + 제출 목록 (PDF = 브라우저 인쇄) · 원본 파일은 /reports/audit.zip (같은 end).
+    받는 값: a = store.audit_bundle, files = [{name, count, sha256, size}], end_ts, period, account -#}
+{% set n = "{:,}".format %}
+{% set kind = "감사 제출용 · 판정 기록 원본" %}
+{% set df = "%m/%d" if a.start | kst("%Y") == a.end | kst("%Y") else "%Y.%m.%d" %}{% set span = a.start | kst(df) ~ " – " ~ a.end | kst(df) %}
+{% set range_full = a.start | kst("%Y-%m-%d %H:%M") ~ " ~ " ~ a.end | kst("%Y-%m-%d %H:%M") ~ " (KST)" %}
+{% set zip_href = "/reports/audit.zip?range=" ~ period ~ "&end=" ~ end_ts %}
+{% set what = {"decisions.jsonl": ("판정 원본", "허용 포함 전부 · 규칙별 결과(rule_results) · 근거 상태 · 정책 버전 포함"),
+               "policy_versions.json": ("정책 버전과 적용 기간", a.versions | map(attribute="label") | join(" · ")),
+               "rules.json": ("규칙 목록", "규칙 ID와 이름"),
+               "stopped.csv": ("멈춘 판정 목록", "Decisions CSV와 같은 칸 · 차단 + 승인 요청")} %}
+<div class="rp">
+  <div class="rp-pages" aria-label="미리보기">
+    <div class="rp-l">1쪽 · 표지</div>
+    <article class="rp-paper">
+      <div class="rp-cv">
+        <div class="rp-cv-top">
+          <div class="rp-cv-brand">{% with cls="rp-lg-xl" %}{% include "_paper_logo.html" %}{% endwith %}<div><div class="rp-cv-name">CONTRULER</div><div class="rp-cv-tag">CONTROL + RULE + CONTROLLER</div></div></div>
+          <span class="rp-docno">문서 번호 {{ a.no }}</span>
+        </div>
+        <div class="rp-cv-mid">
+          <div class="rp-cv-kind">{{ kind }}</div>
+          <h2 class="rp-cv-title">CONTRULER 감사 근거</h2>
+          <div class="rp-cv-sub">판정 기록 원본과 정책 버전 · {{ span }}</div>
+          <div class="rp-cv-line"></div>
+        </div>
+        <div class="rp-cv-meta">
+          {% for k, v in [("기간", range_full ~ " · " ~ report_days(period)[1] ~ "일"),
+                          ("문서 번호", a.no),
+                          ("내보낸 계정", account),
+                          ("담은 것", "판정 " ~ n(a.rows | length) ~ "건 원본 · 정책 버전 " ~ a.versions | length ~ "개 · 규칙 " ~ a.rules | length ~ "개"),
+                          ("작성일", a.end | kst("%Y-%m-%d %H:%M"))] %}
+          <div class="rp-cm"><div class="k">{{ k }}</div><div class="v">{{ v }}</div></div>
+          {% endfor %}
+        </div>
+        <div class="rp-cv-foot">CONTRULER Console에서 판정 기록으로 자동 생성했습니다. 원본 파일은 같은 문서 번호의 ZIP에 들어 있고, 아래 확인값으로 내려받은 뒤 바뀌지 않았는지 확인할 수 있습니다.</div>
+      </div>
+    </article>
+
+    <div class="rp-l">2쪽 · 제출 목록</div>
+    <article class="rp-paper"><div class="rp-pb">
+      <div class="rp-head"><div class="b">{% with cls="rp-lg-s" %}{% include "_paper_logo.html" %}{% endwith %}CONTRULER · {{ kind }}</div><div>{{ company_id }} · {{ span }}</div></div>
+      <h2 class="rp-h">제출 목록과 확인 방법</h2>
+      <p class="rp-lead">기간 안의 <b>모든 판정</b>이 어떤 정책 버전과 규칙으로 내려졌는지, 판단에 쓴 근거가 무엇이었는지를 기록 그대로 담았습니다. 판정 ID로 Console 기록과 하나씩 맞춰 볼 수 있습니다.</p>
+      <div><h3>들어 있는 파일 ({{ a.no }}.zip)</h3>
+        <table class="rp-t"><thead><tr><th style="width:170px">파일</th><th>내용</th><th class="r" style="width:70px">건수</th><th style="width:150px">SHA-256 (앞 16자)</th></tr></thead><tbody>
+          {% for f in files %}
+          <tr><td><b class="rp-id">{{ f.name }}</b></td><td>{{ what[f.name][0] }}<span class="mut">{{ what[f.name][1] }}</span></td>
+            <td class="r">{{ n(f.count) }}</td><td><span class="rp-id" title="{{ f.sha256 }}">{{ f.sha256[:16] }}</span></td></tr>
+          {% endfor %}
+          <tr><td><b class="rp-id">SHA256SUMS.txt</b></td><td>위 파일들의 전체 확인값<span class="mut">아래 명령으로 한 번에 확인</span></td><td class="r">{{ files | length }}</td><td>—</td></tr>
+        </tbody></table></div>
+      <div><h3>받은 뒤 확인하는 법</h3>
+        <table class="rp-t"><tbody>
+          <tr><td style="width:150px"><b>macOS · Linux</b></td><td><code class="rp-cmd">shasum -a 256 -c SHA256SUMS.txt</code><span class="mut">모든 줄이 OK면 내보낸 뒤 바뀌지 않은 것</span></td></tr>
+          <tr><td><b>Windows</b></td><td><code class="rp-cmd">certutil -hashfile decisions.jsonl SHA256</code><span class="mut">파일마다 실행해 위 표의 값과 비교</span></td></tr>
+        </tbody></table></div>
+      <div><h3>범위</h3>
+        <table class="rp-t"><tbody>
+          <tr><td style="width:150px"><b>기간</b></td><td>{{ range_full }}</td></tr>
+          <tr><td><b>포함</b></td><td>판정 {{ n(a.rows | length) }}건 전부 (허용 포함) · 정책 버전 {{ a.versions | length }}개 · 규칙 {{ a.rules | length }}개</td></tr>
+          <tr><td><b>담지 않는 것</b></td><td>에이전트가 주고받은 원문 내용 (판정 기록에 저장하지 않음) · 승인 요청의 결과 (기록되지 않음)</td></tr>
+        </tbody></table></div>
+      <div class="rp-foot"><span>문서 번호 {{ a.no }} · 이 문서는 브라우저 인쇄로 PDF, 원본 파일은 ZIP으로 받음</span><span>2 / 2</span></div>
+    </div></article>
+  </div>
+
+  <aside class="card rp-ex" aria-label="내보내기">
+    <div><div class="rp-ex-t">감사 근거 내보내기</div><div class="rp-ex-s">원본 파일 ZIP + 표지 · 제출 목록 PDF</div></div>
+    <div><div class="rp-fk">종류 · 기간</div>
+      <dl class="rp-kv">
+        <dt>종류</dt><dd>감사 근거 묶음</dd>
+        <dt>기간</dt><dd>{{ period_label(preset or period) }}</dd>
+        <dt>문서 번호</dt><dd>{{ a.no }} <small>(자동)</small></dd></dl></div>
+    <div><div class="rp-fk">ZIP에 담는 파일</div>
+      <ul class="rp-files">{% for f in files %}<li><span class="rp-id">{{ f.name }}</span><small>{{ n(f.count) }}건</small></li>{% endfor %}<li><span class="rp-id">SHA256SUMS.txt</span><small>확인값</small></li></ul></div>
+    <a class="btn primary" href="{{ zip_href }}">ZIP 내려받기</a>
+    <button class="btn" type="button" onclick="window.print()">PDF만 (표지 · 제출 목록)</button>
+    <div class="rp-ex-note">이 화면을 연 시각({{ a.end | kst("%m/%d %H:%M") }})까지의 기록으로 만듭니다. 화면의 확인값과 ZIP 안 파일이 같습니다. 최신으로 다시 만들려면 새로고침하세요.</div>
+  </aside>
+</div>

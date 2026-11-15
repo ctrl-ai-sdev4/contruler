@@ -65,7 +65,10 @@ def _client(url, *, token=TOKEN, boundary=None, max_sessions=1000,
     return client, store, engine
 
 
-def _req(i, tool_name="send_gmail_message", session=None, call=None):
+def _req(i, tool_name="send_gmail_message", session=None, call=None,
+         epoch=None):
+    """A PRE body. `epoch` = the session's bound state_epoch for a LATER call
+    of a session (continuity); default = a session start (2026-11-05)."""
     return {"request_id": f"req-{i}",
             "session_id": session or f"sess-{i}",
             "call_id": call or f"call-{i}",
@@ -73,7 +76,9 @@ def _req(i, tool_name="send_gmail_message", session=None, call=None):
                      "tool_name": tool_name},
             "arguments": {"to": "someone@example-corp.test", "subject": "s",
                           "body": "b"},
-            "context": {"data_source": "SYNTHETIC"}}
+            "context": {"data_source": "SYNTHETIC",
+                        "continuity": ({"state_epoch": epoch} if epoch is not None
+                                       else {"session_start": True})}}
 
 
 def _pei(client, status_url, token=TOKEN):
@@ -194,7 +199,7 @@ def test_a_second_distinct_call_in_a_session_is_refused_busy(records):
         one = post(client, _req("S1", session="sess-X", call="call-1")).json()
         assert one["status"] == "PEI_READY"
         two = post(client, _req("S2", session="sess-X", call="call-2",
-                                )).json()
+                                epoch=one["state_epoch"])).json()
         # No P3 to advance S(t): the session's next distinct call is refused,
         # never evaluated against a fresh S(0).
         assert two["status"] == "FAILED"

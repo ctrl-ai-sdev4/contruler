@@ -1,0 +1,16 @@
+[
+ {
+  "id": 1,
+  "to_version": 1,
+  "applied_at": "2026-10-22T00:30:00+00:00",
+  "applied_by": "admin@sample.test",
+  "note": "PD 예시 설정 (sample-0.1.0)"
+ },
+ {
+  "id": 2,
+  "to_version": 2,
+  "applied_at": "2026-10-28T01:30:00+00:00",
+  "applied_by": "admin@sample.test",
+  "note": "ARSF 시연 설정 (demo-1)"
+ }
+]

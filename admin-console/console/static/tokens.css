@@ -1,0 +1,48 @@
+/* 디자인 값 (목업 v3, 11-06 "Admin Console 목업" 캔버스의 시연용 v3 페이지). 색·글꼴은 여기서만 정한다.
+   이름은 목업과 같게: 화면을 다시 만들거나 React로 옮길 때 이 파일을 그대로 쓴다 */
+:root{color-scheme:light;
+  /* 면: 페이지 바탕 → 카드 → 카드 안 칸 → 선택·hover */
+  --bg:#F2F5F9;--card:#FFFFFF;--soft:#F6F8FB;--soft2:#ECF0F5;--hover:#ECF0F5;
+  --line:#E1E6EE;--line2:#ECEFF4;--line3:#D2D9E3;
+  /* 글자: 제목·숫자 → 본문 → 보조 → 설명 */
+  --ink-strong:#0A1F44;--ink:#13203B;--ink2:#475571;--sub:#5E6A85;--sub2:#7A86A0;
+  --pri:#0A1F44;--on-pri:#FFFFFF;--link:#2F64B0;--link-h:#234F8F;--logo:#0A1F44;--mint:#18AA99;
+  /* 11-12: 큰 숫자(hero) = 로고 민트 계열. 링크 파랑을 빌리지 않음 */
+  --em:#0A9381;
+  --mint-bg:#DCF4F0;--mint-ink:#00766A;--info-bg:#EBF0F7;
+  /* 11-12 데이터 등급(기밀)·'먼저 볼 칸' = 남색. 빨강·주황은 판정(차단·승인 요청)에만 */
+  --held-bg:#E6ECF5;--held-ink:#1B3A6B;
+  /* 상태 (글자·배지용 = -ink, 바탕 = -bg) */
+  /* 11-11: SIEM 심각도 막대 계열 (사용자 레퍼런스). 노랑·초록·파랑 배지 글자는 읽히게 같은 계열의 진한 색 */
+  --deny-bg:#FDECEA;--deny-ink:#B42318;--esc-bg:#FEF3D9;--esc-ink:#875A00;
+  --allow-bg:#E3F4EA;--allow-ink:#1D7A4F;--tf-bg:#E7F0FB;--tf-ink:#1F5FA8;
+  --deny-line:#F2BDB9;--deny-soft:#FEF5F4;
+  /* 선택한 줄 왼쪽 막대 · 같은 패턴 hover 테두리, 규칙 막대의 '통과' 칸 */
+  --sel-ring:#2F64B0;--pass:#C6EAE2;
+  /* 차트·점. 판정 4색 + 규칙 종류 4색(AUTH·TRJ·INV·UNC) + 행동 도넛 + 도넛 '확인 안 됨' 회색 3단계.
+     11-12 A안 "남색·민트 교차": 판정 = 한 단계 선명(차단·승인 요청·변환 색약 검사 통과). 규칙 종류 = 로고 남색 단계,
+     도넛 = 로고 민트와 파랑을 번갈아 (조각끼리 구별). 확인 안 된 조각은 회색 단계로 물러나게 (test_polish4) */
+  --c-allow:#2E9E6B;--c-deny:#E8453C;--c-esc:#EE9A00;--c-tf:#3478C6;
+  --c-auth:#1B3A6B;--c-trj:#3A67A8;--c-inv:#7E9FCC;--c-unc:#C3D3E8;
+  --c-r1:#0A9381;
+  --c-u1:#7D899C;--c-u2:#B3BCC9;--c-u3:#D5DBE4;
+  --c-total:#1B3A6B;
+  /* 글자 크기 단계 (11-08). 화면에서는 이 7개만 쓴다: 축·작은 배지 → 보조 → 본문·표 → 카드 제목 → 구역 제목 → 큰 숫자 → hero 숫자 */
+  --fs-cap:12px;--fs-meta:13px;--fs-body:14px;--fs-title:16px;--fs-h:20px;--fs-num:28px;--fs-hero:40px;
+  /* 모서리: 막대·작은 표시 → 버튼·입력 → 카드 → 알약·원 */
+  --r-mark:4px;--r-ctl:6px;--r-card:10px;--r-pill:999px;
+  /* 글꼴: OS 기본 하나만 (코드·규칙 ID도 같은 글씨) */
+  --font-sans:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;
+  --font-mono:var(--font-sans)}
+/* 다크 모드: _theme.html이 data-theme을 정함. 인쇄는 항상 라이트 */
+@media screen{:root[data-theme=dark]{color-scheme:dark;
+  /* 면·선·글자는 푸른 기 없는 검정 (11-07). 상태색·차트색·민트·링크는 그대로 */
+  --bg:#0A0A0A;--card:#171717;--soft:#1C1C1C;--soft2:#1F1F1F;--hover:#1F1F1F;
+  --line:#2A2A2A;--line2:#222222;--line3:#333333;
+  --ink-strong:#FFFFFF;--ink:#EDEDED;--ink2:#B3B3B3;--sub:#8A8A8A;--sub2:#808080;
+  --pri:#1BBBA9;--on-pri:#06192F;--link:#7AA7FF;--link-h:#A3C2FF;--logo:#F5F5F5;
+  --mint-bg:#0F3A37;--mint-ink:#4FD8C2;--info-bg:#1F1F1F;--held-bg:#1C2738;--held-ink:#A9C1E8;
+  --deny-bg:#3A1C1B;--deny-ink:#EE7B76;--esc-bg:#382E16;--esc-ink:#E9C463;
+  --allow-bg:#17362A;--allow-ink:#7FCB9D;--tf-bg:#1A2E44;--tf-ink:#8BB8E6;
+  --deny-line:#6A2826;--deny-soft:#2A1615;--sel-ring:#7AA7FF;--pass:#1F4A45;
+  --em:#4FD8C2;--c-u1:#8E99AA;--c-u2:#5E6878;--c-u3:#3C4452;--c-auth:#5B7DB8;--c-total:#9DBDEB}}

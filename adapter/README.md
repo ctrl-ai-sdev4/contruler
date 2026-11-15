@@ -1,4 +1,8 @@
+> **로컬 DB·Metadata 통합판 안내 (2026-11-12):** 이 작업 폴더에는 Hermes Metadata 수정과 사용자 식별값·DB 연속성 처리가 추가되어 있습니다. 아래의 순정 Hermes 파일 교체 절차를 그대로 적용하지 마세요. 내장 Tool 활성화·서버 영수증에는 별도 Core 반영이 필요합니다. [이번 통합 범위와 적용 방법](../docs/HERMES_ADAPTER_MAIN_SYNC.md)을 먼저 확인하세요.
+
 # CONTRULER Hermes Agent Adapter
+
+> **팀원 설치는 [docs/TEAM_INSTALL.md](docs/TEAM_INSTALL.md)부터 보세요** (2026-11-12 공식 진입점: 서버 운영자 준비, Hermes 확인·패치, 설치·설정, 설치 점검 `tools/ctrlai_install_check.py`, 영수증 `tools/ctrlai_receipt.py`). 일반 CLI 인수 시험은 [docs/TEAM_ACCEPTANCE_TEST.md](docs/TEAM_ACCEPTANCE_TEST.md)입니다. 아래 본문은 개발자용 상세 설명입니다.
 
 CONTRULER의 Adapter는 Agent의 Tool Call(도구 실행 요청)과 실행 결과를 관측하고, Guard의 정책 평가·통제 결과를 기존 실행 경로에 적용합니다. 현재 구현은 Hermes Agent의 **사용자 Plugin**(원본 소스를 수정하지 않고 기능을 확장하는 모듈)이며, 실행 전 `pre_tool_call`과 결과 관측용 `post_tool_call` **Hook**(특정 실행 시점에 함수를 연결하는 인터페이스)을 등록합니다. `policy`는 개발용 HTTP 200 응답으로 실행 계속·차단, 제한된 사용자 승인·재개와 수정 안내를 처리합니다. `guard_control`은 native MCP의 PRE 접수 뒤 최종 `/control` 결과를 조회합니다. 두 모드의 승인·수정 절차 연결과 실행 결과 보고를 포함한 전체 연계는 아직 완료되지 않았습니다.
 
@@ -202,13 +206,16 @@ CHANGELOG가 안내하는 설정 위치는 `plugins.entries.ctrlai_adapter.setti
 
 **policy는 HTTP 202를 최종 통제 결과로 거부하고, pre_intake는 HTTP 202를 접수증으로 검증한 뒤에도 차단합니다.** 두 전송 경로의 계약과 목적은 다릅니다. **guard_control**([guard_control.py](hermes_plugin/ctrlai_adapter/guard_control.py))은 pre_intake와 같은 접수 뒤 ARSF의 최종 통제 결과(응답 버전 1.0)를 읽어 검증된 ALLOW/CONTINUE에만 계속을 반환합니다. ESCALATE(REQUEST_USER_DECISION + message)와 TRANSFORM(REQUEST_REVISION + transform)은 정상 결과로 검증·보관하지만, 사용자 승인·재개와 Agent 수정 요청 기능은 아직 없으므로 원본 Tool을 실행하지 않고 그 사실을 차단 메시지에 밝힙니다(승인 대기 중이라고 표시하지 않으며 PD 문구를 Agent에 전달하지 않음). 실행 결과 callback은 아직 어느 모드에도 없으므로 허용된 호출도 ARSF에는 pending으로 남습니다(같은 세션의 다음 호출은 `SESSION_BUSY`). ARSF 서버와 이 Adapter는 응답 버전이 같아야 하므로 함께 배포해야 합니다(한쪽만 바뀌면 모든 호출이 차단됩니다).
 
-guard_control은 native MCP만 대상으로 하며 built-in Tool은 전송 없이 차단합니다. `ctrlai_execution_mode: guard_control`과 기존 ARSF URL·socket timeout을 사용하고 다음 설정을 추가로 읽습니다.
+guard_control은 기본으로 native MCP만 대상으로 하며 built-in Tool은 전송 없이 차단합니다. `ctrlai_builtin_agent_id`(guard loop 필요)를 설정하면 Hermes 내장 Tool도 같은 loop로 통제합니다(아래 표와 [docs/BUILTIN_TOOL_CONTROL.md](docs/BUILTIN_TOOL_CONTROL.md)). `ctrlai_execution_mode: guard_control`과 기존 ARSF URL·socket timeout을 사용하고 다음 설정을 추가로 읽습니다.
 
 | Plugin 설정 | 조건 |
 | --- | --- |
 | `ctrlai_control_token` | 필수. ARSF의 통제 조회 토큰과 일치해야 하며 공백 없는 인쇄 가능 ASCII, 512자 이하. PEI 읽기·결과 보고 토큰과 구분 |
 | `ctrlai_control_deadline_seconds` | 기본 10초, 유한한 수 0.5..60. PRE 전송 전부터 계산하는 조회 시간 예산 |
 | `ctrlai_control_poll_seconds` | 기본 0.25초, 유한한 수 0.05..5이며 deadline보다 작아야 함 |
+| `ctrlai_builtin_agent_id` | 선택(2026-11-12). SPS `HERMES_BUILTIN` 출처 agent id = Contruler 서버 `ARSF_BUILTIN_AGENT_ID`. 값은 Contruler 운영자에게 받음. 설정하면 Registry로 실행되는 Hermes 내장 Tool을 PRE `{origin: built_in, tool_name, agent_id}`로 보내고 ALLOW/CONTINUE일 때만 1회 실행·정산. `ctrlai_result_token` 필요 |
+| `ctrlai_builtin_tools` | 선택. 통제할 내장 Tool 이름 목록(단계적 적용). 없으면 식별 가능한 모든 내장 Tool. agent id 없이 쓰면 설정 거부(모든 Tool 차단) |
+| `ctrlai_receipt_dir` | 선택(2026-11-12). 절대 경로. guard loop가 정산한 호출마다 `<세션>.jsonl`에 영수증 한 줄(세션·호출·평가 ID, 출처, 결정, Handler 진입, 실행·미실행, ACK; 인자·결과·토큰 없음). loop 필요, 잘못된 경로면 설정 거부. 읽기: `tools/ctrlai_receipt.py` |
 
 `/control` 본문은 정확히 `control_schema_version`, `evaluation_id`, `control_status`, `result`, `failure`를 가집니다. 버전은 문자열 `"1.0"`만 받습니다. `PENDING`은 result/failure가 null이며 간격을 두고 조회하고, `FAILED`는 정상 결과 없이 failure의 `code`, boolean `retryable`, `stage`(evaluation/decision/enforcement)를 검증합니다. `READY`는 failure 없이 정상 result를 가져야 합니다. result의 공통 5필드(`tool_call`, `decision_id`, `evaluation_id`, `decision`, `directive`)에 ESCALATE는 message, TRANSFORM은 transform이 추가됩니다. 세 Call ID와 envelope·result의 evaluation ID를 접수 기록과 대조하고 payload 구조를 검사합니다. 정상 결과와 실패는 `IntakeRecord.control_view()`로 복사해 조회할 수 있습니다.
 
@@ -258,7 +265,13 @@ adapter/
 ├── HANDOFF.md
 ├── docs/
 │   ├── ARSF_PRE_INTAKE.md
-│   └── HERMES_MCP_COMPATIBILITY.md
+│   ├── BUILTIN_TOOL_CONTROL.md
+│   ├── HERMES_MCP_COMPATIBILITY.md
+│   ├── TEAM_INSTALL.md            # 팀원 설치 공식 진입점
+│   └── TEAM_ACCEPTANCE_TEST.md    # 일반 CLI 인수 시험
+├── tools/
+│   ├── ctrlai_install_check.py    # 설치 점검(읽기 전용)
+│   └── ctrlai_receipt.py          # 세션 영수증 보기
 ├── hermes_plugin/
 │   └── ctrlai_adapter/
 │       ├── __init__.py
@@ -268,6 +281,8 @@ adapter/
 │       ├── policy_transport.py
 │       ├── pre_intake.py
 │       ├── guard_control.py
+│       ├── guard_loop.py
+│       ├── receipts.py
 │       ├── allow_hook.py
 │       ├── terminal_resume.py
 │       ├── terminal_identity.py
@@ -312,6 +327,7 @@ guard_api/
 | `tests/dev_transform_guard.py` | 시험 전용: 고정 read_file 원본에는 합성 TRANSFORM, 다른 ID·수정 인자의 후속 요청에는 합성 DENY. 실제 대상 목록 축소 없음 |
 | `tests/fixtures/ctrlai48_read_file.txt` | 시험 전용: 개발 수신부·read_file 확인용 비민감 고정 자료 |
 | `docs/ARSF_PRE_INTAKE.md` | PRE 접수·설정·과거 연결 기록 및 Tool Search 제한 설명 |
+| `docs/BUILTIN_TOOL_CONTROL.md` | Hermes 내장 Tool 통제(guard_control): 설정·`agent_id` 출처·식별 규칙·호출 경로·M3 시험 전용 동작과의 구분·시험 |
 | `docs/HERMES_MCP_COMPATIBILITY.md` | MCP Identity의 Hermes 버전 의존·소스 시험·과거 결과와 한계 설명 |
 | `tests/test_*.py` | 시험 전용: 아래 표의 요청·전송·Identity·Router·Dispatch·POST 검증 |
 | `../guard_api/receiver.py` | 개발용 HTTP 진입점: 요청 검증·수신 건수·마지막 세 ID·ACK 또는 주입한 시험 processor의 EN 정상 결과. 정상 결과는 정확한 5필드/6필드와 Call ID·추적 ID 형식을 검증하며 자체 평가 기능 없음 |
@@ -342,6 +358,11 @@ guard_api/
 | [test_pre_intake_handoff.py](tests/test_pre_intake_handoff.py) | 4 | Mock 202·PRE 차단·수동 POST 전달·설정 거부·POST unload 공존 |
 | [test_guard_control.py](tests/test_guard_control.py) | 24 | guard_control(응답 1.0): 설정 거부, ALLOW 계속, PENDING 대기, 동일 바이트 재전송, DENY 차단, ESCALATE·TRANSFORM 정상 수용·보관·미실행, 경계값 수용, FAILED·deadline·늦은 ALLOW·ID 불일치·모순 쌍·상태/결과 불일치·message·transform 오류·버전 불일치(이전 9키 포함)·형식 오류·크기 초과·비200·토큰·접수 실패 차단 (Fake ARSF) |
 | [test_guard_control_hermes_dispatch.py](tests/test_guard_control_hermes_dispatch.py) | 11 | Hermes 소스 dispatch 경계(응답 1.0): ALLOW면 합성 Handler 1회, DENY·ESCALATE·TRANSFORM·FAILED·timeout·ID 변조·모순 쌍·PENDING+ALLOW·다른 버전은 0회, TRANSFORM 인자 불변; `CTRLAI_GUARD_CONTROL_URL`·토큰 파일 지정 시 실제 ARSF에 대해 5건 |
+| [test_builtin_control_units.py](tests/test_builtin_control_units.py) | 27 | 내장 Tool 통제(2026-11-12): 요청 형태·설정·router 분기·일반 식별(모듈 위치·globals·Registry·Handler 고정)·agent-runtime 제외·전체 감싸기·연결 거부 차단 |
+| [test_builtin_control_hermes_dispatch.py](tests/test_builtin_control_hermes_dispatch.py) | 20 | Hermes 소스 dispatch 경계에서 내장 Tool ALLOW 1회·DENY·ESCALATE·프로필 없음·응답 없음 0회, 정산 상태·중복 POST·ACK 유실, 내장↔MCP 순서와 `state_epoch`, 출처 위조·Plugin·바뀐 Handler 거부 (단독 실행) |
+| [test_receipts.py](tests/test_receipts.py) | 8 | 로컬 영수증(2026-11-12): 경로 검증, 실행·차단·미전송 호출 한 줄씩, ACK, 중복 POST, 인자·결과·토큰 미포함, 파일 권한, 기록 실패가 호출을 실패시키지 않음 |
+| [test_receipt_tool.py](tests/test_receipt_tool.py) | 5 | `tools/ctrlai_receipt.py`: 로컬+서버 영수증 결합, 다음 평가로 전달된 행(반환 민감도·미실행 이력), 토큰 미출력, Hermes 설정 읽기 |
+| [test_install_check.py](tests/test_install_check.py) | 5 | `tools/ctrlai_install_check.py`: 설정·플러그인·MCP 이름·주소·토큰 점검, 프로필 경고, 패치 상태(원본·섞임) |
 | [test_pre_intake.py](tests/test_pre_intake.py) | 16 | Fake ARSF의 PRE 202·재전송·입력 충돌·실패·저장 한도 |
 | [test_hermes_source_mcp_identity.py](tests/test_hermes_source_mcp_identity.py) | 15 | 실제 Hermes 등록·factory 코드 기반 MCP Identity. MCP 서버·Tool 실행 없음 |
 | [test_dev_escalate_guard.py](tests/test_dev_escalate_guard.py) | 15 | 한정된 합성 ESCALATE processor·Receiver·Transport 계약 |
@@ -447,6 +468,8 @@ cp adapter/hermes_plugin/ctrlai_adapter/*.py \
 ├── policy_transport.py
 ├── pre_intake.py
 ├── guard_control.py
+├── guard_loop.py
+├── receipts.py
 ├── allow_hook.py
 ├── terminal_resume.py
 ├── terminal_identity.py
@@ -661,6 +684,13 @@ python3 -I -S -B -m unittest discover -s adapter/tests -p "test_guard_control.py
 python3 -I -S -B adapter/tests/test_guard_control_hermes_dispatch.py -v
 ```
 
+내장 Tool 통제 시험(2026-11-12)도 같은 Hermes 시험 소스로 실행합니다. 첫 줄은 pytest로도 실행됩니다.
+
+```bash
+python3 -I -S -B -m unittest discover -s adapter/tests -p "test_builtin_control_units.py" -v
+python3 -I -S -B adapter/tests/test_builtin_control_hermes_dispatch.py -v
+```
+
 `test_pre_intake_handoff.py`의 4개 테스트는 실제 router·요청 생성·접수 검증·POST callback·FIFO·UNKNOWN 평가 코드를 사용하되 MCP Identity와 HTTP 202 전송 응답은 대역입니다. 합성 blocked/plugin_block POST를 직접 전달하며 실제 Hermes의 자동 POST 발생을 증명하지 않습니다. 설정/G3 거부 시 등록 유지와 POST unload·늦은 POST 거부도 확인하지만 PRE IntakeStore 정리 보장은 시험하지 않습니다. 실제 HTTP framing·TLS·ARSF 종단 간 연결은 이 시험 범위가 아닙니다.
 
 ### 병합 전 독립 시험 기록 (2026-11-04)
@@ -685,7 +715,7 @@ feature의 기존 4 FAIL은 다음과 같습니다. 코드를 수정하거나 �
 
 **5필드 계약 전환 이후의 검증 범위:** Receiver·Transport·Hook·개발용 TRANSFORM Guard 및 연결·Dispatch 시험을 대상으로 제한된 시험을 각각 수행한 기록이 있습니다. 소켓을 사용하지 않는 보조 계약 검증과 실제 loopback HTTP 시험은 구분하며, 소켓 생성 권한 때문에 실행하지 못한 시험은 BLOCKED(환경 제한으로 실행 불가)로 기록했습니다. BLOCKED를 PASS·FAIL·SKIP으로 바꾸어 집계하지 않습니다. 단계별 실행에는 동일 시험의 재실행·상속 중복이 포함될 수 있으므로 결과를 합산해 전체 고유 통과 수로 표현하지 않습니다.
 
-**계약 전환 이후 분리된 회귀 시험의 누적 기록:** 누적 621개 실행 사례는 577 PASS / 기존 4 FAIL / 0 ERROR / 18 SKIP / 22 BLOCKED입니다. 여러 차례 실행의 누적 집계이며 단일 전체 회귀 통과나 전체 시스템 E2E 검증 완료를 의미하지 않습니다. 기존 ESCALATE Dispatch 3 FAIL과 MCP 메시지 1 FAIL은 미해결입니다. 22 BLOCKED는 Mock Transport의 Audit Guard(실행 중 접근을 검사하는 안전 가드) 충돌로 미검증 상태이며, 신규 FAIL/ERROR는 확인되지 않았습니다. 실서비스 연결 시험 완료를 뜻하지 않습니다. Commit별 과거 결과·전환 전 전체 회귀·전환 후 분리된 회귀 시험·2절의 정적 정의 수는 서로 다른 근거입니다. 이번 문서 수정 중에는 테스트를 실행하지 않았습니다.
+**계약 전환 이후 분리된 회귀 시험의 누적 기록:** 누적 621개 실행 사례는 577 PASS / 기존 4 FAIL / 0 ERROR / 18 SKIP / 22 BLOCKED입니다. 여러 차례 실행의 누적 집계이며 단일 전체 회귀 통과나 전체 시스템 E2E 검증 완료를 의미하지 않습니다. 기존 ESCALATE Dispatch 3 FAIL과 MCP 메시지 1 FAIL은 당시 미해결이었습니다(2026-11-06에 해결: 차단 문구 통일과 시험 대역 갱신, [CHANGELOG](CHANGELOG.md) 참조). 22 BLOCKED는 Mock Transport의 Audit Guard(실행 중 접근을 검사하는 안전 가드) 충돌로 미검증 상태이며, 신규 FAIL/ERROR는 확인되지 않았습니다. 실서비스 연결 시험 완료를 뜻하지 않습니다. Commit별 과거 결과·전환 전 전체 회귀·전환 후 분리된 회귀 시험·2절의 정적 정의 수는 서로 다른 근거입니다. 이번 문서 수정 중에는 테스트를 실행하지 않았습니다.
 
 ### 실제 CLI에서 확인한 범위와 한계
 
@@ -828,9 +858,16 @@ Guard API·EV 담당자와는 외부 통제 결과의 5필드/6필드 계약 외
 | TRANSFORM 뒤 새 Call이 없음 | 원본 차단과 instruction 전달만 Adapter 역할. Agent가 안내를 따르는지, MCP 결과의 untrusted wrapping, 새 Call·PRE 재진입 여부를 별도로 확인 |
 | guard_control에서 차단 | native MCP Identity·PRE 접수·통제 토큰·schema 1.0·Call/evaluation ID·PENDING/FAILED·최종 결과 확인. ESCALATE/TRANSFORM의 user_decision_unsupported/revision_unsupported는 승인·수정 절차 미연결을 뜻함 |
 | 같은 세션의 다음 요청이 SESSION_BUSY | `/result` 보고 생산자가 없어 이전 평가가 pending일 수 있음. session ID를 임의로 바꾸어 우회하지 않고 보고·세션 해소 계약 확인 |
+| guard_control(loop)에서 `loop_session_unresolved` / `RECEIPT_UNRESOLVED` | 앞 호출의 PRE 접수 응답이 유실돼 EV가 평가를 들고 있을 수 있는 상태(2026-11-06). Adapter는 같은 Hook 안(최대 3회)과 같은 세션의 다음 PRE Hook(Hook당 3회, 호출당 전체 12회)에서만 **원본 바이트를 그대로** 재전송해 같은 평가를 회수하고 NOT_EXECUTED로 정산한 뒤 다음 PRE를 보냅니다. 백그라운드 복구는 없으며, 명시 거부·ID 불일치·continuity 거부·상한 초과는 세션 차단입니다. [CHANGELOG](CHANGELOG.md) 2026-11-06 항목 참조 |
+| guard_control(loop)에서 `loop_session_order_timeout` / callback `RETRYABLE` | 앞 호출의 `/result` callback이 일시 장애(연결 거부·timeout·408/429/500/502/504·PEI_NOT_READY)로 아직 ACK되지 않은 상태(2026-11-06). 같은 바이트를 backoff(0.2초→최대 10초)에 따라 POST Hook(5초 예산)과 같은 세션의 다음 PRE Hook(남은 deadline)에서만 다시 보내며, 호출당 최대 48회·600초 수명 안에서 ACK되면 다음 PRE가 진행됩니다. 401/403·400·404·409 충돌·503(결과 endpoint 미설정)·잘못된 ACK는 즉시 영구 실패(세션 차단). 백그라운드 재전송·영속 저장은 없습니다. [CHANGELOG](CHANGELOG.md) 2026-11-06 항목 참조 |
+| guard_control(loop)에서 Tool 결과가 `ExecutionNotPermitted` 오류, 또는 `loop_execution_permit_refused` | 실행 게이트(2026-11-07): loop 모드에서는 native MCP Handler가 이 Adapter의 PRE Hook이 검증된 ALLOW/CONTINUE로 발급한 일회성 허가(같은 session_id·call_id·Tool entry·평가된 인자·state_epoch)가 있을 때만 1회 실행됩니다. Hook이 건너뛰어졌거나 Hermes dispatcher 오류로 차단이 무시된 dispatch, 이미 실행·정산된 호출의 재dispatch, 다른 Plugin이 바꾼 인자, Hook deadline·POST 뒤 늦은 ALLOW는 실행되지 않고 그 세션은 차단됩니다(새 세션으로 진행). 지원: Hermes d923a5eb(v0.22.2), guard_control + `ctrlai_result_token`. `ctrlai_builtin_agent_id`가 없을 때의 built-in Tool과 Adapter가 마지막으로 실행된 뒤 등록된 MCP Tool은 Hermes dispatcher 실패 시 보호되지 않습니다. 내장 통제를 켜면 통제 대상 내장 Tool도 같은 게이트를 지나며, 다른 Plugin이 Hook 없이 직접 dispatch한 내장 Tool은 실행되지 않습니다([docs/BUILTIN_TOOL_CONTROL.md](docs/BUILTIN_TOOL_CONTROL.md)). [CHANGELOG](CHANGELOG.md) 2026-11-07 항목 참조 |
 | pre_intake가 접수 후에도 block | 설계된 동작. 202는 실행 허가가 아님. 거부·미전송 시 URL·Timeout·G3·native MCP Identity·접수 ID를 확인하고 policy 시험과 구분 |
 | POST 큐가 비었거나 capture 실패 | POST 미발생·다른 소비자·unload·보호 한도·진단 카운터 확인. 비어 있다는 이유로 미실행을 단정하지 않음 |
 
 Hermes CLI는 단순한 읽기 전용 조회 도구로 간주할 수 없습니다. 조사한 launcher·초기화 소스에는 중단된 업데이트 복구, 업데이트 후속 작업, 조건부 설정 migration·백업·복구, 실행 환경 선택·동기화 경로가 있습니다. 일부 시작 경로에서는 bundled Skill도 동기화합니다. Plugin 업데이트도 설정에 따라 달라집니다. 명령·설치 상태별로 동작이 다르며, 모든 CLI 호출이 항상 업데이트나 의존성 설치를 수행한다는 뜻은 아닙니다. `--version`, Plugin 목록 및 Doctor 명령도 전체 초기화 과정까지 무변경이라고 보장하지 않습니다.
 
 API Key, OAuth Credential·Token, 실제 사용자 설정 파일과 개인 데이터는 Git에 포함하지 않습니다. 인증 파일 경로·서버 설정은 각자 로컬에서 관리하고, 공유 전에는 로그와 변경 파일에 비밀정보가 없는지 확인합니다. 프로젝트의 공통 규칙은 [CONTRIBUTING.md](../CONTRIBUTING.md)를 참고해 주세요.
+
+## 로컬 통합 안내 (2026-11-11)
+
+수정된 Hermes와 main의 Adapter·Core를 함께 실행하는 설정 및 지원 범위는 [로컬 통합 안내](../docs/LOCAL_INTEGRATION.md)를 참고합니다.

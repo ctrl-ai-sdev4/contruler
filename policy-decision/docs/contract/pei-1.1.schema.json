@@ -188,6 +188,33 @@
               "type": "array"
             }
           }
+        },
+        "identity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "company_id",
+            "user_id",
+            "device_id"
+          ],
+          "properties": {
+            "company_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "user_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "device_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "description": "Hermes Config owner context; not an authenticated subject. Optional for legacy D1 compatibility."
         }
       }
     },

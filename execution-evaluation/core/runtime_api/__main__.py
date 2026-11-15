@@ -26,6 +26,13 @@ Decision comes from: `unconfigured` (default: every control FAILED) or
 `pd-inprocess` (the real Policy Decision service loaded from ARSF_PD_ROOT,
 default `<guard>/policy-decision`; PD reads its own DECISION_* settings,
 e.g. DECISION_OPA_BIN). `--print-config` shows the source and PD readiness.
+ARSF_SESSION_REGISTRY_PATH (environment-only, 2026-11-05) names the
+append-only session registry file that lets a restarted server refuse a
+session that existed before the restart even when its caller has restarted
+too (engine.py SESSION CONTINUITY); unset = DISABLED, shown by /readyz and
+`--print-config` (`session_registry`), and that one case is not protected.
+Malformed content stops start-up. Each generation draws a random state
+epoch at start; it is logged, never configurable.
 
 Every setting is validated BEFORE a socket is opened; a bad one exits with
 status 2 and a message naming the setting, never its value. `--print-config`
@@ -108,7 +115,7 @@ def _build(settings: RuntimeSettings, environ: Mapping[str, str]):
             pei_auth_token=(environ.get(ENV_PEI_TOKEN) or "").strip() or None,
             result_auth_token=(environ.get(ENV_RESULT_TOKEN) or "").strip() or None,
             control_auth_token=(environ.get(ENV_CONTROL_TOKEN) or "").strip() or None,
-            enable_docs=settings.docs_enabled)
+            enable_docs=settings.docs_enabled, state_environ=environ)
     except ValueError as exc:
         raise ConfigError(str(exc)) from None
     return app
@@ -147,12 +154,16 @@ def main(argv: Sequence[str] | None = None, *,
         print(f"runtime_api: configuration error: {exc}", file=sys.stderr)
         return 2
     control = app.state.control
-    effective = {**settings.describe(), "endpoints": _token_state(env),
+    effective = {**settings.describe(), "state_backend": app.state.state_backend,
+                 "endpoints": _token_state(env),
                  "control": {"decision_source": control.describe()},
                  # EV request 5: on/off only -- no key, token or digest exists here.
                  "evaluation": {"content_evidence":
                                 "on" if content_evidence_from_environment(env) else "off"},
-                 "profile_supply": {"mode": supply_mode_from_environment(env)}}
+                 "profile_supply": {"mode": supply_mode_from_environment(env)},
+                 # Restart protection (2026-11-05): registry on/off only; the
+                 # epoch is per process and is logged at start, not printed here.
+                 "session_registry": app.state.engine.session_registry.state}
     if args.print_config:
         print(json.dumps(effective, indent=2))
         control.close()

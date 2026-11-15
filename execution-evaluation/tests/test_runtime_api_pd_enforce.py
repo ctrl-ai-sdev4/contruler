@@ -501,12 +501,13 @@ def test_real_allow_deny_escalate_with_the_demo_profile(catalogues, tmp_path, pd
     c = out["cases"]
     for name, decision, directive in (("allow", "ALLOW", "CONTINUE"), ("deny", "DENY", "BLOCK")):
         row = c[name]
-        assert row["ok"] and row["keys"] == ["decision", "directive", "tool_call"]
+        assert row["ok"] and row["keys"] == ["decision", "decision_id", "directive", "evaluation_id", "tool_call"]
         assert (row["en_result"]["decision"], row["en_result"]["directive"]) == (decision, directive)
-        # the EN result still carries no trace ids for ALLOW/DENY ...
-        assert row["returned_decision_id"] is None and row["returned_evaluation_id"] is None
+        # PD 508bc62: EN's common entry returns the trace ids for ALLOW/DENY too ...
+        assert row["returned_decision_id"] == row["pd"]["decision_id"]
+        assert row["returned_evaluation_id"] == row["requested"]["evaluation_id"]
         assert row["en_result"]["tool_call"] == {k: row["requested"][k] for k in ("request_id", "session_id", "call_id")}
-        # ... but the returned PD result of THIS call has them (kept apart as pd_ids)
+        # ... equal to this call's PD result (kept apart as pd_ids, never used to fill EN's)
         assert row["pd"]["decision"] == decision and row["pd"]["decision_id"].startswith("dec-")
         assert row["pd_ids"] == {**row["requested"], "decision_id": row["pd"]["decision_id"]}
         # and it is the same result PD stored for this call (checked here only, never used by EV)

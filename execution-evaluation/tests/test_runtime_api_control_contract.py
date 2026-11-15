@@ -4,9 +4,10 @@ The control read serves Enforcement's NORMAL result for all four Decisions in a
 versioned envelope -- {control_schema_version, evaluation_id, control_status,
 result, failure} -- instead of the earlier 9-key body that answered ESCALATE /
 TRANSFORM with BLOCK. This file pins the envelope, the normal-result rules
-(common keys, conditional message / transform, ids, sizes), the ALLOW/DENY trace
-ids taken from the same call's PD result, and that the published OpenAPI (full
-and the Adapter docs page) describes exactly what is served.
+(common keys, conditional message / transform, ids, sizes), that every trace id --
+ALLOW/DENY included since PD 508bc62 -- is EN's own (never supplemented from the
+PD result), and that the published OpenAPI (full and the Adapter docs page)
+describes exactly what is served.
 
 DOUBLES only (a fake EN-result supply returning real EnforcedResult objects, see
 test_runtime_api_control_enforced.py). Real PD / OPA / EN through /control:
@@ -153,24 +154,41 @@ def test_the_adapter_docs_page_and_the_full_openapi_describe_the_same_control_re
 
 # ============================================================ normal results
 
-def test_allow_deny_trace_ids_come_from_the_same_calls_pd_result_and_en_is_not_changed(mock, no_ev_en):
+@pytest.mark.parametrize("decision", ["ALLOW", "DENY"])
+def test_allow_deny_trace_ids_are_ens_own_and_en_is_not_changed(mock, no_ev_en, decision):
+    """EN's common entry gives ALLOW/DENY their trace ids (PD 508bc62): served exactly as
+    EN returned them; the PD result is used for correspondence only and never shown."""
     seen = {}
 
     def choose(d1):
-        en = EN["ALLOW"](d1)
-        pd = pd_for(d1, en, decision_id="dec-from-pd", reason_code="R-SECRET", matched_rule_ids=["X-1"],
-                    policy={"bundle": "b"})
+        en = EN[decision](d1)
+        pd = pd_for(d1, en, reason_code="R-SECRET", matched_rule_ids=["X-1"], policy={"bundle": "b"})
         seen["en"] = copy.deepcopy(en)
         return en, pd
     h, eid, r = _served(mock, choose)
     result = r.json()["result"]
-    assert result == {"tool_call": seen["en"]["tool_call"], "decision_id": "dec-from-pd", "evaluation_id": eid,
-                      "decision": "ALLOW", "directive": "CONTINUE"}
+    assert result == seen["en"] and list(result) == list(seen["en"])
+    assert result["decision_id"] == seen["en"]["decision_id"] and result["evaluation_id"] == eid
     rec = h.control.get(eid)
-    assert rec.en["result"] == seen["en"] and "decision_id" not in rec.en["result"]     # EN's own, unchanged
-    assert rec.en["supplemented_from_pd_result"] == ["decision_id", "evaluation_id"]
+    assert rec.en["result"] == seen["en"] and rec.en["result"] is not rec.result       # EN's own, unchanged
+    assert "supplemented_from_pd_result" not in rec.en
     for leaked in ("R-SECRET", "X-1", "bundle", "reason_code", "policy"):
         assert leaked not in r.text
+
+
+@pytest.mark.parametrize("decision", ["ALLOW", "DENY"])
+def test_a_three_key_allow_deny_is_not_completed_from_the_pd_result(mock, no_ev_en, decision):
+    """The earlier EN shape (no trace ids) is refused even though this call's PD result
+    holds matching ids: nothing is filled in."""
+    def choose(d1):
+        en = EN[decision](d1)
+        pd = pd_for(d1, en)
+        return {k: v for k, v in en.items() if k not in ("decision_id", "evaluation_id")}, pd
+    h, eid, r = _served(mock, choose)
+    body = r.json()
+    assert (body["control_status"], body["result"]) == ("FAILED", None)
+    assert body["failure"] == {"code": "EV_EN_RESULT_INVALID", "retryable": False, "stage": "enforcement"}
+    assert h.control.get(eid).en["rejected"] == "unexpected keys"
 
 
 @pytest.mark.parametrize("name,choose", [

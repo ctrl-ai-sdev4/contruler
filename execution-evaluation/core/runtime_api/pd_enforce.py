@@ -1,11 +1,13 @@
 """PD -> EN in one call: a SEPARATE supply boundary for `DecisionService.decide_and_enforce(d1)`.
 
-Transition stages 1-4 (2026-11-01). Selected with ARSF_DECISION_SOURCE=
+Transition stages 1-4 (2026-11-01); EN common entry since PD 508bc62 (2026-11-03). Selected with ARSF_DECISION_SOURCE=
 pd-inprocess-enforce (stage 3): `control.control_from_environment()` builds it
 at server start (`enforced_supply_from_environment`) and `ControlCoordinator`
 uses it for /control instead of `DecisionSource.decide()` + EV's own
-Enforcement call. The `pd-inprocess` mode (PD DecisionResult, EV runs EN) is
-unchanged. Stage 4 follows PD 1bc012c (return / failure / loading / close).
+Enforcement call. The `pd-inprocess` mode (PD DecisionResult, EV hands it to
+EN's common entry) stays a separate mode. Stage 4 follows PD 1bc012c (return /
+failure / loading / close); PD 508bc62 makes PD call EN's `build_adapter_result`
+for every Decision, so every EN result carries decision_id / evaluation_id.
 
 Why a separate interface (not `DecisionSource.decide()`)
 `DecisionSource.decide(d1)` promises a PD **DecisionResult** and its caller
@@ -15,7 +17,7 @@ Returning that from `decide()` would make the control layer run EN a second
 time. So it has its own method (`enforce`), result type (`EnforcedResult`)
 and failure type (`EnforcementBoundaryError`); none of them is a DecisionSource.
 
-PD contract consumed (PD 1bc012c, `policy-decision/enforce.py`)
+PD contract consumed (PD 1bc012c + 508bc62, `policy-decision/enforce.py`)
 - return: exactly `{"pd_result": <this call's DecisionResult>, "en_result": <the
   EN result built from it>}`. Any other outer shape is refused
   (EV_PD_ENFORCE_RETURN_INVALID) -- no older "EN result only" shape is accepted.
@@ -38,7 +40,8 @@ What the boundary does
 - Splits the return into `EnforcedResult` (deep copies): `en_result`,
   `pd_result`, `requested` (ids EV put into its D1 -- caller context),
   returned trace ids (from the EN result only; None when EN does not carry
-  them -- the PD result's ids are kept apart as `pd_ids`), provenance.
+  them, which the control layer rejects -- the PD result's ids are kept apart
+  as `pd_ids` and are never used to fill them), provenance.
   Correspondence of ids (PRE, evaluation, PD result, EN tool_call, EN ids) is
   checked by the control layer (control.check_en_result /
   control.check_pd_correspondence). Nothing is looked up
@@ -48,8 +51,10 @@ Loading (stage 2, updated for PD 1bc012c in stage 4)
 The constructor loads PD's `enforce` with the product loader
 (`pd_inprocess.load_pd_enforce`): PD finder only, PD itself loads EN from its
 file; EV checks the EN file is the one it is configured with, refuses other
-loaded copies and verifies the wiring BY IDENTITY (build_allow_deny_result,
-BUILDERS[ESCALATE|TRANSFORM], PDDecisionError, DecisionUnavailable). Any
+loaded copies and verifies the wiring BY IDENTITY (EN's build_adapter_result in
+the expected EN file and referred to by enforce.decide_and_enforce,
+PDDecisionError, DecisionUnavailable; since PD 508bc62 the former
+build_allow_deny_result alias / BUILDERS map are not required). Any
 problem is a PDLoadError at construction. Before and after every call the
 boundary checks the verified objects are still in place (else
 EV_PD_ENFORCE_CONFLICT, result discarded). Construct it before serving.
@@ -167,7 +172,8 @@ class EnforcedResult:
 
     @property
     def returned_decision_id(self) -> Any:
-        """Only what the EN result carries; None when absent (ALLOW/DENY today)."""
+        """Only what the EN result carries; None when absent (then the control
+        layer rejects the result -- it is never filled from the PD result)."""
         return self._en.get("decision_id")
 
     @property

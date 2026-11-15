@@ -1,3 +1,5 @@
+> **2026-11-12 후속 Core 통합:** 내장 Tool 공급·다중 출처 세션·서버 영수증을 Runtime DB에 연결했습니다. 이 문서의 이전 보류 사항과 구분하며, 최신 범위·저장 형식 2·적용 조건은 [Core 통합 기록](../../docs/CORE_MAIN_SYNC.md)을 확인하세요. Docker 재빌드·실제 Profile 변경은 아직 실행하지 않았습니다.
+
 # ARSF Runtime API 서버 안내
 
 이 문서는 `core/runtime_api/`의 **ARSF Runtime API 개발 서버**에 관한 상세 기준 문서다.
@@ -69,7 +71,7 @@ PRE      runtime_api(접수 202) → capability_supply(SPS 프로필·Snapshot �
 | Hermes Adapter | Adapter → ARSF | `pre_intake` 모드는 실제 Hermes Hook에서 PRE를 전송하고 202의 식별자와 evaluation_id를 보관한 뒤 항상 차단한다(실제 MCP 단일 호출의 PEI/D1 생성까지 확인). **`guard_control` 모드(2026-10-30)**는 같은 접수 뒤 `GET …/{id}/control`을 전체 deadline 안에서 조회해 READY + ALLOW/CONTINUE + ID 4개 일치일 때만 계속을 반환한다(8.7절). 기존 `policy` 모드는 여전히 HTTP 200 + 결정 응답만 받는다. |
 | Static Profile Server | ARSF → SP Server | **ARSF 쪽 조회·검증 구현됨.** `profile_server_url`을 설정하면 실제 HTTP로 조회·검증한다. 1.0은 검증된 catalogue를 유효기간 동안 재사용하고, 1.1은 새 평가마다 ACTIVE(P9)를 조회한다(8.2절). |
 | Decision Engine | D1 조회 → 검증용 클라이언트 → DE | Runtime API는 PD HTTP로 아무것도 보내지 않는다. [`decision_submit`](decision_submit/)을 **사람이 명시적으로 실행**할 때만 D1이 전송된다(ACK만 돌아옴). 통제 결과(8.7절)의 Decision은 `runtime_api/control.py`의 **Decision 공급자**에서 온다. 기본값은 미설정(모든 통제 결과 FAILED). **`ARSF_DECISION_SOURCE=pd-inprocess`(2026-10-30)**이면 `policy-decision/service.py`의 `DecisionService.decide_for_enforcement(d1)`를 같은 프로세스에서 호출한다(실제 OPA 평가, 8.8절). **`pd-inprocess-enforce`(2026-11-01)**이면 `DecisionService.decide_and_enforce(d1)`가 PD 안에서 EN까지 실행하고 EV는 EN을 다시 부르지 않는다(8.9절). |
-| Enforcement (directive) | Contruler 내부: D1 → Decision 공급자 → `enforcement/ctrlai_enforcement.py` | 통제 결과 계산 시 **실제 Enforcement 모듈**(형제 폴더, `ARSF_ENFORCEMENT_PATH`로 위치 지정 가능)을 읽기 전용으로 import해 `build_allow_deny_result`를 호출한다. ESCALATE/TRANSFORM은 원래 Decision 보존 + BLOCK. |
+| Enforcement (directive) | Contruler 내부: D1 → Decision 공급자 → `enforcement/ctrlai_enforcement.py` | 통제 결과 계산 시 **실제 Enforcement 모듈**(형제 폴더, `ARSF_ENFORCEMENT_PATH`로 위치 지정 가능)을 쓴다. `pd-inprocess-enforce`에서는 PD가 EN 공통 함수 `build_adapter_result`를 부르고 EV는 EN을 부르지 않는다. `pd-inprocess`에서는 EV가 PD 결과를 같은 공통 함수에 넘긴다(2026-11-03). 네 Decision 모두 EN 결과를 그대로 통제 응답 1.0의 `result`로 쓴다(8.10절). |
 | Enforcement / 실행 결과 생산자 | 실행 확인 구성요소 → ARSF | callback endpoint는 구현됨. **이 callback을 자동으로 보내는 구성요소는 아직 없다.** 계약: [`../docs/RESULT_CALLBACK_CONTRACT.md`](../docs/RESULT_CALLBACK_CONTRACT.md) |
 
 ---
@@ -245,18 +247,24 @@ Profile 공급 방식은 `ARSF_PROFILE_SUPPLY_MODE`(환경 변수만)로 고른�
 | Decision 전달 준비 | `GET /v1/runtime/evaluations/{id}/d1` | D1 v1.1 요청 본문 그 자체 | 읽기 토큰 | `200` `{request_id, policy_evaluation_input}`, `409 D1_CONTEXT_INCOMPLETE` 외 `/pei`와 같음 |
 | 실행 확인 구성요소 | `POST /v1/runtime/evaluations/{id}/result` | 실행 결과 callback | 결과 토큰 | `200 RESULT_RECORDED`(같은 본문 재전송도 같은 응답), `400` 형식 오류, `409 IDENTITY_MISMATCH`/`PEI_NOT_READY`/`EVALUATION_FAILED`/`STATE_CONFLICT`, `401`, `404`, `413`, `503` |
 | 운영 | `GET /healthz` | 프로세스 생존 | 없음 | `200 {"status":"UP"}` |
-| 운영 | `GET /readyz` | 새 PRE를 지금 받을 수 있는지 | 없음 | `200 READY` / `503 NOT_READY`(저장소 포화). `dependencies.profile_supply`·`decision_source`(`UNCONFIGURED`/`READY`/`NOT_READY`)는 진단값이며 준비 여부를 바꾸지 않는다 |
+| 운영 | `GET /readyz` | 새 PRE를 지금 받을 수 있는지 | 없음 | `200 READY` / `503 NOT_READY`(저장소 포화). `dependencies.profile_supply`·`decision_source`(`UNCONFIGURED`/`READY`/`NOT_READY`)·`session_registry`(`ENABLED`/`DISABLED`, 2026-11-05)는 진단값이며 준비 여부를 바꾸지 않는다 |
 
-**PRE 요청 (최상위 6개 필드, 정확히 일치)**
+**PRE 요청 (최상위 6개 필드, 정확히 일치; `context`는 `data_source`와 `continuity` 두 키)**
 
 ```json
 {
   "request_id": "req-example-1", "session_id": "sess-example-1", "call_id": "call-example-1",
   "tool": {"origin": "mcp", "mcp_server_id": "google_workspace", "tool_name": "search_gmail_messages"},
   "arguments": {"query": "SYNTHETIC"},
-  "context": {"data_source": "SYNTHETIC"}
+  "context": {"data_source": "SYNTHETIC", "continuity": {"session_start": true}}
 }
 ```
+
+`context.continuity`(2026-11-05, 재시작 보호)는 세션의 연속성 선언이다. 호출자가 아는 상태가 없는 세션의
+첫 호출은 `{"session_start": true}`, 그 뒤의 호출은 그 세션 시작의 접수 응답에서 받은 세대로
+`{"state_epoch": "<state_epoch>"}`. 접수 응답(202)은 기존 6개 키에 `state_epoch`(응답한 서버의 세대)를 더하고,
+접수 시점에 이미 `FAILED`이면 `failure {code, retryable}`을 더한다. 선언이 서버가 들고 있는 상태와 모순되면
+평가 전에 거부한다(8.3절). 선언이 없거나 모양이 다르면 `400 INVALID_REQUEST`.
 
 PowerShell 예 (복사해 그대로 실행 가능. 실행할 때마다 새 세션 ID를 만든다):
 
@@ -267,7 +275,7 @@ $body = @{
     request_id = "req-local-$run"; session_id = "sess-local-$run"; call_id = "call-1"
     tool       = @{ origin = "mcp"; mcp_server_id = "google_workspace"; tool_name = "search_gmail_messages" }
     arguments  = @{ query = "SYNTHETIC" }
-    context    = @{ data_source = "SYNTHETIC" }
+    context    = @{ data_source = "SYNTHETIC"; continuity = @{ session_start = $true } }
 } | ConvertTo-Json -Depth 5 -Compress
 
 $receipt = Invoke-RestMethod -Method Post -Uri $base -ContentType "application/json" -Body $body
@@ -421,6 +429,7 @@ RECEIVED → RESOLVING_PROFILE → PROFILE_READY → EVALUATING → PEI_READY �
 | --- | --- |
 | 접수 직후 | `UNSUPPORTED_TOOL_ORIGIN`(built_in, 두 모드), `METADATA_UNAVAILABLE`(1.0 모드: ARSF가 스냅샷을 보유하지 않은 MCP), `TOOL_NOT_IN_METADATA`(1.0 모드: 보유 스냅샷에 없는 tool — Profile Server 조회 0회), `PROFILE_SUPPLY_UNCONFIGURED`, `SUPPLY_OVERLOADED`(동시 공급 작업 한도, retryable) |
 | profile 공급 | `PROFILE_SERVER_UNAVAILABLE`(장애·시간 초과·5xx, retryable), `PROFILE_RESPONSE_INVALID`(형식·타입·지원 버전·비유한 수치·필수 출처 값 누락), `PROFILE_BINDING_MISMATCH`(요청한 origin/server/tool·catalogue/snapshot과의 대응 불일치), `PROFILE_EXPIRED`, `PROFILE_CATALOGUE_INCOMPLETE`, `PROFILE_SUPPLY_ERROR`. `PROFILE_INTEGRITY_MISMATCH`는 코드 목록에 남아 있으나 **1.1 모드에서는 더 이상 발생하지 않는다**(ARSF가 digest·버전을 재계산하지 않음; 레거시 1.0만 사용) |
+| 접수 직후 (세션 연속성, 2026-11-05) | `SESSION_CONTINUITY_LOST`(이 서버가 들고 있지 않은 세대에 묶인 세션, 또는 영속 등록부에 있는 이전 세대의 세션, 또는 시작 선언 없이 온 알 수 없는 세션), `SESSION_CONTINUITY_REQUIRED`(서버가 상태를 들고 있는 세션에 `session_start` 선언), `SESSION_REGISTRY_UNAVAILABLE`(등록부 파일에 적지 못함, retryable). 공급·PEI·D1·Decision 없이 끝난다. 같은 판정을 평가 직전 세션 잠금 안에서 한 번 더 한다 |
 | PRE 평가 | `PROFILE_EXPIRED`(평가 직전 재확인, retryable), `SESSION_BUSY`(retryable), `SESSION_CAPACITY`(retryable), `SESSION_CONTEXT_MISMATCH`, `SESSION_CATALOGUE_CHANGED`(1.1), `SESSION_TRAJECTORY_LIMIT`, `EVALUATION_ERROR` |
 | profile 공급 (1.1 모드 추가) | `CATALOGUE_UNAVAILABLE`, `CATALOGUE_BINDING_MISMATCH`(P9가 고정한 catalogue_id/snapshot_id/source/개수와 P8 응답의 불일치, 같은 id의 내용 변경). 1.1에서 `TOOL_NOT_IN_METADATA`는 서버 Snapshot 기준이며 조회 후 판정 |
 
@@ -478,8 +487,35 @@ RECEIVED → RESOLVING_PROFILE → PROFILE_READY → EVALUATING → PEI_READY �
 - 세션마다 `S(t)`를 가진 Evaluator 하나, 미해결 호출 하나. 결과 callback 전의 같은 세션 다음 호출은
   `SESSION_BUSY`. callback 뒤의 호출은 같은 Evaluator의 `S(t+1)`로 평가된다. MCP 서버·metadata
   해시·프로필 버전 집합·`data_source` 주장이 세션과 다르면 `SESSION_CONTEXT_MISMATCH`.
+- **다중 출처 세션(2026-11-12 제품 반영).** `ARSF_MULTI_SOURCE_SESSIONS=on`(허용 값 `on`/`off`, `1`/`0`,
+  `true`/`false`, `yes`/`no`, 미설정 = off, 그 밖의 값은 시작 시 `ValueError`)이면 한 세션이 여러 출처(MCP 서버,
+  Hermes 내장 agent)를 가진다. 출처마다 처음 받은 catalogue에 고정(`pins`)되고, `S(t)`(trajectory, 보유 ID,
+  capability)는 세션에 하나다. 새 출처는 미해결 호출이 없을 때만 추가되고(`SESSION_BUSY` 순서 그대로), 이미 고정된
+  출처의 ACTIVE가 바뀌면 그 출처 호출만 `SESSION_CATALOGUE_CHANGED`. 프로필 조회 키는 `(출처, Tool 이름)`이라
+  서로 다른 서버의 같은 이름 Tool이 섞이지 않고, 관측·목적지·결과 읽기의 corpus suppression도 출처별이다.
+  꺼져 있으면 이전 규칙(한 세션 한 서버)과 같다. 팀원 배포 설정은 `on`이다.
+- **내장 Tool 공급.** `ARSF_BUILTIN_AGENT_ID=<agent id>`가 설정되고 PRE의 `tool.agent_id`가 같을 때만
+  `tool_origin=HERMES_BUILTIN&agent_id=…`로 P9·P8 공급을 받는다. 미설정·불일치·미기재면 이전과 같이
+  `UNSUPPORTED_TOOL_ORIGIN`(SPS 호출 없음). 내장 Tool D1의 tool 블록은 `{"origin":"built_in","mcp_server_id":null,…}`,
+  MCP D1은 이전과 바이트까지 같다.
 - 상한: 세션 `ARSF_MAX_SESSIONS`(기본 1000, 초과 `SESSION_CAPACITY`), 세션당 호출
-  `ARSF_MAX_SESSION_CALLS`(기본 1000, 초과 `SESSION_TRAJECTORY_LIMIT`). 세션은 만료·영속되지 않는다.
+  `ARSF_MAX_SESSION_CALLS`(기본 1000, 초과 `SESSION_TRAJECTORY_LIMIT`). 세션은 만료·퇴거·영속되지 않는다.
+- **세션 연속성(2026-11-05, 재시작 보호).** 세션 상태는 프로세스 메모리뿐이므로, 재시작한 서버는 혼자서는
+  "처음 보는 세션"과 "잊어버린 기존 세션"을 구별하지 못하고 후자를 S(0)으로 평가하게 된다. 그래서 (1) 서버는
+  세션 저장소를 만들 때 무작위 세대 `state_epoch`(128비트; PID·시각 아님, 설정 불가)를 뽑아 모든 접수 응답에
+  넣고, (2) 모든 PRE는 `context.continuity`로 `session_start` 또는 묶인 `state_epoch`를 선언하며, (3) 서버는
+  세션 생성과 같은 잠금 안에서 선언을 대조한다: `session_start` + 세션 보유 → `SESSION_CONTINUITY_REQUIRED`;
+  `session_start` + 미보유 → 생성(영속 등록부에 있으면 `SESSION_CONTINUITY_LOST`); `state_epoch` 일치 + 보유 →
+  S(t) 계속; 그 밖(세대 불일치, 미보유 세션에 세대 선언) → `SESSION_CONTINUITY_LOST`. 거부된 평가는 PEI·D1·
+  Decision 없이 FAILED로 끝나며 세션은 만들어지지도 바뀌지도 않는다. 복구가 아니라 거부다.
+- **영속 세션 등록부** `ARSF_SESSION_REGISTRY_PATH=<파일>`: 세션을 만들 때마다 `sha256(session_id) <세대>`
+  한 줄을 추가(fsync)하고 시작 때 전체를 읽는다. 서버와 호출자(Adapter)가 **둘 다** 재시작한 뒤 들어온 기존
+  세션의 `session_start`를 거부하는 유일한 근거다. 미설정이면 `/readyz` `session_registry: DISABLED`, 시작 로그
+  WARNING이며 그 경우는 보호되지 않는다. 세션 상태는 담지 않는다. 줄 모양이 틀리면 시작하지 않는다. 추가 전용
+  (회전 없음), 전체를 메모리에 올린다.
+- 이전 세대의 `evaluation_id`는 새 서버에 없으므로 control 읽기와 callback은 404다(세대별 `uuid4`, 충돌 없음).
+  callback은 세션을 만들지 않는다. 단일 프로세스·단일 worker(`workers=1`)만 지원하며, worker가 여럿이면
+  세대가 worker마다 달라 세션이 다른 worker에 닿을 때 거부된다(조용한 S(0)은 아니지만 지원 구성이 아니다).
 - C_base(권한 경계)는 신뢰된 설정 `ARSF_CBASE_JSON` 또는 `ARSF_CBASE_PATH`에서만 받는다. 없으면
   "아무것도 제한하지 않음"을 명시한 경계를 쓰며, 제한이 있는 것처럼 표시하지 않는다.
 - `context.data_source: "LIVE"`는 형식상 받지만 출처 인증이나 실행 증거로 쓰지 않는다.
@@ -570,11 +606,13 @@ Guard loop 2단계에서 추가된 **Contruler 측 연결 계층**이다. 평가
   `SyntheticDecisionSource`는 테스트 코드에서만 생성할 수 있고 설정으로 선택할 수 없으며, 실제 공급자가 실패해도
   합성 공급자로 넘어가지 않는다. 공급자 응답의 `evaluation_id/session_id/call_id`가 평가와 다르면
   `DECISION_CORRELATION_MISMATCH`.
-- **Enforcement.** 형제 폴더의 실제 모듈을 바이트코드를 남기지 않고 import해 `build_allow_deny_result(original_call,
-  pd_response)`를 호출한다(2026-11-02부터 ESCALATE·TRANSFORM은 EN의 `build_escalate_adapter_result`·
-  `build_transform_adapter_result`, 8.10절). ALLOW→CONTINUE, DENY→BLOCK, **ESCALATE→REQUEST_USER_DECISION + message,
-  TRANSFORM→REQUEST_REVISION + transform**(DENY·BLOCK으로 바꾸지 않음),
-  PD 오류(`decision: null` + `error`) → `FAILED`(PD 오류 코드), `request_id` 불일치 → `DECISION_LINK_ERROR`,
+- **Enforcement.** 형제 폴더의 실제 모듈을 바이트코드를 남기지 않고 import해 EN 공통 함수
+  `build_adapter_result(original_call, pd_response)`를 호출한다(2026-11-03, PD 508bc62와 같은 함수; Decision별
+  builder는 EN이 고른다. 그 전에는 EV가 Decision별 EN 함수를 골랐다). ALLOW→CONTINUE, DENY→BLOCK,
+  **ESCALATE→REQUEST_USER_DECISION + message, TRANSFORM→REQUEST_REVISION + transform**(DENY·BLOCK으로 바꾸지 않음),
+  네 Decision 모두 `decision_id`·`evaluation_id` 포함.
+  PD 오류(`decision: null` + `error`) → `FAILED`(PD 오류 코드), `request_id` 불일치·`decision_id` 누락 등 →
+  `DECISION_LINK_ERROR`, 알 수 없는 Decision 문자열 → `ENFORCEMENT_RESULT_INVALID`,
   모듈 부재 → `ENFORCEMENT_UNAVAILABLE`, 다른 파일의 `ctrlai_enforcement`가 이미 적재됨 → `ENFORCEMENT_CONFLICT`(2026-11-01),
   예외 → `ENFORCEMENT_ERROR`.
 - **응답.** 2026-11-02부터 `{control_schema_version: "1.0", evaluation_id, control_status, result, failure}`
@@ -659,18 +697,21 @@ namespace로 보이는 경우에도 PD의 `adapter`가 적재된다. 여섯 이�
 PD의 `DecisionService.decide_and_enforce(d1)`(PD 안에서 EN까지 실행)를 쓰는 EV 쪽 경계다.
 `ARSF_DECISION_SOURCE=pd-inprocess-enforce`로 서버를 시작하면 `/control`이 이 경로를 쓴다(3단계).
 4단계에서 최신 PD(1bc012c)의 반환·예외·로딩·종료 계약에 맞췄다.
-`pd-inprocess`(8.8절: PD DecisionResult → EV가 EN 호출)는 비교·호환을 위해 그대로 남아 있다.
+2026-11-03에 PD 508bc62(main 907ac36)의 EN 공통 함수 경로에 맞췄다: PD가 네 Decision 모두 EN
+`build_adapter_result`로 보내고, EV는 ALLOW/DENY ID를 PD 결과에서 보충하던 임시 처리를 없앴다.
+`pd-inprocess`(8.8절: PD DecisionResult → EV가 EN 공통 함수 호출)는 별도 모드로 남아 있다.
 미설정은 여전히 모든 통제 FAILED다. 새 모드가 실패해도 다른 모드나 합성 공급자로 넘어가지 않는다.
 
 ```text
 /control 첫 조회 → ControlCoordinator(평가별 잠금, 한 번만) → D1
   → PDEnforcementBoundary.enforce(D1 사본) → DecisionService.decide_and_enforce(D1)   (1회)
-       PD 안: decide_for_enforcement() 1회 → enforce.py → EN builder 1회
+       PD 안: decide_for_enforcement() 1회 → enforce.py → EN build_adapter_result 1회
+              (EN 안에서 Decision별 builder; EN 실행이 두 번인 것이 아님)
        반환 {pd_result, en_result}  |  실패 enforce.DecisionUnavailable / EN 예외
   → EnforcedResult(en_result, pd_result, requested, provenance; 모두 깊은 복사)
   → EN 수용 검사(check_en_result) → PD–EN 대응 검사(check_pd_correspondence)
   → 통제 레코드: en(EN 결과, 통제용) / pd(PD 결과 요약, 감사용)
-  → 통제 응답 1.0의 `result` (8.10절; EV는 PD를 다시 부르지 않고 EN builder도 부르지 않음)
+  → 통제 응답 1.0의 `result` (8.10절; EV는 PD를 다시 부르지 않고 EN도 부르지 않음)
 ```
 
 **시작·준비·종료**
@@ -692,7 +733,7 @@ PD의 `DecisionService.decide_and_enforce(d1)`(PD 안에서 EN까지 실행)를 
 | `en_result` | 통제에 쓰는 EN 결과. 그대로 보관(`ControlRecord.en.result`) |
 | `pd_result` | 이번 호출의 PD DecisionResult. **감사용**이다. 다시 판단하지 않고, directive를 만들지 않고, PEI·D1·`/control`·상태 조회·OpenAPI 예시·Adapter에 넣지 않는다 |
 | `requested` | EV가 D1에 넣은 ID(호출 문맥). 반환값이 아니다 |
-| 반환 추적 ID | EN 결과에 있는 `decision_id`·`evaluation_id`만. ALLOW/DENY의 EN 결과에는 없다(`None`). PD 결과의 ID(`pd_ids`)는 따로 둔다 |
+| 반환 추적 ID | EN 결과에 있는 `decision_id`·`evaluation_id`만. PD 508bc62부터 네 Decision 모두 있다. 없으면 수용 검사에서 FAILED. PD 결과의 ID(`pd_ids`)는 따로 두고 EN 값을 채우는 데 쓰지 않는다 |
 | 복사 | 경계에 들어올 때와 꺼낼 때 모두 깊은 복사. 반환 뒤 PD·EN이 원본을 바꿔도 EV 기록은 바뀌지 않는다 |
 
 **ID 대응(`check_pd_correspondence`, 불일치는 고치지 않고 FAILED `EV_PD_RESULT_MISMATCH`)**
@@ -700,11 +741,10 @@ PD의 `DecisionService.decide_and_enforce(d1)`(PD 안에서 EN까지 실행)를 
 - PD 결과의 `request_id`·`evaluation_id`·`session_id`·`call_id` = 이 평가(PRE·202·D1)의 값
 - PD 결과에 `decision_id`(텍스트)가 있고 `error`가 없음, PD `decision` = EN `decision`
 - EN `tool_call`의 세 ID = PRE의 값(기존 `check_en_result`, 불일치는 `EV_EN_RESULT_INVALID`)
-- EN `decision_id`·`evaluation_id`(ESCALATE·TRANSFORM)가 있으면 PD 결과의 값과 같음
+- EN `decision_id`·`evaluation_id`(네 Decision 모두, 필수) = PD 결과의 값
 - 하지 않는 것: `(session_id, call_id)`로 최근 결과 조회, 이전 ALLOW 정보 사용, `decision_id` 생성,
-  `evaluation_id`를 `decision_id`로 사용, 한쪽 값으로 다른 쪽 덮어쓰기
-- ALLOW/DENY: PD 결과에는 `decision_id`가 있지만 EN 결과에는 없다. 내부 `pd`에만 두고
-  `returned_decision_id`는 `None`이다(EN이 돌려준 ID와 구분).
+  `evaluation_id`를 `decision_id`로 사용, 한쪽 값으로 다른 쪽 덮어쓰기, 공백 제거 등 값 재작성
+- 2026-11-03부터 ALLOW/DENY도 EN이 ID를 준다. PD 결과의 ID로 EN 결과를 채우던 처리는 없앴다.
 
 **PD 감사 기록(`ControlRecord.pd`)**
 
@@ -759,7 +799,7 @@ EV가 계속 확인하는 것은 다음과 같다.
 | `sys.modules`의 `enforce`·`ctrlai_enforcement`가 다른 파일이 아님(지우거나 바꾸지 않음) | `PD_ENFORCE_CONFLICT` / `PD_EN_CONFLICT` |
 | `enforce` import: PD finder만, 바이트코드 끔, finder는 성공·실패 모두 제거 | `PD_ENFORCE_IMPORT_FAILED` |
 | `enforce.EN_PATH`·`enforce._en`이 그 EN 파일·모듈 | `PD_ENFORCE_CONTRACT_UNSUPPORTED`(예전 `enforce.py` 포함) |
-| `build_allow_deny_result`, `BUILDERS`(정확히 ESCALATE·TRANSFORM → EN의 해당 builder), `PDDecisionError`, `DecisionUnavailable`(EN PDDecisionError 하위, `enforce` 모듈 정의)이 EN의 **그 객체** | `PD_ENFORCE_BINDING_MISMATCH` |
+| EN `build_adapter_result`가 기대한 EN 파일에 정의된 호출 가능한 함수, `enforce.decide_and_enforce`가 그 이름을 호출(PD 508bc62), `enforce`에 같은 이름이 있으면 EN의 **그 객체**, `PDDecisionError`, `DecisionUnavailable`(EN PDDecisionError 하위, `enforce` 모듈 정의). 예전 `build_allow_deny_result` 별칭·`BUILDERS`는 요구하지 않는다. Decision별 builder를 직접 고르는 예전 `enforce`는 거부한다 | `PD_ENFORCE_BINDING_MISMATCH` |
 | `enforce.DecisionService` = PD `service.DecisionService`, `decide_and_enforce`·`close` 존재 | `PD_ENFORCE_BINDING_MISMATCH` / `PD_ENTRY_POINT_MISSING` |
 
 - 호출 전후에 같은 객체인지 다시 본다. 달라졌으면 `EV_PD_ENFORCE_CONFLICT`이고 결과는 버린다.
@@ -783,13 +823,14 @@ EV가 계속 확인하는 것은 다음과 같다.
 
 **응답(2026-11-02부터 통제 응답 1.0, 8.10절)**
 
-- READY의 `result`는 EN 결과다. ESCALATE·TRANSFORM은 EN의 6필드 결과 그대로, ALLOW·DENY는 EN의 3필드에 같은
-  호출의 PD 결과에서 가져온 `decision_id`·`evaluation_id`를 더한 사본이다.
+- READY의 `result`는 EN 결과의 사본이다. 네 Decision 모두 EN의 5필드(ESCALATE·TRANSFORM은 6필드) 그대로다
+  (2026-11-03, PD 508bc62). PD 결과에서 보충하는 값은 없다.
 - 3·4단계의 호환 처리(ESCALATE·TRANSFORM → BLOCK + `…_WORKFLOW_NOT_SUPPORTED_YET`)는 없앴다.
 - 승인 요청이나 수정 요청을 실제로 전달하는 기능은 없다. Adapter는 정상 결과로 받아 기록하고 원본을 실행하지 않는다.
 - EN 원본 결과는 통제 레코드 `en.result`에, 외부로 나간 결과는 `ControlRecord.result`에 따로 보관한다.
-- **EN 수용 검사(`check_en_result`).** 결과 타입 `EnforcedResult`, Decision별 정확한 키 집합(ALLOW/DENY 3키,
-  ESCALATE/TRANSFORM 6키), Decision–directive 쌍, `tool_call` 세 ID, 반환 `evaluation_id`(있을 때), `decision_id` 텍스트,
+- **EN 수용 검사(`check_en_result`).** 결과 타입 `EnforcedResult`, Decision별 정확한 키 집합(공통 5키, ESCALATE는
+  `message`, TRANSFORM은 `transform` 추가; 예전 ALLOW/DENY 3키는 거부), Decision–directive 쌍, `tool_call` 세 ID,
+  `evaluation_id`(문자열, 이 평가와 같음), `decision_id`(공백만이 아닌 문자열),
   `message`·`transform` 필수 구조, JSON 직렬화 가능 + 64 KiB 이하. 어긋나면 FAILED `EV_EN_RESULT_INVALID`(보정 없음).
 - **동시성.** 기존 평가별 잠금·확정 결과 재사용·threadpool 경계 그대로다. 동시·반복 조회와 같은 바이트 재전송은
   `decide_and_enforce` 1회다.
@@ -839,21 +880,17 @@ EV가 계속 확인하는 것은 다음과 같다.
   - NaN·Infinity·직렬화 불가 값 거부
   - 어긋나면 FAILED(`EV_EN_RESULT_INVALID`, `EV_PD_RESULT_MISMATCH`, `EV_CONTROL_RESULT_INVALID`, pd-inprocess 모드는
     `ENFORCEMENT_RESULT_INVALID`·`DECISION_CORRELATION_MISMATCH`)이고 보정하지 않는다.
-- **ALLOW/DENY 추적 ID(한정된 호환 처리).** 현재 EN의 ALLOW/DENY 결과는 3필드라 `decision_id`·`evaluation_id`가 없다.
-  - **같은 호출**의 PD 결과에서 두 값만 가져와 외부 응답용 사본에 넣는다. PD 결과의 ID 4개가 이 평가와 같고,
-    `decision_id`가 있고, `error`가 없고, Decision이 EN과 같을 때만 그렇게 한다.
-  - EN 원본(`ControlRecord.en.result`)은 바꾸지 않는다. 보완한 키는 `en.supplemented_from_pd_result`에 남긴다.
-  - 이전 결과 조회, ID 생성·추정·대체는 하지 않는다. PD 결과의 판단·Rule·정책 정보로 directive를 만들지 않는다.
-  - 필요한 ID가 없거나 다르면 FAILED다.
-  - EN이 공통 응답 함수를 제공하면 이 처리를 없앤다.
-- **ESCALATE·TRANSFORM의 ID.** EN 결과의 `decision_id`·`evaluation_id`를 쓴다. PD 결과의 값과 같은지 확인한다.
+- **추적 ID(2026-11-03, PD 508bc62).** EN 공통 함수가 네 Decision 모두에 `decision_id`·`evaluation_id`를 준다.
+  - EV는 EN 결과의 값을 그대로 쓰고, PD 결과의 값과 같은지만 확인한다. ALLOW/DENY ID를 같은 호출의 PD 결과에서
+    보충하던 임시 처리(`supplemented_from_pd_result`)는 없앴다.
+  - ID가 없거나, 빈 값·잘못된 타입이거나, PD 결과·이 평가와 다르면 FAILED다. 생성·이전 결과 조회·공백 제거 같은
+    재작성은 하지 않는다. EN 원본(`ControlRecord.en.result`)은 바꾸지 않는다.
 - **크기.** 본문(JSON, 응답과 같은 직렬화)이 16 KiB를 넘으면 FAILED `EV_CONTROL_RESULT_TOO_LARGE`다. 잘라서 보내지 않는다.
   16 KiB는 Adapter의 응답 읽기 상한과 같다. EN 원본은 64 KiB까지 내부 기록에 남는다.
 - **두 모드 공통.**
   - `pd-inprocess-enforce`(8.9절)는 PD 안에서 만든 EN 결과를 쓴다.
-  - `pd-inprocess`(8.8절)는 EV가 Decision에 맞는 EN 함수를 부른다. PD `enforce.py`와 같은 대응이다
-    (ESCALATE → `build_escalate_adapter_result`, TRANSFORM → `build_transform_adapter_result`, 그 밖 →
-    `build_allow_deny_result`). EV는 함수만 고르고 결과는 EN이 만든다.
+  - `pd-inprocess`(8.8절)는 EV가 PD 결과를 EN 공통 함수 `build_adapter_result`에 넘긴다(2026-11-03, PD
+    `enforce.py`와 같은 함수). Decision별 builder는 EN이 고르고, EV는 builder를 고르지 않는다.
   - `unconfigured`는 항상 FAILED다.
 - **노출하지 않는 것.** PD 감사 정보(reason, reason_code, matched_rule_ids, policy, policy_version, decided_at, detail),
   PD 오류 메시지, `pd_result` 전체. `decision_id`·`evaluation_id`는 추적 ID이며 실행 권한 증명이 아니다.

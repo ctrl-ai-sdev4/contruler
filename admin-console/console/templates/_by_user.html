@@ -1,0 +1,38 @@
+{#- Sessions [직원별] (11-13): 직원끼리 숫자를 나란히 보는 표 하나. 줄을 누르면 그 직원의 세션 목록 (전체 + 직원 검색).
+    숫자 기준은 세션 목록과 같다 (store.users_summary). 이름이 기록에 없어 직원·기기는 ID 그대로. -#}
+<section class="card table-card dc-table bu-table" aria-label="직원별">
+  <div class="t-head">
+    {{ chips() }}
+    <div class="t-count">{{ users | length }}명</div><div class="t-sub">{{ period_label(period) }} · 확인 필요 세션이 많은 순 · 줄을 누르면 그 직원의 세션</div>
+  </div>
+  {% if users %}
+  <div class="table-wrap">
+  <table>
+    <colgroup><col style="width:16%"><col style="width:9%"><col style="width:9%"><col style="width:22%"><col style="width:13%"><col style="width:17%"><col style="width:14%"></colgroup>
+    <thead><tr>
+      <th>직원</th><th class="r">기기</th><th class="r">세션</th><th>멈춘 호출</th><th class="r">확인 필요 세션</th>
+      <th class="r" title="기밀 이상을 가진 채 회사 밖으로 보내려 했는데 허용된 호출">기밀 가진 채 회사 밖 허용</th><th>최근 활동</th>
+    </tr></thead>
+    <tbody>
+    {% for u in users %}{% set href = "/sessions?flag=all&range=" ~ period ~ "&q=" ~ (u.user_id | urlencode) %}
+    <tr class="bu-row" data-href="{{ href }}">
+      <td><a class="rowlink bu-id" href="{{ href }}">{{ u.user_id }}</a></td>
+      <td class="r num">{{ u.devices }}대</td>
+      <td class="r num">{{ u.sessions }}</td>
+      <td><b class="num">{{ u.stopped }}</b>{% if u.stopped %}<span class="bu-by">
+        {%- for d, n in [("DENY", u.deny), ("ESCALATE", u.escalate)] if n %}<span class="c-{{ d }}">{{ DECISION_LABEL[d] }} {{ n }}</span>{% endfor %}</span>{% endif %}</td>
+      <td class="r"><b class="num">{{ u.needs_review }}</b></td>
+      <td class="r"><b class="num">{{ u.sensitive_out }}</b></td>
+      <td class="bu-at">{{ u.last_at | kst("%m/%d %H:%M") }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<div class="empty">직원 정보가 있는 판정 기록이 없어요. 직원·기기는 DB 연동(실제 Runtime 기록)에서만 보여요.</div>{% endif %}
+</section>
+<script>
+document.querySelectorAll("tr[data-href]").forEach(tr => tr.addEventListener("click", e => {
+  if (!e.target.closest("a")) location.assign(tr.dataset.href);
+}));
+</script>

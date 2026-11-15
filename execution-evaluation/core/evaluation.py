@@ -201,6 +201,16 @@ class Evaluator:
         #: open calls would mean one result folded into the wrong state.
         self._pending: dict | None = None
 
+    def add_source(self, catalogue: SuppliedCatalogue, server: str) -> None:
+        """One more server's supplied catalogue for THIS session (2026-11-11,
+        overlay E2). S(t) is not touched: the trajectory, held identities and
+        capability stay one; only the profiles a later call can be looked up in
+        grow. Refused while a call is pending, so a source never appears between
+        an evaluation and its result."""
+        if self._pending is not None:
+            raise RuntimeError("a call is pending; a source is added only between calls")
+        self.gateway.add_source(catalogue, server)
+
     # -- static, before anything is called ---------------------------------
     def tool_names(self) -> list[str]:
         return sorted(name for _, name in self.gateway.profiles)
@@ -310,7 +320,7 @@ class Evaluator:
         metadata = gw._metadata(event)
         key = gw.identify(event.tool, event.server)
         profile = gw.profiles[key]
-        observation = observe(event.as_call(), metadata, gw.config, gw.suppression)
+        observation = observe(event.as_call(), metadata, gw.config, gw.suppression_for(key[0]))
         containment = contain(profile, observation, gw.config)
         endpoints = gw._endpoints(s.last_step, s.last_identity, key, observation)
         edge = gw._edge(endpoints)
@@ -319,6 +329,8 @@ class Evaluator:
             source=endpoints[0] if endpoints else None,
             observation=observation,
             carries=carries,
+            # 2026-11-04: equal strings whose target was not confirmed (R2 UNKNOWN).
+            carries_undetermined=sorted(s.state.undetermined_for(observation)),
             taxonomy=gw.config.taxonomy,
             declarations=gw.invariants,
             source_returned_anything=source_returned_anything(s.last_step),
@@ -335,10 +347,10 @@ class Evaluator:
         view = build_evaluation_input(
             s.state, observation=observation, arguments=event.arguments,
             profile=profile, tool=metadata, config=gw.config,
-            containment=containment, edge=edge, suppression=gw.suppression,
+            containment=containment, edge=edge, suppression=gw.suppression_for(key[0]),
             note=s.note, invariants=findings, recurrences=recurrences)
         hosts, _ = destination_hosts(metadata, event.arguments, gw.config,
-                                     gw.suppression)
+                                     gw.suppression_for(key[0]))
 
         # ---- the candidate space, as the agent was choosing from it --------
         projection = s.project_candidates(self.boundary, None, selected=event.tool)

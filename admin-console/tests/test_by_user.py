@@ -1,0 +1,51 @@
+"""2-4 (11-13): Sessions [직원별] 보기 = 직원마다 세션·멈춘 호출·확인 필요 세션·기밀 가진 채 회사 밖 시도.
+숫자 기준은 세션 목록과 같다 (확인 필요 = review_reasons, 회사 밖 = held_sensitive_out). 파일 모드는 칩이 없다."""
+
+import html
+import re
+
+from console import store
+from factory import row
+from test_app import client, login  # noqa: F401  (client는 fixture)
+
+
+def call(user, device, sid, decision="ALLOW", **kw):
+    return row(decision, session_id=sid, session_ref=f"sr-{user}-{sid}", user_id=user, device_id=device, **kw)
+
+
+def data():
+    return [
+        call("emp-001", "dev-01", "s-1"), call("emp-001", "dev-02", "s-2"),                       # 2대, 확인 필요 없음
+        call("emp-002", "dev-03", "s-3", "DENY", rule_id="AUTH-HB-050", reason_code="DESTINATION_DENYLISTED"),
+        call("emp-002", "dev-03", "s-3", "ESCALATE", rule_id="TRJ-010", reason_code="HELD_DATA_MOVEMENT_CONTROLLED"),
+        # 기밀 가진 채 회사 밖으로 보내려 한 허용 호출 → 확인 필요 세션
+        call("emp-002", "dev-03", "s-4", held_level="CONFIDENTIAL", domains=["x.test"], classes=["EXTERNAL"]),
+    ]
+
+
+def test_summary_per_employee(rows):
+    rows.extend(data())
+    got = {u["user_id"]: u for u in store.users_summary("today")}
+    a, b = got["emp-001"], got["emp-002"]
+    assert (a["devices"], a["sessions"], a["stopped"], a["needs_review"], a["sensitive_out"]) == (2, 2, 0, 0, 0)
+    assert (b["devices"], b["sessions"], b["stopped"], b["needs_review"], b["sensitive_out"]) == (1, 2, 2, 2, 1)
+    assert (b["deny"], b["escalate"]) == (1, 1)
+    assert [u["user_id"] for u in store.users_summary("today")] == ["emp-002", "emp-001"]   # 확인 필요 많은 순
+
+
+def test_by_user_view_is_one_table(client, rows):
+    login(client)
+    rows.extend(data())
+    page = html.unescape(client.get("/sessions?flag=by_user").text)
+    assert re.search(r'class="chip on"[^>]*>직원별 <b>2</b>', page)
+    rows_ = re.findall(r'<tr class="bu-row" data-href="([^"]+)"', page)
+    assert rows_ == ["/sessions?flag=all&range=today&q=emp-002", "/sessions?flag=all&range=today&q=emp-001"]
+    assert "ss-detail" not in page                      # 목록·상세 나눔 없이 표 하나
+
+
+def test_by_user_chip_hidden_in_file_mode(client, rows):
+    login(client)
+    rows.append(row("ESCALATE", session_id="s-a"))
+    page = client.get("/sessions?flag=all").text
+    assert "직원별" not in page
+    assert client.get("/sessions?flag=by_user").status_code == 200   # 주소로 와도 깨지지 않음 (빈 표)

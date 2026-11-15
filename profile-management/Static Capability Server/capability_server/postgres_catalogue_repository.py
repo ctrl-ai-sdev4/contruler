@@ -1,4 +1,5 @@
 """Catalogue transactions; no runtime DDL, no shared-RDS initialization."""
+from contextlib import nullcontext
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
@@ -51,17 +52,25 @@ class PostgresCatalogueRepository:
                 raise ProfileValidationError('Stored Catalogue failed binding validation.') from None
         return cat
 
-    def save_catalogue(self, catalogue: dict) -> dict:
+    def save_catalogue(self, catalogue: dict, *, connection=None, reactivate=False, activate=True) -> dict:
         try:
             validate_catalogue(catalogue)
             cat, source = catalogue, catalogue['source']
-            with self.settings.connect() as connection:
+            with (self.settings.connect() if connection is None else nullcontext(connection)) as connection:
                 connection.row_factory = dict_row
                 # Same-source writers serialize idempotency and activation together.
                 connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))',
-                                   ('catalogue:' + ':'.join(source_key(source)),))
+                                   (('catalogue:' + ':'.join(source_key(source))) if activate else ('catalogue-content:' + cat['catalogue_id']),))
                 existing = self._load(connection, cat['catalogue_id'])
                 if existing is not None:
+                    if reactivate and activate:
+                        if existing['status'] not in {'ACTIVE', 'INACTIVE'}:
+                            raise ValueError('Cannot reactivate an unpublished Catalogue')
+                        validate_catalogue(existing)
+                        connection.execute("UPDATE public.capability_catalogues SET status = 'INACTIVE' WHERE source_key = %s AND status = 'ACTIVE' AND catalogue_id <> %s",
+                                           (':'.join(source_key(source)), cat['catalogue_id']))
+                        connection.execute("UPDATE public.capability_catalogues SET status = 'ACTIVE', activated_at = CASE WHEN status = 'ACTIVE' THEN activated_at ELSE CURRENT_TIMESTAMP END WHERE catalogue_id = %s", (cat['catalogue_id'],))
+                        return self._load(connection, cat['catalogue_id'])
                     return existing
                 connection.execute('''INSERT INTO public.metadata_snapshots
                     (snapshot_id, tool_origin, mcp_server_id, mcp_server_version, agent_id, agent_version,
@@ -91,6 +100,8 @@ class PostgresCatalogueRepository:
                     validate_catalogue(saved)
                 except (KeyError, TypeError, ValueError):
                     raise ProfileValidationError('Persisted Catalogue is incomplete or incorrectly bound.') from None
+                if not activate:
+                    return saved
                 connection.execute('''UPDATE public.capability_catalogues c SET status = 'INACTIVE'
                     FROM public.metadata_snapshots s WHERE c.snapshot_id = s.snapshot_id AND c.status = 'ACTIVE'
                     AND s.tool_origin = %s AND COALESCE(s.mcp_server_id, s.agent_id) = %s''', source_key(source))

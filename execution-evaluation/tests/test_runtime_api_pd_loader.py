@@ -107,17 +107,18 @@ def test_loads_the_right_enforce_and_en_and_leaves_no_global_change(tmp_path, dw
         m, err = load()
         OUT["err"] = err
         OUT.update(state())
-        OUT["builders"] = m.builder_files()
+        OUT["entry_file"] = m.common_entry_file()
         OUT["changed"] = m.sys_path_changed_by_import
         OUT["intact"] = m.bindings_intact()
         en = sys.modules["ctrlai_enforcement"]; enf = sys.modules["enforce"]
-        # PD 1bc012c wiring: _en is EN, ALLOW/DENY builder and BUILDERS[ESCALATE|TRANSFORM] are EN's
-        OUT["identity"] = (enf._en is en and enf.build_allow_deny_result is en.build_allow_deny_result
-                           and enf.BUILDERS == {"ESCALATE": en.build_escalate_adapter_result,
-                                                "TRANSFORM": en.build_transform_adapter_result}
-                           and all(enf.BUILDERS[d] is getattr(en, n) for d, n in pdi.EN_BUILDER_FOR.items())
+        # PD 508bc62 wiring: _en is EN; decide_and_enforce calls EN's common entry
+        # build_adapter_result (EN picks the per-Decision builder); DecisionUnavailable is PD's
+        OUT["identity"] = (enf._en is en and m.common_entry() is en.build_adapter_result
+                           and pdi.EN_COMMON_ENTRY == "build_adapter_result"
+                           and "build_adapter_result" in enf.decide_and_enforce.__code__.co_names
                            and issubclass(enf.DecisionUnavailable, en.PDDecisionError)
                            and m.decision_unavailable is enf.DecisionUnavailable)
+        OUT["no_builder_alias_required"] = not hasattr(pdi, "EN_BUILDER_FOR")
         OUT["svc"] = enf.DecisionService is sys.modules["service"].DecisionService
         m2, err2 = load()                                     # repeat: verified reuse
         OUT["repeat"] = [err2, m2.enforce is m.enforce, m2.en is m.en, m2.sys_path_changed_by_import]
@@ -127,8 +128,7 @@ def test_loads_the_right_enforce_and_en_and_leaves_no_global_change(tmp_path, dw
     assert out["err"] is None and out["intact"] and out["identity"] and out["svc"]
     assert Path(out["enforce_file"]).resolve() == PD_ROOT / "enforce.py"
     assert Path(out["en_file"]).resolve() == EN_FILE
-    assert set(out["builders"]) == {"ALLOW/DENY", "ESCALATE", "TRANSFORM"}
-    assert set(Path(f).resolve() for f in out["builders"].values()) == {EN_FILE}
+    assert Path(out["entry_file"]).resolve() == EN_FILE and out["no_builder_alias_required"]
     assert out["changed"] is False                    # PD no longer touches sys.path; EV neither
     assert out["sys_path_same"] and out["meta_path_same"] and out["dwb_same"]
     assert out["repeat"] == [None, True, True, False] and out["control_shares_en"]
@@ -145,9 +145,17 @@ def test_an_en_loaded_first_from_the_right_file_is_reused(tmp_path):
     assert out["err"] is None and out["same"] and out["sys_path_same"]
 
 
-def test_a_symlinked_or_relative_en_setting_naming_the_same_file_is_accepted(tmp_path):
-    link = tmp_path / "en-link.py"
-    link.symlink_to(EN_FILE)
+@pytest.mark.parametrize("use_symlink", [False, True])
+def test_a_symlinked_or_relative_en_setting_naming_the_same_file_is_accepted(tmp_path, use_symlink):
+    link = EN_FILE
+    if use_symlink:
+        link = tmp_path / "en-link.py"
+        try:
+            link.symlink_to(EN_FILE)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                pytest.skip("Windows symlink creation privilege is unavailable")
+            raise
     rel = os.path.relpath(EN_FILE, tmp_path)
     out = _probe(tmp_path, f"""
         m1, e1 = load(en={str(link)!r})
@@ -229,7 +237,10 @@ def test_an_en_setting_that_is_not_pds_en_is_a_configuration_error(tmp_path):
     assert not out["enforce_loaded"] and out["en_file"] is None and out["sys_path_same"]
 
 
-def test_a_rebound_builder_is_detected(tmp_path):
+def test_a_rebound_or_missing_common_entry_is_detected(tmp_path):
+    """EN's build_adapter_result replaced by another copy's function, `enforce` binding the
+    name to another copy, or the function missing -> PD_ENFORCE_BINDING_MISMATCH and the
+    verified bindings are no longer intact (checked before / after every call)."""
     copy_dir = tmp_path / "en-copy"
     copy_dir.mkdir()
     shutil.copy2(EN_FILE, copy_dir / "ctrlai_enforcement.py")
@@ -238,22 +249,61 @@ def test_a_rebound_builder_is_detected(tmp_path):
         import importlib.util as u
         spec = u.spec_from_file_location("en_copy_x", {str(copy_dir / 'ctrlai_enforcement.py')!r})
         other = u.module_from_spec(spec); spec.loader.exec_module(other)
-        enf = sys.modules["enforce"]
-        enf.build_allow_deny_result = other.build_allow_deny_result
+        en = sys.modules["ctrlai_enforcement"]; enf = sys.modules["enforce"]
+        real = en.build_adapter_result
+        en.build_adapter_result = other.build_adapter_result            # EN entry rebound
         OUT["intact"] = m.bindings_intact()
         m2, err2 = load()
-        enf.build_allow_deny_result = sys.modules["ctrlai_enforcement"].build_allow_deny_result
+        en.build_adapter_result = real
         OUT["restored"] = m.bindings_intact()
-        enf.BUILDERS["TRANSFORM"] = other.build_transform_adapter_result      # one branch rebound
+        enf.build_adapter_result = other.build_adapter_result           # PD alias to another copy
         m3, err3 = load(); OUT["intact3"] = m.bindings_intact()
-        enf.BUILDERS["TRANSFORM"] = sys.modules["ctrlai_enforcement"].build_transform_adapter_result
-        del enf.BUILDERS["TRANSFORM"]                                         # one branch missing
+        del enf.build_adapter_result
+        del en.build_adapter_result                                     # entry missing
         m4, err4 = load(); OUT["intact4"] = m.bindings_intact()
+        en.build_adapter_result = real
+        OUT["restored2"] = m.bindings_intact()
         OUT["errs"] = [err, err2, err3, err4]
     """)
     assert out["errs"] == [None] + ["PD_ENFORCE_BINDING_MISMATCH"] * 3
     assert out["intact"] is False and out["restored"] is True
-    assert out["intact3"] is False and out["intact4"] is False
+    assert out["intact3"] is False and out["intact4"] is False and out["restored2"] is True
+
+
+def test_an_enforce_of_the_per_decision_builder_contract_is_refused(tmp_path):
+    """PD 1bc012c..266fc45 shape: `_en` loaded correctly, but decide_and_enforce picks
+    EN builders itself (BUILDERS / build_allow_deny_result, three-key ALLOW/DENY). The
+    common-entry EV refuses it at start instead of serving results it would reject."""
+    g = _tree(tmp_path)
+    pd = g / "policy-decision"
+    text = (PD_ROOT / "enforce.py").read_text("utf-8")
+    call = "_en.build_adapter_result(original_call=original_call, pd_response=result)"
+    assert call in text
+    text = text.replace(call, "BUILDERS.get(result['decision'], build_allow_deny_result)("
+                              "original_call=original_call, pd_response=result)")
+    text += ("\nbuild_allow_deny_result = _en.build_allow_deny_result\n"
+             "BUILDERS = {'ESCALATE': _en.build_escalate_adapter_result,"
+             " 'TRANSFORM': _en.build_transform_adapter_result}\n")
+    (pd / "enforce.py").write_text(text, "utf-8")
+    out = _probe(tmp_path, f"""
+        m, err = load({str(pd)!r}, {str(g / 'enforcement' / 'ctrlai_enforcement.py')!r})
+        OUT["err"] = err; OUT.update(state())
+    """, pd_root=pd)
+    assert out["err"] == "PD_ENFORCE_BINDING_MISMATCH"
+    assert out["sys_path_same"] and out["meta_path_same"]
+
+
+def test_an_en_without_the_common_entry_is_refused(tmp_path):
+    """EN loads (PD imports fine) but has no build_adapter_result: refused at start."""
+    g = _tree(tmp_path, en_patch=lambda t: t.replace("def build_adapter_result(",
+                                                         "def _renamed_adapter_result("))
+    pd, en = g / "policy-decision", g / "enforcement" / "ctrlai_enforcement.py"
+    out = _probe(tmp_path, f"""
+        m, err = load({str(pd)!r}, {str(en)!r})
+        OUT["err"] = err; OUT.update(state())
+    """, pd_root=pd)
+    assert out["err"] == "PD_ENFORCE_BINDING_MISMATCH"
+    assert out["sys_path_same"] and out["meta_path_same"]
 
 
 def test_an_enforce_module_of_the_previous_pd_contract_is_refused(tmp_path):
@@ -308,12 +358,13 @@ def test_missing_en_file_is_a_configuration_error(tmp_path):
 
 
 def test_a_partial_import_failure_cleans_up_and_needs_a_restart(tmp_path):
-    """PD's enforce loads EN, then fails half way (that EN lacks a builder): finder and
+    """PD's enforce loads EN, then fails half way (that EN lacks PDDecisionError, which
+    enforce binds at import): finder and
     bytecode flag are restored, sys.path untouched; `enforce` is not left in sys.modules;
     the EN module PD loaded stays (EV deletes nothing) so a retry in the same process
     fails the same way -> restart required."""
-    g = _tree(tmp_path, en_patch=lambda t: t.replace("def build_transform_adapter_result(",
-                                                         "def _renamed_transform_adapter_result("))
+    g = _tree(tmp_path, en_patch=lambda t: t.replace("class PDDecisionError(",
+                                                         "class _RenamedPDDecisionError("))
     pd, en = g / "policy-decision", g / "enforcement" / "ctrlai_enforcement.py"
     out = _probe(tmp_path, f"""
         m, err = load({str(pd)!r}, {str(en)!r})
@@ -355,7 +406,8 @@ def test_the_check_command_finds_the_same_files_from_any_supported_cwd(tmp_path,
     report = json.loads(out)
     assert Path(report["enforce_file"]).resolve() == PD_ROOT / "enforce.py"
     assert Path(report["en_file"]).resolve() == EN_FILE and report["loaded"] is True
-    assert set(Path(f).resolve() for f in report["builder_files"].values()) == {EN_FILE}
+    assert report["en_common_entry"]["name"] == "build_adapter_result"
+    assert Path(report["en_common_entry"]["file"]).resolve() == EN_FILE
     assert report["sys_path_has_enforcement_dir"] is False
     assert report["status"] in ("READY", "NOT_READY")
 

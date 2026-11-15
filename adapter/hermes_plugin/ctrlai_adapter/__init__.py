@@ -397,14 +397,39 @@ def _post_field_state(name, payload):
     return "PRESENT" if value else "EMPTY"
 
 
+#: guard loop (2026-11-03): POST consumers registered by guard_control mode only.
+_POST_SINKS = ()
+
+
 def _on_post_tool_call(**payload) -> None:
     """Acquire one POST for later local consumption; never alter Tool execution.
 
-    No I/O, source imports, Result parsing, execution inference or PRE matching.
-    Unexpected additive Hook keys are ignored rather than captured as secrets.
+    The capture itself does no I/O, source imports, Result parsing, execution
+    inference or PRE matching. Unexpected additive Hook keys are ignored rather
+    than captured as secrets. In guard_control mode with a result token, the
+    loop's sink then links this POST to its PRE by exact ids and sends the
+    result callback (guard_loop.LinkTable.on_post, bounded below the Hook timeout).
     """
     _post_tool_observations.capture(payload)
+    for sink in _POST_SINKS:
+        try:
+            sink(payload)
+        except (Exception, SystemExit) as exc:
+            # A loop failure never changes what Hermes does with the Tool result. It is no
+            # longer silent (2026-11-04): the exception TYPE only -- never its text or the payload.
+            logger.info("CTRL+AI guard loop: POST sink failed (%s)", type(exc).__name__)
     return None
+
+
+def _add_post_sink(sink):
+    global _POST_SINKS
+    if sink not in _POST_SINKS:
+        _POST_SINKS = _POST_SINKS + (sink,)
+
+
+def _remove_post_sink(sink):
+    global _POST_SINKS
+    _POST_SINKS = tuple(s for s in _POST_SINKS if s is not sink)
 
 
 def _observation_state(value: object, expected_type: type) -> str:
@@ -540,7 +565,7 @@ def _on_allow_pre_tool_call(
     except (Exception, SystemExit):
         # Also cover helper import and observation failures without exposing them.
         return {"action": "block",
-                "message": "CTRL+AI policy check did not permit continuation."}
+                "message": "CONTRULER policy check did not permit continuation."}
 
 
 def _on_router_block(**payload) -> dict:
@@ -555,7 +580,7 @@ def _on_router_block(**payload) -> dict:
     except (Exception, SystemExit):
         pass  # Observation failure cannot turn a rejection into continuation.
     return {"action": "block",
-            "message": "CTRL+AI policy check did not permit continuation."}
+            "message": "CONTRULER policy check did not permit continuation."}
 
 
 def _policy_g3_disabled() -> bool:
@@ -580,9 +605,46 @@ def _make_policy_router(port, terminal_resume=None):
         except (Exception, SystemExit):
             # The delegated callback may already have observed this call.
             return {"action": "block",
-                    "message": "CTRL+AI policy check did not permit continuation."}
+                    "message": "CONTRULER policy check did not permit continuation."}
 
     return policy_router
+
+
+def _sweep_mcp_entries(payload=None):
+    """POST sink (2026-11-07): (re)wrap native-MCP entries; never alters the Tool result."""
+    from .hermes_registry import guard_registered_mcp_entries
+    guard_registered_mcp_entries()
+
+
+def _register_loop(ctx, links) -> None:
+    """Wire one LinkTable to the POST Hook and the Handler probe / execution gate; undo all on unload.
+
+    2026-11-07: the LinkTable becomes the execution gate every HandlerProbe consults before
+    calling an original Handler, and every native-MCP entry is wrapped now and on every
+    PRE / POST Hook. Unload clears the gate FIRST (a wrapper still referenced anywhere then
+    refuses), then restores the originals.
+    """
+    from .hermes_registry import (add_probe_sink, clear_execution_gate, guard_registered_mcp_entries,
+                                  remove_probe_sink, set_execution_gate, uninstall_handler_probes)
+    gate = links.authorize_entry
+
+    def unload():
+        clear_execution_gate(gate)
+        _remove_post_sink(_sweep_mcp_entries)
+        _remove_post_sink(links.on_post)
+        remove_probe_sink(links.on_probe)
+        uninstall_handler_probes()
+        links.close()
+        receipt_log = getattr(links, "receipt_log", None)
+        if receipt_log is not None:
+            receipt_log.close()             # 2026-11-12: drains queued receipt lines, then stops
+
+    add_probe_sink(links.on_probe)
+    set_execution_gate(gate)
+    guard_registered_mcp_entries()
+    _add_post_sink(_sweep_mcp_entries)
+    _add_post_sink(links.on_post)
+    ctx.on_unload(unload)
 
 
 def register(ctx) -> None:
@@ -594,8 +656,11 @@ def register(ctx) -> None:
     pre_intake sends native-MCP PRE requests to the configured ARSF address and
     always blocks: a 202 receipt is not an execution decision (see pre_intake).
     guard_control sends the same PRE request, then reads the evaluation's final
-    control result and continues only on a verified ALLOW/CONTINUE (see
-    guard_control). The result callback is not part of either mode yet.
+    control result and continues on verified ALLOW/CONTINUE or a validated
+    classic CLI once for terminal/read_file ESCALATE (see guard_control).
+    With `ctrlai_result_token` guard_control also closes the
+    loop: per-session order, PRE<->execution linking via the Handler probe and
+    POST, and ARSF's result callback (guard_loop). pre_intake has no callback.
     """
     callback = _on_router_block
     try:
@@ -627,22 +692,60 @@ def register(ctx) -> None:
                     callback = router
         elif type(mode) is str and mode == "guard_control":
             # Explicit opt-in: PRE intake + final control read (guard_control.py).
-            # Continues ONLY on a verified ALLOW/CONTINUE; every refused or
+            # Continues on verified ALLOW or the limited validated once workflow; every refused or
             # missing setting keeps the rejecting callback (never unguarded).
             url = ctx.get_config("ctrlai_arsf_url", _NOT_PROVIDED)
             timeout = ctx.get_config("ctrlai_arsf_timeout_seconds", _NOT_PROVIDED)
             token = ctx.get_config("ctrlai_control_token", _NOT_PROVIDED)
             deadline = ctx.get_config("ctrlai_control_deadline_seconds", _NOT_PROVIDED)
             poll = ctx.get_config("ctrlai_control_poll_seconds", _NOT_PROVIDED)
-            if type(url) is str and type(token) is str and _policy_g3_disabled():
+            # Guard loop (2026-11-03): a separate result WRITE token turns on the
+            # per-session order + result callback; absent -> behaviour as before.
+            result_token = ctx.get_config("ctrlai_result_token", _NOT_PROVIDED)
+            loop = {name: value for name, value in (
+                ("callback_deadline", ctx.get_config("ctrlai_result_deadline_seconds", _NOT_PROVIDED)),
+                ("settle", ctx.get_config("ctrlai_unknown_settle_seconds", _NOT_PROVIDED)))
+                if value is not _NOT_PROVIDED}
+            if type(url) is str and type(token) is str and _policy_g3_disabled() \
+                    and (result_token is _NOT_PROVIDED or type(result_token) is str):
                 from .guard_control import make_control_router
                 optional = {name: value for name, value in (
                     ("timeout", timeout), ("deadline", deadline), ("poll", poll))
                     if value is not _NOT_PROVIDED}
+                if ctx.get_config("ctrlai_use_profile_identity", False) is True:
+                    from ctrlai_identity import load_ctrlai_identity
+                    optional["owner_identity"] = load_ctrlai_identity()
+                if result_token is not _NOT_PROVIDED:
+                    optional.update(result_token=result_token, loop=loop)
+                # 2026-11-12: Hermes built-in Tools through the same loop. ctrlai_builtin_agent_id turns it
+                # on (optional ctrlai_builtin_tools narrows it); an invalid or partial setting makes
+                # make_control_router refuse, which keeps the rejecting callback (fail closed)
+                # 2026-11-12: optional local receipt directory (needs the loop; see receipts.py)
+                receipt_dir = ctx.get_config("ctrlai_receipt_dir", _NOT_PROVIDED)
+                if receipt_dir is not _NOT_PROVIDED:
+                    optional.update(receipt_dir=receipt_dir)
+                builtin_agent_id = ctx.get_config("ctrlai_builtin_agent_id", _NOT_PROVIDED)
+                builtin_tools = ctx.get_config("ctrlai_builtin_tools", _NOT_PROVIDED)
+                if builtin_agent_id is not _NOT_PROVIDED or builtin_tools is not _NOT_PROVIDED:
+                    optional.update(
+                        builtin_agent_id=None if builtin_agent_id is _NOT_PROVIDED else builtin_agent_id,
+                        builtin_tools=None if builtin_tools is _NOT_PROVIDED else builtin_tools)
                 router = make_control_router(url, token, g3_disabled=_policy_g3_disabled,
                                              **optional)
                 if router is not None:
+                    if router.links is not None and router.builtin is not None:
+                        try:
+                            from .guard_control import ClassicApprovalScope
+                            scope = ClassicApprovalScope()
+                            handle = ctx.register_middleware("tool_execution", scope.middleware)
+                            if handle is not None and handle.active is True:
+                                router.approval_scope = scope
+                        except (Exception, SystemExit, KeyboardInterrupt):
+                            pass  # No execution frame -> ESCALATE stays blocked.
                     callback = router
+                    links = getattr(router, "links", None)
+                    if links is not None:
+                        _register_loop(ctx, links)
     except (Exception, SystemExit):
         # Query failures are distinct from explicit invalid values above,
         # but both register a rejecting callback with the same safe message.

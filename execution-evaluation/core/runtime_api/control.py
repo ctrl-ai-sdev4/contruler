@@ -12,8 +12,11 @@ What this module is NOT
 - The Decision source is a pluggable interface. ARSF_DECISION_SOURCE picks
   it at startup (`control_from_environment`): `unconfigured` (the default --
   every control read is FAILED DECISION_SOURCE_UNCONFIGURED, no tool is ever
-  allowed by default) or `pd-inprocess` (the REAL Policy Decision service in
-  this process, runtime_api/pd_inprocess.py, 2026-10-30). A synthetic source
+  allowed by default), `pd-inprocess` (the REAL Policy Decision service in
+  this process, runtime_api/pd_inprocess.py, 2026-10-30; EV hands PD's
+  DecisionResult to EN's common entry `build_adapter_result`) or
+  `pd-inprocess-enforce` (PD's `decide_and_enforce`: PD calls EN itself,
+  runtime_api/pd_enforce.py). A synthetic source
   exists for tests ONLY and cannot be selected by configuration; there is no
   fallback from the real source to it.
 - Memory-only, single-process: "exactly once" below means once per process,
@@ -32,7 +35,9 @@ Guarantees (single process)
   control_status, result, failure}. READY carries EN's NORMAL control result in
   `result` -- ALLOW/CONTINUE, DENY/BLOCK, ESCALATE/REQUEST_USER_DECISION +
   message, TRANSFORM/REQUEST_REVISION + transform, each with tool_call,
-  decision_id and evaluation_id. PENDING and FAILED carry no result. ESCALATE
+  decision_id and evaluation_id -- all of them as EN returned them (since PD
+  508bc62 / 2026-11-03 EN provides the two trace ids for ALLOW and DENY too;
+  nothing is supplemented from the PD result any more). PENDING and FAILED carry no result. ESCALATE
   and TRANSFORM are delivered as what they are -- never rewritten as DENY or
   BLOCK. This replaces the 9-key body (incompatible change; see
   `CONTROL_SCHEMA_VERSION`).
@@ -228,9 +233,8 @@ class ControlRecord:
         self.failure: dict | None = None
         self.pd: dict | None = None          # server-side copy of the original Decision (ids, decision, decision_id, digest, reason, error)
         # The EN result exactly as EN returned it (`result`), kept apart from the
-        # served `self.result`, plus provenance: which ids were taken from the
-        # same call's PD result (`supplemented_from_pd_result`), rejections and
-        # failure details -- never mixed into `pd`, never served.
+        # served `self.result`, plus provenance, rejections and failure details
+        # -- never mixed into `pd`, never served.
         self.en: dict | None = None
         self.decided_at = None
         self.stage = None                   # "evaluation" | "decision" | "enforcement"
@@ -252,7 +256,8 @@ class ControlCoordinator:
                  enforced=None,
                  enforcement_path: str | os.PathLike | None = None,
                  decision_timeout: float = 5.0):
-        """`source`: a DecisionSource (returns a PD DecisionResult; EV runs EN).
+        """`source`: a DecisionSource (returns a PD DecisionResult; EV hands it to
+        EN's common entry `build_adapter_result`).
         `enforced`: an EN-result supply (pd_enforce.PDEnforcementBoundary: PD runs
         EN inside decide_and_enforce(); EV must NOT run EN again). Exactly one path
         is used per coordinator; with `enforced`, `source` is the PD source that
@@ -392,17 +397,15 @@ class ControlCoordinator:
             return
         original_call = {"request_id": control.request_id, "session_id": control.session_id,
                          "call_id": control.call_id}
-        decision = pd_response.get("decision")
-        # The SAME Decision -> EN builder dispatch PD's enforce.py uses (EN README
-        # "Decision별 처리 범위"); EV only picks the EN function, EN builds the result.
-        name = EN_BUILDER_FOR.get(decision, EN_DEFAULT_BUILDER) if type(decision) is str \
-            else EN_DEFAULT_BUILDER
-        builder = getattr(en, name, None)
-        if not callable(builder):
+        # EN's common entry (EN 0879ff6; the same function PD's enforce.py calls
+        # since PD 508bc62): EN picks its own per-Decision builder. EV does not
+        # choose an EN builder. A PD error (decision None) raises EN PDDecisionError.
+        entry = getattr(en, EN_COMMON_ENTRY, None)
+        if not callable(entry):
             self._fail(control, "enforcement", "ENFORCEMENT_UNAVAILABLE")
             return
         try:
-            result = builder(original_call=original_call, pd_response=pd_response)
+            result = entry(original_call=original_call, pd_response=pd_response)
         except en.PDDecisionError:
             code = None
             error = pd_response.get("error")
@@ -422,7 +425,7 @@ class ControlCoordinator:
             self._fail(control, "enforcement", "ENFORCEMENT_ERROR")
             return
         control.en = {"result": copy.deepcopy(result) if isinstance(result, Mapping) else None,
-                      "builder": name}
+                      "entry": EN_COMMON_ENTRY}
         self._accept_normal(control, result, pd_response,
                             invalid_code="ENFORCEMENT_RESULT_INVALID",
                             mismatch_code="DECISION_CORRELATION_MISMATCH")
@@ -438,7 +441,7 @@ class ControlCoordinator:
         if problem is None:
             problem, code = check_pd_correspondence(pd, en, control), mismatch_code
         if problem is None:
-            result, supplemented = control_result_from_en(en, pd)
+            result = control_result_from_en(en)
             problem, code = check_control_result(result, control), CONTROL_RESULT_INVALID
         if problem is not None:
             logger.warning("control result rejected for evaluation %s: %s (%s)",
@@ -446,7 +449,6 @@ class ControlCoordinator:
             control.en = {**(control.en or {}), "rejected": problem}
             self._fail(control, "enforcement", code)
             return
-        control.en = {**(control.en or {}), "supplemented_from_pd_result": supplemented}
         control.result = result
         control.status, control.stage = CONTROL_READY, "enforcement"
         if _body_size(control.view()) > MAX_CONTROL_BODY_BYTES:
@@ -457,13 +459,11 @@ class ControlCoordinator:
         control.decided_at = _now()
 
 
-#: pd-inprocess mode only: the EN function for each Decision (EN README; the same
-#: mapping as policy-decision/enforce.py). Anything else (incl. decision None)
-#: goes to build_allow_deny_result, which raises EN's own PDDecisionError /
-#: DecisionLinkError.
-EN_BUILDER_FOR = {"ESCALATE": "build_escalate_adapter_result",
-                  "TRANSFORM": "build_transform_adapter_result"}
-EN_DEFAULT_BUILDER = "build_allow_deny_result"
+#: pd-inprocess mode: the EN function EV hands the PD DecisionResult to -- EN's
+#: common entry (EN 0879ff6), the same one PD's enforce.py calls in
+#: pd-inprocess-enforce (PD 508bc62). EN chooses the per-Decision builder; a PD
+#: error (decision None) raises EN's PDDecisionError.
+EN_COMMON_ENTRY = "build_adapter_result"
 
 
 def _body_size(body: Mapping[str, Any]) -> int:
@@ -480,13 +480,13 @@ def _body_size(body: Mapping[str, Any]) -> int:
 #: Upper bound of a stored EN result (JSON bytes); larger is rejected, not truncated.
 MAX_EN_RESULT_BYTES = 64 * 1024
 EN_RESULT_INVALID = "EV_EN_RESULT_INVALID"
+#: EN's normal result (EN 0879ff6 build_adapter_result, PD 508bc62): ALL four
+#: Decisions carry the five common keys incl. decision_id / evaluation_id; ESCALATE
+#: adds `message`, TRANSFORM `transform`. The earlier three-key ALLOW/DENY result
+#: (no trace ids) is NOT accepted any more: it is an invalid EN result.
 _EN_SHAPES = {
-    "ALLOW": ("CONTINUE", frozenset({"tool_call", "decision", "directive"})),
-    "DENY": ("BLOCK", frozenset({"tool_call", "decision", "directive"})),
-    "ESCALATE": ("REQUEST_USER_DECISION",
-                 frozenset({"tool_call", "decision_id", "evaluation_id", "decision", "directive", "message"})),
-    "TRANSFORM": ("REQUEST_REVISION",
-                  frozenset({"tool_call", "decision_id", "evaluation_id", "decision", "directive", "transform"})),
+    decision: (directive, frozenset(RESULT_COMMON_KEYS) | ({extra} if extra else frozenset()))
+    for decision, (directive, extra) in RESULT_SHAPES.items()
 }
 #: Which stage an EV boundary failure belongs to (PD side vs the PD->EN call).
 _DECISION_STAGE_CODES = frozenset({"EV_DECISION_SOURCE_NOT_READY", "EV_DECISION_SOURCE_CLOSED",
@@ -504,9 +504,12 @@ def _nonempty(value) -> bool:
 
 
 def check_en_result(en: Any, control: "ControlRecord") -> str | None:
-    """Minimal acceptance of an EN result for THIS evaluation. Returns None when
-    acceptable, else a short reason (never corrects anything). ALLOW is held to
-    the exact shape: any extra or missing key, wrong directive or id fails."""
+    """Acceptance of an EN result for THIS evaluation. Returns None when
+    acceptable, else a short reason (never corrects anything). Every Decision is
+    held to the exact shape (five common keys + message / transform): any extra
+    or missing key, wrong directive, tool_call other than this call's three ids,
+    evaluation_id other than this evaluation, or a decision_id that is not
+    non-blank text fails. Ids are compared as given (no trimming, no mapping)."""
     if type(en) is not dict:
         return "not an object"
     decision = en.get("decision")
@@ -523,9 +526,9 @@ def check_en_result(en: Any, control: "ControlRecord") -> str | None:
                 "call_id": control.call_id}
     if type(call) is not dict or call != expected or not all(type(v) is str for v in call.values()):
         return "tool_call does not match this call"
-    if "evaluation_id" in en and en["evaluation_id"] != control.evaluation_id:
+    if type(en["evaluation_id"]) is not str or en["evaluation_id"] != control.evaluation_id:
         return "evaluation_id does not match this evaluation"
-    if "decision_id" in en and not _text(en["decision_id"]):
+    if not _text(en["decision_id"]):
         return "decision_id is not text"
     if decision == "ESCALATE" and message_problem(en["message"]):
         return "message structure: " + message_problem(en["message"])
@@ -586,26 +589,16 @@ def transform_problem(t: Any) -> str | None:
     return None
 
 
-def control_result_from_en(en: Mapping[str, Any], pd: Mapping[str, Any]) -> tuple[dict, list]:
-    """The served normal result, built from a CHECKED EN result (a new object;
-    EN's result is not changed). ESCALATE / TRANSFORM: EN's own decision_id /
-    evaluation_id. ALLOW / DENY (EN gives no trace ids today): the two ids are
-    taken from the SAME call's PD result, after check_pd_correspondence() --
-    returned as `supplemented` so the record says where they came from. Nothing
-    else of the PD result is used."""
-    supplemented = []
-    result = {"tool_call": copy.deepcopy(en["tool_call"])}
-    for key in ("decision_id", "evaluation_id"):
-        if key in en:
-            result[key] = en[key]
-        else:
-            result[key] = pd[key]
-            supplemented.append(key)
-    result["decision"], result["directive"] = en["decision"], en["directive"]
+def control_result_from_en(en: Mapping[str, Any]) -> dict:
+    """The served normal result: a deep copy of a CHECKED EN result, keys in the
+    schema-1.0 order. Every value -- incl. decision_id and evaluation_id for all
+    four Decisions -- is EN's own; nothing is taken from the PD result,
+    generated or rewritten, and EN's result object is not changed."""
+    result = {key: copy.deepcopy(en[key]) for key in RESULT_COMMON_KEYS}
     extra = RESULT_SHAPES[en["decision"]][1]
     if extra is not None:
         result[extra] = copy.deepcopy(en[extra])
-    return result, supplemented
+    return result
 
 
 def check_control_result(result: Any, control: "ControlRecord") -> str | None:
@@ -673,9 +666,9 @@ def check_pd_correspondence(pd: Any, en: Mapping[str, Any], control: "ControlRec
     """Is `pd` THIS call's Decision and is `en` built from it? (Correspondence
     only -- the PD result is never re-judged.) Required: PD request / evaluation
     / session / call ids equal this evaluation's, a decision_id (text), no
-    error, the same decision as EN; EN decision_id / evaluation_id, when EN
-    provides them, equal PD's. Both modes; in pd-inprocess `pd` is the
-    DecisionResult EV received."""
+    error, the same decision as EN, and EN's decision_id / evaluation_id equal
+    PD's (EN always carries both -- check_en_result() runs first). Both modes; in
+    pd-inprocess `pd` is the DecisionResult EV received."""
     if not isinstance(pd, Mapping):
         return "no pd_result"
     expected = {"request_id": control.request_id, "evaluation_id": control.evaluation_id,
@@ -688,9 +681,9 @@ def check_pd_correspondence(pd: Any, en: Mapping[str, Any], control: "ControlRec
         return "pd_result carries an error"
     if pd.get("decision") != en.get("decision"):
         return "pd_result and en_result decisions differ"
-    if "decision_id" in en and en["decision_id"] != pd["decision_id"]:
+    if en.get("decision_id") != pd["decision_id"]:
         return "en decision_id is not pd decision_id"
-    if "evaluation_id" in en and en["evaluation_id"] != pd["evaluation_id"]:
+    if en.get("evaluation_id") != pd["evaluation_id"]:
         return "en evaluation_id is not pd evaluation_id"
     return None
 
@@ -698,11 +691,10 @@ def check_pd_correspondence(pd: Any, en: Mapping[str, Any], control: "ControlRec
 def _compute_enforced(self, control: ControlRecord, d1: Mapping[str, Any]) -> None:
     """EN-result path: ONE decide_and_enforce() per evaluation (inside PD: PD
     decides, EN builds). EV splits the return, checks correspondence and the EN
-    result, keeps both (`pd` = audit, `en` = EN result) and serves the EN result
-    as the normal control result (stage 5; ALLOW / DENY get the two trace ids of
-    the same call's PD result, recorded as supplemented). It does not call PD
-    again, does not call any EN builder and derives no directive from the PD
-    result."""
+    result, keeps both (`pd` = audit, `en` = EN result) and serves a copy of the
+    EN result as the normal control result -- all trace ids are EN's own (PD
+    508bc62; no supplementing from the PD result). It does not call PD again,
+    does not call EN and derives no directive from the PD result."""
     from .pd_enforce import EnforcedResult, EnforcementBoundaryError
     started = time.monotonic()
     try:
@@ -742,11 +734,9 @@ def _compute_enforced(self, control: ControlRecord, d1: Mapping[str, Any]) -> No
                         mismatch_code=PD_RESULT_MISMATCH)
     if control.status != CONTROL_READY:
         return
-    logger.info("control (EN result): evaluation %s -> %s/%s, decision_id %s (%s)",
+    logger.info("control (EN result): evaluation %s -> %s/%s, decision_id %s (from EN)",
                 control.evaluation_id, control.decision, control.directive,
-                control.result["decision_id"],
-                "from the same call's PD result" if control.en["supplemented_from_pd_result"]
-                else "from EN")
+                control.result["decision_id"])
 
 
 ControlCoordinator._compute_enforced = _compute_enforced
@@ -757,7 +747,8 @@ def control_from_environment(environ: Mapping[str, str] | None = None, *,
                              ) -> ControlCoordinator:
     """The coordinator the server starts with. ARSF_DECISION_SOURCE selects:
     `unconfigured` (default; every control FAILED), `pd-inprocess` (PD
-    DecisionResult via decide_for_enforcement(); EV runs EN) or
+    DecisionResult via decide_for_enforcement(); EV hands it to EN's common
+    entry) or
     `pd-inprocess-enforce` (2026-11-01: PD's decide_and_enforce(); EN runs inside
     PD, EV does not run EN). Anything else is a configuration error
     (ValueError). There is no fallback between modes and the synthetic source

@@ -18,6 +18,8 @@ nothing downstream may read LIVE as an execution fact.
 
 from __future__ import annotations
 
+import os
+
 import json
 import math
 from typing import Any
@@ -53,6 +55,20 @@ _REQUEST_FIELDS = frozenset(
     {"request_id", "session_id", "call_id", "tool", "arguments", "context"})
 _ORIGINS = ("built_in", "mcp")
 _DATA_SOURCES = ("LIVE", "SYNTHETIC")
+#: Session continuity (2026-11-05, restart protection). `context.continuity`
+#: is REQUIRED and is exactly one of
+#:   {"session_start": true}        -- the caller knows no state for this
+#:                                     session_id: it is starting the session
+#:   {"state_epoch": "<epoch>"}     -- the session is bound to the server state
+#:                                     generation the caller received at its start
+#: The engine compares the declaration with the state it holds BEFORE any
+#: evaluation (engine.py). A request without it is refused here: a caller that
+#: does not declare continuity is an old Adapter, and an old Adapter must fail
+#: loudly rather than have an existing session evaluated at S(0).
+CONTINUITY_FIELD = "continuity"
+CONTINUITY_SESSION_START = "session_start"
+CONTINUITY_STATE_EPOCH = "state_epoch"
+MAX_EPOCH_LENGTH = 128
 #: The result callback contract (P3) -- deliberately separate from the PRE
 #: contract: five fields, an explicit three-valued `execution`, and a
 #: `result` that may be any JSON value including null.
@@ -201,10 +217,17 @@ def parse_and_validate(raw: bytes, content_type: str | None) -> dict:
     expected = {"origin", "tool_name"}
     if origin == "mcp":
         expected.add("mcp_server_id")
+    elif "agent_id" in tool:
+        # 2026-11-11 (overlay E3): a built-in tool MAY name the agent whose
+        # built-in source it belongs to (SPS HERMES_BUILTIN agent_id). Nothing
+        # else is accepted: mcp_server_id stays forbidden for built_in.
+        expected.add("agent_id")
     _exact_fields(tool, expected, "tool")
     _text(tool["tool_name"], "tool.tool_name")
     if origin == "mcp":
         _text(tool["mcp_server_id"], "tool.mcp_server_id")
+    elif "agent_id" in tool:
+        _text(tool["agent_id"], "tool.agent_id")
 
     if type(body["arguments"]) is not dict:
         raise _invalid("arguments", "expected_object")
@@ -212,8 +235,39 @@ def parse_and_validate(raw: bytes, content_type: str | None) -> dict:
     # checks only, no renaming, no dropping, no normalising.
     _json_value(body["arguments"], 0)
 
-    _exact_fields(body["context"], {"data_source"}, "context")
+    owner_fields = {"identity"} if isinstance(body["context"], dict) and "identity" in body["context"] else set()
+    _exact_fields(body["context"], {"data_source", CONTINUITY_FIELD} | owner_fields, "context")
+    if owner_fields:
+        from .owner_identity import validate_identity
+        try:
+            validate_identity(body["context"]["identity"])
+        except (ValueError, UnicodeError):
+            raise _invalid("context.identity", "invalid_identity") from None
+    elif os.environ.get("ARSF_REQUIRE_IDENTITY", "").lower() in ("1", "true"):
+        raise _invalid("context.identity", "required")
     source = body["context"]["data_source"]
     if type(source) is not str or source not in _DATA_SOURCES:
         raise _invalid("context.data_source", "unsupported_source")
+    _continuity(body["context"][CONTINUITY_FIELD])
     return body
+
+
+def _continuity(value: object) -> None:
+    """Exactly one of {"session_start": true} / {"state_epoch": "<text>"}."""
+    field = "context." + CONTINUITY_FIELD
+    if type(value) is not dict:
+        raise _invalid(field, "expected_object")
+    if len(value) != 1:
+        raise _invalid(field, "unexpected_or_missing_fields")
+    if CONTINUITY_SESSION_START in value:
+        if value[CONTINUITY_SESSION_START] is not True:
+            raise _invalid(field + "." + CONTINUITY_SESSION_START, "expected_true")
+        return
+    if CONTINUITY_STATE_EPOCH in value:
+        epoch = value[CONTINUITY_STATE_EPOCH]
+        if (type(epoch) is not str or not epoch or len(epoch) > MAX_EPOCH_LENGTH
+                or not epoch.isascii() or not epoch.isprintable()
+                or any(c.isspace() for c in epoch)):
+            raise _invalid(field + "." + CONTINUITY_STATE_EPOCH, "invalid_epoch")
+        return
+    raise _invalid(field, "unexpected_or_missing_fields")

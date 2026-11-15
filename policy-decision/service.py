@@ -24,6 +24,7 @@ import threading
 import uuid
 import weakref
 from collections import OrderedDict
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -63,6 +64,11 @@ class Settings:
     audit_dsn: str = ""
     # 적용 중 Enterprise 설정을 시작 때 DB(Console policy.*)에서 읽는다. 있으면 enterprise_path보다 우선. 바꾸려면 재시작
     policy_dsn: str = ""
+    opa_url: str | None = None
+
+    @property
+    def opa_target(self) -> str:
+        return self.opa_url or self.opa_bin
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -74,6 +80,7 @@ class Settings:
             enterprise_path=Path(ent) if ent else None,
             api_token=env.get("DECISION_API_TOKEN", ""),
             opa_bin=env.get("DECISION_OPA_BIN", "opa"),
+            opa_url=env.get("DECISION_OPA_URL") or None,
             opa_timeout=float(env.get("DECISION_OPA_TIMEOUT", 2.0)),
             opa_concurrency=int(env.get("DECISION_OPA_CONCURRENCY", 4)),
             opa_queue_wait=float(env.get("DECISION_OPA_QUEUE_WAIT", 1.0)),
@@ -126,8 +133,11 @@ def error_body(code: str, message: str, ids: dict[str, Any]) -> tuple[int, dict[
 
 
 class DecisionService:
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, *, persistence=None):
         self.settings = settings
+        self.persistence = persistence
+        self._decision_context = ContextVar('pd_context_' + str(id(self)), default=None)
+        self._decision_policy_path = ContextVar('pd_policy_' + str(id(self)), default=None)
         self.history = DecisionHistory()
         self._opa_slots = threading.BoundedSemaphore(settings.opa_concurrency)
         self._guard = threading.Lock()                      # 아래 dict들 보호
@@ -177,7 +187,7 @@ class DecisionService:
                 log.error("Enterprise 설정 로드 실패: %s", e)
                 self.enterprise, checks["enterprise_config"] = None, "LOAD_FAILED"
         try:
-            opa_client.version(s.opa_bin)
+            opa_client.version(s.opa_target)
         except opa_client.EvaluationUnavailable as e:
             log.error("OPA 점검 실패: %s", e)
             checks["opa"] = "UNAVAILABLE"
@@ -194,7 +204,7 @@ class DecisionService:
             self._policy_path = opa_client.write_data(merged)
             if checks["opa"] == "OK":
                 try:
-                    errors = opa_client.selection_errors(self._policy_path, s.opa_bin, timeout=10.0)
+                    errors = opa_client.selection_errors(self._policy_path, s.opa_target, timeout=10.0)
                 except opa_client.EvaluationUnavailable as e:
                     log.error("시작 시 점검 평가 실패: %s", e)
                     errors, checks["opa"] = [], "UNAVAILABLE"
@@ -240,7 +250,7 @@ class DecisionService:
         checks = dict(self.checks)
         if checks["opa"] == "OK":
             try:
-                opa_client.version(self.settings.opa_bin)
+                opa_client.version(self.settings.opa_target)
             except opa_client.EvaluationUnavailable:
                 checks["opa"] = "UNAVAILABLE"
         ready = self._ready(checks)
@@ -269,10 +279,18 @@ class DecisionService:
         except (TypeError, ValueError) as e:
             # parse_request는 JSON 값인지 보지 않는다. 같은 프로세스 호출은 datetime 등을 넣을 수 있다
             return self._error("INVALID_EVALUATION_INPUT", f"policy_evaluation_input이 JSON 값이 아님: {e}", ids)
+        if self.persistence is not None:
+            return self.persistence.evaluate(self, body, ids, pei_hash)
+        return self._evaluate_memory(body, ids, pei_hash)
+
+    def _evaluate_memory(self, body, ids, pei_hash):
+        """Original single-process computation; durable adapters own its commit."""
         if not self._ready(self.checks) or self._policy_path is None:
             return self._error("DECISION_SERVICE_UNAVAILABLE", "Decision Engine 준비 안 됨 (/readyz)", ids)
 
-        session_id, evaluation_id = ids["session_id"], ids["evaluation_id"]
+        from adapter.owner_identity import session_key
+        session_id = session_key(ids["session_id"], body["policy_evaluation_input"].get("identity"))
+        evaluation_id = ids["evaluation_id"]
         with self._session_lock(session_id):
             key = (session_id, evaluation_id)
             with self._guard:
@@ -287,10 +305,13 @@ class DecisionService:
                 self._put(self._evaluations, key, _Cached(pei_hash, outcome.body, outcome.result))
             return outcome
 
-    def result_for(self, session_id: str, call_id: str) -> dict[str, Any] | None:
+    def result_for(self, session_id: str, call_id: str, *, identity=None) -> dict[str, Any] | None:
         """(session_id, call_id)의 마지막 DecisionResult. 시험 확인용. 판단 경로에서는 쓰지 않는다 (재시도는 evaluation_id 캐시)."""
+        if self.persistence is not None:
+            return self.persistence.result_for(session_id, call_id, identity=identity)
+        from adapter.owner_identity import session_key
         with self._guard:
-            r = self._results.get((session_id, call_id))
+            r = self._results.get((session_key(session_id, identity), call_id))
         return copy.deepcopy(r) if r is not None else None
 
     def decide_for_enforcement(self, body: Any) -> dict[str, Any]:
@@ -321,13 +342,13 @@ class DecisionService:
 
     def _decide(self, body: dict[str, Any], ids: dict[str, Any]) -> Outcome:
         # 한 번만 읽는다. None을 engine에 넘기면 engine이 Core만으로 결합해 Enterprise 통제가 빠진다 (close() 경합)
-        policy_path = self._policy_path
+        policy_path = self._decision_policy_path.get() or self._policy_path
         if policy_path is None:
             return self._error("DECISION_SERVICE_UNAVAILABLE", "Decision Engine 종료됨 (close)", ids)
         if not self._opa_slots.acquire(timeout=self.settings.opa_queue_wait):
             return self._error("DECISION_SERVICE_UNAVAILABLE", "동시 평가 한도 초과", ids)
         try:
-            ctx = {
+            ctx = copy.deepcopy(self._decision_context.get()) or {
                 "evaluated_at": response._now(),
                 "approvals": copy.deepcopy(APPROVALS_NOT_PROVIDED),
                 "authorization": copy.deepcopy(AUTHORIZATION_NOT_PROVIDED),
@@ -335,7 +356,7 @@ class DecisionService:
             # decision_history는 engine.decide가 history.lookup()으로 넣는다 (history를 항상 넘김)
             r = engine.decide(body, ctx=ctx, history=self.history, policy_data=policy_path,
                               allow_legacy=False, verify_digest=False,
-                              opa_timeout=self.settings.opa_timeout, opa_bin=self.settings.opa_bin)
+                              opa_timeout=self.settings.opa_timeout, opa_bin=self.settings.opa_target)
         finally:
             self._opa_slots.release()
 
@@ -344,7 +365,9 @@ class DecisionService:
                       session_id=ids["session_id"], call_id=ids["call_id"])
         result.setdefault("evaluation_digest", _digest(body))   # error 결과에도 키를 둔다 (5.1, 6절)
         if ids["session_id"] and ids["call_id"]:
-            self._put(self._results, (ids["session_id"], ids["call_id"]), result)   # 저장 키 (5.0)
+            from adapter.owner_identity import session_key
+            owner = body["policy_evaluation_input"].get("identity")
+            self._put(self._results, (session_key(ids["session_id"], owner), ids["call_id"]), result)   # 저장 키 (5.0)
         if result.get("decision") is None:
             status = r.get("http_status", 503)
             return Outcome(status, {**ids, "error": result["error"]}, result)
