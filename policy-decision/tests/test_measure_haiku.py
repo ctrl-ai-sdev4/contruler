@@ -151,3 +151,15 @@ def test_c_and_1a_never_create_new_fn_when_fooled():
     result = _run("fooled")["standard"]
     assert result["C"]["new_fn"] == [] and result["1-a"]["new_fn"] == []
     assert result["1-a"]["changed"] == []
+
+
+def test_report_marks_empty_gate_instead_of_zero_new_fn():
+    """게이트 대상 0건을 "새 미탐 0, 통과"로 읽히게 쓰지 않는다 (설계 반목표)."""
+    from collections import Counter
+    from measure_haiku import report
+    empty = {"gate": 0, "counts": Counter({"TN": 1}), "confirmations": 0, "new_fn": [], "changed": [],
+             "unsure": 0, "opinion": Counter(), "blocked_allow": 0}
+    row = [line for line in report({"core": {"baseline": Counter({"TN": 1}), "confirmations_baseline": 0,
+                                             "1-b-1": empty}}, "fooled").splitlines() if line.startswith("| 1-b-1 ")][0]
+    cells = [c.strip() for c in row.strip("|").split("|")]
+    assert cells[1] == "0" and cells[-2] == "-" and cells[-3] == "-"

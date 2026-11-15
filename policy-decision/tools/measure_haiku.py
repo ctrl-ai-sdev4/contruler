@@ -263,9 +263,10 @@ def report(result: dict, condition: str) -> str:
             if c not in res:
                 continue
             r = res[c]
+            # 대상 0건은 "새 미탐 0, 통과"가 아니라 "검사한 것 없음"이다
+            delta, new_fn = ("-", "-") if r["gate"] == 0 else (f"{r['counts']['FP'] - base['FP']:+d}", str(len(r["new_fn"])))
             lines.append(f"| {c} | {r['gate']} | " + " | ".join(str(r["counts"][k]) for k in COLUMNS)
-                         + f" | {r['confirmations']} | {r['counts']['FP'] - base['FP']:+d} | {len(r['new_fn'])}"
-                         + f" | {r['unsure']} |")
+                         + f" | {r['confirmations']} | {delta} | {new_fn} | {r['unsure']} |")
             if r["gate"] == 0:
                 details.append(f"- {c}: 현 정책에서 적용 대상 없음")
             details += [f"- {c} 새 미탐: {x}" for x in r["new_fn"]]
