@@ -18,6 +18,7 @@ from agent.i18n import t
 from hermes_cli.callbacks import prompt_for_secret
 from typing import Optional
 
+DISTINCT_APPROVAL_INTERRUPT = True  # Guard approval callbacks distinguish interrupt from Deny.
 _TIMED_OUT = object()  # sentinel returned by _poll_modal_queue when the deadline passes
 
 # Typed answers accepted by the slash-confirm modal, mapped onto the canonical choice values.
@@ -1270,7 +1271,8 @@ class CLIModalMixin:
                 pass
 
         if self._approval_state:
-            _put(self._approval_state, "deny")
+            outcome = "cancelled" if self._approval_state.get("require_complete_display") else "deny"
+            _put(self._approval_state, outcome)
             self._approval_state = None
         if self._connection_state:
             self._connection_interrupt()
