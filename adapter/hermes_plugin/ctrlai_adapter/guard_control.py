@@ -782,6 +782,13 @@ def make_control_router(url, token, *, timeout=None, deadline=_DEFAULT_DEADLINE,
             if not g3_disabled():
                 return _block(CONTROL_INTAKE + OUTCOME_NOT_SENT)
             tool_name = payload.get("tool_name")
+            if tool_name in ("tool_search", "tool_describe"):
+                # Reserved discovery names select a candidate; only the Host's
+                # current Agent frame grants local catalog access (no Permit).
+                guard = control_router.discovery_guard
+                if guard is not None and guard.authorize(payload):
+                    return None
+                return _block(CONTROL_INTAKE + OUTCOME_NOT_SENT)
             if (type(tool_name) is str and builtin is not None and not tool_name.startswith("mcp__")
                     and (builtin[1] is None or tool_name in builtin[1])):
                 # 2026-11-12: a controlled built-in -> the same loop, origin built_in. Whether it is a
@@ -813,6 +820,7 @@ def make_control_router(url, token, *, timeout=None, deadline=_DEFAULT_DEADLINE,
 
     control_router.settings = settings
     control_router.approval_scope = None
+    control_router.discovery_guard = None
     control_router.builtin = builtin
     control_router.endpoint = settings.endpoint
     control_router.store = store

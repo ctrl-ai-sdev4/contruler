@@ -367,6 +367,10 @@ def _tool_search_scoped_names(agent) -> frozenset:
 
     enabled = getattr(agent, "enabled_toolsets", None)
     disabled = getattr(agent, "disabled_toolsets", None)
+    from tools import local_tool_discovery
+    if local_tool_discovery.required():
+        # Guarded unwrap must not refresh availability or start metadata publishing.
+        return _ts.scoped_deferrable_names(local_tool_discovery.local_definitions(enabled, disabled))
     cache_key = (
         _registry.current_scope_key(),
         getattr(_registry, "_generation", 0),
@@ -779,6 +783,15 @@ def _run_agent_tool_execution_middleware(
     trace = middleware_trace if middleware_trace is not None else []
     state = _ManagedToolResult(result=None, args=function_args, middleware_trace=trace, blocked=False, dispatched=False)
     dispatch_lock = threading.Lock()
+    from tools import local_tool_discovery
+    if local_tool_discovery.interception_blocked(function_name):
+        state.blocked = True
+        state.result = _blocked_tool_result(
+            agent, _ToolCallRef(function_name, function_args, effective_task_id, tool_call_id, trace),
+            block_body={"error": "CTRL+AI local discovery blocked: managed Relay interception unsupported."},
+            block_error_type="local_discovery_block", guardrail_decision=None,
+        )
+        return state
 
     def _authorized_dispatch(final_args: dict[str, Any]) -> Any:
         with dispatch_lock:
@@ -811,13 +824,16 @@ def _run_agent_tool_execution_middleware(
         request_args = request_result.payload if isinstance(request_result.payload, dict) else relay_args
         trace.clear()
         trace.extend(request_result.trace)
-        return run_tool_execution_middleware(
-            function_name,
-            request_args,
-            lambda next_args: _authorized_dispatch(next_args if isinstance(next_args, dict) else request_args),
-            original_args=function_args,
-            **tool_hook_ids(agent, effective_task_id, tool_call_id),
-        )
+        from tools.local_tool_discovery import agent_discovery_scope
+        with agent_discovery_scope(function_name, tool_hook_ids(agent, effective_task_id, tool_call_id),
+                                   getattr(agent, "enabled_toolsets", None), getattr(agent, "disabled_toolsets", None)):
+            return run_tool_execution_middleware(
+                function_name,
+                request_args,
+                lambda next_args: _authorized_dispatch(next_args if isinstance(next_args, dict) else request_args),
+                original_args=function_args,
+                **tool_hook_ids(agent, effective_task_id, tool_call_id),
+            )
 
     state.result, _relay_args = relay_tools.execute(
         function_name,

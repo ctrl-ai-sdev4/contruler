@@ -717,11 +717,17 @@ def _dispatch_bridge_tool(function_name: str, function_args: dict[str, Any],
         return None
     if not ts.is_bridge_tool(function_name):
         return None
+    from tools import local_tool_discovery as local_discovery
+    guarded = local_discovery.required()
+    if guarded and function_name in (ts.TOOL_SEARCH_NAME, ts.TOOL_DESCRIBE_NAME):
+        # BEFORE schema rebuilding: direct calls have no Agent/PRE authority.
+        return local_discovery.dispatch(function_name, function_args, asdict(ids) if ids else {}), None
     # Un-collapsed catalog scoped to the session's toolsets, so a restricted
     # session (subagent, kanban worker) can't reach the whole registry via the bridge.
     try:
-        current_defs = get_tool_definitions(enabled_toolsets=enabled_toolsets, disabled_toolsets=disabled_toolsets,
-                                            quiet_mode=True, skip_tool_search_assembly=True) or []
+        current_defs = (local_discovery.local_definitions(enabled_toolsets, disabled_toolsets) if guarded else
+                        get_tool_definitions(enabled_toolsets=enabled_toolsets, disabled_toolsets=disabled_toolsets,
+                                             quiet_mode=True, skip_tool_search_assembly=True)) or []
     except Exception:
         current_defs = []
     args = function_args or {}

@@ -63,7 +63,7 @@ SYNTHETIC_EVALUATION_ID = 'synthetic-dispatch-evaluation'
 HERMES_MODULES = (
     'hermes_constants', 'registration_lifecycle', 'toolsets', 'model_tools',
     'tools.approval_context', 'tools.approval_human_wait', 'agent.deadline',
-    'tools.registry', 'tools.arg_coercion', 'tools.schema_sanitizer',
+    'tools.registry', 'tools.arg_coercion', 'tools.schema_sanitizer', 'tools.local_tool_discovery',
     'hermes_cli.middleware', 'hermes_cli.lifecycle', 'hermes_cli.plugins',
     'hermes_cli.plugins_manifest', 'hermes_cli.plugins_discovery',
     'hermes_cli.plugins_loader', 'hermes_cli.plugins_dispatch',
