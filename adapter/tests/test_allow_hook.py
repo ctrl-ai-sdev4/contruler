@@ -22,6 +22,17 @@ transport = importlib.import_module("ctrlai_adapter.policy_transport")
 identity = importlib.import_module("ctrlai_adapter.terminal_identity")
 
 
+def displayed_approval(description):
+    """Decode the labelled builtin prompt to compare it with the evaluated input."""
+    fields = dict(line.split(': ', 1) for line in description.splitlines())
+    policy = {'title': json.loads(fields['정책 제목'])}
+    for field, label in (('risks', '위험'), ('unchecked', '미확인')):
+        items = [json.loads(value) for key, value in fields.items() if key.startswith(label + ' [')]
+        policy[field] = items if items else json.loads(fields[label])
+    policy.update(json.loads(fields.get('추가 정책 정보', '{}')))
+    return policy, {'tool_name': json.loads(fields['Tool 이름']), 'arguments': json.loads(fields['실행 인자'])}
+
+
 def fixture():
     return {"tool_name": "terminal", "args": {"command": "pwd"},
             "session_id": " session_fixture ", "tool_call_id": " call_fixture ",
@@ -60,7 +71,10 @@ def classic_cli_fixture():
 
     class CLIModalMixin:
         def _approval_callback(self, command, description, *, allow_session=True,
-                               allow_permanent=True, smart_denied=False, require_complete_display=False):
+                               allow_permanent=True, smart_denied=False, require_complete_display=False,
+                               approval_title=None):
+            if approval_title != 'CONTRULER 실행 승인 요청':
+                raise AssertionError('CONTRULER approval must use the common title')
             if not require_complete_display:
                 raise AssertionError('CONTRULER approval must request complete display')
             state.calls.append((command, description, allow_session, allow_permanent))
@@ -835,12 +849,11 @@ class AllowHookTests(unittest.TestCase):
                 self.assertIs(session, False)
                 self.assertIs(permanent, False)
                 self.assertEqual(allow._INPUT_POC_NOTICE, command)
-                self.assertIn("may run this Tool", command)
+                self.assertIn("검증 통과 시", command)
                 self.assertLessEqual(len(command), 70)  # no extra Host 'view' choice
-                self.assertTrue(description.startswith("Policy:\n"))
-                policy, target = description.split("\n\nTool request:\n", 1)
-                self.assertEqual(results[0]["message"], json.loads(policy.removeprefix("Policy:\n")))
-                self.assertEqual({"tool_name": "terminal", "arguments": inputs["args"]}, json.loads(target))
+                policy, target = displayed_approval(description)
+                self.assertEqual(results[0]["message"], policy)
+                self.assertEqual({"tool_name": "terminal", "arguments": inputs["args"]}, target)
                 self.assertEqual(before, inputs)
                 cli.gate.assert_not_called()
                 cli.cache.assert_not_called()
@@ -931,14 +944,13 @@ class AllowHookTests(unittest.TestCase):
                 command, description = callback.call_args.args
                 callback.assert_called_once_with(command, description,
                                                  allow_session=False, allow_permanent=False,
-                                                 require_complete_display=True)
+                                                 require_complete_display=True,
+                                                 approval_title="CONTRULER 실행 승인 요청")
                 self.assertEqual(allow._INPUT_POC_NOTICE, command)
-                self.assertTrue(description.startswith("Policy:\n"))
-                policy, target = description.split("\n\nTool request:\n", 1)
-                self.assertEqual(escalate_result(request)["message"],
-                                 json.loads(policy.removeprefix("Policy:\n")))
-                self.assertEqual({"tool_name": "terminal", "arguments": None}, json.loads(target))
-                self.assertIn("may run this Tool", command)
+                policy, target = displayed_approval(description)
+                self.assertEqual(escalate_result(request)["message"], policy)
+                self.assertEqual({"tool_name": "terminal", "arguments": None}, target)
+                self.assertIn("검증 통과 시", command)
                 for identifier in request.values():
                     self.assertNotIn(identifier, command)
                     self.assertNotIn(identifier, description)
@@ -953,9 +965,8 @@ class AllowHookTests(unittest.TestCase):
         with patch("builtins.input", side_effect=AssertionError("stdin forbidden")):
             self.assertEqual(allow._BLOCK_MESSAGE, allow._terminal_escalate_poc(
                 result, tuple(request[key] for key in allow._IDS), input_callback=callback)["message"])
-        policy, target = callback.call_args.args[1].split("\n\nTool request:\n", 1)
-        displayed = json.loads(policy.removeprefix("Policy:\n"))
-        self.assertEqual({"tool_name": "terminal", "arguments": None}, json.loads(target))
+        displayed, target = displayed_approval(callback.call_args.args[1])
+        self.assertEqual({"tool_name": "terminal", "arguments": None}, target)
         self.assertEqual(before[1]["message"], displayed)
         self.assertEqual(["risk", "risk", "  "], displayed["risks"])
         self.assertEqual(before, (request, result))

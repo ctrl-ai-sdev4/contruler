@@ -429,12 +429,14 @@ def _string_list_arg(args: dict[str, Any], key: str, *, dedupe: bool, max_items:
 
 def dispatch_tool_search(args: dict[str, Any], *, current_tool_defs: list[dict[str, Any]],
                          config: Optional[ToolSearchConfig] = None,
-                         connector_search: Optional[Any] = None, call: Optional[Any] = None) -> str:
-    config = config or load_config()
+                         connector_search: Optional[Any] = None, call: Optional[Any] = None,
+                         local_only: bool = False) -> str:
+    config = config or (load_config_readonly() if local_only else load_config())
     queries, err = _string_list_arg(args, "queries", dedupe=False, max_items=_MAX_QUERIES_PER_CALL,
                                     retry_hint="Retry with fewer, more targeted queries.")
     if err:
-        _record_search_metric(current_tool_defs, hits=0, outcome="error")
+        if not local_only:
+            _record_search_metric(current_tool_defs, hits=0, outcome="error")
         return err
     raw_limit = args.get("limit")
     limit = (config.search_default_limit if raw_limit is None
@@ -442,12 +444,14 @@ def dispatch_tool_search(args: dict[str, Any], *, current_tool_defs: list[dict[s
     catalog = build_catalog(_deferrable_in(current_tool_defs))
     remote_entries: list[list[CatalogEntry]] = [[] for _ in queries]
     hosted_failure: Optional[str] = None
-    if connections_in_scope(current_tool_defs):
+    if not local_only and connections_in_scope(current_tool_defs):
         remote_entries, hosted_failure = connector_entries_by_group(
             queries, connector_search=connector_search, call=call)
     results: list[dict[str, Any]] = []
     tools_map: dict[str, dict[str, Any]] = {}
-    available_sources = _available_source_summary(catalog)
+    available_sources = ([{"name": source, "tool_count": count} for source, count in
+                          sorted(Counter(_listing_group_label(e.source_name) for e in catalog).items())]
+                         if local_only else _available_source_summary(catalog))
     for position, query in enumerate(queries):
         corpus = catalog + remote_entries[position]
         hits = search_catalog(corpus, query, limit=limit)
@@ -468,6 +472,9 @@ def dispatch_tool_search(args: dict[str, Any], *, current_tool_defs: list[dict[s
                                "results": results, "tools": tools_map}
     if hosted_failure:
         payload["connectors"] = connectors_unavailable(hosted_failure, verb="searched")
+    if local_only:
+        payload["discovery_scope"] = "local_session_only; hosted lookup unsupported"
+        return json.dumps(payload, ensure_ascii=False)
     _record_search_metric(current_tool_defs, catalog=catalog, hits=len(tools_map),
                           outcome="connector_unavailable" if hosted_failure else "hits" if tools_map else "no_hits")
     return json.dumps(payload, ensure_ascii=False)
@@ -486,7 +493,8 @@ def _record_search_metric(current_tool_defs: list[dict[str, Any]], *, hits: int,
 
 def dispatch_tool_describe(args: dict[str, Any], *, current_tool_defs: list[dict[str, Any]],
                            config: Optional[ToolSearchConfig] = None,
-                           connector_describe: Optional[Any] = None, call: Optional[Any] = None) -> str:
+                           connector_describe: Optional[Any] = None, call: Optional[Any] = None,
+                           local_only: bool = False) -> str:
     config = config or load_config_readonly()
     names, err = _string_list_arg(
         args, "names", dedupe=True, max_items=_MAX_DESCRIBE_NAMES_PER_CALL,
@@ -495,7 +503,8 @@ def dispatch_tool_describe(args: dict[str, Any], *, current_tool_defs: list[dict
         return err
     deferrable = _deferrable_in(current_tool_defs)
     by_name = {name: _fn(td) for td, name in zip(deferrable, _tool_def_names(deferrable)) if name}
-    remote_schemas, hosted_failure = remote_schemas_for(names, current_tool_defs, connector_describe, call=call)
+    remote_schemas, hosted_failure = (({}, None) if local_only else
+        remote_schemas_for(names, current_tool_defs, connector_describe, call=call))
 
     tools: dict[str, dict[str, Any]] = {}
     not_found: list[str] = []
