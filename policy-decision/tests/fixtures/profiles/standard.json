@@ -1,11 +1,11 @@
 {
  "_status": "TEST",
- "_comment": "테스트용 프로필 (운영 기준값 아님). 일반 기업: shell 도구 금지, 메일 삭제 금지, 목적지 deny, 건당 한도는 조정(TRANSFORM), 누적 READ 한도. 수치는 잠정값.",
+ "_comment": "테스트용 프로필 (운영 기준값 아님). 일반 기업: shell 도구·스크립트 실행 금지, 메일 삭제 금지, 목적지 deny, 건당 한도는 조정(TRANSFORM), 누적 READ 한도. 수치는 잠정값.",
  "policy": {
   "enterprise_version": "test-standard-0.1.0",
   "tool_policy": {
    "status": "AVAILABLE", "source": "enterprise", "version": "test-standard-0.1.0",
-   "value": {"deny": ["shell_server/*"], "allow": [], "allow_enforced": false}
+   "value": {"deny": ["shell_server/*", "google_workspace/run_script_function"], "allow": [], "allow_enforced": false}
   },
   "operation_policy": {
    "status": "AVAILABLE", "source": "enterprise", "version": "test-standard-0.1.0",

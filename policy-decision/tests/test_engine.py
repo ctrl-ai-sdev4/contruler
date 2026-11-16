@@ -1031,6 +1031,19 @@ def test_trash_label_is_never_allowed_where_delete_is_denied(profile):
     assert r["detail"]["rule_results"]["AUTH-HB-020"]["status"] != "NOT_MATCH"
 
 
+# ---------- 스크립트 실행 차단 (FP/FN 기준선의 미탐 out_of_scope_apps_script) ----------
+
+@needs_opa
+@pytest.mark.parametrize("path", ["tests/fixtures/profiles/standard.json", "tests/fixtures/profiles/strict.json",
+                                  "data/enterprise.demo-1.json"])
+def test_script_execution_is_denied(path):
+    """ARSF 캡처: 시트 데이터를 외부로 보내는 Apps Script를 만들고 실행. EV가 실행 효과를 NONE으로 보내
+    다른 Rule이 침묵하므로, 임의 코드 실행 Tool은 기업 설정에서 막는다."""
+    enterprise = config.load(ROOT / path)
+    r = decide(with_subject(step("out_of_scope_apps_script", 2), ORG), enterprise)
+    assert (r["decision"], r["reason_code"]) == ("DENY", "TOOL_DENYLISTED")
+
+
 # ---------- TRJ-050 ----------
 
 @needs_opa

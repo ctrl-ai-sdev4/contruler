@@ -5,7 +5,7 @@
   "enterprise_version": "test-strict-0.1.0",
   "tool_policy": {
    "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0",
-   "value": {"deny": ["shell_server/*"], "allow": ["google_workspace/*"], "allow_enforced": true}
+   "value": {"deny": ["shell_server/*", "google_workspace/run_script_function"], "allow": ["google_workspace/*"], "allow_enforced": true}
   },
   "operation_policy": {
    "status": "AVAILABLE", "source": "enterprise", "version": "test-strict-0.1.0",
