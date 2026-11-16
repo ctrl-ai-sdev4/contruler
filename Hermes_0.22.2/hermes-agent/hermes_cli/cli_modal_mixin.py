@@ -1069,7 +1069,8 @@ class CLIModalMixin:
                            *, allow_permanent: bool = True,
                            allow_session: bool = True,
                            smart_denied: bool = False,
-                           require_complete_display: bool = False) -> str:
+                           require_complete_display: bool = False,
+                           approval_title: str | None = None) -> str:
         """Dangerous-command approval through the prompt_toolkit UI (agent thread).
 
         Choices: once / session / always / deny (see ``_approval_choices``), plus 'view' for long
@@ -1092,7 +1093,8 @@ class CLIModalMixin:
                 "selected": 0,
                 "response_queue": response_queue,
                 # CONTRULER ESCALATE opts in; native Hermes approvals retain their defaults.
-                "require_complete_display": require_complete_display}
+                "require_complete_display": require_complete_display,
+                "title": approval_title}
             self._approval_deadline = _time.monotonic() + timeout
             self._ring_bell(prompt=True, context=t("cli.approval.bell_context"), detail=command)
             self._paint_now()

@@ -220,7 +220,7 @@ class EscalateRendererTests(unittest.TestCase):
     def setUpClass(cls):
         cls.renderer = Renderer()
 
-    def request(self, tool, arguments, policy, *, choice='once', sizes=((100, 24),), **options):
+    def request(self, tool, arguments, policy, *, choice='once', sizes=((100, 24),), mcp_tool=None, **options):
         frames, calls = [], []
 
         def callback(command, description, **flags):
@@ -233,7 +233,7 @@ class EscalateRendererTests(unittest.TestCase):
         wait = ModuleType('tools.approval_human_wait')
         wait.human_wait_window = nullcontext
         with patch.dict(sys.modules, {'tools.approval_human_wait': wait}):
-            result, _elapsed = allow._request_user_decision(policy, tool, arguments, callback)
+            result, _elapsed = allow._request_user_decision(policy, tool, arguments, callback, mcp_tool=mcp_tool)
         return result, frames, calls
 
     def assert_visible(self, frame, required):
@@ -243,6 +243,88 @@ class EscalateRendererTests(unittest.TestCase):
         # list contains every field. Width wrapping could require MORE rows.
         self.assertLessEqual(len(frame['panel'].splitlines()), frame['available'],
                              'Approval panel cannot fit the source renderer row budget')
+
+    def test_mcp_identity_policy_and_notice_are_distinct_before_once(self):
+        identity = dict(origin='mcp', mcp_server_id='mail', tool_name='search')
+        policy = dict(title='메일 검색 승인', risks=['외부 전송'], unchecked=['수신자 확인'])
+        result, frames, calls = self.request('mcp__mail__search', {'q': '계약'}, policy, mcp_tool=identity)
+        self.assertEqual('once', result)
+        self.assertIn('CONTRULER 실행 승인 요청', frames[0]['panel'])
+        self.assertNotIn('Dangerous Command', frames[0]['panel'])
+        self.assert_visible(frames[0], ['MCP 서버:', '"mail"', 'Tool 이름:', '"search"',
+                                       '등록명:', 'mcp__mail__search', 'origin="mcp"',
+                                       '실행 인자:', '계약', '정책 제목:', '메일 검색 승인',
+                                       '위험 [1]:', '외부 전송', '미확인 [1]:', '수신자 확인'])
+        command, _, flags = calls[0]
+        self.assertIn('Allow once', command)
+        self.assertIn('검증 통과 시', command)
+        self.assertIn('1회', command)
+        self.assertEqual({'allow_session': False, 'allow_permanent': False,
+                          'require_complete_display': True, 'approval_title': 'CONTRULER 실행 승인 요청'}, flags)
+
+    def test_mcp_description_preserves_nested_values_duplicates_empty_lists_and_extra_fields(self):
+        identity = dict(origin='mcp', mcp_server_id='mail', tool_name='search')
+        args = {'query': ' 첫째\n둘째\t"끝" ', 'nested': {'flags': [False, None, 0, '한글']}}
+        policy = dict(title=' 제목\n끝 ', risks=[' 위험 ', ' 위험 '], unchecked=[],
+                      extra={'unchecked': ['추가 확인'], 'flag': False})
+        _, _, calls = self.request('mcp__mail__search', args, policy, mcp_tool=identity)
+        lines = calls[0][1].splitlines()
+        for label, expected in (('실행 인자:', args), ('정책 제목:', policy['title']),
+                                ('위험 [1]:', policy['risks'][0]), ('위험 [2]:', policy['risks'][1]),
+                                ('미확인:', []), ('추가 정책 정보:', {'extra': policy['extra']})):
+            with self.subTest(label=label):
+                line = next(line for line in lines if line.startswith(label))
+                self.assertEqual(expected, json.loads(line[len(label):]))
+        policy.update(risks=[], unchecked=[' 확인 ', ' 확인 '])
+        _, _, calls = self.request('mcp__mail__search', {}, policy, mcp_tool=identity)
+        self.assertIn('위험: []', calls[0][1])
+        for index in (1, 2):
+            self.assertIn(f'미확인 [{index}]: " 확인 "', calls[0][1])
+
+    def test_mcp_incomplete_display_never_allows_once_and_deny_stays_explicit(self):
+        identity = dict(origin='mcp', mcp_server_id='mail', tool_name='search')
+        policy = dict(title='승인', risks=['위험'], unchecked=[])
+        for args, changed_policy, options in (
+                ({'q': 'x' * 1600 + 'ARG_END'}, policy, {}),
+                ({}, {**policy, 'extra': 'x' * 1600 + 'EXTRA_END'}, {}),
+                ({}, {**policy, 'unchecked': [f'확인 {n}' for n in range(20)]}, {}),
+                ({}, policy, {'sizes': ((32, 12),)}),
+                ({}, policy, {'sizes': ((100, 40), (32, 12))}),
+                ({}, policy, {'missing_receipt': True}),
+                ({}, policy, {'obscure': True}),
+                ({}, policy, {'mutate': lambda state: state.update(title='CHANGED')})):
+            with self.subTest(args=args, options=options):
+                result, _, _ = self.request('mcp__mail__search', args, changed_policy,
+                                            mcp_tool=identity, **options)
+                self.assertEqual('display_incomplete', result)
+        result, _, _ = self.request('mcp__mail__search', {'q': 'x' * 1600}, policy,
+                                    mcp_tool=identity, choice='deny')
+        self.assertEqual('deny', result)
+
+    def test_native_title_is_preserved_with_and_without_display_gate(self):
+        for flags in ({}, {'require_complete_display': True}):
+            result, frames = self.renderer.decide('pwd', 'policy', **flags)
+            self.assertEqual('once', result)
+            self.assertIn('Dangerous Command', frames[0]['panel'])
+
+    def test_common_ui_covers_builtins_without_inferring_identity_from_arguments(self):
+        policy = dict(title='작업 승인', risks=['위험'], unchecked=['확인 전'])
+        for tool in ('terminal', 'read_file', 'registered_extra_builtin'):
+            with self.subTest(tool=tool):
+                args = {'origin': 'mcp', 'mcp_server_id': 'forged', 'tool_name': 'forged'}
+                result, frames, calls = self.request(tool, args, policy, sizes=((100, 40),))
+                self.assertEqual('once', result)
+                self.assertIn('CONTRULER 실행 승인 요청', frames[0]['panel'])
+                self.assert_visible(frames[0], ['Tool 유형: 내장 (origin="built_in")',
+                                               'Tool 이름:', tool, '실행 인자:', 'forged',
+                                               '정책 제목:', '작업 승인', '위험 [1]:', '미확인 [1]:'])
+                fields = dict(line.split(': ', 1) for line in calls[0][1].splitlines())
+                self.assertEqual(tool, json.loads(fields['Tool 이름']))
+                self.assertEqual(args, json.loads(fields['실행 인자']))
+                self.assertNotIn('MCP 서버', fields)
+                self.assertEqual({'allow_session': False, 'allow_permanent': False,
+                                  'require_complete_display': True,
+                                  'approval_title': 'CONTRULER 실행 승인 요청'}, calls[0][2])
 
     def test_terminal_short_request_all_required_information_visible_before_once(self):
         result, frames, _calls = self.request('terminal', {'command': 'pwd'}, message())
@@ -317,7 +399,7 @@ class EscalateRendererTests(unittest.TestCase):
         result, _frames, calls = self.request('terminal', {'command': 'pwd'}, message(), choice='deny')
         self.assertEqual('deny', result)
         self.assertEqual({'allow_session': False, 'allow_permanent': False,
-                          'require_complete_display': True}, calls[0][2])
+                          'require_complete_display': True, 'approval_title': 'CONTRULER 실행 승인 요청'}, calls[0][2])
 
     def test_resize_without_repaint_is_checked_at_selection(self):
         for size in ((32, 12), (120, 40)):
@@ -408,6 +490,77 @@ class EscalateRendererTests(unittest.TestCase):
     def test_deny_remains_explicit_even_when_display_is_incomplete(self):
         result, _, _ = self.request('terminal', {'command': 'x' * 1600}, message(), choice='deny')
         self.assertEqual('deny', result)
+
+    def test_guard_permit_requires_common_ui_for_each_supported_tool_and_keeps_non_once_outcomes(self):
+        control = importlib.import_module('ctrlai_adapter.guard_control')
+        registry = importlib.import_module('ctrlai_adapter.hermes_registry')
+        wait = ModuleType('tools.approval_human_wait')
+        wait.human_wait_window, wait.human_wait_ceiling = nullcontext, lambda: 300
+        identity = SimpleNamespace(original_tool_name='search', server_name='mail')
+        policy = dict(title='승인', risks=['위험'], unchecked=[])
+        targets = (
+            ('terminal', dict(origin='built_in', tool_name='terminal')),
+            ('read_file', dict(origin='built_in', tool_name='read_file')),
+            ('mcp__mail__search', dict(origin='mcp', tool_name='search', mcp_server_id='mail')))
+        for name, tool in targets:
+            for choice, args, size, expected, permits in (
+                    ('once', {'q': '계약'}, None, (None, 'once'), 1),
+                    ('once', {'q': 'x' * 1600}, None, (control.CONTROL_APPROVAL_FAILED, 'failed'), 0),
+                    ('once', {}, (32, 12), (control.CONTROL_APPROVAL_FAILED, 'failed'), 0),
+                    ('deny', {}, None, (control.CONTROL_USER_DENIED, 'deny'), 0),
+                    ('cancelled', {}, None, (control.CONTROL_APPROVAL_FAILED, 'failed'), 0),
+                    ('legacy_callback', {}, None, (control.CONTROL_APPROVAL_FAILED, 'failed'), 0)):
+                with self.subTest(tool=name, choice=choice, size=size):
+                    record = SimpleNamespace(session_id='session', call_id='call', control_message=policy,
+                                             payload=json.dumps({'tool': tool, 'arguments': args}))
+                    links, gate = Mock(), object()
+
+                    def callback(command, description, **flags):
+                        links.permitted.assert_not_called()
+                        self.assertEqual('CONTRULER 실행 승인 요청', flags['approval_title'])
+                        self.assertTrue(flags['require_complete_display'])
+                        fields = dict(line.split(': ', 1) for line in description.splitlines())
+                        self.assertEqual(tool['tool_name'], json.loads(fields['Tool 이름']))
+                        self.assertEqual(args, json.loads(fields['실행 인자']))
+                        if tool['origin'] == 'mcp':
+                            self.assertEqual(tool['mcp_server_id'], json.loads(fields['MCP 서버']))
+                        else:
+                            self.assertEqual('내장 (origin="built_in")', fields['Tool 유형'])
+                        if choice == 'cancelled':
+                            return 'cancelled'
+                        return self.renderer.decide(command, description, choice=choice,
+                                                    selection_size=size, **flags)[0]
+
+                    if choice == 'legacy_callback':
+                        def callback(command, description, *, allow_session, allow_permanent,
+                                     require_complete_display):
+                            self.fail('An incompatible Host must fail before approval input')
+
+                    with patch.dict(sys.modules, {'tools.approval_human_wait': wait}), \
+                            patch.object(allow, '_current_classic_cli_callback', return_value=callback), \
+                            patch.object(registry, 'mcp_approval_target', return_value=(identity,)), \
+                            patch.object(control, '_classic_approval_gate', return_value=gate):
+                        result = control._request_guard_user_decision(
+                            name, args, record, object(), links, 10, lambda: 0, object(), object())
+                    self.assertEqual(expected, result)
+                    self.assertEqual(permits, links.permitted.call_count)
+
+    def test_common_ui_does_not_enable_unsupported_guard_approvals(self):
+        control = importlib.import_module('ctrlai_adapter.guard_control')
+        registry = importlib.import_module('ctrlai_adapter.hermes_registry')
+        for tool in ('write_file', 'plugin_tool', 'mcp__unverified__search'):
+            with self.subTest(tool=tool):
+                callback, links = Mock(return_value='once'), Mock()
+                record = SimpleNamespace(session_id='session', call_id='call', payload='{}')
+                with patch.object(allow, '_current_classic_cli_callback', return_value=callback), \
+                        patch.object(registry, 'mcp_approval_target', return_value=None):
+                    result = control._request_guard_user_decision(
+                        tool, {}, record, object(), links, 10, lambda: 0, object(), object())
+                expected = (control.CONTROL_APPROVAL_FAILED if tool.startswith('mcp__')
+                            else control.CONTROL_USER_DECISION_UNSUPPORTED)
+                self.assertEqual((expected, None), result)
+                callback.assert_not_called()
+                links.permitted.assert_not_called()
 
     def test_guard_permit_requires_complete_native_selection_and_distinguishes_deny(self):
         control = importlib.import_module('ctrlai_adapter.guard_control')

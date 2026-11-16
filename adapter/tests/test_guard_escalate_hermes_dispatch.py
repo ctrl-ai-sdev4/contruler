@@ -243,15 +243,19 @@ class GuardEscalateDispatchTests(unittest.TestCase):
         self.assertEqual(('pending', None, None, 0),
                          tuple(prompt_states[0][key] for key in
                                ('user_decision', 'permit_state', 'permitted', 'entries')))
-        _, description, flags = self.prompts[-1]
+        command, description, flags = self.prompts[-1]
         self.assertEqual({'allow_session': False, 'allow_permanent': False,
-                          'require_complete_display': True}, flags)
-        policy, target = description.split('\n\nTool request:\n', 1)
-        self.assertEqual(gcd.MESSAGE, json.loads(policy.removeprefix('Policy:\n')))
-        shown = json.loads(target)
-        self.assertEqual(tool, shown['tool_name'])
-        self.assertEqual({'origin': 'mcp', 'tool_name': original, 'mcp_server_id': server}, shown['mcp'])
-        self.assertEqual(args, shown['arguments'])
+                          'require_complete_display': True, 'approval_title': 'CONTRULER 실행 승인 요청'}, flags)
+        self.assertIn('검증 통과 시', command)
+        fields = dict(line.split(': ', 1) for line in description.splitlines())
+        self.assertEqual(server, json.loads(fields['MCP 서버']))
+        self.assertEqual(original, json.loads(fields['Tool 이름']))
+        self.assertEqual(f'{json.dumps(tool)} (origin="mcp")', fields['등록명'])
+        self.assertEqual(args, json.loads(fields['실행 인자']))
+        self.assertEqual(gcd.MESSAGE['title'], json.loads(fields['정책 제목']))
+        self.assertEqual(gcd.MESSAGE['risks'], [json.loads(fields[f'위험 [{i}]'])
+                                               for i in range(1, len(gcd.MESSAGE['risks']) + 1)])
+        self.assertEqual(gcd.MESSAGE['unchecked'], json.loads(fields['미확인']))
         self.assertEqual(1, len(dispatch_states))
         self.assertEqual(('once', 'ISSUED', True, 0),
                          tuple(dispatch_states[0][key] for key in
@@ -656,18 +660,21 @@ class GuardEscalateDispatchTests(unittest.TestCase):
         self.assertEqual(builtins.READ_RESULT, self.sent('once')['result'])
         _, description, flags = self.prompts[0]
         self.assertEqual({'allow_session': False, 'allow_permanent': False,
-                          'require_complete_display': True}, flags)
-        self.assertTrue(description.startswith('Policy:\n'))
-        policy, target = description.split('\n\nTool request:\n', 1)
-        shown = json.loads(policy.removeprefix('Policy:\n'))
-        self.assertEqual(gcd.MESSAGE, shown)
-        self.assertEqual({'tool_name': 'read_file', 'arguments': args}, json.loads(target))
+                          'require_complete_display': True, 'approval_title': 'CONTRULER 실행 승인 요청'}, flags)
+        policy, target = base.displayed_approval(description)
+        self.assertEqual(gcd.MESSAGE, policy)
+        self.assertEqual({'tool_name': 'read_file', 'arguments': args}, target)
+        self.assertIn('Tool 유형: 내장 (origin="built_in")', description)
 
     def test_once_terminal_normal_dispatch_once_and_acked(self):
         out = self.invoke('terminal', {'command': 'synthetic only'}, 'terminal')
         self.assertEqual(self.terminal.TERMINAL_RESULT, out)
         self.assertEqual([('terminal', {'command': 'synthetic only'})], self.builtin_calls)
         self.assert_settled('terminal', True, 1)
+        self.assertEqual('CONTRULER 실행 승인 요청', self.prompts[0][2]['approval_title'])
+        policy, target = base.displayed_approval(self.prompts[0][1])
+        self.assertEqual({'tool_name': 'terminal', 'arguments': {'command': 'synthetic only'}}, target)
+        self.assertEqual(gcd.MESSAGE, policy)
 
     def test_deny_no_permit_not_executed_and_acked(self):
         self.choice = 'deny'

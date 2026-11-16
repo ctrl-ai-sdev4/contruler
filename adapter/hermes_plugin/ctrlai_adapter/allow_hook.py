@@ -28,7 +28,7 @@ from .terminal_identity import TerminalIdentityObservation
 
 _IDS = ("request_id", "session_id", "call_id")
 _BLOCK_MESSAGE = "CONTRULER policy check did not permit continuation."
-_INPUT_POC_NOTICE = "CONTRULER: Allow once may run this Tool after validation."
+_INPUT_POC_NOTICE = "Allow once: 검증 통과 시 1회 실행 허용. Deny: 실행 거부."
 
 
 def _block():
@@ -127,6 +127,41 @@ def _terminal_escalate_poc(result, expected_ids, *, input_callback=None,
     return _block()
 
 
+def _approval_description(message, tool_name, arguments, mcp_tool=None):
+    """Display caller-verified identity; never infer Tool origin from arguments.
+
+    Callers validate builtin names or supply matched native MCP metadata before
+    entering this display-only helper. JSON values retain all request/policy data.
+    """
+    def value(data):
+        return json.dumps(data, ensure_ascii=False, allow_nan=False)
+
+    if mcp_tool is None:
+        rows = ["Tool 유형: 내장 (origin=\"built_in\")", "Tool 이름: " + value(tool_name)]
+    else:
+        rows = [
+            "MCP 서버: " + value(mcp_tool["mcp_server_id"]),
+            "Tool 이름: " + value(mcp_tool["tool_name"]),
+            "등록명: " + value(tool_name) + " (origin=" + value(mcp_tool["origin"]) + ")",
+        ]
+    rows.extend(["실행 인자: " + value(arguments), "정책 제목: " + value(message["title"])])
+    for field, label in (("risks", "위험"), ("unchecked", "미확인")):
+        items = message[field]
+        if not items:
+            rows.append(label + ": []")
+        for index, item in enumerate(items, 1):
+            rows.append(f"{label} [{index}]: " + value(item))
+    # Unknown fields are still approval information. Never drop them to fit the UI.
+    for data, known, label in (
+            (message, {"title", "risks", "unchecked"}, "추가 정책 정보"),
+            (mcp_tool if mcp_tool is not None else {},
+             {"origin", "mcp_server_id", "tool_name"}, "추가 Tool 정보")):
+        extra = {key: item for key, item in data.items() if key not in known}
+        if extra:
+            rows.append(label + ": " + value(extra))
+    return "\n".join(rows)
+
+
 def _request_user_decision(message, tool_name, arguments, input_callback, *, clock=time.monotonic,
                            mcp_tool=None):
     """Shared input/display boundary only; callers validate their OWN response contract.
@@ -134,25 +169,20 @@ def _request_user_decision(message, tool_name, arguments, input_callback, *, clo
     Return the choice and time actually inside the existing CLI callback. No
     policy parsing, approval cache, permit issuance or Tool dispatch happens here.
     The Host owns prompt timeout, approval-lock serialization and wait accounting.
-    Compact JSON preserves every field/value without spending rows on indentation.
+    Every supported CONTRULER ESCALATE uses the same title, notice and policy rows.
     CONTRULER opts into Hermes' native render/selection completeness gate. A
     clipped or unverifiable display returns display_incomplete, never once or deny.
     Hosts without this keyword fail closed through the callers' error handling.
     """
-    target_request = {"tool_name": tool_name, "arguments": arguments}
-    if mcp_tool is not None:
-        # Guard approval supplies this only after matching the PRE Tool to native MCP identity.
-        target_request["mcp"] = mcp_tool
-    target = json.dumps(target_request, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-    policy = json.dumps(message, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-    description = "Policy:\n" + policy + "\n\nTool request:\n" + target
+    description = _approval_description(message, tool_name, arguments, mcp_tool)
     from tools.approval_human_wait import human_wait_window
     # Use the Host's current session key. Serialization and validation stay outside.
     with human_wait_window():
         started = clock()
         choice = input_callback(_INPUT_POC_NOTICE, description,
                                 allow_session=False, allow_permanent=False,
-                                require_complete_display=True)
+                                require_complete_display=True,
+                                approval_title="CONTRULER 실행 승인 요청")
         elapsed = clock() - started
     return choice, elapsed
 
