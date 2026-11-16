@@ -1,5 +1,13 @@
 > **로컬 DB·Metadata 통합판 안내 (2026-11-12):** 이 작업 폴더에는 Hermes Metadata 수정과 사용자 식별값·DB 연속성 처리가 추가되어 있습니다. 아래의 순정 Hermes 파일 교체 절차를 그대로 적용하지 마세요. 내장 Tool 활성화·서버 영수증에는 별도 Core 반영이 필요합니다. [이번 통합 범위와 적용 방법](../docs/HERMES_ADAPTER_MAIN_SYNC.md)을 먼저 확인하세요.
 
+### ESCALATE 사용자 응답과 Runtime 기록
+
+Classic CLI의 지원 도구(`terminal`, `read_file`)에서 Adapter가 받은 이번 호출 승인은 `/result.user_decision = "ALLOW"`, 명시적 거부는 `"DENY"`로 보낸다. 타임아웃·취소·미지원 MCP·이전 기록에서는 필드를 생략한다. 중단 시에도 deny를 돌려주던 이전 Hermes에서는 거부 응답의 출처를 구분할 수 없어 이 값을 보내지 않는다. 승인 뒤 인자나 실행 조건이 바뀌면 ALLOW 응답과 NOT_EXECUTED가 함께 기록될 수 있다.
+
+Runtime은 응답을 ACK의 `result_summary.user_decision`에 저장한다. 이 값은 사용자의 선택에 대한 감사 정보다. 정책 판정과 실제 실행 여부는 각각 별도로 기록한다. Console은 회사·평가 ID로 대응하는 Runtime 기록에서 사용자 응답을 읽는다. 최종 PD 판정 없이 끝난 호출은 Runtime 화면에서 확인한다.
+
+배포 순서: 기존 Console DB에 `python -m console.db_tools migrate`로 migration 002를 적용하고 새 Runtime과 Console·projection worker를 올린 뒤, 호환 Hermes CLI와 Adapter를 반영한다. 구형 Runtime은 추가 콜백 필드를 거부한다.
+
 # CONTRULER Hermes Agent Adapter
 
 > **팀원 설치는 [docs/TEAM_INSTALL.md](docs/TEAM_INSTALL.md)부터 보세요** (2026-11-12 공식 진입점: 서버 운영자 준비, Hermes 확인·패치, 설치·설정, 설치 점검 `tools/ctrlai_install_check.py`, 영수증 `tools/ctrlai_receipt.py`). 일반 CLI 인수 시험은 [docs/TEAM_ACCEPTANCE_TEST.md](docs/TEAM_ACCEPTANCE_TEST.md)입니다. 아래 본문은 개발자용 상세 설명입니다.

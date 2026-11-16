@@ -182,6 +182,7 @@ class GuardEscalateDispatchTests(unittest.TestCase):
         self.assertEqual(('escalate', 'once', 'CONSUMED', True),
                          (v['control_outcome'], v['user_decision'], v['permit_state'], v['result_delivered']))
         self.assertEqual('escalate', self.intake('once').control_outcome)
+        self.assertEqual('ALLOW', self.sent('once')['user_decision'])
         self.assertEqual(builtins.READ_RESULT, self.sent('once')['result'])
         _, description, flags = self.prompts[0]
         self.assertEqual({'allow_session': False, 'allow_permanent': False,
@@ -208,6 +209,15 @@ class GuardEscalateDispatchTests(unittest.TestCase):
         self.assertEqual([], self.builtin_calls)
         self.assertNotIn('dispatch', self.events)
         self.assertIsNone(self.sent('deny')['result'])
+        self.assertNotIn('user_decision', self.sent('deny'))  # old Host: interrupt can return deny
+
+    def test_distinct_host_denial_is_reported(self):
+        modal = sys.modules['hermes_cli.cli_modal_mixin']
+        with patch.object(modal, 'DISTINCT_APPROVAL_INTERRUPT', True, create=True):
+            self.choice = 'deny'
+            self.invoke('read_file', {}, 'explicit')
+            self.assert_settled('explicit', False, 0)
+            self.assertEqual('DENY', self.sent('explicit')['user_decision'])
 
     def test_missing_callback_and_unsupported_ui_block_without_prompt(self):
         self.terminal._get_approval_callback.return_value = None
@@ -227,6 +237,7 @@ class GuardEscalateDispatchTests(unittest.TestCase):
                 self.choice = choice
                 self.invoke('read_file', {}, f'failure-{n}')
                 v = self.assert_settled(f'failure-{n}', False, 0)
+                self.assertNotIn('user_decision', self.sent(f'failure-{n}'))
                 self.assertIsNone(v['permit_state'])
         self.assertEqual([], self.builtin_calls)
 
