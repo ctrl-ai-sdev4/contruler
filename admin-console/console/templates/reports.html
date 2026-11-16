@@ -95,7 +95,7 @@
       {% set by_change = r.changes | sum(attribute="stopped_new_deny") + r.changes | sum(attribute="stopped_lowered") %}
       {% set dests = r.asks | selectattr("kind", "equalto", "destination") | list %}
       <ul class="rp-concl">
-        <li>연결된 에이전트의 도구 호출 <b>{{ n(d.total) }}건</b>을 모두 실행 전에 판정했고, 정책에 따라 <b>{{ n(st.cur) }}건</b>을 멈췄습니다.{{ lk(dl ~ "&decision=stopped") }}
+        <li>연결된 에이전트의 도구 호출 <b>{{ n(d.total) }}건</b>을 실행 전에 판정했고, 정책에 따라 <b>{{ n(st.cur) }}건</b>을 멈췄습니다.{{ lk(dl ~ "&decision=stopped") }}
           {%- if base %} {{ "4주 평균" if week else "전 기간" }}({{ n(base | round | int) }}건)보다
             {%- if st.cur > base %} <b>{{ ((st.cur - base) / base * 100) | round | int }}% 많습니다</b>{% elif st.cur < base %} <b>{{ ((base - st.cur) / base * 100) | round | int }}% 적습니다</b>{% else %} 같습니다{% endif %}.{% endif %}
           {%- if by_change %} 그중 <b>{{ n(by_change) }}건</b>은 기간 중 정책 변경으로 바뀐 설정에 걸려 멈췄습니다.{% endif %}</li>
@@ -260,7 +260,7 @@
       <div><h3>산정 기준</h3>
         <table class="rp-t"><tbody>
           {% for k, v in [
-              ("멈춘 호출", "차단 + 승인 요청. 변환(범위를 줄여 실행)은 실행됐으므로 넣지 않음"),
+              ("멈춘 호출", "차단 + 승인 요청. 변환(에이전트가 고쳐서 다시 요청)은 다시 판정하므로 따로 셈"),
               ("기밀 이상", "데이터 등급 기밀(CONFIDENTIAL) 이상. 등급을 모르면 공개로 치지 않고 기밀 이상에도 넣지 않음"),
               ("등록 안 된 외부", "목적지 분류가 외부이거나 분류를 모르는 곳. 등록된 외부는 넣지 않음"),
               ("회사 밖", "사내가 아닌 모든 목적지 = 등록된 외부 + 등록 안 된 외부"),

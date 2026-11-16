@@ -88,3 +88,10 @@
   <b>{{ title }}</b>
   <small>{{ caller() }}</small><span class="go">{{ cta }} →</span></a>
 {%- endmacro %}
+
+{#- 승인 요청에 대한 사용자 응답: 판정 배지 아래 한 줄. 응답 없음은 실행 기록이 있는 DB 행에서만 (파일 모드 = 기록 자체 없음) -#}
+{% macro answer(r) -%}
+{%- set a = r.get("user_decision") -%}
+{%- if a in ("ALLOW", "DENY") %}<span class="ua {{ a }}">{{ {"ALLOW":"사용자 승인됨", "DENY":"사용자 거부됨"}[a] }}</span>
+{%- elif r.get("execution_tracked", true) %}<span class="ua none">응답 기록 없음</span>{% endif %}
+{%- endmacro %}

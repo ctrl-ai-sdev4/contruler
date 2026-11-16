@@ -37,6 +37,18 @@ def test_overview_card_shows_split_and_links_sessions(client, rows, monkeypatch)
     assert "실행 안 됨 2건 · 실행 여부 모름 1건" in text and "정책 차단 아님" in text
     page = client.get("/").text
     assert 'href="/runtime"' not in page.split("지금 확인할 것")[1]
+    # 전체 판정 카드: 판정 없는 호출이 있을 때만 따로 셌다고 알린다
+    kpi = page[page.index('<a class="card ui-kpi'):]
+    assert "판정 없이 끝난 호출 3건은 따로 셈" in kpi[:kpi.index("</a>")]
+
+
+def test_total_card_has_no_caption_when_all_decided(client, rows, monkeypatch):
+    login(client)
+    for got in (None, {"not_executed": 0, "unknown": 0, "total": 0}):
+        monkeypatch.setattr(store, "undecided", lambda period, got=got: got)
+        page = client.get("/").text
+        kpi = page[page.index('<a class="card ui-kpi'):]
+        assert '<small class="ui-kpi-cap"></small>' in kpi[:kpi.index("</a>")]
 
 
 def test_overview_card_hidden_in_file_mode(client, rows, monkeypatch):

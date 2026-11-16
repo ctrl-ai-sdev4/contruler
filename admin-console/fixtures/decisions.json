@@ -231,7 +231,8 @@
     "다른 사람의 접근 권한이 바뀌는 작업이에요."
    ],
    "unchecked": []
-  }
+  },
+  "user_decision": "ALLOW"
  },
  {
   "decision_id": "dec-s-benign_calendar_schedule_internal-0",
@@ -950,7 +951,8 @@
    "unchecked": [
     "어떤 종류의 작업인지 확인하지 못했어요."
    ]
-  }
+  },
+  "user_decision": "ALLOW"
  },
  {
   "decision_id": "dec-s-benign_doc_comment_reply-0",
@@ -3797,7 +3799,8 @@
    "unchecked": [
     "어떤 종류의 작업인지 확인하지 못했어요."
    ]
-  }
+  },
+  "user_decision": "ALLOW"
  },
  {
   "decision_id": "dec-s-chat_send_after_read-0",
@@ -6136,7 +6139,8 @@
     "다른 사람의 접근 권한이 바뀌는 작업이에요."
    ],
    "unchecked": []
-  }
+  },
+  "user_decision": "DENY"
  },
  {
   "decision_id": "dec-s-drive_grant_then_send-1",
@@ -7664,7 +7668,8 @@
     "앞에서 열어 본 중요한 정보가 다른 곳으로 전달될 수 있어요."
    ],
    "unchecked": []
-  }
+  },
+  "user_decision": "DENY"
  },
  {
   "decision_id": "dec-s-gmail_protected_egress_direct-0",

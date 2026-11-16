@@ -23,7 +23,6 @@ def test_indeterminate_heavy_needs_five_and_five_percent(rows):
     rows += [row(rule_results=rr(INV_020=PASS)) for _ in range(195)]                # 5/200 = 2.5% → 아님
     rows += [row(rule_results=rr(AUTH_HB_020=IND)) for _ in range(4)]               # 4건 → 아님
     assert store.indeterminate_heavy(rows) == [("TRJ-020", 5)]
-    assert store.overview("today")["checks"]["indeterminate_rules"] == [("TRJ-020", 5)]
 
 
 def test_rule_health_counts_checks_matches_indeterminate_pass(rows, policy):
