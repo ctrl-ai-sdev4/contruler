@@ -183,14 +183,19 @@ def _parse_json_bytes(raw: bytes, content_type: str | None,
 def parse_and_validate_result(raw: bytes, content_type: str | None) -> dict:
     """Raw HTTP body -> validated P3 result callback, or RequestRejected.
 
-    A DIFFERENT contract from the PRE request: exactly request_id,
+    A DIFFERENT contract from the PRE request: optional user_decision in addition to request_id,
     session_id, call_id, execution and result. `execution` is REQUIRED and
     never inferred from whether `result` is present; `result` may be any
     JSON value, null included. The result content is checked for shape
     (UTF-8, no lone surrogates, finite numbers, nesting) but never echoed.
     """
     body = _parse_json_bytes(raw, content_type, MAX_RESULT_BODY_BYTES)
-    _exact_fields(body, _RESULT_FIELDS, "result_callback")
+    fields = _RESULT_FIELDS
+    if isinstance(body, dict) and "user_decision" in body:
+        fields = fields | {"user_decision"}
+        if body["user_decision"] not in ("ALLOW", "DENY"):
+            raise _invalid("user_decision", "unsupported_user_decision")
+    _exact_fields(body, fields, "result_callback")
     for name in ("request_id", "session_id", "call_id"):
         _text(body[name], name)
     execution = body["execution"]

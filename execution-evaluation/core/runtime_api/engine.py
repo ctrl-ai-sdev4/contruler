@@ -638,6 +638,8 @@ class EvaluationEngine:
                         executed and callback["result"] is not None,
                     "newly_held_count": len(post["newly_held"])},
             }
+            if "user_decision" in callback:
+                response["result_summary"]["user_decision"] = callback["user_decision"]
             store.record_result(evaluation_id, fingerprint, response)
             state.pending_call = None
             state.pending_evaluation = None
