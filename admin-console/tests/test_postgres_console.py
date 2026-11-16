@@ -87,10 +87,12 @@ def test_project_idempotency_isolation_and_execution(db):
     assert r['decision']=='ALLOW' and r['execution']=='NOT_EXECUTED'
     assert next(r for r in rows if r['evaluation_id']==first.evaluation_id)['execution'] is None
     # A later callback updates the separate status projection, never the immutable Decision.
-    r=replace(first,result_response={'execution':'EXECUTED'})
+    r=replace(first,result_response={'execution':'EXECUTED', 'result_summary':{'user_decision':'ALLOW'}})
     with db.runtime_db.connection() as conn: PostgresEvaluationStore(db.runtime_db).write(r,conn)
     assert project(db)['decisions']==0
-    assert next(r for r in a.rows() if r['evaluation_id']==first.evaluation_id)['execution']=='EXECUTED'
+    joined=next(r for r in a.rows() if r['evaluation_id']==first.evaluation_id)
+    assert joined['execution']=='EXECUTED' and joined['user_decision']=='ALLOW'
+    assert next(r for r in a.statuses() if r['evaluation_id']==first.evaluation_id)['user_decision']=='ALLOW'
 
 
 def test_undecided_counts_only_finished_calls_without_decision(db):

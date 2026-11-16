@@ -77,7 +77,8 @@
       {#- 실제 실행은 DB 기록에만 있다 (파일 모드 = 줄 없음). 판정색은 판정에만 → 글자로만, 모름·미보고는 연한 글씨(배경 없음) -#}
       {% if d.get("execution_tracked", true) %}<dt>실제 실행</dt><dd>
         {%- if d.execution in ("EXECUTED", "NOT_EXECUTED") %}{{ L.EXECUTION[d.execution] }}{% else %}<span class="ex-unk">{{ L.EXECUTION[d.execution] }}</span>{% endif %}
-        {%- if d.execution == "EXECUTED" and d.decision in ("DENY", "ESCALATE") %} <b class="ex-odd">멈춘 판정인데 실행 기록이 있음</b>{% endif %}</dd>{% endif %}
+        {%- if d.execution == "EXECUTED" and (d.decision == "DENY" or (d.decision == "ESCALATE" and d.get("user_decision") != "ALLOW")) %} <b class="ex-odd">멈춘 판정인데 실행 기록이 있음</b>{% endif %}</dd>{% endif %}
+      {% if d.decision == "ESCALATE" %}<dt>사용자 응답</dt><dd>{{ {"ALLOW":"이번 호출 승인", "DENY":"거부"}.get(d.get("user_decision"), "응답 기록 없음") }}</dd>{% endif %}
       <dt>도구</dt><dd>{{ d.tool_name }}</dd>{% if db_mode %}<dt>근거 수집</dt><dd>{{ d.summary_status }} · 없는 값을 정상·0건으로 판단하지 않습니다.</dd>{% endif %}
       {% if d.target_ids %}{% set n = d.target_ids | length %}
       <dt>대상 ID</dt><dd>

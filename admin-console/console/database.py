@@ -78,14 +78,30 @@ class Database:
                 row=conn.execute(f'SELECT checksum FROM {self.audit}.schema_migrations WHERE version=1').fetchone()
                 if not row or row[0] != checksum:
                     raise ValueError('Console migration checksum mismatch')
+            else:
+                conn.execute(sql)
+                conn.execute(f'INSERT INTO {self.audit}.schema_migrations(version,checksum) VALUES(1,%s)', (checksum,))
+            change, digest = self._approval_migration()
+            row = conn.execute(f'SELECT checksum FROM {self.audit}.schema_migrations WHERE version=2').fetchone()
+            if row:
+                if row[0] != digest:
+                    raise ValueError('Console migration checksum mismatch')
                 return False
-            conn.execute(sql)
-            conn.execute(f'INSERT INTO {self.audit}.schema_migrations(version,checksum) VALUES(1,%s)', (checksum,))
+            conn.execute(change.replace('audit.', self.audit+'.'))
+            conn.execute(f'INSERT INTO {self.audit}.schema_migrations(version,checksum) VALUES(2,%s)', (digest,))
         return True
+
+    @staticmethod
+    def _approval_migration():
+        sql = (ROOT/'admin-console'/'migrations'/'002_user_decision.sql').read_text(encoding='utf-8')
+        return sql, hashlib.sha256(sql.encode()).hexdigest()
 
     def check(self):
         with self.connect() as conn:
             original=(ROOT/'admin-console'/'migrations'/'001_console.sql').read_text(encoding='utf-8-sig')
             row=conn.execute(f'SELECT checksum FROM {self.audit}.schema_migrations WHERE version=1').fetchone()
             if not row or row[0] != hashlib.sha256(original.encode()).hexdigest():
+                raise DatabaseUnavailable()
+            row = conn.execute(f'SELECT checksum FROM {self.audit}.schema_migrations WHERE version=2').fetchone()
+            if not row or row[0] != self._approval_migration()[1]:
                 raise DatabaseUnavailable()

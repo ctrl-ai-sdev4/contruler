@@ -8,12 +8,12 @@
 <p>정책 판정과 실행 결과를 구분합니다. 결과 미보고는 EXECUTION_UNKNOWN과 다릅니다. Core가 접수하지 못한 Adapter 요청은 이 화면에 없습니다.</p>
 </section>
 <section class="card table-card"><div class="table-wrap"><table>
-<thead><tr><th>접수 시각</th><th>직원 / 기기</th><th>세션 / 도구</th><th>평가 상태</th><th>실제 실행</th><th>오류</th></tr></thead>
+<thead><tr><th>접수 시각</th><th>직원 / 기기</th><th>세션 / 도구</th><th>평가 상태</th><th>실제 실행</th><th>사용자 응답</th><th>오류</th></tr></thead>
 <tbody>{% for r in rows %}<tr>
 <td>{{ r.received_at | kst('%m/%d %H:%M:%S') }}</td>
 <td>{{ r.user_id }}<br>{{ r.device_id }}</td>
 <td><a href="/sessions?flag=all&range=30d&selected={{ r.session_ref | urlencode }}">{{ r.session_id }}</a><br>{{ r.tool_name }}</td>
-<td>{{ r.status }}{% if r.control_status %}<br>Control: {{ r.control_status }}{% endif %}</td><td>{{ r.execution or '결과 미보고' }}</td><td>{{ r.failure_code or '—' }}</td>
-</tr>{% else %}<tr><td colspan="6">아직 반영된 평가가 없습니다.</td></tr>{% endfor %}</tbody>
+<td>{{ r.status }}{% if r.control_status %}<br>Control: {{ r.control_status }}{% endif %}</td><td>{{ r.execution or '결과 미보고' }}</td><td>{{ {"ALLOW":"이번 호출 승인", "DENY":"거부"}.get(r.get("user_decision"), "—") }}</td><td>{{ r.failure_code or '—' }}</td>
+</tr>{% else %}<tr><td colspan="7">아직 반영된 평가가 없습니다.</td></tr>{% endfor %}</tbody>
 </table></div></section>
 {% endblock %}

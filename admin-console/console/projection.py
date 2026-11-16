@@ -96,14 +96,16 @@ def project(db=None,*,batch_size=100,after=None):
                     raise ValueError('Runtime owner mismatch')
                 result=(source['pd_outcome'] or {}).get('result') or {}
                 audit=normalize(record,result,identity,source['context'],source['active_pin'])
-                execution=(record.result_response or {}).get('execution')
+                receipt = record.result_response or {}
+                execution = receipt.get('execution')
+                user_decision = (receipt.get('result_summary') or {}).get('user_decision')
                 control=source['control_payload'] or {}
                 failure=(record.failure or {}).get('code') or (control.get('failure') or {}).get('code')
                 failure=failure or (((source['pd_outcome'] or {}).get('body') or {}).get('error') or {}).get('code')
                 status={**identity,'evaluation_id':record.evaluation_id,'session_id':record.session_id,
                         'session_ref':session_ref(*identity.values(),record.session_id),'call_id':record.call_id,
                         'tool_name':record.tool_name,'status':record.status,'received_at':record.received_at,
-                        'execution':execution,'failure_code':failure,'control_status':control.get('status'),
+                        'execution':execution,'user_decision':user_decision,'failure_code':failure,'control_status':control.get('status'),
                         'source_updated_at':source['source_updated_at']}
                 inserted=0
                 with conn.transaction():

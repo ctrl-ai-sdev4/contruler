@@ -32,7 +32,7 @@ class Repository:
                 where.append(condition); params.append(value)
         # Explicit bound, never silently truncate reports. SQL filters run first.
         with self.db.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
-            cur.execute(f'SELECT d.*,s.execution,s.status AS runtime_status,s.failure_code FROM {self.db.audit}.decisions d '
+            cur.execute(f'SELECT d.*,s.execution,s.user_decision,s.status AS runtime_status,s.failure_code FROM {self.db.audit}.decisions d '
                         f'LEFT JOIN {self.db.audit}.runtime_status s USING(evaluation_id,company_id) '
                         'WHERE '+' AND '.join(where)+' ORDER BY d.decided_at DESC,d.decision_id DESC LIMIT 100001',params)
             rows=cur.fetchall()

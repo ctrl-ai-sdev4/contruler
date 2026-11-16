@@ -1227,7 +1227,8 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
                 "allowed": sum(r["decision"] == "ALLOW" for r in rows),
                 "executed": sum(r["decision"] == "ALLOW" and r["execution"] == "EXECUTED" for r in rows),
                 "unknown": sum(r["decision"] == "ALLOW" and _result_unknown(r) for r in rows),
-                "stopped_executed": sum(r["decision"] in STOPPED and r["execution"] == "EXECUTED" for r in rows)}}
+                "stopped_executed": sum(r["decision"] in STOPPED and r["execution"] == "EXECUTED"
+                                       and not (r["decision"] == "ESCALATE" and r.get("user_decision") == "ALLOW") for r in rows)}}
 
 
 def audit_bundle(period: str, end: datetime) -> dict[str, Any]:

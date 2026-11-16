@@ -43,6 +43,14 @@ def test_stopped_but_executed_is_flagged(client, rows):
     assert detail_line(client, r) == "실행됨 멈춘 판정인데 실행 기록이 있음"
 
 
+def test_explicit_approval_is_shown_separately_from_execution(client, rows):
+    login(client)
+    r = row("ESCALATE", execution="EXECUTED", user_decision="ALLOW")
+    rows.append(r)
+    assert detail_line(client, r) == "실행됨"
+    assert "이번 호출 승인" in client.get(f"/decisions?selected={r['decision_id']}").text
+
+
 def test_file_mode_has_no_execution_line(client, rows):
     login(client)
     r = row("ALLOW")
