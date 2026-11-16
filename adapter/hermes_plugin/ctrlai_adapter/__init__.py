@@ -733,7 +733,7 @@ def register(ctx) -> None:
                 router = make_control_router(url, token, g3_disabled=_policy_g3_disabled,
                                              **optional)
                 if router is not None:
-                    if router.links is not None and router.builtin is not None:
+                    if router.links is not None:
                         try:
                             from .guard_control import ClassicApprovalScope
                             scope = ClassicApprovalScope()

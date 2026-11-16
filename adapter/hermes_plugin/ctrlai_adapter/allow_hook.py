@@ -5,7 +5,8 @@ A trusted caller explicitly binds a receiver port; no G3 settings are reused.
 The Hermes v0.22.2 classic CLI Deny and Allow once input paths were exercised;
 both produced policy-blocked Tool results in CTRLAI-47. CTRLAI-48 can continue
 only with a current execution frame and registered builtin wrapper. Native
-MCP retains its ALLOW/DENY path without a CLI ESCALATE input bridge.
+MCP in policy mode retains ALLOW/DENY without a CLI ESCALATE bridge;
+Guard Control reuses the shared input boundary after native identity validation.
 LIVE describes the intended Hook boundary, not authenticated provenance.
 Lookup identity and request snapshots do not pin final arguments or handlers.
 Independent Runtime Handler non-entry and whole-Hermes protection are unverified.
@@ -126,7 +127,8 @@ def _terminal_escalate_poc(result, expected_ids, *, input_callback=None,
     return _block()
 
 
-def _request_user_decision(message, tool_name, arguments, input_callback, *, clock=time.monotonic):
+def _request_user_decision(message, tool_name, arguments, input_callback, *, clock=time.monotonic,
+                           mcp_tool=None):
     """Shared input/display boundary only; callers validate their OWN response contract.
 
     Return the choice and time actually inside the existing CLI callback. No
@@ -137,8 +139,11 @@ def _request_user_decision(message, tool_name, arguments, input_callback, *, clo
     clipped or unverifiable display returns display_incomplete, never once or deny.
     Hosts without this keyword fail closed through the callers' error handling.
     """
-    target = json.dumps({"tool_name": tool_name, "arguments": arguments},
-                        ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    target_request = {"tool_name": tool_name, "arguments": arguments}
+    if mcp_tool is not None:
+        # Guard approval supplies this only after matching the PRE Tool to native MCP identity.
+        target_request["mcp"] = mcp_tool
+    target = json.dumps(target_request, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     policy = json.dumps(message, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     description = "Policy:\n" + policy + "\n\nTool request:\n" + target
     from tools.approval_human_wait import human_wait_window

@@ -25,14 +25,14 @@ structure) and the validated result is kept in the IntakeRecord.
 
 DENY blocks as a policy DENY. ESCALATE and TRANSFORM are accepted as normal
 results (decision, directive, trace ids and message / transform stay unchanged).
-ESCALATE approval is limited to terminal/read_file in a single sequential classic
-CLI call, with the loop and a current public tool_execution middleware frame.
+ESCALATE approval supports terminal/read_file and verified native MCP calls in
+the classic CLI, with the loop and a current public tool_execution middleware frame.
 It reuses allow_hook's existing CLI lookup and input/display boundary, never the
 policy response parser or TerminalResume's Handler override. Pending approval
 issues no permit and decides no execution. Exact once plus revalidated call,
 evaluation, arguments, probe, execution authority, cancellation and deadline
 issues one LinkTable permit; Hermes dispatches normally through HandlerProbe.
-Other choices and failures block; native MCP and unavailable approval environments
+Other choices and failures block; unavailable approval environments
 keep user_decision_unsupported. TRANSFORM retains its existing blocking behavior.
 Everything else blocks with its own
 label: FAILED, still PENDING at the deadline, an unknown or missing schema
@@ -60,7 +60,7 @@ read token nor the result callback token (the server refuses a shared value).
 Guard loop (2026-11-03): when a result write token is configured, the router
 also admits each call to its session's order, links it to its execution
 observation and sends ARSF's result callback (guard_loop.py). Revision requests
-to the agent and native-MCP approval remain unsupported.
+to the agent remain unsupported.
 
 Receipt recovery (2026-11-06, E6): when the PRE send fails in a way that
 leaves it unknown whether ARSF stored the request (the answer was lost), the
@@ -451,7 +451,9 @@ class ClassicApprovalScope:
 
     def middleware(self, *, tool_name, args, next_call, task_id="", session_id="",
                    tool_call_id="", turn_id="", api_request_id="", **kwargs):
-        if tool_name not in ("terminal", "read_file"):
+        # The prefix selects a call-frame candidate, never establishes MCP identity or approval.
+        if tool_name not in ("terminal", "read_file") and not (
+                type(tool_name) is str and tool_name.startswith("mcp__")):
             return next_call(args)
         frame = (get_ident(), tool_name, (task_id, session_id, tool_call_id, turn_id, api_request_id))
         token = self.current.set(frame)
@@ -470,8 +472,8 @@ class ClassicApprovalScope:
         return frame is not None and self.current.get() is frame and frame[0] == get_ident()
 
 
-def _classic_approval_gate(registry_name, ids, links, scope, frame):
-    """Current dispatch context, registered built-in probe and installed execution authority.
+def _classic_approval_gate(registry_name, ids, links, scope, frame, *, mcp_target=None):
+    """Current dispatch context, registered probe and installed execution authority.
 
     These are point-in-time checks. Hermes can still replace a registration after
     our last hook; the existing main re-registration bypass is NOT fixed here.
@@ -480,6 +482,12 @@ def _classic_approval_gate(registry_name, ids, links, scope, frame):
     if (not scope.active(frame) or frame[1] != registry_name or frame[2][1:3] != ids
             or bridge._GATE != links.authorize_entry):
         return None
+    if mcp_target is not None:
+        current = bridge.mcp_approval_target(registry_name)
+        if (current is None or current[0] != mcp_target[0]
+                or any(now is not before for now, before in zip(current[1:], mcp_target[1:]))):
+            return None
+        return current[2]
     return bridge.builtin_handler_gate(bridge.observe_builtin_identity(registry_name))
 
 
@@ -492,7 +500,8 @@ def _request_guard_user_decision(registry_name, args, record, link, links, deadl
     """
     from .allow_hook import _current_classic_cli_callback, _request_user_decision
     from .hermes_registry import canonical_arguments
-    if (links is None or registry_name not in ("terminal", "read_file")
+    is_mcp = type(registry_name) is str and registry_name.startswith("mcp__")
+    if (links is None or (registry_name not in ("terminal", "read_file") and not is_mcp)
             or scope is None or frame is None):
         return CONTROL_USER_DECISION_UNSUPPORTED, None
     choice = None
@@ -501,8 +510,22 @@ def _request_guard_user_decision(registry_name, args, record, link, links, deadl
         if callback is None:
             return CONTROL_USER_DECISION_UNSUPPORTED, None
         ids = (record.session_id, record.call_id)
-        gate = _classic_approval_gate(registry_name, ids, links, scope, frame)
-        evaluated = json.loads(record.payload)["arguments"]
+        request = json.loads(record.payload)
+        gate_options, display_options = {}, {}
+        if is_mcp:
+            from .hermes_registry import mcp_approval_target
+            target = mcp_approval_target(registry_name)
+            if target is None:
+                return CONTROL_APPROVAL_FAILED, None
+            identity = target[0]
+            tool = {"origin": "mcp", "tool_name": identity.original_tool_name,
+                    "mcp_server_id": identity.server_name}
+            if request["tool"] != tool:
+                return CONTROL_APPROVAL_FAILED, None
+            gate_options["mcp_target"] = target
+            display_options["mcp_tool"] = tool
+        gate = _classic_approval_gate(registry_name, ids, links, scope, frame, **gate_options)
+        evaluated = request["arguments"]
         expected = canonical_arguments(evaluated)
         current = canonical_arguments(args)
         if gate is None or expected is None or current is None or current[1] != expected[1]:
@@ -514,7 +537,7 @@ def _request_guard_user_decision(registry_name, args, record, link, links, deadl
         approval = links.await_user_decision(link, record, gate=gate, deadline_at=deadline_at,
                                              scope=scope, frame=frame)
         choice, waited = _request_user_decision(
-            copy.deepcopy(record.control_message), registry_name, evaluated, callback, clock=clock)
+            copy.deepcopy(record.control_message), registry_name, evaluated, callback, clock=clock, **display_options)
         # Only exact once is approval; timeout/cancel/unknown values are failures.
         if type(choice) is not str or choice != "once":
             return (CONTROL_USER_DENIED, "deny") if type(choice) is str and choice == "deny" else (
@@ -523,7 +546,7 @@ def _request_guard_user_decision(registry_name, args, record, link, links, deadl
             return CONTROL_APPROVAL_FAILED, "once"
         current = canonical_arguments(args)
         if (current is None or current[1] != expected[1]
-                or _classic_approval_gate(registry_name, ids, links, scope, frame) is not gate):
+                or _classic_approval_gate(registry_name, ids, links, scope, frame, **gate_options) is not gate):
             return CONTROL_APPROVAL_FAILED, "once"
         links.permitted(link, record, gate=gate, deadline_at=deadline_at + waited, approval=approval)
         return None, "once"
@@ -611,11 +634,8 @@ def run_guard_control(*, registry_name, session_id, tool_call_id, args, settings
         _record_control(record, None, CONTROL_TRANSPORT_FAILED)
         return blocked(CONTROL_TRANSPORT_FAILED, record)
     if control == CONTROL_ESCALATE:
-        if builtin_agent_id is None:
-            outcome, choice = CONTROL_USER_DECISION_UNSUPPORTED, None
-        else:
-            outcome, choice = _request_guard_user_decision(
-                registry_name, args, record, link, links, deadline_at, clock, approval_scope, approval_frame)
+        outcome, choice = _request_guard_user_decision(
+            registry_name, args, record, link, links, deadline_at, clock, approval_scope, approval_frame)
         if outcome is None:
             return None
         record.control_outcome = outcome
@@ -779,10 +799,15 @@ def make_control_router(url, token, *, timeout=None, deadline=_DEFAULT_DEADLINE,
             if type(tool_name) is not str or not tool_name.startswith("mcp__"):
                 # Other built-in Tools are outside this mode: no HTTP, no execution.
                 return _block(CONTROL_INTAKE + OUTCOME_NOT_SENT)
+            scope = control_router.approval_scope
+            execution_ids = tuple(payload.get(k, "") for k in
+                                  ("task_id", "session_id", "tool_call_id", "turn_id", "api_request_id"))
+            frame = None if scope is None else scope.capture(tool_name, execution_ids)
             return run_guard_control(
                 registry_name=tool_name, session_id=payload.get("session_id"),
                 tool_call_id=payload.get("tool_call_id"), args=payload.get("args"),
-                settings=settings, store=store, links=links)
+                settings=settings, store=store, links=links,
+                approval_scope=scope, approval_frame=frame)
         except (Exception, SystemExit):
             return _block(CONTROL_INTAKE + OUTCOME_NOT_SENT)
 
