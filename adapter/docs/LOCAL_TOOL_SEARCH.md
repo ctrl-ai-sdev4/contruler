@@ -1,4 +1,4 @@
-# 5-C-2 — Guard Control의 로컬 Tool Search 통합
+# CONTRULER의 로컬 Tool Search 통합
 
 기준 HEAD: `55dcc38c0c5a543c53450a679959fd2534d190b5`, 브랜치
 `feat/mcp-escalate-approval`. 구현·검증 중 설치본, 기존 독립 시험 환경,
