@@ -92,6 +92,33 @@ class Repository:
                         'ORDER BY received_at DESC,evaluation_id LIMIT %s',(self.company,max(1,min(limit,200))))
             return cur.fetchall()
 
+    def _undecided(self,select,tail,*,start=None,end=None,session=None):
+        """Finished calls with no PD decision. NULL execution is skipped: in-progress calls look the same."""
+        from psycopg.rows import dict_row
+        where=['s.company_id=%s',"s.execution IN ('NOT_EXECUTED','EXECUTION_UNKNOWN')",'d.evaluation_id IS NULL']
+        params=[self.company]
+        for condition,value in (('s.received_at>=%s',start),('s.received_at<%s',end),('s.session_ref=%s',session)):
+            if value is not None:
+                where.append(condition); params.append(value)
+        with self.db.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(f'SELECT {select} FROM {self.db.audit}.runtime_status s '
+                        f'LEFT JOIN {self.db.audit}.decisions d USING(evaluation_id,company_id) '
+                        'WHERE '+' AND '.join(where)+' '+tail,params)
+            return cur.fetchall()
+
+    def undecided(self,*,start=None,end=None):
+        rows=self._undecided('s.execution,count(*) AS n','GROUP BY s.execution',start=start,end=end)
+        return {r['execution']:r['n'] for r in rows}
+
+    CALL='s.session_ref,s.session_id,s.user_id,s.device_id,s.call_id,s.tool_name,s.received_at,s.execution'
+
+    def undecided_calls(self,*,start=None,end=None,session=None):
+        # Same explicit bound as rows(): never silently truncate.
+        rows=self._undecided(self.CALL,'ORDER BY s.received_at LIMIT 100001',start=start,end=end,session=session)
+        if len(rows)>100000:
+            raise QueryLimitExceeded('조회 범위가 100,000건을 넘습니다. 조회 범위를 줄여 주세요.')
+        return rows
+
     def health(self):
         with self.db.connect() as conn:
             count,partial,stamp=conn.execute(f"SELECT count(*),count(*) FILTER(WHERE summary_status<>'AVAILABLE'),max(projected_at) FROM {self.db.audit}.decisions WHERE company_id=%s",(self.company,)).fetchone()

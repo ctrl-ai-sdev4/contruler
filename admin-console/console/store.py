@@ -49,7 +49,7 @@ FIXTURE = Path(__file__).resolve().parent.parent / "fixtures" / "decisions.json"
 DATA_DIR = Path(os.environ.get("CONSOLE_DATA_DIR") or FIXTURE.parent)
 KST = timezone(timedelta(hours=9))
 PERIODS = ("today", "24h", "7d", "30d")
-SESSION_FLAGS = ("needs_review", "all", "by_user")   # by_user = 직원별 표 (DB 모드)
+SESSION_FLAGS = ("needs_review", "all", "by_user", "undecided")   # by_user = 직원별 표 (DB 모드)
 DECISIONS = ("ALLOW", "DENY", "ESCALATE", "TRANSFORM")
 STOPPED = ("DENY", "ESCALATE")   # 실행 전에 멈춘 판정. 변환은 줄여서 실행되므로 뺀다 (11-04, Figma 기준)
 LIMIT, MAX_LIMIT = 50, 200
@@ -185,6 +185,70 @@ def _in_period(period: str) -> list[dict[str, Any]]:
     if not custom:
         end = datetime.max.replace(tzinfo=timezone.utc)
     return sorted((r for r in _rows() if start <= r["decided_at"] < end), key=lambda r: r["decided_at"], reverse=True)
+
+
+def undecided(period: str) -> dict[str, int] | None:
+    """판정 없이 끝난 호출 수 (11-16). 판정 행이 없어 _rows()에 안 잡힌다. 파일 모드는 실행 기록이 없어 None."""
+    if not database.enabled():
+        return None
+    from console.postgres_repository import Repository
+    start, end = bounds(period)
+    c = Repository().undecided(start=start, end=end if _custom(period) else None)   # _in_period와 같은 범위
+    n, unknown = c.get("NOT_EXECUTED", 0), c.get("EXECUTION_UNKNOWN", 0)
+    return {"not_executed": n, "unknown": unknown, "total": n + unknown}
+
+
+def _undecided_in_period(period: str) -> list[dict[str, Any]] | None:
+    """기간 안 판정 없는 호출 (세션 정보 포함). 파일 모드 None."""
+    if not database.enabled():
+        return None
+    from console.postgres_repository import Repository
+    start, end = bounds(period)
+    return list(Repository().undecided_calls(start=start, end=end if _custom(period) else None))
+
+
+def _undecided_session(calls: list[dict[str, Any]]) -> dict[str, Any]:
+    """판정 행이 하나도 없는 세션: 판정 없는 호출만으로 만든 세션 (11-16). 판정·등급 칸은 비움."""
+    calls = sorted(calls, key=lambda c: c["received_at"])
+    first = calls[0]
+    return {"session_id": first["session_id"], "session_ref": first["session_ref"], "company_id": first.get("company_id"),
+            "user_id": first.get("user_id"), "device_id": first.get("device_id"),
+            "started_at": first["received_at"], "ended_at": calls[-1]["received_at"], "call_count": len(calls),
+            "counts": Counter(), "tool_sequence": [c["tool_name"] for c in calls],
+            "path": [(tool, len(list(run))) for tool, run in groupby(c["tool_name"] for c in calls)],
+            "max_held_level": None, "held_unknown": None,   # 근거 수집 전에 끝남 → '미수집'
+            "review_reasons": [], "held_internal": False, "external_destinations": [], "rows": [],
+            "undecided_calls": calls}
+
+
+def _add_undecided(s: dict[str, Any], calls) -> None:
+    if calls:
+        s["call_count"] += len(calls)
+        s["started_at"] = min(s["started_at"], *(c["received_at"] for c in calls))
+        s["ended_at"] = max(s["ended_at"], *(c["received_at"] for c in calls))
+
+
+def _session_hit(s: dict[str, Any], q: str) -> bool:
+    return any(_found(r, q) for r in s["rows"]) or any(
+        _found({**c, "destination_domains": (), "target_ids": ()}, q) for c in s.get("undecided_calls", ()))
+
+
+def _undecided_calls(session_id: str) -> list[dict[str, Any]]:
+    if not database.enabled():
+        return []
+    from console.postgres_repository import Repository
+    return list(Repository().undecided_calls(session=session_id))
+
+
+def _with_undecided(steps: list[dict[str, Any]], extra: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """판정 없는 호출을 받은 시각 자리에 끼운다. 판정 줄 순서는 그대로 (11-16).
+    shortcut: 판정 줄은 판정 시각 기준이라 몇 초 차이로 앞뒤가 바뀔 수 있음, trajectory_index가 runtime_status에 생기면 그걸로."""
+    out, extra = [], [{**u, "undecided": True, "decided_at": u["received_at"]} for u in extra]
+    for t in steps:
+        while extra and extra[0]["received_at"] < t["decided_at"]:
+            out.append(extra.pop(0))
+        out.append(t)
+    return out + extra
 
 
 def _found(r: dict[str, Any], q: str) -> bool:
@@ -490,9 +554,20 @@ def list_sessions(period: str = "today", flag: str = "needs_review", q: str | No
                   n: int = LIMIT) -> dict[str, Any]:
     """목록 = 앞에서부터 n개 ('더 보기'는 n을 늘려 이어 붙임. 넘기기가 아니라 고른 세션·위치가 그대로)."""
     sessions = _sessions(period)
-    counts = {"total": len(sessions), "needs_review": sum(bool(s["review_reasons"]) for s in sessions)}
+    und = _undecided_in_period(period)   # 파일 모드 None → 칩 숨김
+    by_ref: dict[str, list] = defaultdict(list)
+    for c in und or ():
+        by_ref[c["session_ref"]].append(c)
+    for s in sessions:   # 호출 수·시각 = 판정 + 판정 없음 (판정 칸은 판정만)
+        _add_undecided(s, by_ref.get(s["session_ref"], ()))
+    known = {s["session_ref"] for s in sessions}
+    sessions = sorted(sessions + [_undecided_session(c) for ref, c in by_ref.items() if ref not in known],
+                      key=lambda s: s["ended_at"], reverse=True)
+    counts = {"total": len(sessions), "needs_review": sum(bool(s["review_reasons"]) for s in sessions),
+              "undecided": None if und is None else len(by_ref)}
     matched = [s for s in sessions
-               if (flag != "needs_review" or s["review_reasons"]) and (not q or any(_found(r, q) for r in s["rows"]))]
+               if (flag != "needs_review" or s["review_reasons"]) and (flag != "undecided" or s["session_ref"] in by_ref)
+               and (not q or _session_hit(s, q))]
     n = max(1, min(n, LIST_MAX))
     return {"items": [{**s, "day": _day(s["ended_at"])} for s in matched[:n]], "n": n, "matched": len(matched),
             "more": len(matched) > n, "counts": counts, "day_counts": Counter(_day(s["ended_at"]) for s in matched),
@@ -506,9 +581,15 @@ def _outside(r: dict[str, Any]) -> bool:
 
 def get_session(session_id: str) -> dict[str, Any] | None:
     rows = list(_db_rows(session=session_id)) if database.enabled() else [r for r in _rows() if _session_key(r) == session_id]
-    if not rows:
-        return None
+    calls = _undecided_calls(session_id)
+    if not rows:   # 판정 없는 호출만 있는 세션 (11-16)
+        if not calls:
+            return None
+        s = _undecided_session(calls)
+        del s["undecided_calls"]   # steps에 같은 내용
+        return {**s, "held_from": None, "flows": [], "story": None, "steps": _with_undecided([], calls)}
     s = _session(rows)
+    _add_undecided(s, calls)
     rows = s["rows"]
     s["held_from"] = next((r["trajectory_index"] for r in rows
                            if s["max_held_level"] and r["held_level"] == s["max_held_level"]), None)
@@ -519,7 +600,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
                        for r in rows if r["destination_domains"] and not r["carried_ids"]]
         s["flows"].sort(key=lambda f: f["call"]["trajectory_index"] or 0)
     s["story"] = _story(rows, s["flows"])
-    s["steps"] = [{**with_explanation(r), "reason_name": explain.short_name(r)} for r in rows]
+    s["steps"] = _with_undecided([{**with_explanation(r), "reason_name": explain.short_name(r)} for r in rows], calls)
     return s
 
 
@@ -806,6 +887,7 @@ def overview(period: str = "today") -> dict[str, Any]:
             # 허용됐는데 실행 결과 모름(확인 못 함·미보고). tracked = 실행 기록을 받는 모드(DB)에서만 카드
             "allowed_result_unknown": sum(r["decision"] == "ALLOW" and _result_unknown(r) for r in rows),
             "execution_tracked": any(_tracked(r) for r in _rows()),
+            "undecided": undecided(period),
             # shortcut: '적용 후 (DE 확인 주기×2) 안의 판정 제외'는 확인 주기가 정해지면 추가 (설계 6.2·11절)
             "policy_version_mismatch": sum(_policy_observation(r,state)=='MISMATCH' for r in rows),
             "needs_review_sessions": sum(bool(s["review_reasons"]) for s in _sessions(period)),
