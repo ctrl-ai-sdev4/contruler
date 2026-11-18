@@ -36,6 +36,18 @@ _APPROVAL_OUTCOME_KEYS = {
     "deny": "cli.approval.outcome_deny"}
 
 
+def _approval_deadline_is_open(deadline, current_deadline):
+    """Allow only a known, finite deadline still open at this acceptance boundary."""
+    import math
+    try:
+        now = _time.monotonic()
+        values = (deadline, current_deadline, now)
+        return (all(type(value) in (int, float) and math.isfinite(value) for value in values)
+                and now < min(deadline, current_deadline))
+    except Exception:
+        return False
+
+
 def _approval_outcome_label(result) -> str:
     key = _APPROVAL_OUTCOME_KEYS.get(result)
     return t(key) if key else str(result)
@@ -1078,11 +1090,12 @@ class CLIModalMixin:
         so the shared ``_approval_state`` / ``_approval_deadline`` aren't clobbered.
         """
         from cli import CLI_CONFIG, _DIM, _RST, _cprint
+        from hermes_cli.cli_approval_page_review import ApprovalRequestState, begin_review, finish_review
 
         with self._approval_lock:
             timeout = int(CLI_CONFIG.get("approvals", {}).get("timeout", 300))
             response_queue = queue.Queue()
-            self._approval_state = {
+            state = ApprovalRequestState({
                 "command": command,
                 "description": description,
                 "choices": self._approval_choices(
@@ -1094,16 +1107,28 @@ class CLIModalMixin:
                 "response_queue": response_queue,
                 # CONTRULER ESCALATE opts in; native Hermes approvals retain their defaults.
                 "require_complete_display": require_complete_display,
-                "title": approval_title}
-            self._approval_deadline = _time.monotonic() + timeout
-            self._ring_bell(prompt=True, context=t("cli.approval.bell_context"), detail=command)
-            self._paint_now()
-
-            result = self._poll_modal_queue(response_queue, "_approval_deadline")
-            self._approval_state = None
-            self._approval_deadline = 0
-            self._paint_now()
-            if result is _TIMED_OUT:
+                "title": approval_title})
+            begin_review(state)
+            self._approval_state = state
+            deadline = _time.monotonic() + timeout
+            state["approval_deadline"] = deadline
+            self._approval_deadline = deadline
+            try:
+                self._ring_bell(prompt=True, context=t("cli.approval.bell_context"), detail=command)
+                self._paint_now()
+                result = self._poll_modal_queue(response_queue, "_approval_deadline")
+                # Consumption time is authoritative too: a queued allow has no
+                # trusted input timestamp. Check BEFORE cleanup resets the deadline.
+                if (type(result) is str and result in ("once", "session", "always")
+                        and (self._approval_state is not None and self._approval_state is not state
+                             or not _approval_deadline_is_open(deadline, self._approval_deadline))):
+                    result = _TIMED_OUT
+            finally:
+                finish_review(state)
+                self._approval_state = None
+                self._approval_deadline = 0
+                self._paint_now()
+            if result is _TIMED_OUT or result == "timeout":
                 _cprint(f"\n{_DIM}  {t('cli.approval.timeout_denying')}{_RST}")
                 self._persist_prompt_summary(
                     "⚠", t("cli.approval.label"), command, t("cli.approval.timed_out_no_response"))
@@ -1148,11 +1173,20 @@ class CLIModalMixin:
                 state["selected"] = max(0, len(state["choices"]) - 1)
             self._invalidate()
             return
-        # CONTRULER: validate at input time, including View and an unpainted terminal resize.
-        # Keep display failure distinct from the user's explicit Deny.
-        if (state.get("require_complete_display", False) and chosen in ("once", "session", "always")
-                and not self._approval_display_is_complete()):
-            chosen = "display_incomplete"
+        if chosen in ("once", "session", "always"):
+            deadline = state.get("approval_deadline")
+            if not _approval_deadline_is_open(deadline, getattr(self, "_approval_deadline", None)):
+                chosen = "timeout"
+            elif (state.get("require_complete_display", False)
+                    and not self._approval_display_is_complete()):
+                chosen = "display_incomplete"
+            # Screen inspection may take time. Never enqueue a late allow.
+            if chosen in ("once", "session", "always") and (
+                    self._approval_state is not state or not _approval_deadline_is_open(
+                        deadline, getattr(self, "_approval_deadline", None))):
+                chosen = "timeout"
+        from hermes_cli.cli_approval_page_review import finish_review
+        finish_review(state)
         state["response_queue"].put(chosen)
         self._approval_state = None
         self._invalidate()
@@ -1273,8 +1307,10 @@ class CLIModalMixin:
                 pass
 
         if self._approval_state:
+            from hermes_cli.cli_approval_page_review import finish_review
             outcome = "cancelled" if self._approval_state.get("require_complete_display") else "deny"
             _put(self._approval_state, outcome)
+            finish_review(self._approval_state)
             self._approval_state = None
         if self._connection_state:
             self._connection_interrupt()
