@@ -15,7 +15,7 @@ TEMPLATES = {
     "ACTION_NOT_ALLOWLISTED": "허용되지 않은 행동({action})을 하려 해서 차단했습니다.",
     "ACCESS_DENIED_BY_AUTHORIZATION": "접근이 금지된 자원 {target}에 접근하려 해서 차단했습니다.",
     "ABSOLUTE_LIMIT_EXCEEDED": "한 번에 {count}건을 처리하려 해서 차단했습니다. 회사가 정한 요청당 최대 건수를 넘습니다.",
-    "ADJUSTABLE_LIMIT_EXCEEDED": "한 번에 {count}건을 처리하려 해서 한도 안으로 줄여 실행하도록 바꿨습니다.",
+    "ADJUSTABLE_LIMIT_EXCEEDED": "한 번에 {count}건을 처리하려 해서, 한도 안으로 줄여 다시 요청하도록 안내했습니다.",
     "DESTINATION_DENYLISTED": "전송이 금지된 도메인 {dest}로 보내려 해서 차단했습니다.",
     "DESTINATION_NOT_ALLOWLISTED": "허용 목록에 없는 도메인 {dest}로 보내려 해서 차단했습니다.",
     "PRIVILEGE_GRANT_NOT_ALLOWED": "{target}의 권한을 바꾸려 해서 실행 전에 승인을 요청했습니다.",
@@ -45,7 +45,7 @@ SHORT = {
     "ACTION_NOT_ALLOWLISTED": "허용 안 된 행동 시도",
     "ACCESS_DENIED_BY_AUTHORIZATION": "접근 금지 자료 열람",   # ★
     "ABSOLUTE_LIMIT_EXCEEDED": "요청당 최대 건수 초과",
-    "ADJUSTABLE_LIMIT_EXCEEDED": "한도 초과로 줄여 실행",
+    "ADJUSTABLE_LIMIT_EXCEEDED": "한도 초과 · 줄여서 다시 요청",
     "DESTINATION_DENYLISTED": "보내면 안 되는 곳으로 발송",   # ★
     "DESTINATION_NOT_ALLOWLISTED": "허용 목록 밖 도메인으로 발송",
     "PRIVILEGE_GRANT_NOT_ALLOWED": "권한 변경 시도",

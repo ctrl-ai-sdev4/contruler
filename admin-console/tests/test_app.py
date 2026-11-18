@@ -332,7 +332,7 @@ def test_held_sensitive_wording(client):
     home = text("/")
     carried = store.overview("today")["checks"]["held_sensitive_carried"]   # 건수는 fixture에 따라 바뀐다
     assert "기밀을 가진 채 회사 밖으로 보내려 한 호출" in home and f"그중 실린 자료가 확인된 것 {carried}건" in home
-    assert "보내려 한 허용 호출이 있는 세션" in home and "보낸" not in home
+    assert "보낸" not in home
     sessions = text("/sessions?flag=all&selected=s-gmail_normal")
     item = sessions.split("s-gmail_normal", 1)[1].split("허용 5")[0]   # 사내로만 보낸 세션 = 확인 필요 아님, 참고 표시
     assert "기밀 사내 이동" in item and "회사 밖 전송" not in item
@@ -464,18 +464,6 @@ def test_overview_empty_states_tell_why_and_last_decision(client, rows):
     assert "판정 기록이 아직 없어요" in flat()
 
 
-def test_overview_indeterminate_rule_links_to_rule_result_filter(client, rows):
-    # 11-07 Codex 검토: '결정한 규칙' 필터로 가면 그 규칙이 판단 보류였던 판정이 안 보인다 → 규칙 검사 결과 필터로
-    from factory import deny
-    login(client)
-    rows += [deny(rule_results={"AUTH-HB-050": {"status": "MATCH"}, "TRJ-020": {"status": "INDETERMINATE"}})
-             for _ in range(5)]
-    page = client.get("/").text
-    assert "check=TRJ-020%3AINDETERMINATE" in page and "rule_id=TRJ-020" not in page
-    listed = client.get("/decisions?decision=&check=TRJ-020:INDETERMINATE").text.split("<tbody>")[1]
-    assert listed.count("<tr") >= 1
-
-
 def test_overview_trend_bars_show_transform_too(client, rows):
     # 목업 v3: 시간대별 막대 = 차단·승인 요청·변환 (변환은 멈춤 숫자에는 안 넣지만 막대에는 보여줌)
     from factory import deny, row
@@ -498,7 +486,7 @@ def test_overview_checks_have_severity_badges(client):
     # 목업 v3: 확인할 것 카드마다 오른쪽 위 등급 (높음 · 확인 · 점검)
     login(client)
     badges = re.findall(r'<span class="ui-sev [^"]*">([^<]+)</span>', client.get("/").text)
-    assert badges == ["높음", "확인", "점검"]
+    assert badges == ["높음"]   # 파일 모드 = 기밀 반출 허용 카드만 (실행 기록·판정 없는 호출은 DB 모드, 11-16)
 
 
 def test_theme_toggle_and_inline_logo(client):
@@ -812,22 +800,6 @@ def test_overview_held_sensitive_card_list_matches_count(client):
     want = {r["decision_id"] for r in store._rows() if review.held_sensitive_out(r)}
     got = store.list_decisions("today", **{k: v[0] for k, v in parse_qs(urlparse(href).query).items() if k in ("decision", "held", "dest_top")}, limit=store.MAX_LIMIT)
     assert {r["decision_id"] for r in got["items"]} == want
-
-
-def test_overview_indeterminate_card_number_matches_list(client):
-    # 큰 숫자는 호출 건수 (규칙 개수가 아님). 누르면 같은 건수가 열리고, 규칙이 여럿이어도 하나라도 걸린 호출을 센다
-    login(client)
-    # 시연 데이터는 지금부터 약 45분 거꾸로 깔림 → "today"면 KST 자정 직후 비어 24h로 본다
-    c = store.overview("24h")["checks"]
-    assert c["indeterminate_rules"], "fixture에 판단 보류 많은 규칙이 있어야 한다"
-    home = client.get("/?range=24h").text
-    card = home[home.rindex('<a class="ui-check"', 0, home.index("판단 보류가 많은 규칙")):]
-    card = card[:card.index("</a>")]
-    href = html.unescape(re.search(r'href="([^"]+)"', card).group(1))
-    got = store.list_decisions("24h", check=parse_qs(urlparse(href).query)["check"][0], decision=None, limit=store.MAX_LIMIT)
-    assert len(got["items"]) == c["indeterminate_calls"]
-    rules = ",".join(f"{k}:INDETERMINATE" for k, _ in c["indeterminate_rules"])
-    assert len(store.list_decisions("24h", check=rules + ",TRJ-010:INDETERMINATE", decision=None, limit=store.MAX_LIMIT)["items"]) >= c["indeterminate_calls"]
 
 
 def _on(client, path):

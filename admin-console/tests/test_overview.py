@@ -93,13 +93,7 @@ def test_indeterminate_rules_are_rules_with_five_or_more(rows):
     ind = {"status": "INDETERMINATE"}
     rows += [row(rule_results={"TRJ-020": ind, "INV-020": ind}) for _ in range(5)]
     rows += [row(rule_results={"INV-020": ind}), row(rule_results={"AUTH-HB-020": ind})]
-    assert store.overview("today")["checks"]["indeterminate_rules"] == [("INV-020", 6), ("TRJ-020", 5)]
-
-
-def test_needs_review_sessions_counts_sessions(rows):
-    rows += [deny(session_id="s-a"), row(session_id="s-a"), row(session_id="s-b"), escalate(session_id="s-c")]
-    rows += [row(session_id="s-d", domains=["corp.test"], classes=["INTERNAL"], held_level="CONFIDENTIAL")]   # 사내만 → 아님
-    assert store.overview("today")["checks"]["needs_review_sessions"] == 2
+    assert store.indeterminate_heavy(rows) == [("INV-020", 6), ("TRJ-020", 5)]   # 11-16 Overview 카드는 빠짐, 기준은 Reports·규칙 상태가 씀
 
 
 def test_tool_donut_keeps_top5_and_rest_of_stopped(rows):

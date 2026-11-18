@@ -51,7 +51,7 @@ KST = timezone(timedelta(hours=9))
 PERIODS = ("today", "24h", "7d", "30d")
 SESSION_FLAGS = ("needs_review", "all", "by_user", "undecided")   # by_user = 직원별 표 (DB 모드)
 DECISIONS = ("ALLOW", "DENY", "ESCALATE", "TRANSFORM")
-STOPPED = ("DENY", "ESCALATE")   # 실행 전에 멈춘 판정. 변환은 줄여서 실행되므로 뺀다 (11-04, Figma 기준)
+STOPPED = ("DENY", "ESCALATE")   # 실행 전에 멈춘 판정. 변환(원래 요청 실행 안 함, ADR-054)을 넣을지는 미정 — 11-16 문구만 고침
 LIMIT, MAX_LIMIT = 50, 200
 LIST_MAX = 1000   # 화면 목록(판정·세션) '더 보기'로 늘릴 수 있는 최대. 넘으면 검색으로 좁힌다
 
@@ -301,7 +301,8 @@ def _match(r: dict[str, Any], decision: str | None, fail_closed: bool | None, re
            rule_id: str | None, tool_name: str | None, session_id: str | None, has_unknown: bool | None,
            q: str | None = None, dest_class: str | None = None, held: str | None = None,
            check: str | None = None, domain: str | None = None, dest_top: str | None = None,
-           policy_version: str | None = None, user_id: str | None = None, execution: str | None = None) -> bool:
+           policy_version: str | None = None, user_id: str | None = None, execution: str | None = None,
+           answer: str | None = None) -> bool:
     if decision == "stopped" and r["decision"] not in STOPPED:
         return False
     if decision in DECISIONS and r["decision"] != decision:
@@ -313,6 +314,9 @@ def _match(r: dict[str, Any], decision: str | None, fail_closed: bool | None, re
             and (not session_id or _session_key(r) == session_id)
             and (not user_id or r.get("user_id") == user_id)
             and (execution != "unknown" or _result_unknown(r))
+            and (execution != "check" or _execution_check(r) is not None)
+            # 사용자 응답 = 승인 요청에만 있음. none = 응답 기록 없음
+            and (not answer or (r["decision"] == "ESCALATE" and (r.get("user_decision") or "none") == answer))
             and (has_unknown is None or review.unknown_escalated(r) == has_unknown)
             and (not q or _found(r, q))
             and (not dest_class or dest_class in r["destination_classes"])
@@ -342,13 +346,13 @@ def list_decisions(period: str = "today", decision: str | None = "stopped", fail
                    q: str | None = None, dest_class: str | None = None, held: str | None = None,
                    check: str | None = None, domain: str | None = None, dest_top: str | None = None,
                    policy_version: str | None = None, user_id: str | None = None, execution: str | None = None,
-                   cursor: str | None = None, limit: int = LIMIT, n: int | None = None) -> dict[str, Any]:
+                   answer: str | None = None, cursor: str | None = None, limit: int = LIMIT, n: int | None = None) -> dict[str, Any]:
     """n = 화면: 앞에서부터 n개 ('더 보기'는 n을 늘려 이어 붙임). n 없으면 cursor·limit 넘김 (CSV)."""
     rows = _in_period(period)
     check = check if check and ":" in check else None   # '규칙:상태' 모양이 아니면 조건 없음
     rest = dict(fail_closed=fail_closed, reason_code=reason_code, rule_id=rule_id, tool_name=tool_name,
                 session_id=session_id, has_unknown=has_unknown, q=q, dest_class=dest_class, held=held,
-                check=check, domain=domain, dest_top=dest_top, policy_version=policy_version, user_id=user_id, execution=execution)
+                check=check, domain=domain, dest_top=dest_top, policy_version=policy_version, user_id=user_id, execution=execution, answer=answer)
     base = [r for r in rows if _match(r, None, **rest)]   # 칩 건수는 decision 조건만 빼고 센다
     c = Counter(r["decision"] for r in base)
     counts = {"all": len(base), "stopped": sum(c[d] for d in STOPPED), **{d: c[d] for d in DECISIONS},
@@ -528,6 +532,28 @@ def _tracked(r: dict[str, Any]) -> bool:
 def _result_unknown(r: dict[str, Any]) -> bool:
     """실행 결과 모름 = 실행 기록을 받는 모드인데 확인 못 함 또는 미보고."""
     return _tracked(r) and r.get("execution") not in ("EXECUTED", "NOT_EXECUTED")
+
+
+def _execution_check(r: dict[str, Any]) -> str | None:
+    """실행 기록이 판정·사용자 응답과 어긋나거나 모르는 호출 (11-16 Overview '실행 기록 확인 필요').
+    화면 표시와 같은 기준: 멈춘 판정인데 실행됨 · 승인했는데 실행 안 됨 · 실행돼야 하는데 결과 모름."""
+    if not _tracked(r):
+        return None
+    approved = r["decision"] == "ESCALATE" and r.get("user_decision") == "ALLOW"
+    ex = r.get("execution")
+    if ex == "EXECUTED" and (r["decision"] == "DENY" or (r["decision"] == "ESCALATE" and not approved)):
+        return "odd_executed"
+    if approved and ex == "NOT_EXECUTED":
+        return "approved_not_run"
+    if (r["decision"] == "ALLOW" or approved) and _result_unknown(r):
+        return "unknown"
+    return None
+
+
+def _execution_counts(rows) -> dict[str, int]:
+    c = Counter(_execution_check(r) for r in rows)
+    out = {k: c[k] for k in ("odd_executed", "approved_not_run", "unknown")}
+    return {**out, "total": sum(out.values())}
 
 
 def users_summary(period: str) -> list[dict[str, Any]]:
@@ -884,17 +910,12 @@ def overview(period: str = "today") -> dict[str, Any]:
             "held_sensitive_allowed": sum(map(review.held_sensitive_out, rows)),
             # 그중 실어 간 데이터 ID가 있는 것: 실제로 기밀을 담아 보냈을 가능성이 높아 먼저 볼 것
             "held_sensitive_carried": sum(review.held_sensitive_out(r) and bool(r["carried_ids"]) for r in rows),
-            # 허용됐는데 실행 결과 모름(확인 못 함·미보고). tracked = 실행 기록을 받는 모드(DB)에서만 카드
-            "allowed_result_unknown": sum(r["decision"] == "ALLOW" and _result_unknown(r) for r in rows),
+            # 실행 기록 확인 필요 (11-16). tracked = 실행 기록을 받는 모드(DB)에서만 카드
+            "execution_check": _execution_counts(rows),
             "execution_tracked": any(_tracked(r) for r in _rows()),
             "undecided": undecided(period),
             # shortcut: '적용 후 (DE 확인 주기×2) 안의 판정 제외'는 확인 주기가 정해지면 추가 (설계 6.2·11절)
             "policy_version_mismatch": sum(_policy_observation(r,state)=='MISMATCH' for r in rows),
-            "needs_review_sessions": sum(bool(s["review_reasons"]) for s in _sessions(period)),
-            # 판단 보류가 많은 규칙: 근거 입력이 들어오지 않는 신호 (Reports · 규칙 상태와 같은 기준)
-            "indeterminate_rules": (heavy := indeterminate_heavy(rows)),
-            # 카드 큰 숫자 = 그 규칙들 중 하나라도 판단 보류였던 호출 수 (누르면 열리는 목록 건수와 같다)
-            "indeterminate_calls": sum(any((r["rule_results"].get(k) or {}).get("status") == "INDETERMINATE" for k, _ in heavy) for r in rows),
         },
         "state": state,
         "unreadable": unreadable_lines(),

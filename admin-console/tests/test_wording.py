@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from console import explain
 from test_app import client, login  # noqa: F401  (client = fixture)
 
 
@@ -15,8 +16,10 @@ def test_a_claims_only_what_connected_agents_show(client):
     # A1·A2: 어댑터를 거치지 않은 호출은 볼 수 없으니 '모든 호출'이라고 하지 않는다
     login(client)
     home, report = flat(client, "/"), flat(client, "/reports?range=14d")
-    assert "모든 호출이 실행 전에" not in home and "연결된 에이전트의 호출은 모두 실행 전에 판정돼요" in home
-    assert re.search(r"연결된 에이전트의 도구 호출 [\d,]+건 ?을 모두 실행 전에 판정했고", report)
+    # 11-16: 판정 없이 끝난 호출이 있을 수 있어 '모두 판정'이라고도 하지 않는다
+    assert "모든 호출이 실행 전에" not in home and "모두 실행 전에 판정" not in home
+    assert re.search(r"연결된 에이전트의 도구 호출 [\d,]+건 ?을 실행 전에 판정했고", report)
+    assert "모두 실행 전에 판정" not in report
 
 
 def test_b_no_defensive_tone_or_roadmap_words(client):
@@ -201,3 +204,24 @@ def test_overview_reasons_in_two_groups(client, rows):
     assert "차단 2건" in card and "승인 요청 1건" in card
     assert card.index("차단 2건") < card.index("보내면 안 되는 곳으로 발송") < card.index("승인 요청 1건") < card.index("기밀 데이터를 외부로 발송")
     assert 'href="/decisions?decision=DENY&amp;range=' in page and 'href="/decisions?decision=ESCALATE&amp;range=' in page
+
+
+def test_transform_means_agent_resubmits(client):
+    # 11-16 ADR-054: 변환 = 원래 요청은 실행 안 함, 에이전트가 고쳐서 새 호출로 다시 요청 (Contruler가 줄여 실행하지 않음)
+    for s in (explain.TEMPLATES["ADJUSTABLE_LIMIT_EXCEEDED"], explain.SHORT["ADJUSTABLE_LIMIT_EXCEEDED"]):
+        assert "줄여 실행" not in s and "다시 요청" in s
+    login(client)
+    home = flat(client, "/")
+    assert "원래 요청은 실행 안 함 · 고쳐서 다시 요청" in home
+    assert "한도 안으로 줄여서 실행" not in home and "멈춤에서 제외" not in home
+    report = flat(client, "/reports?range=14d")
+    assert "줄여 실행" not in report and "실행됐으므로" not in report
+
+
+def test_held_sensitive_allowed_is_high(client):
+    # 11-16: 허용돼서 실제로 나갔을 수 있는 호출 → 확인 필요 세션과 같은 '높음'
+    login(client)
+    home = client.get("/").text
+    card = home[home.rindex('<a class="ui-check"', 0, home.index("기밀을 가진 채 회사 밖으로 보내려 한 호출")):]
+    card = card[:card.index("</a>")]
+    assert '<span class="ui-sev n-deny">높음</span>' in card and '<b class="num n-deny">' in card
