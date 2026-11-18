@@ -18,6 +18,7 @@ from pathlib import Path
 import queue
 import re
 import shutil
+import string
 import sys
 import threading
 import time
@@ -37,6 +38,7 @@ from prompt_toolkit.utils import get_cwidth
 
 REPO = Path(__file__).resolve().parents[2]
 HERMES = REPO / 'Hermes_0.22.2/hermes-agent'
+sys.path.insert(0, str(HERMES))
 sys.path.insert(0, str(REPO / 'adapter/hermes_plugin'))
 allow = importlib.import_module('ctrlai_adapter.allow_hook')
 
@@ -79,7 +81,7 @@ class Renderer:
         def translate(key, **values):
             return labels.get(key.removeprefix('cli.tui.'), key).format(**values)
 
-        self.ns = dict(functools=functools, shutil=shutil, textwrap=textwrap, t=translate,
+        self.ns = dict(functools=functools, shutil=shutil, textwrap=textwrap, t=translate, time=time, string=string,
                        queue=queue, _time=time, _TIMED_OUT=object(), _approval_outcome_label=str,
                        Window=Window, FormattedTextControl=FormattedTextControl,
                        ConditionalContainer=ConditionalContainer, Condition=Condition)
@@ -89,13 +91,25 @@ class Renderer:
         load_definitions(HERMES / 'hermes_cli/cli_tui_mixin.py', self.ns,
                          functions=('_Panel', '_wrap_rows', '_approval_choice_label', '_num_prefix', '_term_rows',
                                     '_approval_screen_matches'),
-                         constants=('_PANEL_RESERVED_BELOW', '_APPROVAL_CHOICE_KEYS'),
+                         constants=('_PANEL_RESERVED_BELOW', '_APPROVAL_CHOICE_KEYS', '_TYPING_CHARS'),
                          methods=(('CLITuiMixin', '_get_approval_display_fragments'),
+                                  ('CLITuiMixin', '_approval_current_page_is_complete'),
                                   ('CLITuiMixin', '_approval_display_is_complete'),
+                                  ('CLITuiMixin', '_tui_bind_overlay_navigation'),
+                                  ('CLITuiMixin', '_tui_make_approval_number_handler'),
+                                  ('CLITuiMixin', '_tui_approval_up'),
+                                  ('CLITuiMixin', '_tui_approval_down'),
+                                  ('CLITuiMixin', '_tui_enter_overlay'),
+                                  ('CLITuiMixin', '_tui_handle_ctrl_c'),
+                                  ('CLITuiMixin', '_tui_cancel_voice_recording'),
+                                  ('CLITuiMixin', '_tui_cancel_foreground_ui'),
+                                  ('CLITuiMixin', '_tui_clear_blocking_overlays'),
                                   ('CLITuiMixin', '_tui_overlay_widget')))
         load_definitions(HERMES / 'hermes_cli/cli_modal_mixin.py', self.ns,
+                         functions=('_approval_deadline_is_open',),
                          methods=(('CLIModalMixin', '_approval_callback'),
                                   ('CLIModalMixin', '_approval_choices'),
+                                  ('CLIModalMixin', '_clear_active_overlays_for_interrupt'),
                                   ('CLIModalMixin', '_handle_approval_selection')))
         self.cli = ModuleType('cli')
         for name in ('_panel_box_width', '_wrap_panel_text_keep_ws', '_append_panel_line',
@@ -106,7 +120,8 @@ class Renderer:
 
     def decide(self, command, description, *, choice='once', sizes=((100, 24),), view=False,
                selection_size=None, viewport_rows=None, missing_receipt=False, obscure=False,
-               overflow=False, inspection_error=False, mutate=None, **flags):
+               overflow=False, inspection_error=False, mutate=None, inspect=None, page_index=0,
+               footer_rows=6, root_type=HSplit, interact=None, **flags):
         """Run Hermes' callback/selection and native painting with memory-only input/output."""
         class Output(DummyOutput):
             size = Size(rows=sizes[0][1], columns=sizes[0][0])
@@ -118,7 +133,8 @@ class Renderer:
                                 _invalidate=lambda: None, _ring_bell=lambda **_: None,
                                 _persist_prompt_summary=lambda *_: None)
         for name in ('_approval_callback', '_approval_choices', '_handle_approval_selection',
-                     '_get_approval_display_fragments', '_approval_display_is_complete', '_tui_overlay_widget'):
+                     '_get_approval_display_fragments', '_approval_current_page_is_complete',
+                     '_approval_display_is_complete', '_tui_overlay_widget'):
             setattr(owner, name, MethodType(self.ns[name], owner))
         if overflow:
             render = owner._get_approval_display_fragments
@@ -130,7 +146,7 @@ class Renderer:
 
             owner._get_approval_display_fragments = overflowing_fragments
         widget = owner._tui_overlay_widget(owner._get_approval_display_fragments, '_approval_state')
-        owner._app = Application(layout=Layout(HSplit([widget, Window(height=6)])),
+        owner._app = Application(layout=Layout(root_type([widget, Window(height=footer_rows)])),
                                  input=DummyInput(), output=Output())
         frames = []
 
@@ -151,11 +167,14 @@ class Renderer:
                 content=''.join(text.strip() for style, text in fragments
                                 if style in ('class:approval-desc', 'class:approval-cmd')),
                 panel=''.join(text for _style, text in fragments),
+                page_frame=owner._approval_state.get('approval_page_frame'),
                 choices=list(owner._approval_state['choices']),
                 available=max(0, rows - self.ns['_PANEL_RESERVED_BELOW'])))
 
         def paint_now():
             if owner._approval_state:
+                if not frames:
+                    owner._approval_state['approval_page_index'] = page_index
                 paint(*sizes[0])
 
         def poll(response_queue, _deadline):
@@ -183,6 +202,15 @@ class Renderer:
                 mutate(owner._approval_state)
             owner._approval_state['selected'] = owner._approval_state['choices'].index(choice)
             with patch.object(shutil, 'get_terminal_size', return_value=os.terminal_size((columns, rows))):
+                if interact:
+                    with set_app(owner._app):
+                        outcome = interact(owner, paint)
+                    if outcome is self.ns['_TIMED_OUT']:
+                        return outcome
+                    if not response_queue.empty():
+                        return response_queue.get_nowait()
+                if inspect:
+                    inspect(owner, frames)
                 owner._handle_approval_selection()
             return response_queue.get_nowait()
 
@@ -600,13 +628,35 @@ class EscalateWrappedDispatchTests(unittest.TestCase):
     def setUpClass(cls):
         from test_allow_hermes_dispatch import WrappedHermesDispatchTests
         cls.dispatch_test_class = WrappedHermesDispatchTests
+        # Renderer.decide patches sys.modules for the CLI facade, so imports made
+        # inside it are rolled back. Load real third-party UI dependencies here.
+        importlib.import_module('rich.console')
+        importlib.import_module('rich.text')
         cls.native_renderer = Renderer()
         # Warm lazy UI imports before the dispatch fixture installs its unchanged import guard.
-        cls.native_renderer.decide('bootstrap', 'short')
+        cls.native_renderer.decide('bootstrap', 'short', require_complete_display=True)
 
     def setUp(self):
         # Reuse fixture setup on this TestCase so its cleanups and failures belong to this test.
+        import test_allow_hermes_dispatch as dispatch_fixture
+        # Load the page renderer and its exact transitive source dependencies via
+        # the fixture's SourceOnlyLoader/allowlist. Do not restore cleared modules
+        # or bypass the fixture's import, I/O, process or Handler assertions.
+        page_sources = (
+            'hermes_cli.cli_approval_page_display', 'hermes_cli.cli_approval_pages',
+            'hermes_cli.cli_approval_page_review',
+            'hermes_cli.cli_render', 'agent.think_scrubber', 'hermes_cli.banner',
+            'hermes_cli.source_check', 'hermes_cli.source_releases', 'hermes_cli.release_channels',
+            'hermes_cli.steward', 'hermes_cli.update_channel', 'hermes_cli.version_info',
+            'pm.environments', 'pm.paths')
         self.dispatch_test_class.setUp(self)
+        finder = next(item for item in sys.meta_path if isinstance(item, dispatch_fixture.SourceAllowlist))
+        finder.sources.update({name: HERMES.joinpath(*name.split('.')).with_suffix('.py')
+                               for name in page_sources})
+        finder.sources['pm'] = HERMES / 'pm/__init__.py'
+        # The isolated package double needs the release metadata imported by the
+        # real banner helper; this adds no module or import permission.
+        sys.modules['hermes_cli'].__release_date__ = 'synthetic-test-release'
 
     def tearDown(self):
         self.dispatch_test_class.tearDown(self)
@@ -622,13 +672,20 @@ class EscalateWrappedDispatchTests(unittest.TestCase):
                     self.read_calls.clear()
                     args = ({'command': 'x' * 1600 if long else 'pwd'} if tool == 'terminal' else
                             {'path': '/' + 'x' * 1600 if long else '/trial/note.txt', 'limit': 2})
+                    callback_errors = []
 
                     def callback(command, description, **flags):
-                        return renderer.decide(command, description, choice=choice,
-                                               selection_size=selection_size, **flags)[0]
+                        try:
+                            return renderer.decide(command, description, choice=choice,
+                                                   selection_size=selection_size, **flags)[0]
+                        except Exception as error:
+                            callback_errors.append(error)
+                            return 'display_incomplete'
 
                     self.callback.side_effect = callback
                     result = self.dispatch_test_class.invoke(self, tool_name=tool, arguments=args)
+                    if callback_errors:
+                        raise callback_errors[0]
                     self.assertEqual(count, len(self.calls) + len(self.read_calls))
                     self.assertEqual(count == 0, 'error' in result)
                     self.dispatch_test_class.assert_restored(self)

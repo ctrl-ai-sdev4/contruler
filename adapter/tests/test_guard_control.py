@@ -243,10 +243,22 @@ class GuardControlTests(unittest.TestCase):
                     "ctrlai_control_poll_seconds": 0.05}
         settings.update(overrides)
         context = FakeContext(settings)
+        discovery = sys.modules.get("tools.local_tool_discovery")
+        previous_guard = discovery.current_guard() if discovery is not None else None
         adapter.register(context)
+        # Execute all registered cleanup even if a later assertion fails.
+        for cleanup in context.unload_callbacks:
+            self.addCleanup(cleanup)
         self.assertEqual([("pre_tool_call", context.hooks[0][1]),
                           ("post_tool_call", adapter._on_post_tool_call)], context.hooks)
-        self.assertEqual(1, len(context.unload_callbacks))
+        expected = [adapter._post_tool_observations.close]
+        discovery = sys.modules.get("tools.local_tool_discovery")
+        guard = discovery.current_guard() if discovery is not None else None
+        if guard is not None and guard is not previous_guard:
+            expected.append(guard.close)
+        # Hermes-capable hosts also register a discovery guard. Check the exact
+        # resources and release them rather than assuming one callback everywhere.
+        self.assertCountEqual(expected, context.unload_callbacks)
         return context, context.hooks[0][1]
 
     def call(self, callback, *, call_id="call-1", session_id="session-1", args=None,
