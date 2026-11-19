@@ -1,0 +1,539 @@
+{
+ "source": "workspace-mcp 2.3.0 + fastmcp 4.1.6 tools/list (serverInfo google_workspace 4.1.6); corpus tools_sha256 sha256:939725aa81cf31f8975ba54b131ce55134ee82eda2374a8cd8b61583d988249d = the capture that matched SPS ACTIVE cat-a3657b3e... on 2026-11-11",
+ "tools": [
+  {
+   "_meta": {
+    "fastmcp": {
+     "tags": []
+    }
+   },
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "Sends a message to a Google Chat space, or edits a message already sent there.",
+   "inputSchema": {
+    "properties": {
+     "user_google_email": {
+      "type": "string"
+     },
+     "space_id": {
+      "type": "string"
+     },
+     "message_text": {
+      "type": "string"
+     },
+     "thread_key": {
+      "type": "string",
+      "default": null,
+      "description": "Reply in a thread by app-defined key (creates thread if not found)."
+     },
+     "thread_name": {
+      "type": "string",
+      "default": null,
+      "description": "Reply in an existing thread by its resource name (e.g. spaces/X/threads/Y)."
+     },
+     "message_name": {
+      "type": "string",
+      "default": null,
+      "description": "Edit this message in place instead of sending a new one\n(e.g. spaces/X/messages/Y, as returned by send_message or get_messages).\nMust be a message of space_id. Only the text is replaced, and only the\nauthor can edit their own message."
+     }
+    },
+    "required": [
+     "user_google_email",
+     "space_id",
+     "message_text"
+    ],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "send_message",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Send Message"
+  },
+  {
+   "_meta": {
+    "fastmcp": {
+     "tags": []
+    }
+   },
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "Modifies values in a specific range of a Google Sheet - can write, update, or clear values,\nor insert Smart Chips (Drive files/folders or People).",
+   "inputSchema": {
+    "properties": {
+     "user_google_email": {
+      "type": "string",
+      "description": "The user's Google email address. Required."
+     },
+     "spreadsheet_id": {
+      "type": "string",
+      "description": "The ID of the spreadsheet. Required."
+     },
+     "range_name": {
+      "type": "string",
+      "description": "The range to modify (e.g., \"Sheet1!A1:D10\", \"A1:D10\"). Required."
+     },
+     "values": {
+      "default": null,
+      "description": "2D array of values to write/update. Can be a JSON string or Python list. Required unless clear_values=True or chips is provided.",
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "items": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "type": "array"
+       }
+      ]
+     },
+     "value_input_option": {
+      "default": "USER_ENTERED",
+      "type": "string",
+      "description": "How to interpret input values (\"RAW\" or \"USER_ENTERED\"). Defaults to \"USER_ENTERED\"."
+     },
+     "clear_values": {
+      "default": false,
+      "type": "boolean",
+      "description": "If True, clears the range instead of writing values. Defaults to False."
+     },
+     "chips": {
+      "default": null,
+      "description": "Smart chip(s) to insert instead of values:\n- A single URL or email string for a single cell (e.g., \"https://drive.google.com/drive/folders/123\", \"user@example.com\").\n- A list of URLs or emails for a single cell (multiple chips) or across cells (e.g., [\"https://...\", \"https://...\"]).\n- A 2D list of URLs/emails matching a grid range. For a single-row or single-column\n  range, each inner list is instead the chips for one cell (e.g., [[\"a@x.com\", \"b@x.com\"]]\n  puts both chips in the first cell of \"A1:C1\").\n- A dict or list of dicts with explicit properties (e.g., {\"type\": \"drive\", \"uri\": \"...\"}, {\"type\": \"person\", \"email\": \"...\"}).\n- A JSON-encoded string representing any of the above formats.",
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "items": {},
+        "type": "array"
+       }
+      ]
+     },
+     "chip_type": {
+      "type": "string",
+      "default": null,
+      "description": "Explicit chip type if passing raw strings in chips: \"drive\" (default for URLs/IDs) or \"person\" (default for emails)."
+     }
+    },
+    "required": [
+     "user_google_email",
+     "spreadsheet_id",
+     "range_name"
+    ],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "modify_sheet_values",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Modify Sheet Values"
+  },
+  {
+   "_meta": {
+    "fastmcp": {
+     "tags": []
+    }
+   },
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "Adds or removes labels from a Gmail message.\nTo archive an email, remove the INBOX label.\nTo delete an email, add the TRASH label.",
+   "inputSchema": {
+    "properties": {
+     "user_google_email": {
+      "type": "string",
+      "description": "The user's Google email address. Required."
+     },
+     "message_id": {
+      "type": "string",
+      "description": "The ID of the message to modify."
+     },
+     "add_label_ids": {
+      "default": null,
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "description": "List of label IDs to add to the message."
+     },
+     "remove_label_ids": {
+      "default": null,
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "description": "List of label IDs to remove from the message."
+     }
+    },
+    "required": [
+     "user_google_email",
+     "message_id"
+    ],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "modify_gmail_message_labels",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Modify Gmail Message Labels"
+  },
+  {
+   "_meta": {
+    "fastmcp": {
+     "tags": []
+    }
+   },
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "Adds or removes labels on many Gmail messages, or on every message of whole\nconversations via thread_ids.\n\nmessage_ids are sent in one users.messages.batchModify call (Gmail accepts\nup to 1000 ids per call). That endpoint returns no per-message result and\nsilently ignores ids it does not recognise, so by default the messages are\nread back afterwards to report which ids actually changed.\n\nthread_ids are modified one at a time with users.threads.modify, e.g.\narchive a conversation with remove_label_ids=[\"INBOX\"] or mark it read with\nremove_label_ids=[\"UNREAD\"]. Each thread reports its own outcome.\nmessage_ids and thread_ids can be combined; at least one is required, as is\nat least one of add_label_ids or remove_label_ids.",
+   "inputSchema": {
+    "properties": {
+     "user_google_email": {
+      "type": "string",
+      "description": "The user's Google email address. Required."
+     },
+     "message_ids": {
+      "default": null,
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "description": "Message IDs to modify."
+     },
+     "add_label_ids": {
+      "default": null,
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "description": "Label IDs to add."
+     },
+     "remove_label_ids": {
+      "default": null,
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "description": "Label IDs to remove."
+     },
+     "verify": {
+      "default": true,
+      "type": "boolean",
+      "description": "Read message_ids back and report per-id outcomes, at the\ncost of one extra read per id (batched 25 at a time). Set False for\nvery large sweeps where an unverified result is acceptable. Has no\neffect on thread_ids, which always report per thread."
+     },
+     "thread_ids": {
+      "default": null,
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "description": "Thread (conversation) IDs to modify."
+     }
+    },
+    "required": [
+     "user_google_email"
+    ],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "batch_modify_gmail_message_labels",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Batch Modify Gmail Message Labels"
+  },
+  {
+   "_meta": {
+    "fastmcp": {
+     "tags": []
+    }
+   },
+   "annotations": {
+    "destructiveHint": true,
+    "idempotentHint": false,
+    "openWorldHint": true,
+    "readOnlyHint": false
+   },
+   "description": "Manages calendar events. Supports creating, updating, deleting, and RSVP.",
+   "inputSchema": {
+    "properties": {
+     "user_google_email": {
+      "type": "string",
+      "description": "The user's Google email address. Required."
+     },
+     "action": {
+      "type": "string",
+      "description": "Action to perform - \"create\", \"update\", \"delete\", or \"rsvp\"."
+     },
+     "summary": {
+      "type": "string",
+      "default": null,
+      "description": "Event title (required for create)."
+     },
+     "start_time": {
+      "type": "string",
+      "default": null,
+      "description": "Start time (required for create). An RFC3339 UTC offset identifies the exact instant and is preserved. Without an offset, supply start_timezone or timezone. For a local wall-clock time, omit the offset and pass the zone so Google resolves daylight saving; a wrong offset moves the event. Date-only values create all-day events."
+     },
+     "end_time": {
+      "type": "string",
+      "default": null,
+      "description": "End time (required for create). An RFC3339 UTC offset identifies the exact instant and is preserved. Without an offset, supply end_timezone or timezone. All-day end dates are exclusive."
+     },
+     "event_id": {
+      "type": "string",
+      "default": null,
+      "description": "Event ID (required for update and delete)."
+     },
+     "calendar_id": {
+      "default": "primary",
+      "type": "string",
+      "description": "Calendar ID (default: 'primary')."
+     },
+     "description": {
+      "type": "string",
+      "default": null,
+      "description": "Event description."
+     },
+     "location": {
+      "type": "string",
+      "default": null,
+      "description": "Event location."
+     },
+     "attendees": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "additionalProperties": true,
+         "type": "object"
+        }
+       ]
+      },
+      "type": "array",
+      "default": null,
+      "description": "Attendee email addresses, attendee objects (e.g. {\"email\": ..., \"responseStatus\": \"accepted\"}), or a mix of both."
+     },
+     "timezone": {
+      "type": "string",
+      "default": null,
+      "description": "IANA timezone applied to both boundaries (e.g.,\n\"America/New_York\"). Converts offset-bearing timestamps without changing their\ninstant; interprets offset-free timestamps as local times in this zone.\nOverridden per boundary by start_timezone/end_timezone."
+     },
+     "attachments": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "default": null,
+      "description": "List of Google Drive file URLs or IDs to attach.\nOn action=\"update\" this replaces the event's existing attachments rather than\nappending to them, matching the Calendar API's patch semantics."
+     },
+     "add_google_meet": {
+      "type": "boolean",
+      "default": null,
+      "description": "Whether to add/remove native Google Meet."
+     },
+     "conference_data": {
+      "additionalProperties": true,
+      "type": "object",
+      "default": null,
+      "description": "Raw Google Calendar `conferenceData`\npayload to attach a third-party conference (Zoom/Webex/Teams add-on). Use this\nfor full control; mutually exclusive with the conference_provider helper params\nand with add_google_meet. (create/update only)"
+     },
+     "conference_provider": {
+      "type": "string",
+      "default": null,
+      "description": "Higher-level helper: third-party provider name\n(e.g. \"zoom\", \"webex\", \"teams\"). Requires conference_uri. The MCP builds the\naddOn `conferenceData` block internally. (create/update only)"
+     },
+     "conference_uri": {
+      "type": "string",
+      "default": null,
+      "description": "Join URL for the third-party conference (e.g.\n\"https://zoom.us/j/123456789\"). Required when conference_provider is set."
+     },
+     "conference_passcode": {
+      "type": "string",
+      "default": null,
+      "description": "Optional passcode for the third-party conference."
+     },
+     "conference_id": {
+      "type": "string",
+      "default": null,
+      "description": "Optional provider-side conference/meeting ID."
+     },
+     "reminders": {
+      "default": null,
+      "description": "Custom reminder objects.",
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "items": {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        "type": "array"
+       }
+      ]
+     },
+     "use_default_reminders": {
+      "type": "boolean",
+      "default": null,
+      "description": "Whether to use default reminders."
+     },
+     "transparency": {
+      "type": "string",
+      "default": null,
+      "description": "\"opaque\" (busy) or \"transparent\" (free)."
+     },
+     "visibility": {
+      "type": "string",
+      "default": null,
+      "description": "\"default\", \"public\", \"private\", or \"confidential\"."
+     },
+     "color_id": {
+      "type": "string",
+      "default": null,
+      "description": "Event color, by name or ID: lavender (1), sage (2),\ngrape (3), flamingo (4), banana (5), tangerine (6), peacock (7),\ngraphite (8), blueberry (9), basil (10), tomato (11)."
+     },
+     "recurrence": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "default": null,
+      "description": "RFC5545 recurrence rules for a recurring event, e.g. [\"RRULE:FREQ=WEEKLY;COUNT=10\"]."
+     },
+     "guests_can_modify": {
+      "type": "boolean",
+      "default": null,
+      "description": "Whether attendees can modify."
+     },
+     "guests_can_invite_others": {
+      "type": "boolean",
+      "default": null,
+      "description": "Whether attendees can invite others."
+     },
+     "guests_can_see_other_guests": {
+      "type": "boolean",
+      "default": null,
+      "description": "Whether attendees can see other guests."
+     },
+     "response": {
+      "type": "string",
+      "default": null,
+      "description": "RSVP response — \"accepted\", \"declined\", \"tentative\", or \"needsAction\" (rsvp action only)."
+     },
+     "rsvp_comment": {
+      "type": "string",
+      "default": null,
+      "description": "Optional message to include with the RSVP response (rsvp action only)."
+     },
+     "send_updates": {
+      "type": "string",
+      "default": null,
+      "description": "Notification behavior for create, update, delete, and rsvp — \"all\" (default), \"externalOnly\", or \"none\"."
+     },
+     "start_timezone": {
+      "type": "string",
+      "default": null,
+      "description": "IANA timezone for the start boundary only,\noverriding timezone. Use for events whose two ends sit in different zones -\na flight departing 13:45 \"Asia/Jerusalem\" and landing 17:50\n\"Europe/Amsterdam\" is one event authored in two zones. Explicit timestamp\noffsets always preserve the instant, even when the zone differs."
+     },
+     "end_timezone": {
+      "type": "string",
+      "default": null,
+      "description": "IANA timezone for the end boundary only,\noverriding timezone. See start_timezone."
+     },
+     "this_and_following": {
+      "default": false,
+      "type": "boolean",
+      "description": "Update only. With event_id set to a recurring instance ID,\napplies the change to that instance and every later one by ending the original\nseries before it and starting a new series there; earlier instances are kept.\nUpdating the series ID instead changes every instance, and moving its start or\nrecurrence drops past instances that no longer match. Defaults to False."
+     }
+    },
+    "required": [
+     "user_google_email",
+     "action"
+    ],
+    "type": "object",
+    "additionalProperties": false
+   },
+   "name": "manage_event",
+   "outputSchema": {
+    "properties": {
+     "result": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "result"
+    ],
+    "type": "object",
+    "x-fastmcp-wrap-result": true
+   },
+   "title": "Manage Event"
+  }
+ ]
+}

@@ -19,6 +19,7 @@
 | `tool` | `origin`, `tool_name`, MCP면 `mcp_server_id`, 내장이면 `agent_id` |
 | `profile` | SPS가 보낸 `profile_id`, `profile_version`, `profile_digest`, (1.1) `catalogue_id`, `snapshot_id` |
 | `state_before` | 이 호출의 D1이 실은 S(t): `trajectory_index`, `trajectory[]`(각 행 `index`, `server`, `tool`, `execution`, `returned_sensitivity`, `returned_sensitivity_why`, `returned_cardinality`), `held_identities.count`, `capability`, `d1_state_fields`(state.* 필드별 증거 상태) |
+| `call_evidence` | (2026-11-19) 이 호출의 D1 근거: `actual_action`·`action_basis`·`static_action`·`static_action_possible`의 값과 state, 차원별 `tool_candidates`(정적)와 `call_candidates`(호출 단위), `side_effect_call_basis`, 목적지는 state와 개수만. [CALL_CONTRACTS.md](CALL_CONTRACTS.md) |
 | `d1_sha256` | 이 평가의 D1 본문 정규 JSON sha256 |
 | `decision` | `control_status`, `pd`(`decision`, `decision_id`, `reason_code`, `matched_rule_ids`, `policy_version`, `decided_at`, `error`), `en`(`decision`, `directive`, `decision_id`), 실패 시 `failure` |
 | `settlement` | 결과 callback 기록: `execution`, `call_index`, `next_state_index`, `result_summary` |
