@@ -1857,6 +1857,17 @@ class RuntimeSequentialSettlementTests(unittest.TestCase):
 
 class RuntimeCallbackGateTests(unittest.TestCase):
     """Real sequential execution of function-with-callback and callback-factory tools."""
+    tool_definitions = {
+        'clarify': ('tools.clarify_tool', 'clarify_tool', 'clarify_callback'),
+        'read_terminal': ('tools.read_terminal_tool', 'read_terminal_tool', 'read_terminal_callback'),
+        'read_window_below': ('tools.read_window_tool', 'read_window_below_tool', 'read_window_below_callback'),
+    }
+    tool_arguments = {
+        'clarify': {'questions': [{'question': 'Choose isolated action', 'choices': ['yes', 'no']}]},
+        'read_terminal': {'start_line': '0', 'count': '2'}, 'read_window_below': {},
+    }
+    tool_helpers = {'clarify': '_normalize_questions', 'read_terminal': 'read_pane', 'read_window_below': 'read_pane'}
+    callback_methods = {'clarify': 'answer', 'read_terminal': 'read_terminal', 'read_window_below': 'read_window'}
     builtin_settings = {'ctrlai_builtin_agent_id': 'hermes-local-agent',
                         'ctrlai_builtin_tools': ['clarify', 'read_terminal', 'read_window_below']}
     setUpClass = RuntimeTodoGateTests.__dict__['setUpClass']
@@ -1865,12 +1876,8 @@ class RuntimeCallbackGateTests(unittest.TestCase):
     approve = RuntimeTodoGateTests.approve
 
     def setUp(self):
-        import tools.clarify_tool as clarify
-        import tools.read_terminal_tool as terminal
-        import tools.read_window_tool as window
-        self.modules = {'clarify': clarify, 'read_terminal': terminal, 'read_window_below': window}
-        self.callback_attrs = {'clarify': 'clarify_callback', 'read_terminal': 'read_terminal_callback',
-                               'read_window_below': 'read_window_below_callback'}
+        self.modules = {name: importlib.import_module(spec[0]) for name, spec in self.tool_definitions.items()}
+        self.callback_attrs = {name: spec[2] for name, spec in self.tool_definitions.items()}
         self.tool = None
         self.callback_calls, self.leaf_entries = [], []
         self.callback_fault = False
@@ -1878,13 +1885,12 @@ class RuntimeCallbackGateTests(unittest.TestCase):
         self.agent.enabled_toolsets = ['clarify', 'desktop_ui']
         self.agent.valid_tool_names = set(self.callback_attrs)
         self.agent.platform = 'desktop'
-        self.agent.clarify_callback = self.answer
-        self.agent.read_terminal_callback = self.read_terminal
-        self.agent.read_window_below_callback = self.read_window
+        for name, attr in self.callback_attrs.items():
+            setattr(self.agent, attr, getattr(self, self.callback_methods[name]))
         self.on_enter = None
         self.selected = None
-        codes = {clarify.clarify_tool.__code__, terminal.read_terminal_tool.__code__, window.read_window_below_tool.__code__}
-        raw_code = self.inline._RAW_INLINE_TOOL_EXECUTORS['clarify'].__code__
+        codes = {getattr(self.modules[name], spec[1]).__code__ for name, spec in self.tool_definitions.items()}
+        raw_code = self.inline._RAW_INLINE_TOOL_EXECUTORS[next(iter(self.tool_definitions))].__code__
         previous, threads = sys.getprofile(), threading.getprofile()
         def observe(frame, event, arg):
             if event == 'call' and frame.f_code in codes:
@@ -1924,9 +1930,7 @@ class RuntimeCallbackGateTests(unittest.TestCase):
 
     def run_call(self, decision='ALLOW', args=None):
         self.server.state['script'] = [controls.ready(decision)]
-        args = ({'questions': [{'question': 'Choose isolated action', 'choices': ['yes', 'no']}]}
-                if self.tool == 'clarify' else {'start_line': '0', 'count': '2'}
-                if self.tool == 'read_terminal' else {}) if args is None else args
+        args = json.loads(json.dumps(self.tool_arguments[self.tool])) if args is None else args
         tc = SimpleNamespace(id='runtime-case', function=SimpleNamespace(name=self.tool, arguments=json.dumps(args)))
         executor.execute_tool_calls_sequential(self.agent, SimpleNamespace(tool_calls=[tc]),
                                              self.messages, 'runtime-task', finalize=False)
@@ -1969,9 +1973,7 @@ class RuntimeCallbackGateTests(unittest.TestCase):
         self.assertFalse(self.agent._tool_worker_threads)
 
     def mutate(self, kind):
-        spec = {'clarify': ('clarify_tool', 'clarify_callback'),
-                'read_terminal': ('read_terminal_tool', 'read_terminal_callback'),
-                'read_window_below': ('read_window_below_tool', 'read_window_below_callback')}[self.tool]
+        spec = self.tool_definitions[self.tool][1:]
         if kind == 'arguments':
             self.payload['args'].clear()
             self.payload['args']['changed'] = True
@@ -1984,7 +1986,7 @@ class RuntimeCallbackGateTests(unittest.TestCase):
         elif kind == 'handler':
             self.enterContext(patch.object(self.modules[self.tool], spec[0], lambda *a, **k: self.fail('replaced handler entered')))
         elif kind == 'helper':
-            helper = '_normalize_questions' if self.tool == 'clarify' else 'read_pane'
+            helper = self.tool_helpers[self.tool]
             self.enterContext(patch.object(self.modules[self.tool], helper,
                                           lambda *a, **k: self.fail('replaced helper entered')))
         elif kind == 'profile':
@@ -2020,8 +2022,7 @@ class RuntimeCallbackGateTests(unittest.TestCase):
         elif kind in ('callable_object', 'plain_function'):
             owner = self
             def callback(*args, **kwargs):
-                return (owner.answer(*args) if tool == 'clarify' else owner.read_terminal(**kwargs)
-                        if tool == 'read_terminal' else owner.read_window())
+                return getattr(owner, owner.callback_methods[tool])(*args, **kwargs)
             class Callback:
                 def __call__(self, *args, **kwargs):
                     return callback(*args, **kwargs)
@@ -2064,8 +2065,7 @@ class RuntimeCallbackGateTests(unittest.TestCase):
                     self.assertEqual(1, self.links.counts['permits_consumed'])
                     attr = self.callback_attrs[tool]
                     setattr(self.agent, attr, forged)
-                    function = {'clarify': 'clarify_tool', 'read_terminal': 'read_terminal_tool',
-                                'read_window_below': 'read_window_below_tool'}[tool]
+                    function = self.tool_definitions[tool][1]
                     self.enterContext(patch.object(self.modules[tool], function, forged))
                     self.enterContext(patch.object(self.inline, '_call_tool', forged))
             with patch.object(controller, 'observe_runtime', side_effect=observe):
@@ -2179,6 +2179,182 @@ for _tool in ('clarify', 'read_terminal', 'read_window_below'):
                     for target in ('arguments', 'executor', 'agent', 'callback', 'handler', 'helper', 'profile', 'platform', 'call_id'))
     for _case in _cases:
         setattr(RuntimeCallbackGateTests, 'test_' + _tool + '_' + _case, _runtime_callback_case(_tool, _case))
+
+
+
+
+class RuntimeDesktopActionGateTests(unittest.TestCase):
+    """Actual tool bodies with an in-memory renderer; no Desktop, OS or browser I/O."""
+    tool_definitions = {
+        'drive_preview': ('tools.drive_preview_tool', 'drive_preview_tool', 'drive_preview_callback'),
+        'annotate_preview': ('tools.annotate_preview_tool', 'annotate_preview_tool', 'drive_preview_callback'),
+        'gui_tour': ('tools.tour_tool', 'tour_tool', 'tour_callback'),
+        'set_theme': ('tools.set_theme_tool', 'set_theme_tool', 'theme_callback'),
+    }
+    tool_arguments = {
+        'drive_preview': {'action': 'type', 'ref': 'fixture-input', 'text': 'isolated text', 'submit': 'false'},
+        'annotate_preview': {'action': 'add', 'ref': 'fixture-target', 'label': 'isolated label'},
+        'gui_tour': {'action': 'show', 'selector': '#fixture-target', 'title': 'isolated tour'},
+        'set_theme': {'accent': 'green', 'mode': 'dark', 'layout': 'focus'},
+    }
+    tool_helpers = {'drive_preview': 'passthrough_json', 'set_theme': '_accent_error'}
+    callback_methods = dict.fromkeys(tool_definitions, 'desktop_action')
+    builtin_settings = {'ctrlai_builtin_agent_id': 'hermes-local-agent', 'ctrlai_builtin_tools': list(tool_definitions)}
+    setUpClass = RuntimeTodoGateTests.__dict__['setUpClass']
+    tearDownClass = RuntimeTodoGateTests.__dict__['tearDownClass']
+    register_native = RuntimeCallbackGateTests.register_native
+    approve = RuntimeCallbackGateTests.approve
+    record_callback = RuntimeCallbackGateTests.record_callback
+    run_call = RuntimeCallbackGateTests.run_call
+    mutate = RuntimeCallbackGateTests.mutate
+
+    def setUp(self):
+        self.renderer_events = []
+        RuntimeCallbackGateTests.setUp(self)
+
+    def desktop_action(self, payload):
+        # Deliberately record the effect before fault injection: errors must stay EXECUTED.
+        self.renderer_events.append(json.loads(json.dumps(payload)))
+        self.record_callback(payload)
+        result = {'ok': True, 'applied': payload}
+        return result if self.tool == 'set_theme' else json.dumps(result)
+
+    def check(self, entered, *, issued=1, callbacks=None, **kwargs):
+        RuntimeCallbackGateTests.check(self, entered, issued=issued, callbacks=callbacks, **kwargs)
+        self.assertEqual(entered if callbacks is None else callbacks, len(self.renderer_events))
+        if entered:
+            # All four selected executors use the real sequential worker, except set_theme
+            # which Hermes deliberately executes inline for its interactive picker.
+            on_caller = all(t is threading.current_thread() for t in self.executor_threads)
+            self.assertEqual(self.tool == 'set_theme', on_caller)
+
+    def case(self, tool, kind):
+        self.tool = tool
+        if kind == 'normalization':
+            examples = {
+                'drive_preview': ({'action': 'scroll', 'amount': '2', 'max': '3'},
+                    {'action': 'scroll', 'amount': 2, 'max': 3}, {'action': 'scroll', 'amount': 2, 'max': 3}),
+                'annotate_preview': ({'action': ' REMOVE ', 'ref': 'fixture-target', 'label': 'isolated'},
+                    {'action': ' REMOVE ', 'ref': 'fixture-target', 'label': 'isolated'},
+                    {'action': 'unpin', 'ref': 'fixture-target', 'text': 'isolated'}),
+                'gui_tour': ({'action': 'start', 'surface': 'preview', 'steps': '[{"title":"isolated step"}]', 'step_index': '0'},
+                    {'action': 'start', 'surface': 'preview', 'steps': [{'title': 'isolated step'}], 'step_index': 0},
+                    {'action': 'start', 'surface': 'preview', 'steps': [{'title': 'isolated step'}], 'step_index': 0}),
+                'set_theme': ({'mode': ' dark '}, {'mode': ' dark '}, {'mode': 'dark'}),
+            }
+            args, evaluated, sent = examples[tool]
+            self.run_call(args=args)
+            self.check(1)
+            body = json.loads(self.router.store._records[(self.sid, 'runtime-case')].payload)
+            self.assertEqual(evaluated, body['arguments'])
+            self.assertEqual(evaluated, self.posts[0]['args'])
+            self.assertEqual(sent, self.renderer_events[0])
+        elif kind.startswith('state_'):
+            _, when = kind.split('_', 1)
+            def change():
+                module = self.modules[tool]
+                if tool == 'annotate_preview':
+                    self.enterContext(patch.dict(module.WIRE, {'add': 'unpin'}))
+                elif tool == 'set_theme':
+                    import re
+                    self.enterContext(patch.object(module, '_HEX', re.compile('.*')))
+                else:
+                    key = 'PRESETS' if tool == 'gui_tour' else 'ACTIONS'
+                    self.enterContext(patch.object(module, key, ('changed',)))
+            if when == 'approval':
+                self.on_prompt = change
+            else:
+                self.after_pre = lambda payload, result: change()
+            self.run_call('ESCALATE' if when == 'approval' else 'ALLOW')
+            self.check(0, issued=int(when == 'entry'), error=True)
+            self.assertEqual([], self.leaf_entries)
+        elif kind == 'callback_owner_changed':
+            # Same bound method function, different owner: identity must still fail.
+            other = SimpleNamespace(desktop_action=None)
+            callback = RuntimeDesktopActionGateTests.desktop_action.__get__(other, type(other))
+            self.on_prompt = lambda: setattr(self.agent, self.callback_attrs[tool], callback)
+            self.run_call('ESCALATE')
+            self.check(0, issued=0, error=True)
+        else:
+            RuntimeCallbackGateTests.case(self, tool, kind)
+
+    def branch(self, tool, args, expected):
+        self.tool = tool
+        self.run_call(args=args)
+        self.check(1)
+        self.assertEqual(expected, self.renderer_events[0])
+        self.assertEqual(1, len(self.leaf_entries))
+
+    def invalid(self, tool, args):
+        self.tool = tool
+        self.run_call(args=args)
+        self.check(1, callbacks=0, error=True)
+        self.assertEqual(1, len(self.leaf_entries))
+
+
+def _desktop_branch(tool, args, expected):
+    def test(self):
+        self.branch(tool, args, expected)
+    return test
+
+
+for _tool in RuntimeDesktopActionGateTests.tool_definitions:
+    _kinds = ('allow', 'once', 'deny', 'user_deny', 'no_approval', 'timeout', 'cancelled',
+              'deadline', 'stop', 'duplicate', 'executor_error', 'callback_error', 'normalization',
+              'missing_callback', 'async_callback', 'plugin_off', 'direct', 'parallel', 'pre_skipped',
+              'callable_object', 'plain_function', 'selection_changed', 'middleware_failure_pre_skipped',
+              'direct_table_replaced', 'consumed_target_stays_pinned', 'state_approval', 'state_entry', 'callback_owner_changed')
+    _targets = ('arguments', 'executor', 'agent', 'callback', 'handler', 'profile', 'platform', 'call_id')
+    if _tool in RuntimeDesktopActionGateTests.tool_helpers:
+        _targets += ('helper',)
+    _kinds += tuple(when + '_' + target for when in ('approval', 'entry') for target in _targets)
+    for _kind in _kinds:
+        setattr(RuntimeDesktopActionGateTests, 'test_' + _tool + '_' + _kind, _runtime_callback_case(_tool, _kind))
+
+
+_desktop_branches = {
+    'drive_preview': [
+        ({'action': verb}, {'action': verb}) for verb in ('elements', 'strobe', 'back', 'forward', 'reload')
+    ] + [
+        ({'action': verb, 'ref': 'fixture'}, {'action': verb, 'ref': 'fixture'}) for verb in ('click', 'hover')
+    ] + [({'action': 'type', 'ref': 'fixture', 'text': 'isolated', 'submit': 'true'},
+          {'action': 'type', 'ref': 'fixture', 'text': 'isolated', 'submit': True}),
+         ({'action': 'press', 'ref': 'fixture', 'key': 'Enter'}, {'action': 'press', 'ref': 'fixture', 'key': 'Enter'}),
+         ({'action': 'scroll', 'amount': '1', 'to': 'bottom'}, {'action': 'scroll', 'amount': 1, 'to': 'bottom'})],
+    'annotate_preview': [
+        ({'action': 'add', 'ref': 'fixture', 'label': 'isolated'}, {'action': 'pin', 'ref': 'fixture', 'text': 'isolated'}),
+        ({'action': 'remove', 'ref': 'fixture'}, {'action': 'unpin', 'ref': 'fixture'}),
+        ({'action': 'hold', 'ref': 'ignored'}, {'action': 'hold'}),
+        ({'action': 'clear', 'ref': 'ignored'}, {'action': 'unpin'}),
+    ],
+    'gui_tour': [({'action': verb}, {'action': verb, 'surface': 'app'}) for verb in ('targets', 'start', 'next', 'prev', 'stop')]
+        + [({'action': 'show', 'selector': '#fixture'}, {'action': 'show', 'surface': 'app', 'selector': '#fixture'}),
+           ({'action': 'start', 'preset': 'quick'}, {'action': 'start', 'surface': 'app', 'preset': 'quick'}),
+           ({'action': 'start', 'preset': 'full'}, {'action': 'start', 'surface': 'app', 'preset': 'full'})],
+    'set_theme': [({'mode': 'dark'}, {'mode': 'dark'}), ({'accent': '#12abcd'}, {'accent': '#12abcd'}),
+                  ({'layout': 'focus'}, {'layout': 'focus'}), ({'picker': 'accent'}, {'picker': 'accent'}),
+                  ({'picker': 'layout'}, {'picker': 'layout'})],
+}
+for _tool, _branches in _desktop_branches.items():
+    for _index, (_args, _expected) in enumerate(_branches):
+        setattr(RuntimeDesktopActionGateTests, 'test_' + _tool + '_branch_' + str(_index),
+                _desktop_branch(_tool, _args, _expected))
+
+
+def _desktop_invalid(tool, args):
+    def test(self):
+        self.invalid(tool, args)
+    return test
+
+
+for _tool, _args_list in {
+    'drive_preview': [{'action': 'click'}, {'action': 'press', 'ref': 'fixture'}, {'action': 'unknown'}],
+    'annotate_preview': [{'action': 'add'}, {'action': 'remove'}, {'action': 'unknown'}],
+    'gui_tour': [{'action': 'show'}, {'action': 'start', 'surface': 'preview'}, {'action': 'start', 'steps': []}],
+    'set_theme': [{'mode': 'invalid'}, {'accent': 'invalid'}, {'picker': 'accent', 'mode': 'dark'}],
+}.items():
+    for _index, _args in enumerate(_args_list):
+        setattr(RuntimeDesktopActionGateTests, 'test_' + _tool + '_invalid_' + str(_index), _desktop_invalid(_tool, _args))
 
 
 def _runtime_todo_mutation(kind, *, during_approval):

@@ -336,7 +336,10 @@ INLINE_TOOL_EXECUTORS: dict[str, InlineToolExecutor] = {
 
 # Only wired tools enter this boundary. The executor references are Host-owned,
 # captured when this module constructs its real table, not inferred from a name.
-_RUNTIME_GATE_NAMES = frozenset({"todo_list", "clarify", "read_terminal", "read_window_below"})
+_RUNTIME_GATE_NAMES = frozenset({
+    "todo_list", "clarify", "read_terminal", "read_window_below",
+    "drive_preview", "annotate_preview", "gui_tour", "set_theme",
+})
 _RUNTIME_REFERENCES = {name: (INLINE_TOOL_EXECUTORS[name], _RAW_INLINE_TOOL_EXECUTORS[name])
                        for name in _RUNTIME_GATE_NAMES}
 _runtime_authority = None

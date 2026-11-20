@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from types import FunctionType, MethodType
 import os
+import json
 from inspect import iscoroutinefunction, isasyncgenfunction
 
 from .hermes_registry import _loaded_namespace, _emit_probe, ExecutionNotPermitted
@@ -77,6 +78,8 @@ class RuntimeSpec:
     platform: str | None = None
     helpers: tuple[str, ...] = ()
     imports: tuple[tuple[str, str, str], ...] = ()
+    values: tuple[str, ...] = ()
+    objects: tuple[str, ...] = ()
 
 
 def _callback_references(callback):
@@ -108,6 +111,17 @@ class RuntimeController:
             callback_attr="read_window_below_callback", platform="desktop",
             imports=(("tools.read_window_tool", "read_pane", "tools.read_terminal_tool"),
                      ("tools.read_terminal_tool", "passthrough_json", "tools.desktop_ui"))),
+        "drive_preview": RuntimeSpec("desktop_ui", "tools.drive_preview_tool", "drive_preview_tool",
+            callback_attr="drive_preview_callback", platform="desktop",
+            imports=(("tools.drive_preview_tool", "passthrough_json", "tools.desktop_ui"),),
+            values=("ACTIONS", "SCROLL_TO", "NEEDS_TARGET")),
+        "annotate_preview": RuntimeSpec("desktop_ui", "tools.annotate_preview_tool", "annotate_preview_tool",
+            callback_attr="drive_preview_callback", platform="desktop", values=("ACTIONS", "WIRE")),
+        "gui_tour": RuntimeSpec("desktop_ui", "tools.tour_tool", "tour_tool",
+            callback_attr="tour_callback", platform="desktop", values=("ACTIONS", "SURFACES", "SIDES", "PRESETS")),
+        "set_theme": RuntimeSpec("desktop_ui", "tools.set_theme_tool", "set_theme_tool",
+            callback_attr="theme_callback", platform="desktop", helpers=("_accent_error",),
+            values=("ACCENT_SWATCHES", "THEME_ACCENT", "MODES", "PICKERS"), objects=("_HEX",)),
     }
 
     def __init__(self, links, builtin):
@@ -118,7 +132,8 @@ class RuntimeController:
             for name, spec in self.specs.items():
                 functions = self._functions(spec)
                 namespace = _loaded_namespace(spec.module)
-                if functions is None:
+                state = self._state(spec)
+                if functions is None or state is None:
                     continue
                 store = ()
                 if spec.store_type is not None:
@@ -127,7 +142,7 @@ class RuntimeController:
                         continue
                     store = (cls,) + tuple(getattr(cls, key) for key in spec.store_methods)
                 self.references[name] = (functions, store,
-                    (self.host["_call_tool"], self.host["coerce_tool_args"], self.host["import_module"]))
+                    (self.host["_call_tool"], self.host["coerce_tool_args"], self.host["import_module"]), state)
 
     def _module(self, module):
         namespace = _loaded_namespace(module)
@@ -153,20 +168,40 @@ class RuntimeController:
             functions += (fn,)
         return functions
 
+    def _state(self, spec):
+        """Pin branch tables by reference and content, including in-place dict edits."""
+        if not spec.values and not spec.objects:
+            return (), None
+        namespace = self._module(spec.module)
+        keys = spec.values + spec.objects
+        if namespace is None or any(key not in namespace for key in keys):
+            return None
+        refs = tuple(namespace[key] for key in keys)
+        try:
+            snapshot = json.dumps({key: namespace[key] for key in spec.values},
+                                  sort_keys=True, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return refs, snapshot
+
     def _context(self, name, agent):
         from .hermes_registry import _GATE
         if (_GATE != self.links.authorize_entry or self is not _CONTROLLER or name not in self.references or self.builtin is None
                 or (self.builtin[1] is not None and name not in self.builtin[1]) or self.host is not _host()):
             return None
         spec = self.specs[name]
-        functions, store_refs, host_refs = self.references[name]
+        functions, store_refs, host_refs, state_refs = self.references[name]
         current = self._functions(spec)
+        state = self._state(spec)
+        if (state is None or state[1] != state_refs[1] or len(state[0]) != len(state_refs[0])
+                or any(now is not old for now, old in zip(state[0], state_refs[0]))):
+            return None
         if (current is None or len(current) != len(functions)
                 or any(now is not old for now, old in zip(current, functions))
                 or any(self.host[key] is not ref for key, ref in
                        zip(("_call_tool", "coerce_tool_args", "import_module"), host_refs))):
             return None
-        dependencies = functions + store_refs + host_refs
+        dependencies = functions + store_refs + host_refs + state_refs[0]
         if spec.store_type is not None:
             store = getattr(agent, spec.store_attr, None)
             cls = self._module(spec.module).get(spec.store_type)
@@ -189,7 +224,7 @@ class RuntimeController:
 
     def _invocation(self, name, agent):
         spec = self.specs[name]
-        functions, _, host = self.references[name]
+        functions, _, host, _ = self.references[name]
         fixed = []
         if spec.store_attr is not None:
             fixed.append(("store", getattr(agent, spec.store_attr)))
