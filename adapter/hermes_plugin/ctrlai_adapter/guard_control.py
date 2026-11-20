@@ -25,8 +25,10 @@ structure) and the validated result is kept in the IntakeRecord.
 
 DENY blocks as a policy DENY. ESCALATE and TRANSFORM are accepted as normal
 results (decision, directive, trace ids and message / transform stay unchanged).
-ESCALATE approval supports verified controlled sync Registry built-ins and native MCP calls in
+ESCALATE approval supports verified controlled Registry built-ins and native MCP calls in
 the classic CLI, with the loop and a current public tool_execution middleware frame.
+Async built-ins also require that frame for ALLOW and enter on its original thread;
+coroutine preparation issues no execution observation or additional permit.
 It reuses allow_hook's existing CLI lookup and input/display boundary, never the
 policy response parser or TerminalResume's Handler override. Pending approval
 issues no permit and decides no execution. Exact once plus revalidated call,
@@ -443,7 +445,7 @@ class ClassicApprovalScope:
     """The public tool_execution middleware's call frame; no Handler override or dispatch.
 
     Agent's middleware surrounds PRE; direct model_tools PRE runs before its
-    execution middleware and therefore cannot authorize an ESCALATE approval.
+    execution middleware and cannot authorize ESCALATE or async built-in ALLOW.
     """
 
     def __init__(self, *, builtin=None):
@@ -452,7 +454,7 @@ class ClassicApprovalScope:
         self.current = ContextVar("contruler_guard_approval_call", default=None)
 
     def builtin_target(self, tool_name):
-        """Only configured, currently verified synchronous Registry built-ins."""
+        """Only configured, currently verified Registry built-ins."""
         if (self.builtin is None or type(tool_name) is not str
                 or (self.builtin[1] is not None and tool_name not in self.builtin[1])):
             return None
@@ -487,8 +489,12 @@ class ClassicApprovalScope:
             return False
         if len(frame) == 3:
             return type(frame[1]) is str and frame[1].startswith("mcp__")
-        current = self.builtin_target(frame[1])
         before = frame[3]
+        if before[0].is_async:
+            from .hermes_registry import async_builtin_target
+            current = async_builtin_target(before[2])
+        else:
+            current = self.builtin_target(frame[1])
         return (current is not None and current[0] == before[0]
                 and all(now is old for now, old in zip(current[1:], before[1:])))
 
@@ -509,7 +515,7 @@ def _classic_approval_gate(registry_name, ids, links, scope, frame, *, mcp_targe
                 or any(now is not before for now, before in zip(current[1:], mcp_target[1:]))):
             return None
         return current[2]
-    return bridge.builtin_handler_gate(bridge.observe_builtin_identity(registry_name))
+    return bridge.builtin_handler_gate(bridge.observe_registry_builtin_identity(registry_name))
 
 
 def _request_guard_user_decision(registry_name, args, record, link, links, deadline_at, clock, scope, frame):
@@ -677,15 +683,19 @@ def run_guard_control(*, registry_name, session_id, tool_call_id, args, settings
                 from .hermes_registry import handler_gate, observe_registered_mcp_identity
                 gate = handler_gate(observe_registered_mcp_identity(registry_name))
             else:
-                from .hermes_registry import builtin_handler_gate, observe_builtin_identity
-                gate = builtin_handler_gate(observe_builtin_identity(registry_name))
+                from .hermes_registry import builtin_handler_gate, observe_registry_builtin_identity
+                gate = builtin_handler_gate(observe_registry_builtin_identity(registry_name))
         except (Exception, SystemExit):
             gate = None
         if gate is None:
             # Without the probe this call's execution could not be observed (nor gated).
             return blocked(LOOP_OBSERVATION_UNAVAILABLE, record)
         try:
-            links.permitted(link, record, gate=gate, deadline_at=deadline_at)
+            from .hermes_registry import AsyncBuiltinProbe
+            entry_options = ({"execution_frame": (approval_scope, approval_frame)}
+                             if type(gate) is AsyncBuiltinProbe and approval_scope is not None
+                             and approval_frame is not None else {})
+            links.permitted(link, record, gate=gate, deadline_at=deadline_at, **entry_options)
         except (Exception, SystemExit) as exc:
             # PermitRefused or anything unexpected: no permit, so the call cannot run
             if getattr(exc, "reason", None) == "CANCELLED":
@@ -795,6 +805,7 @@ def make_control_router(url, token, *, timeout=None, deadline=_DEFAULT_DEADLINE,
                 if builtin is not None:
                     from .hermes_registry import guard_registered_builtin_entries
                     guard_registered_builtin_entries(builtin[1])     # None = every gateable built-in
+                    guard_registered_builtin_entries(builtin[1], is_async=True)
             except (Exception, SystemExit):
                 pass        # an unwrapped entry is reported by the gate stats, never continued here
         try:
@@ -818,7 +829,7 @@ def make_control_router(url, token, *, timeout=None, deadline=_DEFAULT_DEADLINE,
             if (type(tool_name) is str and builtin is not None and not tool_name.startswith("mcp__")
                     and (builtin[1] is None or tool_name in builtin[1])):
                 # 2026-11-12: a controlled built-in -> the same loop, origin built_in. Whether it is a
-                # real Hermes built-in is decided from the Registry (observe_builtin_identity), never
+                # real Hermes built-in is decided from the Registry (observe_registry_builtin_identity), never
                 # from the model's arguments; anything else is refused before the PRE.
                 scope = control_router.approval_scope
                 execution_ids = tuple(payload.get(k, "") for k in

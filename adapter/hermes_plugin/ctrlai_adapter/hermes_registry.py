@@ -37,6 +37,7 @@ class BuiltinIdentityObservation:
     tool_name: str | None = None
     toolset: str | None = None
     scope: str | None = None
+    is_async: bool = False
 
 
 def observe_loaded_builtin_identity(tool_name):
@@ -456,9 +457,57 @@ class HandlerProbe:
         return result
 
 
+class AsyncBuiltinProbe(HandlerProbe):
+    """Only verified async built-ins defer consumption until actual coroutine entry.
+
+    Preparation captures an execution witness, not an approval or another permit.
+    The ordinary sync/MCP HandlerProbe call path stays unchanged.
+    """
+    __slots__ = ()
+
+    def __call__(self, args, **kwargs):
+        context = (threading.get_ident(), current_call_ids(), async_builtin_target(self))
+        return self._start(args, kwargs, context)
+
+    def entry_refusal(self, ids, context, binding):
+        """Called by LinkTable under its consumption lock; no user code is invoked."""
+        if (type(context) is not tuple or len(context) != 3
+                or context[0] != threading.get_ident() or context[1] != ids
+                or current_call_ids() != ids):
+            return "ASYNC_CONTEXT_MISMATCH"
+        if binding is None or not binding[0].active(binding[1]):
+            return "ASYNC_TARGET_CHANGED"
+        current, before = async_builtin_target(self), context[2]
+        if (current is None or before is None or current[0] != before[0]
+                or current[2] is not self or self.is_async is not True
+                or any(now is not old for now, old in zip(current[1:], before[1:]))):
+            return "ASYNC_TARGET_CHANGED"
+        return None
+
+    async def _start(self, args, kwargs, context):
+        ids, gate = context[1], _GATE
+        call_args, reason = None, "GATE_UNAVAILABLE"
+        if gate is not None:
+            try:
+                call_args, reason = gate(ids, self, args, async_context=context)
+            except Exception:
+                call_args, reason = None, "GATE_CHECK_FAILED"
+        if reason is not None or type(call_args) is not dict:
+            self._refuse(ids, reason or "GATE_CHECK_FAILED")
+        _emit_probe("enter", ids, self.registry_name)
+        try:
+            # A synchronous factory returning an awaitable is called only here too.
+            result = await self.original(call_args, **kwargs)
+        except BaseException:
+            _emit_probe("raise", ids, self.registry_name)
+            raise
+        _emit_probe("return", ids, self.registry_name)
+        return result
+
+
 def _probe_original(handler):
     """The wrapped original iff `handler` is a probe THIS module installed."""
-    if type(handler) is not HandlerProbe:
+    if type(handler) not in (HandlerProbe, AsyncBuiltinProbe):
         return None
     original = handler.original
     held = _PROBES.get(id(original))
@@ -592,6 +641,7 @@ AGENT_RUNTIME_TOOL_NAMES = frozenset({
 _AGENT_RUNTIME_TABLES = (("agent.inline_tool_executors", "INLINE_TOOL_EXECUTORS"),
                          ("model_tools", "_AGENT_LOOP_TOOLS"),
                          ("agent.agent_runtime_helpers", "AGENT_RUNTIME_POST_HOOK_TOOL_NAMES"))
+_BUILTIN_SHAPES = {}      # (scope, name) -> (toolset, is_async), pinned with the Handler
 _BUILTIN_PINS = {}        # (scope, tool name) -> the Handler first verified for it (strong refs)
 _BUILTIN_PIN_LOCK = threading.Lock()
 _BUILTIN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
@@ -630,13 +680,14 @@ def _tools_package_dir(registry_ns):
     return os.path.dirname(os.path.realpath(path))
 
 
-def _builtin_reference_of(name, entry, registry, entry_type, registry_ns, runtime_names):
+def _builtin_reference_of(name, entry, registry, entry_type, registry_ns, runtime_names, *, is_async=False):
     """The verified built-in Handler of `entry` (the function itself, never this module's probe), or a
     reason string. Caller holds the Registry lock. Generic for EVERY Registry-dispatched Hermes
     built-in (2026-11-12), not a fixed list:
 
     - the name is not a native-MCP name (`mcp__...`) and not an agent-loop / provider Tool;
-    - the entry is this Registry's ToolEntry, sync, with a non-MCP toolset;
+    - the entry is this Registry's ToolEntry with the requested exact sync/async shape
+      and a non-MCP toolset; async is selected only by the Registry-aware interface;
     - the Handler (or the original inside this module's probe) is a plain function whose defining
       module is a LOADED `tools.*` module of the SAME Hermes source directory as tools.registry,
       whose globals are that module's namespace and whose `registry` is this Registry -- a plugin or
@@ -649,10 +700,15 @@ def _builtin_reference_of(name, entry, registry, entry_type, registry_ns, runtim
     if name in runtime_names:
         return "agent_runtime_tool"
     if (type(entry) is not entry_type or entry.name != name or type(entry.toolset) is not str
-            or not entry.toolset or entry.toolset.startswith("mcp-") or entry.is_async is not False):
+            or not entry.toolset or entry.toolset.startswith("mcp-") or entry.is_async is not is_async
+            or (is_async and name in BUILTIN_SPECS)):
         return "registration_mismatch"
     handler = entry.handler
     original = _probe_original(handler)
+    if original is not None:
+        probe_type = AsyncBuiltinProbe if is_async else HandlerProbe
+        if type(handler) is not probe_type or handler.is_async is not is_async:
+            return "registration_mismatch"
     reference = original if original is not None else handler
     if type(reference) is not FunctionType:
         return "handler_not_a_function"
@@ -673,18 +729,19 @@ def _builtin_reference_of(name, entry, registry, entry_type, registry_ns, runtim
     return reference
 
 
-def _pin(scope, name, reference):
-    """True when `reference` is the Handler first verified for (scope, name) -- pinned now if new.
-    A later, different built-in function under the same name is refused (fail closed)."""
+def _pin(scope, name, reference, *, shape):
+    """Pin the Handler, toolset and exact execution shape at first sight in this scope.
+    Later changes are refused; unloading clears the pin with the installed probes."""
     with _BUILTIN_PIN_LOCK:
         held = _BUILTIN_PINS.get((scope, name))
         if held is None:
             _BUILTIN_PINS[(scope, name)] = reference
+            _BUILTIN_SHAPES[(scope, name)] = shape
             return True
-        return held is reference
+        return held is reference and _BUILTIN_SHAPES.get((scope, name)) == shape
 
 
-def observe_builtin_identity(tool_name):
+def _observe_builtin_identity(tool_name, *, is_async=False):
     """Generic built-in identity (2026-11-12): matched only for a Registry-dispatched Hermes built-in
     whose current-scope Handler passes `_builtin_reference_of` and is the Handler pinned for that name.
     No import, discovery or Handler execution."""
@@ -700,13 +757,37 @@ def observe_builtin_identity(tool_name):
             if type(scope) is not str or not scope.strip():
                 return BuiltinIdentityObservation(False, "registration_mismatch")
             entry = registry.get_entry(tool_name, scope=scope) if type(tool_name) is str else None
-            reference = _builtin_reference_of(tool_name, entry, registry, entry_type, registry_ns, runtime_names)
+            reference = _builtin_reference_of(tool_name, entry, registry, entry_type, registry_ns, runtime_names,
+                                              is_async=is_async)
             if type(reference) is str:
                 return BuiltinIdentityObservation(False, reference)
-            if not _pin(scope, tool_name, reference):
+            if not _pin(scope, tool_name, reference, shape=(entry.toolset, entry.is_async)):
                 return BuiltinIdentityObservation(False, "handler_changed")
             scope.encode("utf-8")
-            return BuiltinIdentityObservation(True, "matched_at_lookup", tool_name, entry.toolset, scope)
+            return BuiltinIdentityObservation(True, "matched_at_lookup", tool_name, entry.toolset, scope, is_async)
+    except Exception:
+        return BuiltinIdentityObservation(False, "registry_read_failed")
+
+
+def observe_builtin_identity(tool_name):
+    """Existing synchronous-only identity interface, including strict builtin references."""
+    return _observe_builtin_identity(tool_name)
+
+
+def observe_registry_builtin_identity(tool_name):
+    """Select a strict sync or async shape from the trusted Registry, never model arguments."""
+    namespace = _loaded_namespace("tools.registry")
+    parts = _registry_parts(namespace)
+    if parts is None:
+        return BuiltinIdentityObservation(False, "hermes_modules_unavailable")
+    registry, entry_type = parts
+    try:
+        with registry._lock:
+            entry = registry.get_entry(tool_name, scope=registry.current_scope_key()) if type(tool_name) is str else None
+            is_async = type(entry) is entry_type and entry.is_async is True
+        # The selected shape is revalidated under the observation's own lock.
+        return (_observe_builtin_identity(tool_name, is_async=True) if is_async
+                else observe_builtin_identity(tool_name))
     except Exception:
         return BuiltinIdentityObservation(False, "registry_read_failed")
 
@@ -720,7 +801,8 @@ def builtin_handler_gate(identity):
     probe is the same execution gate as for MCP entries: only a call holding this Adapter's one-time
     permit calls the original."""
     try:
-        if type(identity) is not BuiltinIdentityObservation or identity.matches_at_lookup is not True:
+        if (type(identity) is not BuiltinIdentityObservation or identity.matches_at_lookup is not True
+                or type(identity.is_async) is not bool):
             return None
         registry_ns = _loaded_namespace("tools.registry")
         parts = _registry_parts(registry_ns)
@@ -733,24 +815,26 @@ def builtin_handler_gate(identity):
                 return None
             entry = registry.get_entry(identity.tool_name, scope=identity.scope)
             reference = _builtin_reference_of(identity.tool_name, entry, registry, entry_type, registry_ns,
-                                              runtime_names)
+                                              runtime_names, is_async=identity.is_async)
             if type(reference) is str or entry.toolset != identity.toolset:
                 return None
             with _BUILTIN_PIN_LOCK:
-                if _BUILTIN_PINS.get((identity.scope, identity.tool_name)) is not reference:
+                if (_BUILTIN_PINS.get((identity.scope, identity.tool_name)) is not reference
+                        or _BUILTIN_SHAPES.get((identity.scope, identity.tool_name))
+                        != (entry.toolset, entry.is_async)):
                     return None
             handler = entry.handler
             if _probe_original(handler) is reference:
                 return handler                     # already ours: never wrap twice
             if handler is not reference:
                 return None
-            return _wrap(entry, handler)
+            return _wrap(entry, handler, async_builtin=identity.is_async)
     except Exception:
         return None
 
 
 def builtin_approval_target(tool_name):
-    """Snapshot the verified sync built-in identity, entry, probe and original.
+    """Snapshot the verified Registry built-in identity, entry, probe and original.
 
     Reuse the ordinary identity/gate checks, including terminal/read_file's
     stricter references. An entry replacement reusing a probe is still a new
@@ -758,7 +842,7 @@ def builtin_approval_target(tool_name):
     protection against arbitrary same-process replacement after the last check.
     """
     try:
-        identity = observe_builtin_identity(tool_name)
+        identity = observe_registry_builtin_identity(tool_name)
         gate = builtin_handler_gate(identity)
         if gate is None:
             return None
@@ -770,17 +854,37 @@ def builtin_approval_target(tool_name):
             entry = registry.get_entry(tool_name, scope=identity.scope)
             original = _probe_original(gate)
             if (type(entry) is not namespace["ToolEntry"] or entry.handler is not gate
-                    or original is None or observe_builtin_identity(tool_name) != identity):
+                    or original is None or observe_registry_builtin_identity(tool_name) != identity):
                 return None
             return identity, entry, gate, original
     except Exception:
         return None
 
 
-def guard_registered_builtin_entries(names=None):
+def async_builtin_target(probe):
+    """Read an already installed async probe; never reinstall a removed/stale probe."""
+    if type(probe) is not AsyncBuiltinProbe or _GATE is None:
+        return None
+    namespace = _loaded_namespace("tools.registry")
+    parts = _registry_parts(namespace)
+    if parts is None:
+        return None
+    registry, entry_type = parts
+    try:
+        with registry._lock:
+            entry = registry.get_entry(probe.registry_name, scope=registry.current_scope_key())
+            if type(entry) is not entry_type or entry.handler is not probe or _probe_original(probe) is None:
+                return None
+            return builtin_approval_target(probe.registry_name)
+    except Exception:
+        return None
+
+
+def guard_registered_builtin_entries(names=None, *, is_async=False):
     """Wrap the current-scope built-in entries this Adapter controls -- `names` (a set) or, when None,
-    EVERY Registry-dispatched built-in that passes `_builtin_reference_of` -- whose Handler is not yet
-    this module's probe. Returns the number wrapped now; never raises.
+    EVERY Registry-dispatched built-in of the selected exact `is_async` shape that passes
+    `_builtin_reference_of` -- whose Handler is not yet this module's probe. The default
+    remains synchronous. Returns the number wrapped now; never raises.
 
     A wrapped built-in can run only with this Adapter's one-time permit, so a dispatch that skips
     the Hook (another plugin, Hermes code calling the Registry directly) is refused, not run. An entry
@@ -802,12 +906,13 @@ def guard_registered_builtin_entries(names=None):
                 candidates = [(name, registry.get_entry(name, scope=scope)) for name in sorted(
                     n for n in names if type(n) is str)]
             for name, entry in candidates:
-                reference = _builtin_reference_of(name, entry, registry, entry_type, registry_ns, runtime_names)
+                reference = _builtin_reference_of(name, entry, registry, entry_type, registry_ns, runtime_names,
+                                                  is_async=is_async)
                 if type(reference) is str or entry.handler is not reference:
                     continue
-                if not _pin(scope, name, reference):
+                if not _pin(scope, name, reference, shape=(entry.toolset, entry.is_async)):
                     continue
-                _wrap(entry, reference)
+                _wrap(entry, reference, async_builtin=is_async)
                 wrapped += 1
         return wrapped
     except Exception:
@@ -819,15 +924,16 @@ def install_handler_probe(identity) -> bool:
     return handler_gate(identity) is not None
 
 
-def _wrap(entry, handler):
+def _wrap(entry, handler, *, async_builtin=False):
     """Under the Registry lock: put a probe of THIS module around `handler` on `entry`."""
     with _PROBE_LOCK:
         held = _PROBES.get(id(handler))
-        if held is not None and held[0].original is handler and held[1] is entry \
+        probe_type = AsyncBuiltinProbe if async_builtin else HandlerProbe
+        if held is not None and type(held[0]) is probe_type and held[0].original is handler and held[1] is entry \
                 and held[0].registry_name == entry.name:
             probe = held[0]
         else:
-            probe = HandlerProbe(handler, entry.name, is_async=entry.is_async is True)
+            probe = probe_type(handler, entry.name, is_async=entry.is_async is True)
         _PROBES[id(handler)] = (probe, entry)
         _GATE_STATS["wrapped"] += 1
     entry.handler = probe
@@ -891,6 +997,7 @@ def uninstall_handler_probes():
         _PROBES.clear()
     with _BUILTIN_PIN_LOCK:
         _BUILTIN_PINS.clear()
+        _BUILTIN_SHAPES.clear()
     restored = 0
     for probe, entry in held:
         try:

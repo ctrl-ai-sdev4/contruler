@@ -140,7 +140,7 @@ import time
 import uuid
 from collections import OrderedDict
 
-from .hermes_registry import canonical_arguments
+from .hermes_registry import AsyncBuiltinProbe, canonical_arguments
 from .pre_intake import (IntakeTransportError, OUTCOME_ACCEPTED, OUTCOME_CONTINUITY_LOST,
                          OUTCOME_EVALUATION_FAILED, _PATH, _exchange, receipt_retry_class,
                          resend_pre_request)
@@ -288,7 +288,7 @@ class LinkRecord:
                  "permit_epoch", "permit_gate", "permit_args", "gate_refusals", "gate_last_reason",
                  # 2026-11-08 cancellation: why / when this call was found cancelled before its Handler
                  "cancel_reason", "cancel_at",
-                 "user_decision", "approval_binding", "permit_deadline_at")
+                 "user_decision", "approval_binding", "permit_deadline_at", "permit_binding")
 
     def __init__(self, session_id, call_id, registry_name, now):
         self.session_id, self.call_id, self.registry_name = session_id, call_id, registry_name
@@ -325,7 +325,7 @@ class LinkRecord:
         self.send_seq = 0
         self.permit_state = self.permit_reason = None
         self.permit_issued_at = self.permit_consumed_at = None
-        self.permit_epoch = self.permit_gate = self.permit_args = None
+        self.permit_epoch = self.permit_gate = self.permit_args = self.permit_binding = None
         self.gate_refusals = 0
         self.gate_last_reason = None
         self.cancel_reason = self.cancel_at = None
@@ -336,7 +336,7 @@ class LinkRecord:
         return {name: (list(getattr(self, name)) if name in ("anomalies", "send_log") else getattr(self, name))
                 for name in self.__slots__
                 if name not in ("callback_body", "post_result_json", "sending", "intake",
-                                "permit_gate", "permit_args", "approval_binding")}
+                                "permit_gate", "permit_args", "approval_binding", "permit_binding")}
 
 
 def _serialize_result(payload):
@@ -495,7 +495,7 @@ class LinkTable:
         """Under the lock: an ISSUED permit can no longer be consumed (never re-issued)."""
         if record.permit_state == PERMIT_ISSUED:
             record.permit_state, record.permit_reason = PERMIT_REVOKED, reason
-            record.permit_gate = record.permit_args = None
+            record.permit_gate = record.permit_args = record.permit_binding = None
             self._count("permits_revoked")
 
     def _settle(self, record, state, reason):
@@ -689,7 +689,7 @@ class LinkTable:
             record.control_outcome = "escalate"
             return record.approval_binding
 
-    def permitted(self, record, intake, *, gate=None, deadline_at=None, approval=None):
+    def permitted(self, record, intake, *, gate=None, deadline_at=None, approval=None, execution_frame=None):
         """The PRE Hook returns None (continue) for this call; execution is not assumed.
 
         With `gate` (the verified entry's HandlerProbe; 2026-11-07) the call's ONE execution
@@ -701,6 +701,8 @@ class LinkTable:
         Handler cannot be entered through a probe.
         """
         self.bind_intake(record, intake)
+        # Async preparation keeps the existing permit ISSUED. Its actual coroutine
+        # entry consumes it under this table's lock, with the original Host frame.
         args = None
         if gate is not None:
             try:
@@ -726,6 +728,17 @@ class LinkTable:
             elif getattr(intake, "control_decision", None) == "ESCALATE":
                 raise PermitRefused("APPROVAL_REQUIRED")
             if gate is not None:
+                if type(gate) is AsyncBuiltinProbe:
+                    binding = approval[:2] if approval is not None else execution_frame
+                    if (deadline_at is None or binding is None or not binding[0].active(binding[1])
+                            or binding[1][1] != record.registry_name
+                            or binding[1][2][1:3] != (record.session_id, record.call_id)
+                            or binding[1][3][2] is not gate):
+                        raise PermitRefused("ASYNC_FRAME_REQUIRED")
+                    # Bind ALLOW as well as ESCALATE to the original pre-PRE target.
+                    # This is execution metadata on the same one-time permit.
+                    record.permit_binding = binding
+                    record.permit_deadline_at = deadline_at
                 record.permit_state, record.permit_reason = PERMIT_ISSUED, None
                 record.permit_issued_at = self._clock()
                 record.permit_epoch, record.permit_gate, record.permit_args = bound, gate, args
@@ -734,7 +747,7 @@ class LinkTable:
             record.permitted = True
             self._decide(record)
 
-    def authorize_entry(self, ids, gate, args):
+    def authorize_entry(self, ids, gate, args, *, async_context=None):
         """Execution gate (HandlerProbe, Tool thread; memory only): consume the call's permit.
 
         Returns (detached checked arguments, None) -- the ONLY case in which the probe calls the
@@ -769,6 +782,9 @@ class LinkTable:
                 reason = "APPROVAL_MISMATCH"
             elif record.permit_gate is not gate or gate.registry_name != record.registry_name:
                 reason = "TOOL_MISMATCH"
+            elif (type(gate) is AsyncBuiltinProbe
+                  and (async_reason := gate.entry_refusal(ids, async_context, record.permit_binding)) is not None):
+                reason = async_reason
             elif ids[0] in self._blocked:
                 reason = "SESSION_BLOCKED"
             elif (record.execution is not None or record.entries or record.post_received
@@ -793,7 +809,7 @@ class LinkTable:
             if reason is None:
                 record.permit_state = PERMIT_CONSUMED
                 record.permit_consumed_at = self._clock()
-                record.permit_gate = record.permit_args = None
+                record.permit_gate = record.permit_args = record.permit_binding = None
                 self._count("permits_consumed")
                 return checked[0], None
             self._count("gate_refused")

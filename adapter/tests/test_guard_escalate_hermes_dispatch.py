@@ -995,7 +995,9 @@ class GuardEscalateDispatchTests(unittest.TestCase):
         self.invoke('write_file', {}, 'generic-expired')
         self.assertEqual('APPROVAL_EXPIRED', self.assert_settled('generic-expired', False, 0)['gate_last_reason'])
 
-    def test_generic_async_runtime_and_foreign_handlers_never_prompt_or_send_pre(self):
+    def test_generic_shape_change_runtime_and_foreign_handlers_never_prompt_or_send_pre(self):
+        # Pin the genuine synchronous registration before a foreign shape change.
+        self.assertTrue(self.hreg.observe_builtin_identity('write_file').matches_at_lookup)
         self.registry.get_entry('write_file').is_async = True
         self.register_builtin(self.lambda_reference, 'memory')
         self.addCleanup(self.registry.deregister, 'memory')

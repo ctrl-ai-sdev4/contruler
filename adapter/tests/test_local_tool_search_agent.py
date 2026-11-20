@@ -493,6 +493,124 @@ class SyncBuiltinEscalateAgentTests(unittest.TestCase):
         self.assertEqual(self.network_before, len(_network_attempts))
 
 
+class AsyncBuiltinEscalateAgentTests(unittest.TestCase):
+    """Actual registered web_extract handler; only its external I/O leaf is synthetic."""
+    builtin_settings = {'ctrlai_builtin_agent_id': 'hermes-local-agent'}
+    setUpClass = classmethod(LocalDiscoveryAgentTests.setUpClass.__func__)
+    tearDownClass = classmethod(LocalDiscoveryAgentTests.tearDownClass.__func__)
+    setUp = LocalDiscoveryAgentTests.setUp
+    register_native = LocalDiscoveryAgentTests.register_native
+
+    def test_all_eight_actual_async_registrations_have_pinned_identity_and_probe(self):
+        rows = [row for row in model_tools._metadata_push._builtin['tools'] if row['is_async'] is True]
+        self.assertEqual({'web_extract', 'vision_analyze', 'video_analyze', 'yb_query_group_info',
+                          'yb_query_group_members', 'yb_send_dm', 'yb_search_sticker', 'yb_send_sticker'},
+                         {row['name'] for row in rows})
+        for row in rows:
+            with self.subTest(tool=row['name']):
+                identity = hermes_registry.observe_registry_builtin_identity(row['name'])
+                self.assertTrue(identity.matches_at_lookup, identity.reason)
+                self.assertTrue(identity.is_async)
+                self.assertFalse(hermes_registry.observe_builtin_identity(row['name']).matches_at_lookup)
+                target = hermes_registry.builtin_approval_target(row['name'])
+                self.assertEqual(identity, target[0])
+                self.assertIsInstance(target[2], hermes_registry.AsyncBuiltinProbe)
+                self.assertIs(target[1].handler, target[2])
+        self.assertEqual([], self.server.state['posts'])
+        self.assertEqual(0, self.links.counts['permits_issued'])
+        self.assertEqual(self.network_before, len(_network_attempts))
+
+    def prepare_leaf(self):
+        from tools import web_tools, approval_context
+        self.agent.enabled_toolsets = ['web']
+        self.agent.valid_tool_names = {'web_extract'}
+        self.agent._tool_worker_threads_lock = threading.Lock()
+        self.agent._tool_worker_threads = set()
+        self.agent._interrupt_requested = False
+        self.factories, self.bodies, self.prompts, self.loops = [], [], [], []
+        def close_worker_loops():
+            for loop in self.loops:
+                if not loop.is_closed():
+                    loop.close()
+        self.addCleanup(close_worker_loops)
+        self.current_id = None
+        def snapshot():
+            return (threading.get_ident(), approval_context._approval_tool_call_id.get(),
+                    self.links.lookup(self.agent.session_id, self.current_id)['permit_state'])
+        def leaf(urls, output_format, **kwargs):
+            self.factories.append(snapshot())
+            async def body():
+                import asyncio
+                self.loops.append(asyncio.get_running_loop())
+                self.bodies.append(snapshot())
+                return json.dumps({'synthetic': 'actual registered async wrapper', 'urls': urls})
+            return body()
+        self.enterContext(patch.object(web_tools, 'web_extract_tool', new=leaf))
+        key = approval_context.set_current_session_key('async-builtins-agent')
+        self.addCleanup(approval_context.reset_current_session_key, key)
+        return approval_context
+
+    def invoke_active(self, cid, *, worker=True):
+        self.current_id = cid
+        args = {'urls': ['https://synthetic.example.invalid/never-contacted']}
+        tc = SimpleNamespace(id=cid, function=SimpleNamespace(name='web_extract', arguments=json.dumps(args)))
+        parsed = executor._parse_tool_call(self.agent, tc)
+        ref = parsed.ref('search-task')
+        dispatch = executor._resolve_sequential_dispatch(self.agent, ref, []).execute
+        run = executor._run_sequential_tool_execution_middleware if worker else executor._run_agent_tool_execution_middleware
+        managed = run(self.agent, function_name=parsed.name, function_args=parsed.args,
+                      effective_task_id='search-task', tool_call_id=cid, execute=dispatch,
+                      scope_block=parsed.scope_block)
+        if not managed.blocked:
+            executor._ToolCallRef(parsed.name, managed.args, 'search-task', cid, []).emit_post(
+                self.agent, managed.result)
+        return managed
+
+    def test_actual_agent_worker_async_allow_and_once_stay_on_same_thread(self):
+        import ctrlai_adapter.allow_hook as allow
+        self.prepare_leaf()
+        caller = threading.get_ident()
+        for decision in ('ALLOW', 'ESCALATE'):
+            self.server.state['script'] = [controls.ready(decision)]
+            def callback(command, description, **flags):
+                self.prompts.append(threading.get_ident())
+                self.assertTrue(flags['require_complete_display'])
+                self.assertEqual(1, self.links.counts['permits_consumed'])
+                return 'once'
+            with patch.object(allow, '_current_classic_cli_callback', return_value=callback):
+                managed = self.invoke_active('async-agent-' + decision)
+            self.assertNotIn('error', json.loads(managed.result))
+            view = self.links.lookup(self.agent.session_id, self.current_id)
+            self.assertEqual(('EXECUTED', 'ACKED', 1, 1, 'CONSUMED'),
+                             (view['execution'], view['callback_state'], view['entries'], view['exits'], view['permit_state']))
+            factory, body = self.factories[-1], self.bodies[-1]
+            self.assertEqual(factory, body)
+            self.assertNotEqual(caller, body[0])
+            self.assertEqual((self.current_id, 'CONSUMED'), body[1:])
+        self.assertEqual(self.prompts, [self.bodies[-1][0]])
+        self.assertEqual((2, 2), (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+        self.assertEqual(2, len(self.server.state['result_posts']))
+        self.assertEqual(self.network_before, len(_network_attempts))
+
+    def test_actual_running_loop_thread_handoff_is_refused_before_original(self):
+        import asyncio
+        self.prepare_leaf()
+        self.server.state['script'] = [controls.ready('ALLOW')]
+        async def call():
+            return self.invoke_active('async-foreign-loop', worker=False)
+        managed = asyncio.run(call())  # Hermes _run_async must use its real worker-loop branch.
+        self.assertIn('error', json.loads(managed.result))
+        view = self.links.lookup(self.agent.session_id, self.current_id)
+        self.assertEqual(('NOT_EXECUTED', 'ACKED', 0, 0),
+                         (view['execution'], view['callback_state'], view['entries'], view['exits']))
+        self.assertEqual('ASYNC_CONTEXT_MISMATCH', view['gate_last_reason'])
+        self.assertEqual([], self.factories)
+        self.assertEqual([], self.bodies)
+        self.assertEqual((1, 0), (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+        self.assertEqual(1, len(self.server.state['result_posts']))
+        self.assertEqual(self.network_before, len(_network_attempts))
+
+
 if __name__ == '__main__':
     try:
         unittest.main()

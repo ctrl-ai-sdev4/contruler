@@ -616,7 +616,7 @@ def _sweep_mcp_entries(payload=None):
     guard_registered_mcp_entries()
 
 
-def _register_loop(ctx, links) -> None:
+def _register_loop(ctx, links, *, builtin=None) -> None:
     """Wire one LinkTable to the POST Hook and the Handler probe / execution gate; undo all on unload.
 
     2026-11-07: the LinkTable becomes the execution gate every HandlerProbe consults before
@@ -628,8 +628,14 @@ def _register_loop(ctx, links) -> None:
                                   remove_probe_sink, set_execution_gate, uninstall_handler_probes)
     gate = links.authorize_entry
 
+    def sweep_async(payload=None):
+        if builtin is not None:
+            from .hermes_registry import guard_registered_builtin_entries
+            guard_registered_builtin_entries(builtin[1], is_async=True)
+
     def unload():
         clear_execution_gate(gate)
+        _remove_post_sink(sweep_async)
         _remove_post_sink(_sweep_mcp_entries)
         _remove_post_sink(links.on_post)
         remove_probe_sink(links.on_probe)
@@ -642,6 +648,9 @@ def _register_loop(ctx, links) -> None:
     add_probe_sink(links.on_probe)
     set_execution_gate(gate)
     guard_registered_mcp_entries()
+    if builtin is not None:
+        sweep_async()
+        _add_post_sink(sweep_async)
     _add_post_sink(_sweep_mcp_entries)
     _add_post_sink(links.on_post)
     ctx.on_unload(unload)
@@ -657,7 +666,7 @@ def register(ctx) -> None:
     always blocks: a 202 receipt is not an execution decision (see pre_intake).
     guard_control sends the same PRE request, then reads the evaluation's final
     control result and continues on verified ALLOW/CONTINUE or a validated
-    classic CLI once for verified sync Registry built-in or native MCP ESCALATE (see guard_control).
+    classic CLI once for verified Registry built-in or native MCP ESCALATE (see guard_control).
     With `ctrlai_result_token` guard_control also closes the
     loop: per-session order, PRE<->execution linking via the Handler probe and
     POST, and ARSF's result callback (guard_loop). pre_intake has no callback.
@@ -750,11 +759,11 @@ def register(ctx) -> None:
                             if handle is not None and handle.active is True:
                                 router.approval_scope = scope
                         except (Exception, SystemExit, KeyboardInterrupt):
-                            pass  # No execution frame -> ESCALATE stays blocked.
+                            pass  # No frame -> ESCALATE and async built-in ALLOW stay blocked.
                     callback = router
                     links = getattr(router, "links", None)
                     if links is not None:
-                        _register_loop(ctx, links)
+                        _register_loop(ctx, links, builtin=router.builtin)
     except (Exception, SystemExit):
         # Query failures are distinct from explicit invalid values above,
         # but both register a rejecting callback with the same safe message.
