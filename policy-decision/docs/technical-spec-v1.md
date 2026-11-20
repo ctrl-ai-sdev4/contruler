@@ -307,10 +307,10 @@ Rule별 입력 경로·설정·INDETERMINATE 조건은 [Rule 메타데이터](po
 
 | 구분 | 대상 | 결과 |
 |---|---|---|
-| Rule 단위 (`opa test policy tests/policy`) | Rule별 정상·위험·INDETERMINATE 사례 | 340 / 340 통과 |
-| Python 전체 (`pytest`) | 입력 검증, 설정 결합, Resolver, 서비스, PD→EN, 시나리오 | 610 통과, 27 건너뜀, 실패 0 |
+| Rule 단위 (`opa test policy tests/policy`) | Rule별 정상·위험·INDETERMINATE 사례 | 347 / 347 통과 |
+| Python 전체 (`pytest`) | 입력 검증, 설정 결합, Resolver, 서비스, PD→EN, 시나리오 | 705 통과, 30 건너뜀, 실패 0 |
 
-2026-11-04, OPA 1.21.2, Python 3.13.7, main `033fcb6` + `558947d` (커밋된 코드만, 작업 중 변경 제외).
+2026-11-21, OPA 1.21.2, Python 3.13.7, `feat/policy-decision-engine` `6956b996` (커밋된 코드만, 작업 중 변경 제외).
 
 ### 4.2 시나리오 기대 결과표
 
@@ -334,7 +334,7 @@ Rule별 입력 경로·설정·INDETERMINATE 조건은 [Rule 메타데이터](po
 ### 4.4 평범한 업무에서 확인 요청 비율
 
 정상 업무 시나리오 24개(호출 51번)를 설정별로 돌린 결과 (`tools/measure_escalation.py`, CTRLAI-90 OQ-27).
-2026-11-21 다시 측정했다. `feat/policy-decision-engine` `9c7eb425`에 작업 중 변경(ADR-062·063)을 더한 상태라, 4.1절(커밋된 코드만)과 기준이 다르다.
+2026-11-21 다시 측정했다. 4.1절과 같은 `feat/policy-decision-engine` `6956b996` 기준이다 (ADR-062·063 포함).
 
 | 설정 | ALLOW | ESCALATE | DENY | ESCALATE 비율 |
 |---|---:|---:|---:|---:|
