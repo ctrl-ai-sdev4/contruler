@@ -322,6 +322,7 @@ def observe_registered_mcp_identity(registry_name) -> MCPIdentityObservation:
 _PROBE_LOCK = threading.Lock()
 _PROBES = {}          # id(original) -> (probe, entry); strong refs keep ids stable
 _PROBE_SINKS = ()     # callables(kind, ids, registry_name); set by the guard loop
+_ASYNC_PREPARE = None  # memory-only call/coroutine association; never consumes a permit
 _GATE = None          # callable(ids, probe, args) -> (call_args, None) | (None, reason)
 _GATE_STATS = {"wrapped": 0, "removed_detected": 0, "pruned": 0, "refused": 0}
 _MAX_REASON = 64
@@ -386,6 +387,19 @@ def clear_execution_gate(gate):
 def gate_stats():
     with _PROBE_LOCK:
         return dict(_GATE_STATS)
+
+
+def set_async_call_preparer(preparer):
+    global _ASYNC_PREPARE
+    with _PROBE_LOCK:
+        _ASYNC_PREPARE = preparer
+
+
+def clear_async_call_preparer(preparer):
+    global _ASYNC_PREPARE
+    with _PROBE_LOCK:
+        if _ASYNC_PREPARE == preparer:
+            _ASYNC_PREPARE = None
 
 
 class HandlerProbe:
@@ -467,15 +481,24 @@ class AsyncBuiltinProbe(HandlerProbe):
 
     def __call__(self, args, **kwargs):
         context = (threading.get_ident(), current_call_ids(), async_builtin_target(self))
-        return self._start(args, kwargs, context)
+        coroutine = self._start(args, kwargs, context)
+        preparer = _ASYNC_PREPARE
+        if preparer is not None:
+            try:
+                preparer(context[1], self, args, context, coroutine)
+            except BaseException:
+                coroutine.close()
+                raise
+        return coroutine
 
-    def entry_refusal(self, ids, context, binding):
+    def entry_refusal(self, ids, context, binding, *, handoff=None):
         """Called by LinkTable under its consumption lock; no user code is invoked."""
         if (type(context) is not tuple or len(context) != 3
-                or context[0] != threading.get_ident() or context[1] != ids
-                or current_call_ids() != ids):
+                or context[1] != ids or current_call_ids() != ids
+                or (context[0] != threading.get_ident() if handoff is None else
+                    context[0] != handoff.parent.ident or handoff.worker is not threading.current_thread())):
             return "ASYNC_CONTEXT_MISMATCH"
-        if binding is None or not binding[0].active(binding[1]):
+        if binding is None or not binding[0].execution_active(binding[1], handoff):
             return "ASYNC_TARGET_CHANGED"
         current, before = async_builtin_target(self), context[2]
         if (current is None or before is None or current[0] != before[0]

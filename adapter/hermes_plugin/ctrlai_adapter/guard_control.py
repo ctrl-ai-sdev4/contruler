@@ -27,7 +27,8 @@ DENY blocks as a policy DENY. ESCALATE and TRANSFORM are accepted as normal
 results (decision, directive, trace ids and message / transform stay unchanged).
 ESCALATE approval supports verified controlled Registry built-ins and native MCP calls in
 the classic CLI, with the loop and a current public tool_execution middleware frame.
-Async built-ins also require that frame for ALLOW and enter on its original thread;
+Async built-ins also require that frame for ALLOW and enter on its original thread
+or its explicitly verified Host worker;
 coroutine preparation issues no execution observation or additional permit.
 It reuses allow_hook's existing CLI lookup and input/display boundary, never the
 policy response parser or TerminalResume's Handler override. Pending approval
@@ -99,7 +100,7 @@ import math
 import sys
 import time
 from contextvars import ContextVar
-from threading import get_ident
+from threading import current_thread, get_ident
 
 from .pre_intake import (ArsfEndpoint, IntakeConfigError, IntakeStore, IntakeTransportError,
                          OUTCOME_ACCEPTED, OUTCOME_CONTINUITY_LOST, OUTCOME_NOT_SENT, _PATH, _exchange,
@@ -448,9 +449,10 @@ class ClassicApprovalScope:
     execution middleware and cannot authorize ESCALATE or async built-in ALLOW.
     """
 
-    def __init__(self, *, builtin=None):
+    def __init__(self, *, builtin=None, on_frame_exit=None):
         # Validated router settings: None disables built-in approval frames.
         self.builtin = builtin
+        self.on_frame_exit = on_frame_exit
         self.current = ContextVar("contruler_guard_approval_call", default=None)
 
     def builtin_target(self, tool_name):
@@ -475,7 +477,12 @@ class ClassicApprovalScope:
         try:
             return next_call(args)
         finally:
-            self.current.reset(token)
+            try:
+                if (self.on_frame_exit is not None and target is not None
+                        and target[0].is_async):
+                    self.on_frame_exit(self, frame)
+            finally:
+                self.current.reset(token)
 
     def capture(self, tool_name, ids):
         frame = self.current.get()
@@ -489,6 +496,19 @@ class ClassicApprovalScope:
             return False
         if len(frame) == 3:
             return type(frame[1]) is str and frame[1].startswith("mcp__")
+        return self._target_active(frame)
+
+    def execution_active(self, frame, handoff=None):
+        # Only LinkTable supplies a verified Host handoff here. Approval/UI checks
+        # continue to call active(), which still requires the original thread.
+        if handoff is None:
+            return self.active(frame)
+        if (type(frame) is not tuple or len(frame) != 4 or self.current.get() is not frame
+                or frame[0] != handoff.parent.ident or handoff.worker is not current_thread()):
+            return False
+        return self._target_active(frame)
+
+    def _target_active(self, frame):
         before = frame[3]
         if before[0].is_async:
             from .hermes_registry import async_builtin_target

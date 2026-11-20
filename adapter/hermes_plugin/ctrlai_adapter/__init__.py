@@ -627,6 +627,10 @@ def _register_loop(ctx, links, *, builtin=None) -> None:
     from .hermes_registry import (add_probe_sink, clear_execution_gate, guard_registered_mcp_entries,
                                   remove_probe_sink, set_execution_gate, uninstall_handler_probes)
     gate = links.authorize_entry
+    from .hermes_registry import clear_async_call_preparer, set_async_call_preparer
+    host = sys.modules.get("model_tools")
+    register_handoff = getattr(host, "register_async_handoff_authority", None)
+    unregister_handoff = getattr(host, "unregister_async_handoff_authority", None)
 
     def sweep_async(payload=None):
         if builtin is not None:
@@ -635,6 +639,9 @@ def _register_loop(ctx, links, *, builtin=None) -> None:
 
     def unload():
         clear_execution_gate(gate)
+        clear_async_call_preparer(links.prepare_async_call)
+        if callable(unregister_handoff):
+            unregister_handoff(links)
         _remove_post_sink(sweep_async)
         _remove_post_sink(_sweep_mcp_entries)
         _remove_post_sink(links.on_post)
@@ -649,6 +656,9 @@ def _register_loop(ctx, links, *, builtin=None) -> None:
     set_execution_gate(gate)
     guard_registered_mcp_entries()
     if builtin is not None:
+        set_async_call_preparer(links.prepare_async_call)
+        if callable(register_handoff):
+            register_handoff(links)
         sweep_async()
         _add_post_sink(sweep_async)
     _add_post_sink(_sweep_mcp_entries)
@@ -754,7 +764,7 @@ def register(ctx) -> None:
                     if router.links is not None:
                         try:
                             from .guard_control import ClassicApprovalScope
-                            scope = ClassicApprovalScope(builtin=router.builtin)
+                            scope = ClassicApprovalScope(builtin=router.builtin, on_frame_exit=router.links.close_async_frame)
                             handle = ctx.register_middleware("tool_execution", scope.middleware)
                             if handle is not None and handle.active is True:
                                 router.approval_scope = scope

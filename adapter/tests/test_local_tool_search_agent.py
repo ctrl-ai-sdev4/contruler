@@ -115,6 +115,7 @@ class LocalDiscoveryAgentTests(unittest.TestCase):
             'ctrlai_control_deadline_seconds': 5, 'ctrlai_control_poll_seconds': 0.05}
         self.settings.update(getattr(self, 'builtin_settings', {}))
         unloads = []
+        self.unloads = unloads
         public = plugins.PluginContext(plugins.PluginManifest(name='ctrlai_adapter', source='user'), self.manager)
         self.context = SimpleNamespace(get_config=self.settings.get, on_unload=unloads.append,
             register_hook=public.register_hook, register_middleware=public.register_middleware)
@@ -592,23 +593,765 @@ class AsyncBuiltinEscalateAgentTests(unittest.TestCase):
         self.assertEqual(2, len(self.server.state['result_posts']))
         self.assertEqual(self.network_before, len(_network_attempts))
 
-    def test_actual_running_loop_thread_handoff_is_refused_before_original(self):
+    def test_actual_running_loop_thread_handoff_allows_the_original_once(self):
         import asyncio
         self.prepare_leaf()
         self.server.state['script'] = [controls.ready('ALLOW')]
         async def call():
             return self.invoke_active('async-foreign-loop', worker=False)
         managed = asyncio.run(call())  # Hermes _run_async must use its real worker-loop branch.
-        self.assertIn('error', json.loads(managed.result))
+        self.assertNotIn('error', json.loads(managed.result))
         view = self.links.lookup(self.agent.session_id, self.current_id)
-        self.assertEqual(('NOT_EXECUTED', 'ACKED', 0, 0),
+        self.assertEqual(('EXECUTED', 'ACKED', 1, 1),
                          (view['execution'], view['callback_state'], view['entries'], view['exits']))
-        self.assertEqual('ASYNC_CONTEXT_MISMATCH', view['gate_last_reason'])
+        self.assertIsNone(view['gate_last_reason'])
+        self.assertEqual(self.factories, self.bodies)
+        self.assertEqual(1, len(self.bodies))
+        self.assertNotEqual(threading.get_ident(), self.bodies[0][0])
+        self.assertEqual((1, 1), (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+        self.assertEqual(1, len(self.server.state['result_posts']))
+        self.assertEqual(self.network_before, len(_network_attempts))
+
+
+class HostAsyncHandoffAgentTests(unittest.TestCase):
+    """Real Host submission/Task path with barriers; synthetic external I/O only."""
+    builtin_settings = AsyncBuiltinEscalateAgentTests.builtin_settings
+    setUpClass = classmethod(LocalDiscoveryAgentTests.setUpClass.__func__)
+    tearDownClass = classmethod(LocalDiscoveryAgentTests.tearDownClass.__func__)
+    register_native = LocalDiscoveryAgentTests.register_native
+    prepare_leaf = AsyncBuiltinEscalateAgentTests.prepare_leaf
+    invoke_active = AsyncBuiltinEscalateAgentTests.invoke_active
+
+    def setUp(self):
+        import asyncio
+        import ctrlai_adapter.allow_hook as allow
+        LocalDiscoveryAgentTests.setUp(self)
+        self.prepare_leaf()
+        self.choice, self.prompts = 'once', []
+        self.enterContext(patch.object(allow, '_current_classic_cli_callback', return_value=self.approve))
+        self.entry = self.registry.get_entry('web_extract')
+        self.original = hermes_registry._probe_original(self.entry.handler)
+        self.addCleanup(lambda: self.registry.register(name='web_extract', toolset='web',
+            schema=self.entry.schema, handler=self.original, is_async=True))
+        self.started, self.release = threading.Event(), threading.Event()
+        self.job = self.record = None
+        self.controller_errors = []
+        self.bind_real = self.links.bind_async_handoff
+        self.worker_action = None
+        def barrier(job, record):
+            self.job, self.record = job, record
+            self.started.set()
+            if not self.release.wait(10):
+                raise RuntimeError('test worker barrier timed out')
+            result = self.bind_real(job, record)
+            if self.worker_action is not None:
+                self.worker_action(job, record)
+            return result
+        self.enterContext(patch.object(self.links, 'bind_async_handoff', side_effect=barrier))
+        self.asyncio = asyncio
+
+    def approve(self, command, description, **flags):
+        self.prompts.append(threading.get_ident())
+        self.assertTrue(flags['require_complete_display'])
+        self.assertEqual(0, self.links.counts['permits_consumed'])
+        return self.choice
+
+    def invoke(self, *, decision='ALLOW', action=None):
+        self.server.state['script'] = [controls.ready(decision)]
+        def controller():
+            try:
+                if not self.started.wait(5):
+                    raise AssertionError('Host worker did not reach barrier')
+                self.assertEqual('ISSUED', self.record.permit_state)
+                self.assertEqual([], self.factories)
+                self.assertEqual([], self.bodies)
+                if action is not None:
+                    action(self.job, self.record)
+            except BaseException as error:
+                self.controller_errors.append(error)
+            finally:
+                self.release.set()
+        thread = None
+        if decision != 'ESCALATE' or self.choice == 'once':
+            thread = threading.Thread(target=controller)
+            thread.start()
+        async def call():
+            return self.invoke_active('host-case', worker=False)
+        try:
+            result = self.asyncio.run(call())
+        finally:
+            self.release.set()
+            if thread is not None:
+                thread.join(10)
+                self.assertFalse(thread.is_alive())
+        if self.controller_errors:
+            raise self.controller_errors[0]
+        return result
+
+    def assert_execution(self, count, *, issued=1):
+        view = self.links.lookup(self.agent.session_id, 'host-case')
+        self.assertEqual(('EXECUTED' if count else 'NOT_EXECUTED', 'ACKED', count, count),
+            (view['execution'], view['callback_state'], view['entries'], view['exits']))
+        self.assertEqual((issued, count),
+            (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+        self.assertEqual(count, len(self.factories))
+        self.assertEqual(count, len(self.bodies))
+        self.assertEqual(1, len(self.server.state['result_posts']))
+        self.assertEqual(view['execution'], json.loads(self.server.state['result_posts'][0][1])['execution'])
+        self.assertEqual({}, model_tools._async_handoff_jobs)
+        self.assertEqual(self.network_before, len(_network_attempts))
+        return view
+
+    def test_allow_real_host_worker(self):
+        self.invoke()
+        self.assert_execution(1)
+        self.assertIsNot(self.job.parent, self.job.worker)
+        self.assertEqual(self.job.worker.ident, self.bodies[0][0])
+        self.assertEqual('CONSUMED', self.bodies[0][2])
+
+    def test_escalate_once_real_host_worker(self):
+        self.invoke(decision='ESCALATE')
+        self.assert_execution(1)
+        self.assertEqual([self.job.parent.ident], self.prompts)
+        self.assertEqual('once', self.links.lookup(self.agent.session_id, 'host-case')['user_decision'])
+
+    def test_escalate_deny_never_submits(self):
+        self.choice = 'deny'
+        self.invoke(decision='ESCALATE')
+        self.assert_execution(0, issued=0)
+        self.assertIsNone(self.job)
+
+    def test_deadline_before_worker_start(self):
+        def expire(job, record):
+            self.links._clock = lambda: record.permit_deadline_at + 1
+        self.invoke(action=expire)
+        self.assert_execution(0)
+
+    def test_post_cancelled_before_worker_start(self):
+        self.invoke(action=lambda j, r: self.links.on_post({'session_id': r.session_id,
+            'tool_call_id': r.call_id, 'status': 'cancelled'}))
+        self.assert_execution(0)
+
+    def test_parent_interrupt_before_worker_start(self):
+        from tools import interrupt
+        def stop(job, record):
+            interrupt.set_interrupt(True, job.parent.ident)
+            self.addCleanup(interrupt.set_interrupt, False, job.parent.ident)
+        self.invoke(action=stop)
+        self.assert_execution(0)
+
+    def test_frame_closed_before_worker_start(self):
+        def close(job, record):
+            scope, frame = record.permit_binding
+            self.links.close_async_frame(scope, frame)
+        self.invoke(action=close)
+        self.assert_execution(0)
+
+    def test_unload_before_worker_start(self):
+        def unload(job, record):
+            for fn in reversed(self.unloads):
+                fn()
+        self.invoke(action=unload)
+        self.assertEqual([], self.factories)
+        self.assertEqual([], self.bodies)
+        self.assertEqual((1, 0),
+            (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+        self.assertEqual(1, self.links.counts['unsent_at_unload'])
+        self.assertEqual([], self.server.state['result_posts'])
+        self.assertEqual({}, model_tools._async_handoff_jobs)
+
+    def test_id_change_inside_the_exact_host_task_is_refused(self):
+        from tools import approval_context
+        def change(job, record):
+            job.task.get_context().run(approval_context.set_current_observability_context,
+                session_id=record.session_id, tool_call_id='other-call')
+        self.invoke(action=change)
+        self.assert_execution(0)
+
+    def test_wrong_coroutine_is_refused_even_on_the_bound_host_worker(self):
+        def replace(job, record):
+            async def wrong():
+                return 'not the prepared coroutine'
+            foreign = wrong()
+            self.addCleanup(foreign.close)
+            # Keep the real Task unchanged; only the claimed submission changes.
+            job.coroutine = foreign
+        self.invoke(action=replace)
+        self.assert_execution(0)
+
+    def test_duplicate_worker_binding_cannot_execute_twice(self):
+        def duplicate(job, record):
+            self.bind_real(job, record)
+        self.worker_action = duplicate
+        self.invoke()
+        self.assert_execution(0)
+
+    def test_exception_after_entry_remains_executed(self):
+        from tools import web_tools
+        def fail(*args, **kwargs):
+            self.factories.append(('entered',))
+            async def body():
+                self.bodies.append(('entered',))
+                raise RuntimeError('synthetic handler exception')
+            return body()
+        with patch.object(web_tools, 'web_extract_tool', new=fail):
+            self.invoke()
+        self.assertEqual('raise', self.assert_execution(1)['exit_kind'])
+
+    def test_task_cancel_after_entry_remains_executed(self):
+        from tools import web_tools
+        def cancel(*args, **kwargs):
+            self.factories.append(('entered',))
+            async def body():
+                self.bodies.append(('entered',))
+                raise self.asyncio.CancelledError()
+            return body()
+        with patch.object(web_tools, 'web_extract_tool', new=cancel):
+            with self.assertRaises(self.asyncio.CancelledError):
+                self.invoke()
+        self.links.on_post({'session_id': self.agent.session_id, 'tool_call_id': 'host-case', 'status': 'cancelled'})
+        self.assertEqual('raise', self.assert_execution(1)['exit_kind'])
+
+    def test_mutation_before_host_submission_is_refused(self):
+        real_prepare = model_tools._prepare_async_handoff
+        def mutate(coro):
+            record = self.links._records[(self.agent.session_id, 'host-case')]
+            record.async_call[2]['urls'].append('changed')
+            return real_prepare(coro)
+        self.server.state['script'] = [controls.ready('ALLOW')]
+        async def call():
+            return self.invoke_active('host-case', worker=False)
+        with patch.object(model_tools, '_prepare_async_handoff', side_effect=mutate):
+            self.asyncio.run(call())
+        self.assert_execution(0)
+        self.assertIsNone(self.job)
+
+    def test_submit_failure_revokes_unconsumed_permit(self):
+        import concurrent.futures
+        self.server.state['script'] = [controls.ready('ALLOW')]
+        async def call():
+            return self.invoke_active('host-case', worker=False)
+        with patch.object(concurrent.futures.ThreadPoolExecutor, 'submit', side_effect=RuntimeError('submit failed')):
+            self.asyncio.run(call())
+        self.assert_execution(0)
+
+    def test_host_timeout_revokes_before_late_worker_release(self):
+        import concurrent.futures
+        real_result = concurrent.futures.Future.result
+        def result(future, timeout=None):
+            if timeout == 300:
+                self.assertTrue(self.started.wait(5))
+                raise concurrent.futures.TimeoutError('synthetic Host timeout')
+            return real_result(future, timeout=timeout)
+        self.server.state['script'] = [controls.ready('ALLOW')]
+        async def call():
+            return self.invoke_active('host-case', worker=False)
+        try:
+            with patch.object(concurrent.futures.Future, 'result', new=result):
+                self.asyncio.run(call())
+            self.assert_execution(0)
+        finally:
+            self.release.set()
+            if self.job is not None:
+                self.job.worker.join(5)
+        self.assertEqual([], self.bodies)
+
+    def test_duplicate_coroutine_after_consumption_cannot_enter(self):
+        run = model_tools._run_async
+        def duplicate(coro):
+            record = self.links._records[(self.agent.session_id, 'host-case')]
+            another = self.entry.handler(record.async_call[2])
+            result = run(coro)
+            with self.assertRaises(hermes_registry.ExecutionNotPermitted):
+                run(another)
+            with self.assertRaises(RuntimeError):
+                run(coro)  # The exact completed coroutine cannot be reused either.
+            return result
+        with patch.object(model_tools, '_run_async', side_effect=duplicate):
+            self.invoke()
+        self.assert_execution(1)
+
+    def test_foreign_worker_cannot_claim_an_existing_host_job(self):
+        from ctrlai_adapter.guard_loop import PermitRefused
+        def claim(job, record):
+            with self.assertRaises(PermitRefused):
+                self.bind_real(job, record)  # Controller thread, not the Host worker.
+        self.invoke(action=claim)
+        self.assert_execution(0)
+
+    def test_task_cancelled_before_first_step_never_consumes(self):
+        self.worker_action = lambda job, record: job.task.cancel()
+        with self.assertRaises(self.asyncio.CancelledError):
+            self.invoke()
+        self.links.on_post({'session_id': self.agent.session_id, 'tool_call_id': 'host-case', 'status': 'cancelled'})
+        self.assert_execution(0)
+
+    def test_external_task_cancellation_after_entry_retains_execution(self):
+        from tools import web_tools
+        entered, errors = threading.Event(), []
+        def leaf(*args, **kwargs):
+            self.factories.append(('entered',))
+            async def body():
+                self.bodies.append(('entered',))
+                entered.set()
+                await self.asyncio.Future()
+            return body()
+        def cancel():
+            try:
+                if not entered.wait(5):
+                    raise AssertionError('original handler never entered')
+                self.job.task.get_loop().call_soon_threadsafe(self.job.task.cancel)
+            except BaseException as error:
+                errors.append(error)
+        thread = threading.Thread(target=cancel)
+        thread.start()
+        try:
+            with patch.object(web_tools, 'web_extract_tool', new=leaf):
+                with self.assertRaises(self.asyncio.CancelledError):
+                    self.invoke()
+        finally:
+            thread.join(10)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual([], errors)
+        self.links.on_post({'session_id': self.agent.session_id, 'tool_call_id': 'host-case', 'status': 'cancelled'})
+        self.assertEqual('raise', self.assert_execution(1)['exit_kind'])
+
+    def test_unmanaged_coroutine_preserves_host_behavior(self):
+        async def ordinary():
+            return threading.current_thread()
+        async def run():
+            return model_tools._run_async(ordinary())
+        worker = self.asyncio.run(run())
+        self.assertIsNot(threading.current_thread(), worker)
+        self.assertEqual({}, model_tools._async_handoff_jobs)
+        self.assertEqual((0, 0), (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+
+    def run_untrusted(self, *, copied):
+        import contextvars
+        from tools import approval_context
+        def foreign(coro):
+            context = contextvars.copy_context() if copied else contextvars.Context()
+            results, errors = [], []
+            def run():
+                if not copied:
+                    approval_context.set_current_observability_context(
+                        session_id=self.agent.session_id, tool_call_id='host-case')
+                try:
+                    results.append(self.asyncio.run(coro))
+                except BaseException as error:
+                    errors.append(error)
+            thread = threading.Thread(target=lambda: context.run(run))
+            thread.start(); thread.join(5)
+            self.assertFalse(thread.is_alive())
+            if errors:
+                raise errors[0]
+            return results[0]
+        self.server.state['script'] = [controls.ready('ALLOW')]
+        with patch.object(model_tools, '_run_async', side_effect=foreign):
+            self.invoke_active('host-case', worker=False)
+        self.assert_execution(0)
+
+    def test_copied_context_without_host_submission_is_refused(self):
+        self.run_untrusted(copied=True)
+
+    def test_arbitrary_worker_reusing_call_ids_is_refused(self):
+        self.run_untrusted(copied=False)
+
+
+class AsyncHostCleanupObservations:
+    """Observe real pools, Tasks and loops, including thread-local state at close."""
+    def observe_host_cleanup(self):
+        import asyncio
+        import concurrent.futures
+        self.pools, self.worker_loops, self.source_errors = [], [], []
+        real_pool = concurrent.futures.ThreadPoolExecutor
+        records = self.pools
+        class ObservedPool(real_pool):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.shutdown_waits = []
+                records.append(self)
+            def shutdown(self, wait=True, **kwargs):
+                self.shutdown_waits.append(wait)
+                return super().shutdown(wait=wait, **kwargs)
+        self.pool_type = ObservedPool
+        self.enterContext(patch.object(concurrent.futures, 'ThreadPoolExecutor', ObservedPool))
+        real_loop = asyncio.new_event_loop
+        def loop_factory():
+            loop = real_loop()
+            state = {'loop': loop, 'tasks': [], 'requests': [], 'tls_at_close': 'not closed'}
+            self.worker_loops.append(state)
+            create_task, close, schedule = loop.create_task, loop.close, loop.call_soon_threadsafe
+            def task(*args, **kwargs):
+                result = create_task(*args, **kwargs)
+                state['tasks'].append(result)
+                return result
+            def stop():
+                state['tls_at_close'] = getattr(model_tools._async_handoff_worker, 'job', None)
+                return close()
+            def request(callback, *args, **kwargs):
+                state['requests'].append(callback)
+                return schedule(callback, *args, **kwargs)
+            loop.create_task, loop.close, loop.call_soon_threadsafe = task, stop, request
+            return loop
+        self.enterContext(patch.object(asyncio, 'new_event_loop', side_effect=loop_factory))
+        run = model_tools._run_async
+        def source(coro):
+            try:
+                return run(coro)
+            except BaseException as error:
+                self.source_errors.append(error)
+                raise
+        self.enterContext(patch.object(model_tools, '_run_async', side_effect=source))
+
+    def assert_host_cleanup(self):
+        for pool in self.pools:
+            self.assertTrue(pool._shutdown)
+            self.assertEqual([False], pool.shutdown_waits)
+            for thread in pool._threads:
+                thread.join(5)
+                self.assertFalse(thread.is_alive())
+        for state in self.worker_loops:
+            self.assertTrue(state['loop'].is_closed())
+            self.assertIsNone(state['tls_at_close'])
+            self.assertTrue(all(task.done() for task in state['tasks']))
+        self.assertEqual({}, model_tools._async_handoff_jobs)
+
+
+class HostAsyncHandoffCleanupTests(AsyncHostCleanupObservations, unittest.TestCase):
+    builtin_settings = HostAsyncHandoffAgentTests.builtin_settings
+    setUpClass = classmethod(LocalDiscoveryAgentTests.setUpClass.__func__)
+    tearDownClass = classmethod(LocalDiscoveryAgentTests.tearDownClass.__func__)
+    register_native = LocalDiscoveryAgentTests.register_native
+    prepare_leaf = HostAsyncHandoffAgentTests.prepare_leaf
+    invoke_active = HostAsyncHandoffAgentTests.invoke_active
+    approve = HostAsyncHandoffAgentTests.approve
+    invoke = HostAsyncHandoffAgentTests.invoke
+    assert_execution = HostAsyncHandoffAgentTests.assert_execution
+
+    def setUp(self):
+        HostAsyncHandoffAgentTests.setUp(self)
+        self.observe_host_cleanup()
+        self.finalizations = []
+        self.fail_reason = None
+        self.finish_error = RuntimeError('injected finalizer failure')
+        real_finish = self.links.finish_async_handoff
+        def finish(job, record, reason):
+            self.finalizations.append((job, reason))
+            self.assertTrue(job.closed)
+            self.assertNotIn(id(job), model_tools._async_handoff_jobs)
+            if reason == self.fail_reason:
+                raise self.finish_error
+            return real_finish(job, record, reason)
+        self.enterContext(patch.object(self.links, 'finish_async_handoff', side_effect=finish))
+
+    def assert_finish_idempotent(self):
+        before = dict(self.links.counts)
+        calls = list(self.finalizations)
+        for job, _ in calls:
+            model_tools._finish_async_handoff(job, 'retry')
+            model_tools._finish_async_handoff(job, 'retry again')
+        self.assertEqual(calls, self.finalizations)
+        self.assertEqual(before, self.links.counts)
+
+    def direct(self):
+        self.server.state['script'] = [controls.ready('ALLOW')]
+        async def call():
+            return self.invoke_active('host-case', worker=False)
+        return self.asyncio.run(call())
+
+    def test_normal_result_and_real_cleanup(self):
+        managed = self.invoke()
+        self.assertNotIn('error', json.loads(managed.result))
+        self.assert_execution(1)
+        self.assert_host_cleanup()
+        self.assertEqual(['worker_finished'], [reason for _, reason in self.finalizations])
+        self.assert_finish_idempotent()
+
+    def test_worker_finalizer_failure_still_cancels_pending_tasks_and_closes_loop(self):
+        from tools import web_tools
+        entered, cancelled = threading.Event(), threading.Event()
+        pending_tasks = []
+        def leaf(*args, **kwargs):
+            self.factories.append(('entered',))
+            async def background():
+                entered.set()
+                try:
+                    await self.asyncio.Future()
+                finally:
+                    cancelled.set()
+            async def body():
+                self.bodies.append(('entered',))
+                pending_tasks.append(self.asyncio.create_task(background()))
+                await self.asyncio.sleep(0)
+                return '{"synthetic":"finished"}'
+            return body()
+        self.fail_reason = 'worker_finished'
+        with self.assertLogs('model_tools', level='ERROR') as logs:
+            with patch.object(web_tools, 'web_extract_tool', new=leaf):
+                managed = self.invoke()
+        self.assertTrue(entered.is_set())
+        self.assertTrue(cancelled.is_set())
+        self.assertTrue(pending_tasks[0].cancelled())
+        self.assertIs(self.source_errors[0], self.finish_error)
+        self.assertIn('injected finalizer failure', managed.result)
+        self.assertTrue(any('worker_finished' in line for line in logs.output))
+        self.assertEqual('return', self.assert_execution(1)['exit_kind'])
+        self.assert_host_cleanup()
+        self.assert_finish_idempotent()
+        # A fresh call must use its own permit, not the failed finalizer's job.
+        stale = self.finalizations[0][0]
+        self.fail_reason = None
+        self.server.state['script'] = [controls.ready('ALLOW')]
+        async def next_call():
+            return self.invoke_active('after-finalizer-failure', worker=False)
+        managed = self.asyncio.run(next_call())
+        self.assertNotIn('error', json.loads(managed.result))
+        view = self.links.lookup(self.agent.session_id, 'after-finalizer-failure')
+        self.assertEqual(('EXECUTED', 'ACKED', 1, 1),
+                         (view['execution'], view['callback_state'], view['entries'], view['exits']))
+        self.assertIsNot(stale, self.job)
+        self.assertEqual((2, 2), (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+        self.assertEqual((2, 2), (len(self.factories), len(self.bodies)))
+        self.assertEqual(2, len(self.server.state['result_posts']))
+        self.assert_host_cleanup()
+        self.assert_finish_idempotent()
+
+    def test_callback_cancellation_after_normal_body_cannot_skip_cleanup(self):
+        self.fail_reason = 'worker_finished'
+        self.finish_error = self.asyncio.CancelledError('injected finalizer cancellation')
+        with self.assertLogs('model_tools', level='ERROR'):
+            with self.assertRaises(self.asyncio.CancelledError) as caught:
+                self.invoke()
+        self.assertIs(self.finish_error, caught.exception)
+        self.links.on_post({'session_id': self.agent.session_id, 'tool_call_id': 'host-case', 'status': 'cancelled'})
+        self.assertEqual('return', self.assert_execution(1)['exit_kind'])
+        self.assert_host_cleanup()
+        self.assert_finish_idempotent()
+
+    def original_failure(self, marker):
+        from tools import web_tools
+        def leaf(*args, **kwargs):
+            self.factories.append(('entered',))
+            async def body():
+                self.bodies.append(('entered',))
+                raise marker
+            return body()
+        self.fail_reason = 'worker_finished'
+        with self.assertLogs('model_tools', level='ERROR'):
+            with patch.object(web_tools, 'web_extract_tool', new=leaf):
+                if isinstance(marker, self.asyncio.CancelledError):
+                    with self.assertRaises(self.asyncio.CancelledError) as caught:
+                        self.invoke()
+                    self.assertIs(marker, caught.exception)
+                    self.links.on_post({'session_id': self.agent.session_id,
+                        'tool_call_id': 'host-case', 'status': 'cancelled'})
+                else:
+                    managed = self.invoke()
+                    self.assertIn('original handler failure', managed.result)
+                    self.assertNotIn('injected finalizer failure', managed.result)
+        self.assertIs(marker, self.source_errors[0])
+        self.assertEqual('raise', self.assert_execution(1)['exit_kind'])
+        self.assert_host_cleanup()
+        self.assert_finish_idempotent()
+
+    def test_worker_finalizer_failure_preserves_original_exception(self):
+        self.original_failure(ValueError('original handler failure'))
+
+    def test_worker_finalizer_failure_preserves_original_cancellation(self):
+        self.original_failure(self.asyncio.CancelledError('original cancellation'))
+
+    def test_callback_cancellation_cannot_replace_original_exception(self):
+        self.finish_error = self.asyncio.CancelledError('injected finalizer cancellation')
+        self.original_failure(ValueError('original handler failure'))
+
+    def test_timeout_finalizer_failure_preserves_timeout_and_cancels_late_task(self):
+        import concurrent.futures
+        marker = concurrent.futures.TimeoutError('original Host timeout')
+        result = concurrent.futures.Future.result
+        def timeout(future, timeout=None):
+            if timeout == 300:
+                self.assertTrue(self.started.wait(5))
+                raise marker
+            return result(future, timeout=timeout)
+        self.fail_reason = 'timeout'
+        try:
+            with self.assertLogs('model_tools', level='ERROR') as logs:
+                with patch.object(concurrent.futures.Future, 'result', new=timeout):
+                    self.direct()
+            self.assertIs(marker, self.source_errors[0])
+            self.assertTrue(any('reason=timeout' in line for line in logs.output))
+            requests = self.worker_loops[0]['requests']
+            self.assertTrue(any(getattr(fn, '__self__', None) is self.job.task
+                                and getattr(fn, '__name__', '') == 'cancel' for fn in requests))
+        finally:
+            self.release.set()
+        self.assert_host_cleanup()
+        self.assertTrue(self.job.task.cancelled())
+        self.assert_execution(0)
+        self.assert_finish_idempotent()
+
+    def test_parent_finalizer_failure_preserves_submit_error_and_closes_coroutine(self):
+        import inspect
+        marker = ValueError('original submission failure')
+        self.fail_reason = 'parent_finished'
+        with self.assertLogs('model_tools', level='ERROR'):
+            with patch.object(self.pool_type, 'submit', side_effect=marker):
+                self.direct()
+        self.assertIs(marker, self.source_errors[0])
+        job, reason = self.finalizations[0]
+        self.assertEqual('parent_finished', reason)
+        self.assertEqual(inspect.CORO_CLOSED, inspect.getcoroutinestate(job.coroutine))
+        self.assertTrue(all(not pool._threads for pool in self.pools))
+        self.assert_execution(0)
+        self.assert_host_cleanup()
+        self.assert_finish_idempotent()
+
+    def test_parent_finalizer_failure_preserves_cancellation_and_drains_late_worker(self):
+        import concurrent.futures
+        marker = self.asyncio.CancelledError('original parent cancellation')
+        result = concurrent.futures.Future.result
+        def cancel(future, timeout=None):
+            if timeout == 300:
+                self.assertTrue(self.started.wait(5))
+                raise marker
+            return result(future, timeout=timeout)
+        self.fail_reason = 'parent_finished'
+        try:
+            with self.assertLogs('model_tools', level='ERROR'):
+                with patch.object(concurrent.futures.Future, 'result', new=cancel):
+                    with self.assertRaises(self.asyncio.CancelledError) as caught:
+                        self.direct()
+            self.assertIs(marker, caught.exception)
+            self.assertIs(marker, self.source_errors[0])
+        finally:
+            self.release.set()
+        self.assert_host_cleanup()
+        self.links.on_post({'session_id': self.agent.session_id, 'tool_call_id': 'host-case', 'status': 'cancelled'})
+        self.assert_execution(0)
+        self.assert_finish_idempotent()
+
+    def test_prepare_finalizer_failure_preserves_preparation_error(self):
+        import inspect
+        marker = ValueError('original preparation failure')
+        self.fail_reason = 'prepare_failed'
+        with self.assertLogs('model_tools', level='ERROR'):
+            with patch.object(self.links, 'prepare_async_handoff', side_effect=marker):
+                self.direct()
+        self.assertIs(marker, self.source_errors[0])
+        job, _ = self.finalizations[0]
+        self.assertEqual(inspect.CORO_CLOSED, inspect.getcoroutinestate(job.coroutine))
+        self.assert_execution(0)
+        self.assert_host_cleanup()
+        self.assert_finish_idempotent()
+
+    def test_unload_finalizer_failure_cannot_skip_adapter_teardown(self):
+        self.fail_reason = 'unload'
+        def unload(job, record):
+            for fn in reversed(self.unloads):
+                fn()
+        with self.assertLogs('model_tools', level='ERROR'):
+            self.invoke(action=unload)
+        self.assertTrue(self.links._closed)
+        self.assertIsNone(hermes_registry._GATE)
+        self.assertIsNone(hermes_registry._ASYNC_PREPARE)
         self.assertEqual([], self.factories)
         self.assertEqual([], self.bodies)
         self.assertEqual((1, 0), (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
-        self.assertEqual(1, len(self.server.state['result_posts']))
+        self.assertEqual([], self.server.state['result_posts'])
+        self.assert_host_cleanup()
+        self.assert_finish_idempotent()
+
+
+class HostAsyncBridgeCompatibilityTests(AsyncHostCleanupObservations, unittest.TestCase):
+    def setUp(self):
+        import asyncio
+        self.asyncio = asyncio
+        self.assertIsNone(model_tools._async_handoff_authority)
+        self.observe_host_cleanup()
+        self.network_before = len(_network_attempts)
+
+    def test_plugin_off_running_loop_and_registry_async_tools(self):
+        async def ordinary():
+            return threading.current_thread()
+        async def run():
+            return model_tools._run_async(ordinary())
+        worker = self.asyncio.run(run())
+        self.assertIsNot(worker, threading.current_thread())
+        for name, toolset in (('cleanup_review_async', 'review'), ('mcp__cleanup_review__async', 'mcp-review')):
+            async def handler(args, **kwargs):
+                return json.dumps({'synthetic': args['value']})
+            self.registry = registry_module.registry
+            self.registry.register(name=name, toolset=toolset, schema={'name': name}, handler=handler, is_async=True)
+            try:
+                async def dispatch():
+                    return self.registry.dispatch(name, {'value': 42})
+                self.assertEqual({'synthetic': 42}, json.loads(self.asyncio.run(dispatch())))
+            finally:
+                self.registry.deregister(name)
+        self.assert_host_cleanup()
         self.assertEqual(self.network_before, len(_network_attempts))
+
+    def test_plugin_off_original_exception_is_preserved(self):
+        marker = ValueError('ordinary async failure')
+        async def original():
+            raise marker
+        async def run():
+            return model_tools._run_async(original())
+        with self.assertRaises(ValueError) as caught:
+            self.asyncio.run(run())
+        self.assertIs(marker, caught.exception)
+        self.assert_host_cleanup()
+
+    def test_plugin_off_without_running_loop_reuses_persistent_loops(self):
+        async def loop():
+            return self.asyncio.get_running_loop()
+        main = model_tools._run_async(loop())
+        self.assertIs(main, model_tools._run_async(loop()))
+        self.assertFalse(main.is_closed())
+        # This is a persistent Host loop, not an abandoned worker loop.
+        main.close()
+        results = []
+        def worker():
+            own = model_tools._run_async(loop())
+            results.append(own is model_tools._run_async(loop()) and not own.is_closed())
+            own.close()
+        thread = threading.Thread(target=worker)
+        thread.start(); thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual([True], results)
+        self.assert_host_cleanup()
+
+
+def _host_target_mutation(kind, *, after_bind=False):
+    def test(self):
+        def mutate(job, record):
+            if kind == 'arguments':
+                record.async_call[2]['urls'].append('changed after Host prepare')
+            elif kind == 'handler':
+                self.entry.handler.original = lambda args, **kw: None
+            elif kind == 'entry':
+                self.registry.register(name='web_extract', toolset='web', schema=self.entry.schema,
+                                       handler=self.entry.handler, is_async=True)
+            elif kind == 'is_async':
+                self.entry.is_async = False
+            elif kind == 'scope':
+                patcher = patch.object(self.registry, 'current_scope_key', return_value='foreign-scope')
+                patcher.start()
+                self.addCleanup(patcher.stop)
+        if after_bind:
+            self.worker_action = mutate
+            self.invoke()
+        else:
+            self.invoke(action=mutate)
+        self.assert_execution(0)
+    return test
+
+
+for _kind in ('arguments', 'handler', 'entry', 'is_async', 'scope'):
+    setattr(HostAsyncHandoffAgentTests, 'test_host_target_change_' + _kind, _host_target_mutation(_kind))
+    setattr(HostAsyncHandoffAgentTests, 'test_host_target_change_after_bind_' + _kind,
+            _host_target_mutation(_kind, after_bind=True))
 
 
 if __name__ == '__main__':
