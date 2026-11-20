@@ -6,8 +6,12 @@ import json
 from inspect import iscoroutinefunction, isasyncgenfunction
 
 from .hermes_registry import _loaded_namespace, _emit_probe, ExecutionNotPermitted
+from .runtime_resources import resource_binding, resource_arguments_allowed
 
 _CONTROLLER = None
+_HOME_IMPORTS = tuple(("hermes_constants", key, "hermes_constants") for key in (
+    "get_hermes_home", "get_hermes_home_override", "get_process_hermes_home",
+    "_expand_hermes_home", "_get_platform_default_hermes_home", "_warn_profile_fallback_once"))
 
 
 @dataclass(frozen=True)
@@ -48,6 +52,8 @@ class RuntimeInvocation:
     function: object
     caller: object
     fixed: tuple
+    execution: str = "leaf"
+    helpers: tuple = ()
 
 
 class RuntimeExecutionGate:
@@ -80,6 +86,9 @@ class RuntimeSpec:
     imports: tuple[tuple[str, str, str], ...] = ()
     values: tuple[str, ...] = ()
     objects: tuple[str, ...] = ()
+    resource: str | None = None
+    execution: str = "leaf"
+    internal_helpers: tuple[str, ...] = ()
 
 
 def _callback_references(callback):
@@ -99,6 +108,21 @@ def _callback_references(callback):
 class RuntimeController:
     # Each specification describes the real execution dependencies, never approval logic.
     specs = {
+        "desktop_preview": RuntimeSpec("desktop_ui", "agent.inline_tool_executors", "_desktop_preview",
+            execution="host_executor", internal_helpers=("_read_preview",),
+            helpers=("_require_host_entry", "_host_helper_active", "_runtime_scope_snapshot")),
+        "setup_beat": RuntimeSpec("onboarding", "agent.inline_tool_executors", "_setup_beat",
+            execution="host_executor", helpers=("_require_host_entry", "_runtime_scope_snapshot")),
+        "manage_connections": RuntimeSpec("connections", "agent.inline_tool_executors", "_manage_connections",
+            execution="host_executor", helpers=("_require_host_entry", "_scope_in_connected_mcp_servers", "_runtime_scope_snapshot")),
+        "manage_catalog": RuntimeSpec("catalog", "agent.inline_tool_executors", "_manage_catalog",
+            execution="host_executor", helpers=("_require_host_entry", "_runtime_scope_snapshot")),
+        "setup_mcp": RuntimeSpec("mcp", "agent.inline_tool_executors", "_setup_mcp_shim",
+            execution="host_executor", internal_helpers=("_manage_connections",),
+            helpers=("_require_host_entry", "_scope_in_connected_mcp_servers", "_runtime_scope_snapshot")),
+        "session_search": RuntimeSpec("session_search", "tools.session_search_tool", "session_search", imports=_HOME_IMPORTS, resource="session"),
+        "memory": RuntimeSpec("memory", "tools.memory_tool", "memory_tool", helpers=("get_memory_dir",), resource="local_memory",
+            imports=_HOME_IMPORTS + (("tools.memory_tool", "get_hermes_home", "hermes_constants"),)),
         "todo_list": RuntimeSpec("todo", "tools.todo_tool", "todo_tool", "TodoStore", "_todo_store"),
         "clarify": RuntimeSpec("clarify", "tools.clarify_tool", "clarify_tool",
             callback_attr="clarify_callback",
@@ -128,6 +152,7 @@ class RuntimeController:
         self.links, self.builtin = links, builtin
         self.host = _host()
         self.references = {}
+        self.agent_type = None
         if self.host is not None:
             for name, spec in self.specs.items():
                 functions = self._functions(spec)
@@ -155,7 +180,7 @@ class RuntimeController:
         namespace = self._module(spec.module)
         if namespace is None:
             return None
-        functions = tuple(namespace.get(key) for key in (spec.function,) + spec.helpers)
+        functions = tuple(namespace.get(key) for key in (spec.function,) + spec.helpers + spec.internal_helpers)
         if any(type(fn) is not FunctionType or fn.__globals__ is not namespace
                or iscoroutinefunction(fn) or isasyncgenfunction(fn) for fn in functions):
             return None
@@ -202,6 +227,18 @@ class RuntimeController:
                        zip(("_call_tool", "coerce_tool_args", "import_module"), host_refs))):
             return None
         dependencies = functions + store_refs + host_refs + state_refs[0]
+        if spec.execution == "host_executor":
+            namespace = self._module("run_agent")
+            cls = None if namespace is None else namespace.get("AIAgent")
+            init = getattr(cls, "__init__", None)
+            if (not isinstance(cls, type) or type(init) is not FunctionType or init.__globals__ is not namespace
+                    or type(agent) is not cls):
+                return None
+            if self.agent_type is None:
+                self.agent_type = cls
+            if cls is not self.agent_type:
+                return None
+            dependencies += (cls,)
         if spec.store_type is not None:
             store = getattr(agent, spec.store_attr, None)
             cls = self._module(spec.module).get(spec.store_type)
@@ -226,6 +263,14 @@ class RuntimeController:
         spec = self.specs[name]
         functions, _, host, _ = self.references[name]
         fixed = []
+        if spec.execution == "host_executor":
+            return RuntimeInvocation(functions[0], host[0], (), execution="host_executor",
+                                     helpers=tuple(self.host[key] for key in spec.internal_helpers))
+        if spec.resource in ("session", "local_memory"):
+            binding = resource_binding(spec.resource, agent, self._module)
+            if binding is None:
+                return None
+            fixed.extend(binding.fixed)
         if spec.store_attr is not None:
             fixed.append(("store", getattr(agent, spec.store_attr)))
         if spec.callback_attr is not None:
@@ -236,7 +281,7 @@ class RuntimeController:
     def _invocation_refs(invocation):
         if type(invocation) is not RuntimeInvocation or type(invocation.fixed) is not tuple:
             return None
-        refs = (invocation.function, invocation.caller)
+        refs = (invocation.function, invocation.caller) + invocation.helpers
         for key, value in invocation.fixed:
             current = _callback_references(value) if key == "callback" else (value,)
             if current is None:
@@ -244,18 +289,60 @@ class RuntimeController:
             refs += current
         return refs
 
+    def _capture_resource_reference(self, name):
+        spec = self.specs.get(name)
+        if spec is None or spec.resource is None or name in self.references:
+            return
+        functions, state = self._functions(spec), self._state(spec)
+        if functions is not None and state is not None:
+            self.references[name] = (functions, (),
+                (self.host["_call_tool"], self.host["coerce_tool_args"], self.host["import_module"]), state)
+
     def capture_runtime_context(self, dispatch):
         if self.host is None or type(dispatch) is not self.host["RuntimeDispatch"]:
             return None
+        self._capture_resource_reference(dispatch.name)
+        kind = self.specs.get(dispatch.name).resource if dispatch.name in self.specs else None
         context = self._context(dispatch.name, dispatch.agent)
-        return None if context is None else (dispatch.agent, dispatch.ctx) + context
+        if context is None:
+            return None
+        binding = (resource_binding(kind, dispatch.agent, self._module)
+                   if kind in ("session", "local_memory") else None)
+        if kind in ("session", "local_memory") and binding is None:
+            return None
+        tail = (self.host["_bound_runtime_invocation"], binding) if kind else ()
+        if self.specs[dispatch.name].execution == "host_executor":
+            if dispatch.host_execution is not True or dispatch.scope_snapshot is None:
+                return None
+            tail = (dispatch.scope_snapshot,)
+        return (dispatch.agent, dispatch.ctx) + context + tail
 
     def _dependencies(self, call):
         if (self.host is None or type(call) is not self.host["RuntimeCall"]
                 or call.authority is not self or not call.valid()):
             return None
-        context, before = self._context(call.name, call.agent), call.dispatch.context_refs
-        current = None if context is None else (call.agent, call.ctx) + context
+        spec, before = self.specs[call.name], call.dispatch.context_refs
+        if before is None:
+            return None
+        context = self._context(call.name, call.agent)
+        if context is None:
+            return None
+        tail = ()
+        if spec.execution == "host_executor":
+            if (call.dispatch.host_execution is not True or call.raw is not self.references[call.name][0][0]
+                    or call.dispatch.scope_snapshot is None):
+                return None
+            tail = (call.dispatch.scope_snapshot,)
+        if spec.resource is not None:
+            if not resource_arguments_allowed(spec.resource, call.arguments):
+                return None
+            binding = before[-1]
+            if spec.resource in ("session", "local_memory"):
+                now = resource_binding(spec.resource, call.agent, self._module)
+                if binding is None or not binding.matches(now):
+                    return None
+            tail = (self.host.get("_bound_runtime_invocation"), binding)
+        current = (call.agent, call.ctx) + context + tail
         if (current is None or before is None or len(current) != len(before)
                 or any(now is not old for now, old in zip(current, before))):
             return None
@@ -284,13 +371,17 @@ class RuntimeController:
             return None
         invocation = self._invocation(name, call.agent)
         before, current = self._invocation_refs(gate.invocation), self._invocation_refs(invocation)
-        if (before is None or current is None or len(before) != len(current)
+        if (invocation is None or gate.invocation.execution != invocation.execution
+                or before is None or current is None or len(before) != len(current)
                 or tuple(key for key, _ in gate.invocation.fixed) != tuple(key for key, _ in invocation.fixed)
                 or any(now is not old for now, old in zip(current, before))):
             return None
         return gate.identity, call, gate, call.executor
 
     def authorize_runtime(self, call, args):
+        # PRE hooks may replace the argument dictionary. The entry check inside
+        # LinkTable's lock must validate the actual final dictionary, not its predecessor.
+        call.arguments = args
         target = self.target(call.name)
         if target is None or target[1] is not call:
             raise ExecutionNotPermitted("RUNTIME_TARGET_CHANGED")

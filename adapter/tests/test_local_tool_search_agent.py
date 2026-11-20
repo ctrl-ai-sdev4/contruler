@@ -2357,6 +2357,800 @@ for _tool, _args_list in {
         setattr(RuntimeDesktopActionGateTests, 'test_' + _tool + '_invalid_' + str(_index), _desktop_invalid(_tool, _args))
 
 
+
+
+class RuntimeHostExecutorGateTests(unittest.TestCase):
+    """Real Host bodies and publisher, isolated native leaves and real preview helpers."""
+    tools = ('desktop_preview', 'setup_beat', 'manage_connections', 'manage_catalog', 'setup_mcp')
+    builtin_settings = {'ctrlai_builtin_agent_id': 'hermes-local-agent', 'ctrlai_builtin_tools': list(tools)}
+    setUpClass = RuntimeTodoGateTests.__dict__['setUpClass']
+    tearDownClass = RuntimeTodoGateTests.__dict__['tearDownClass']
+    register_native = RuntimeTodoGateTests.register_native
+    approve = RuntimeTodoGateTests.approve
+    arguments = {
+        'desktop_preview': {'action': 'read', 'start': 0, 'count': 1},
+        'setup_beat': {'beat': 'name', 'value': 'isolated user'},
+        'manage_connections': {'action': 'connect', 'connectors': ['fixture']},
+        'manage_catalog': {'action': 'install', 'items': [{'kind': 'plugin', 'id': 'fixture'}]},
+        'setup_mcp': {'action': 'install', 'server': 'fixture'},
+    }
+
+    def setUp(self):
+        from run_agent import AIAgent
+        from tools import desktop_ui
+        import tools.read_preview_tool
+        import tools.preview_tool
+        import tools.setup_beat_tool as beat
+        import tools.connectors as connectors
+        import tools.connectors.catalog_tool as catalog
+        RuntimeSequentialSettlementTests.setUp(self)
+        # Use the canonical Host Agent class without constructing API clients or sessions.
+        agent = AIAgent.__new__(AIAgent)
+        vars(agent).update(vars(self.agent))
+        self.agent = agent
+        self.agent.enabled_toolsets = []
+        self.agent.valid_tool_names = set(self.tools)
+        self.agent.platform = 'desktop'
+        class IsolatedDB(dict):
+            def get_session_model_config_value(self, *args):
+                return None
+        self.agent._session_db = IsolatedDB(transitions=[])
+        self.agent.interrupt = lambda **kw: self.end_turns.append(kw)
+        self.agent.read_preview_callback = self.read
+        self.agent.setup_beat_callback = self.card
+        self.agent.connection_callback = self.card
+        self.tool, self.selected = None, None
+        self.effects, self.cards, self.end_turns, self.leaves = [], [], [], []
+        self.installations, self.settings_writes = [], []
+        self.fault = None
+        self.on_leaf = None
+        desktop_ui.set_emitter(self.emit)
+        self.addCleanup(desktop_ui.set_emitter, None)
+        self.enterContext(patch.dict(os.environ, {'HERMES_UI_SESSION_ID': 'isolated-window'}))
+        self.enterContext(patch.object(beat, 'setup_beat_tool', self.beat))
+        self.enterContext(patch.object(connectors, 'manage_connections', self.connection))
+        self.enterContext(patch.object(catalog, 'manage_catalog', self.catalog))
+        self.raw_tools = []
+        codes = {self.inline._RAW_INLINE_TOOL_EXECUTORS[name].__code__: name for name in self.tools}
+        previous, threads = sys.getprofile(), threading.getprofile()
+        def observe(frame, event, arg):
+            if event == 'call' and frame.f_code in codes:
+                self.raw_tools.append(codes[frame.f_code])
+        sys.setprofile(observe); threading.setprofile(observe)
+        self.addCleanup(sys.setprofile, previous)
+        self.addCleanup(threading.setprofile, threads)
+        resolve = executor._resolve_sequential_dispatch
+        def select(*args):
+            result = resolve(*args)
+            self.selected = result.execute
+            return result
+        self.enterContext(patch.object(executor, '_resolve_sequential_dispatch', select))
+
+    def enter_leaf(self, args, kwargs):
+        record = self.links.lookup(self.sid, 'runtime-case')
+        self.leaves.append((json.loads(json.dumps(args)), kwargs,
+                            None if record is None else record['permit_state']))
+        if self.on_leaf is not None:
+            self.on_leaf()
+
+    def card(self, payload):
+        self.cards.append(payload)
+        return {'answer': {'name': 'isolated user'}}
+
+    def read(self, **kwargs):
+        self.enter_leaf(kwargs, {})
+        self.effects.append(('read', kwargs))
+        if self.fault:
+            raise RuntimeError('isolated native callback failure')
+        return json.dumps({'text': 'isolated preview', 'total_chars': 16})
+
+    def emit(self, sid, event, payload):
+        self.enter_leaf(payload, {'window': sid})
+        self.effects.append((event, dict(payload)))
+        if self.fault:
+            raise RuntimeError('isolated native emitter failure')
+
+    def beat(self, args, **kwargs):
+        self.enter_leaf(args, kwargs)
+        kwargs['db']['transitions'].append(dict(args))
+        kwargs['callback']({'beat': args['beat']})
+        self.settings_writes.append({'isolated': True})
+        kwargs['end_turn']()
+        self.effects.append(('beat', dict(args)))
+        if self.fault:
+            raise RuntimeError('isolated onboarding failure')
+        return json.dumps({'recorded': args['beat']})
+
+    def connection(self, args, **kwargs):
+        self.enter_leaf(args, kwargs)
+        kwargs['connection_callback']({'targets': args.get('connectors')})
+        self.effects.append(('connection', dict(args)))
+        if self.fault:
+            raise RuntimeError('isolated connection failure')
+        return json.dumps({'targets': [{'name': 'mcp-fixture', 'kind': 'mcp', 'state': 'connected', 'tools': ['fixture']} ]})
+
+    def catalog(self, args, **kwargs):
+        self.enter_leaf(args, kwargs)
+        kwargs['connection_callback']({'items': args.get('items')})
+        if args['action'] == 'install':
+            self.installations.append((self.registry.current_scope_key(), list(args['items'])))
+        self.effects.append(('catalog', dict(args)))
+        if self.fault:
+            raise RuntimeError('isolated installer failure')
+        return json.dumps({'results': [], 'installed': args.get('items', [])})
+
+    def run_call(self, decision='ALLOW', *, args=None, call_id='runtime-case'):
+        self.server.state['script'] = [controls.ready(decision)]
+        args = self.arguments[self.tool] if args is None else args
+        tc = SimpleNamespace(id=call_id, function=SimpleNamespace(name=self.tool, arguments=json.dumps(args)))
+        executor.execute_tool_calls_sequential(self.agent, SimpleNamespace(tool_calls=[tc]),
+                                             self.messages, 'runtime-task', finalize=False)
+        return self.messages[-1]
+
+    def check(self, executed, issued, *, evaluated=True, error=False, extra_posts=0):
+        self.assertEqual(executed, self.raw_tools.count(self.tool))
+        expected_internal = executed if self.tool == 'setup_mcp' else 0
+        if self.tool == 'setup_mcp':
+            self.assertEqual(expected_internal, self.raw_tools.count('manage_connections'))
+        self.assertEqual(executed, len(self.effects))
+        self.assertEqual(executed, len(self.leaves))
+        self.assertEqual((issued, executed if issued else 0), (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+        if executed:
+            self.assertEqual('CONSUMED' if issued else None, self.leaves[0][2])
+        record = self.links.lookup(self.sid, 'runtime-case')
+        if evaluated:
+            self.assertEqual(('EXECUTED' if executed else 'NOT_EXECUTED', 'ACKED', executed, executed),
+                (record['execution'], record['callback_state'], record['entries'], record['exits']))
+            self.assertEqual(1, len(self.server.state['posts']))
+            self.assertEqual(1, len(self.server.state['result_posts']))
+            self.assertEqual((1, 0), (self.links.counts['acked'], self.links.counts['post_duplicate']))
+            result = json.loads(self.server.state['result_posts'][0][1])
+            self.assertEqual((self.sid, 'runtime-case', record['execution']),
+                             (result['session_id'], result['call_id'], result['execution']))
+        self.assertEqual(1 + extra_posts, len(self.posts))
+        parent_posts = [post for post in self.posts if post['tool_call_id'] == 'runtime-case']
+        self.assertEqual(1, len(parent_posts))
+        self.assertEqual((self.sid, 'runtime-case'), (parent_posts[0]['session_id'], parent_posts[0]['tool_call_id']))
+        self.assertEqual(error, 'error' in json.loads(self.messages[-1]['content']))
+        self.assertFalse(self.agent._tool_worker_threads)
+        self.assertEqual(self.network_before, len(_network_attempts))
+        if self.tool == 'setup_beat':
+            self.assertEqual((executed, executed, executed),
+                (len(self.agent._session_db['transitions']), len(self.settings_writes), len(self.end_turns)))
+        if executed and not error and self.tool in ('manage_connections', 'setup_mcp'):
+            self.assertEqual(['mcp-fixture'], self.agent.enabled_toolsets)
+        if self.tool == 'manage_catalog':
+            installed = executed if self.leaves and self.leaves[0][0].get('action') == 'install' else 0
+            self.assertEqual(installed, len(self.installations))
+            if installed:
+                self.assertEqual((self.selected.profile, self.leaves[0][0]['items']), self.installations[0])
+        if executed and self.tool == 'setup_mcp':
+            self.assertEqual({'action': 'install', 'connectors': [{'name': 'fixture', 'mcp': True}]}, self.leaves[0][0])
+            if evaluated:
+                evaluated_args = json.loads(self.router.store._records[(self.sid, 'runtime-case')].payload)['arguments']
+                self.assertEqual(self.arguments[self.tool], evaluated_args)
+
+    def case(self, tool, kind):
+        self.tool = tool
+        if kind in ('allow', 'once', 'deny', 'user_deny', 'timeout', 'cancelled', 'no_approval'):
+            decision = {'allow': 'ALLOW', 'deny': 'DENY'}.get(kind, 'ESCALATE')
+            self.choice = {'user_deny': 'deny', 'timeout': 'timeout', 'cancelled': 'cancelled'}.get(kind, 'once')
+            if kind == 'no_approval':
+                import ctrlai_adapter.allow_hook as allow
+                self.enterContext(patch.object(allow, '_current_classic_cli_callback', return_value=None))
+            self.on_prompt = lambda: self.assertEqual([], self.raw_tools)
+            self.run_call(decision)
+            entered = int(kind in ('allow', 'once'))
+            self.check(entered, entered, error=not entered)
+            self.assertEqual(int(decision == 'ESCALATE' and kind != 'no_approval'), len(self.prompts))
+        elif kind in ('exception', 'exception_once'):
+            self.fault = 'after_effect'
+            self.run_call('ESCALATE' if kind.endswith('once') else 'ALLOW')
+            self.check(1, 1, error=True)
+            self.assertEqual('error', self.posts[0]['status'])
+        elif kind in ('pre_skipped', 'middleware_failure'):
+            self.manager._hooks['pre_tool_call'].clear()
+            if kind == 'middleware_failure':
+                def broken(**kwargs):
+                    raise RuntimeError('isolated middleware failure')
+                self.manager._middleware['tool_execution'] = [broken]
+            self.run_call()
+            self.check(0, 0, evaluated=False, error=True)
+            self.assertEqual([], self.server.state['posts'])
+            self.assertEqual([], self.server.state['result_posts'])
+        elif kind == 'deadline':
+            def expire(*unused):
+                record = self.links._records[(self.sid, 'runtime-case')]
+                self.links._clock = lambda: record.permit_deadline_at + 1
+            self.after_pre = expire
+            self.run_call()
+            self.check(0, 1, error=True)
+        elif kind == 'stop':
+            from tools import interrupt
+            def stop(*unused):
+                interrupt.set_interrupt(True)
+                self.addCleanup(interrupt.set_interrupt, False, threading.get_ident())
+            self.after_pre = stop
+            self.run_call()
+            self.check(0, 1, error=True)
+        elif kind == 'duplicate':
+            original, duplicates = self.inline._execute_runtime, []
+            def twice(*args, **kwargs):
+                result = original(*args, **kwargs)
+                duplicates.append(original(*args, **kwargs))
+                return result
+            with patch.object(self.inline, '_execute_runtime', side_effect=twice):
+                self.run_call()
+            self.check(1, 1)
+            self.assertIn('error', json.loads(duplicates[0]))
+        elif kind == 'direct':
+            from agent.agent_runtime_helpers import invoke_tool
+            result = invoke_tool(self.agent, tool, self.arguments[tool], 'runtime-task', tool_call_id='runtime-case',
+                pre_tool_block_checked=True, skip_tool_request_middleware=True, skip_tool_execution_middleware=True)
+            self.assertIn('error', json.loads(result))
+            self.assertEqual([], self.effects)
+            self.assertEqual(0, self.links.counts['permits_consumed'])
+        elif kind == 'raw_direct':
+            ctx = self.inline.InlineToolContext('runtime-task', 'runtime-case')
+            with self.assertRaisesRegex(RuntimeError, 'authorized entry'):
+                self.inline._RAW_INLINE_TOOL_EXECUTORS[tool](self.agent, self.arguments[tool], ctx)
+            self.assertEqual([], self.effects)
+            self.assertEqual(0, self.links.counts['permits_consumed'])
+        elif kind in ('independent_call', 'independent_new_id', 'copied_context'):
+            from agent.agent_runtime_helpers import invoke_tool
+            denied = []
+            def nested():
+                self.on_leaf = None
+                def invoke():
+                    denied.append(invoke_tool(self.agent, tool, self.arguments[tool], 'runtime-task',
+                        tool_call_id='child-call' if kind == 'independent_new_id' else 'runtime-case', pre_tool_block_checked=True,
+                        skip_tool_request_middleware=True, skip_tool_execution_middleware=True))
+                if kind == 'copied_context':
+                    from contextvars import copy_context
+                    context = copy_context()
+                    worker = threading.Thread(target=lambda: context.run(invoke))
+                    worker.start(); worker.join(5)
+                    self.assertFalse(worker.is_alive())
+                else:
+                    invoke()
+            self.on_leaf = nested
+            self.run_call()
+            self.check(1, 1, extra_posts=int(kind == 'independent_new_id'))
+            self.assertIn('error', json.loads(denied[0]))
+            if kind == 'independent_new_id':
+                self.assertEqual('child-call', self.posts[0]['tool_call_id'])
+        elif kind == 'plugin_off':
+            for close in reversed(self.unloads):
+                close()
+            self.manager._hooks['pre_tool_call'].clear()
+            self.run_call()
+            self.check(1, 0, evaluated=False)
+            self.assertEqual([], self.server.state['posts'])
+        else:
+            def mutate():
+                if kind == 'executor':
+                    self.selected.executor = lambda *a: self.fail('forged executor')
+                elif kind == 'arguments':
+                    self.payload['args']['changed'] = True
+                elif kind == 'call_id':
+                    self.selected.ctx.tool_call_id = 'foreign-call'
+                elif kind == 'agent':
+                    self.selected.agent = SimpleNamespace(**vars(self.agent))
+                elif kind == 'profile':
+                    self.enterContext(patch.object(self.registry, 'current_scope_key', return_value='foreign-profile'))
+                elif kind in ('scope', 'scope_record'):
+                    self.agent.disabled_toolsets.append('foreign-scope')
+                    if kind == 'scope_record':
+                        self.selected.scope_snapshot = self.inline._runtime_scope_snapshot(self.agent)
+                else:
+                    self.fail(kind)
+            self.on_prompt = mutate
+            self.run_call('ESCALATE')
+            self.check(0, 0, error=True)
+
+
+    def test_desktop_open_uses_existing_native_emitter(self):
+        self.tool = 'desktop_preview'
+        self.run_call('ESCALATE', args={'action': 'open', 'url': 'https://fixture.invalid', 'label': 'isolated'})
+        self.check(1, 1)
+        self.assertEqual(('preview.open', {'url': 'https://fixture.invalid', 'label': 'isolated'}), self.effects[0])
+        self.assertEqual('isolated-window', self.leaves[0][1]['window'])
+
+    def test_desktop_close_uses_existing_native_emitter(self):
+        self.tool = 'desktop_preview'
+        self.run_call(args={'action': 'close'})
+        self.check(1, 1)
+        self.assertEqual('preview.close', self.effects[0][0])
+        self.assertEqual('isolated-window', self.leaves[0][1]['window'])
+
+    def test_catalog_search_does_not_install(self):
+        self.tool = 'manage_catalog'
+        self.run_call('ESCALATE', args={'action': 'search', 'kind': 'plugin', 'query': 'fixture'})
+        self.check(1, 1)
+        self.assertEqual([], self.installations)
+
+    def test_desktop_helper_replaced_during_approval_is_blocked(self):
+        self.tool = 'desktop_preview'
+        def replace():
+            self.enterContext(patch.object(self.inline, '_read_preview', lambda *a: self.fail('changed helper')))
+        self.on_prompt = replace
+        self.run_call('ESCALATE')
+        self.check(0, 0, error=True)
+
+    def test_desktop_consumed_call_uses_pinned_helper(self):
+        import ctrlai_adapter.runtime_bridge as bridge
+        self.tool = 'desktop_preview'
+        controller = bridge._CONTROLLER
+        original = controller.observe_runtime
+        def observe(call, kind):
+            original(call, kind)
+            if kind == 'enter':
+                self.enterContext(patch.object(self.inline, '_read_preview', lambda *a: self.fail('late helper')))
+        with patch.object(controller, 'observe_runtime', side_effect=observe):
+            self.run_call('ESCALATE')
+        self.check(1, 1)
+
+    def test_desktop_helper_cannot_run_after_parent_return(self):
+        self.tool = 'desktop_preview'
+        original = self.inline._execute_runtime
+        attempts = []
+        def run(*args, **kwargs):
+            result = original(*args, **kwargs)
+            call = self.inline.current_runtime_call(self.tool)
+            self.assertIsNone(call.host_entry)
+            with self.assertRaisesRegex(RuntimeError, 'invocation missing'):
+                self.inline._read_preview(call.agent, args[3], call.ctx)
+            attempts.append('refused')
+            return result
+        with patch.object(self.inline, '_execute_runtime', side_effect=run):
+            self.run_call()
+        self.check(1, 1)
+        self.assertEqual(['refused'], attempts)
+
+
+    def test_setup_mcp_helper_replaced_during_approval_is_blocked(self):
+        self.tool = 'setup_mcp'
+        def replace():
+            self.enterContext(patch.object(self.inline, '_manage_connections', lambda *a: self.fail('changed delegate')))
+        self.on_prompt = replace
+        self.run_call('ESCALATE')
+        self.check(0, 0, error=True)
+
+    def test_setup_mcp_consumed_call_uses_pinned_delegate(self):
+        import ctrlai_adapter.runtime_bridge as bridge
+        self.tool = 'setup_mcp'
+        controller = bridge._CONTROLLER
+        original = controller.observe_runtime
+        def observe(call, kind):
+            original(call, kind)
+            if kind == 'enter':
+                self.enterContext(patch.object(self.inline, '_manage_connections', lambda *a: self.fail('late delegate')))
+        with patch.object(controller, 'observe_runtime', side_effect=observe):
+            self.run_call('ESCALATE')
+        self.check(1, 1)
+
+
+def _host_executor_case(tool, kind):
+    def test(self):
+        self.case(tool, kind)
+    return test
+
+
+for _tool in RuntimeHostExecutorGateTests.tools:
+    for _kind in ('allow', 'once', 'deny', 'user_deny', 'timeout', 'cancelled', 'no_approval',
+                  'exception', 'exception_once', 'pre_skipped', 'middleware_failure', 'deadline', 'stop',
+                  'duplicate', 'direct', 'raw_direct', 'plugin_off', 'executor', 'arguments', 'call_id',
+                  'agent', 'profile', 'scope', 'scope_record', 'independent_call', 'independent_new_id', 'copied_context'):
+        setattr(RuntimeHostExecutorGateTests, 'test_' + _tool + '_' + _kind, _host_executor_case(_tool, _kind))
+
+
+class RuntimeResourceGateTests(unittest.TestCase):
+    """Real Host selection and publisher with isolated SQLite and memory files."""
+    tools = ('session_search', 'memory')
+    builtin_settings = {'ctrlai_builtin_agent_id': 'hermes-local-agent', 'ctrlai_builtin_tools': list(tools)}
+    setUpClass = RuntimeTodoGateTests.__dict__['setUpClass']
+    tearDownClass = RuntimeTodoGateTests.__dict__['tearDownClass']
+    register_native = RuntimeTodoGateTests.register_native
+    approve = RuntimeTodoGateTests.approve
+    arguments = {
+        'session_search': {'session_id': 'isolated-history'},
+        'memory': {'action': 'add', 'target': 'memory', 'content': 'isolated resource note'},
+    }
+
+    def setUp(self):
+        from hermes_state import SessionDB
+        from run_agent import AIAgent
+        from tools.memory_tool import MemoryStore
+        self.modules = {name: importlib.import_module(module) for name, module in (
+            ('session_search', 'tools.session_search_tool'), ('memory', 'tools.memory_tool'))}
+        self.tmp = self.enterContext(tempfile.TemporaryDirectory(dir=_home.name, prefix='resources-'))
+        (Path(self.tmp) / 'config.yaml').write_text('plugins:\n  hook_callback_timeout: 0\n')
+        self.enterContext(patch.dict(os.environ, {'HERMES_HOME': self.tmp}))
+        RuntimeSequentialSettlementTests.setUp(self)
+        self.db = SessionDB(Path(self.tmp) / 'state.db')
+        self.addCleanup(self.db.close)
+        self.db.create_session('isolated-history', 'cli')
+        self.message_id = self.db.append_message('isolated-history', 'user', 'isolated archived note')
+        self.agent._session_db = self.db
+        self.agent._get_session_db_for_recall = AIAgent._get_session_db_for_recall.__get__(self.agent)
+        self.agent._memory_store = MemoryStore()
+        # A real profile resolver and real MemoryStore; every file stays in this test Home.
+        self.agent.enabled_toolsets = None
+        self.agent.valid_tool_names = set(self.tools)
+        self.agent.platform = 'desktop'
+        self.tool, self.selected = None, None
+        self.leaf_entries, self.db_reads = [], []
+        leaf_codes = {getattr(self.modules[name], fn).__code__ for name, fn in (
+            ('session_search', 'session_search'), ('memory', 'memory_tool'))}
+        raw_codes = {self.inline._RAW_INLINE_TOOL_EXECUTORS[name].__code__ for name in self.tools}
+        db_code = type(self.db).get_session.__code__
+        write_code = MemoryStore._write_file.__code__
+        self.memory_writes = []
+        previous, threads = sys.getprofile(), threading.getprofile()
+        def observe(frame, event, arg):
+            if event != 'call':
+                return
+            if frame.f_code in raw_codes:
+                self.raw_entries.append(frame.f_locals['agent'])
+            if frame.f_code in leaf_codes:
+                self.leaf_entries.append(frame.f_code.co_name)
+            if frame.f_code is db_code:
+                self.db_reads.append(frame.f_locals['self'])
+            if frame.f_code is write_code:
+                self.memory_writes.append(frame.f_locals['path'])
+        sys.setprofile(observe); threading.setprofile(observe)
+        self.addCleanup(sys.setprofile, previous)
+        self.addCleanup(threading.setprofile, threads)
+        resolve = executor._resolve_sequential_dispatch
+        def select(*args):
+            result = resolve(*args)
+            self.selected = result.execute
+            return result
+        self.enterContext(patch.object(executor, '_resolve_sequential_dispatch', select))
+
+    def run_call(self, decision='ALLOW', *, args=None, call_id='runtime-case'):
+        self.server.state['script'] = [controls.ready(decision)]
+        args = self.arguments[self.tool] if args is None else args
+        tc = SimpleNamespace(id=call_id, function=SimpleNamespace(name=self.tool, arguments=json.dumps(args)))
+        executor.execute_tool_calls_sequential(self.agent, SimpleNamespace(tool_calls=[tc]),
+                                             self.messages, 'runtime-task', finalize=False)
+        return self.messages[-1]
+
+    def check(self, executed, issued, *, evaluation=True, error=False, leaf=None):
+        self.assertEqual(executed, len(self.raw_entries))
+        self.assertEqual(executed if leaf is None else leaf, len(self.leaf_entries))
+        self.assertEqual((issued, executed), (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+        record = self.links.lookup(self.sid, 'runtime-case')
+        self.assertEqual(('EXECUTED' if executed else 'NOT_EXECUTED', 'ACKED' if evaluation else 'NOT_REQUIRED'),
+                         (record['execution'], record['callback_state']))
+        self.assertEqual((executed, executed), (record['entries'], record['exits']))
+        self.assertEqual(1, len(self.posts))
+        self.assertEqual((self.sid, 'runtime-case'), (self.posts[0]['session_id'], self.posts[0]['tool_call_id']))
+        self.assertEqual(int(evaluation), len(self.server.state['posts']))
+        self.assertEqual(int(evaluation), len(self.server.state['result_posts']))
+        self.assertEqual(int(evaluation), self.links.counts['acked'])
+        self.assertEqual(0, self.links.counts['post_duplicate'])
+        if evaluation:
+            result = json.loads(self.server.state['result_posts'][0][1])
+            self.assertEqual((self.sid, 'runtime-case', record['execution']),
+                             (result['session_id'], result['call_id'], result['execution']))
+        self.assertEqual('blocked' if not issued else ('error' if error else 'ok'), self.posts[0]['status'])
+        self.assertEqual(error, 'error' in json.loads(self.messages[-1]['content']))
+        if self.tool == 'session_search':
+            self.assertEqual(bool(executed and self.fault != 'before_write'), bool(self.db_reads))
+            self.assertTrue(all(db is self.db for db in self.db_reads))
+        elif self.tool == 'memory':
+            self.assertEqual(executed if self.fault != 'before_write' else 0, len(self.memory_writes))
+            if executed and self.fault != 'before_write':
+                self.assertIn('isolated resource note', (Path(self.tmp) / 'memories/MEMORY.md').read_text())
+        self.assertFalse(self.agent._tool_worker_threads)
+        self.assertEqual(self.network_before, len(_network_attempts))
+
+    def mutate(self, kind):
+        if kind == 'arguments':
+            self.payload['args']['unexpected'] = True
+        elif kind == 'executor':
+            self.selected.executor = lambda *a: self.fail('forged executor')
+        elif kind == 'agent':
+            self.selected.agent = SimpleNamespace(**vars(self.agent))
+        elif kind == 'profile':
+            self.enterContext(patch.object(self.registry, 'current_scope_key', return_value='foreign-profile'))
+        elif kind == 'call_id':
+            self.selected.ctx.tool_call_id = 'foreign-call'
+        elif kind == 'resource':
+            if self.tool == 'session_search':
+                self.agent._session_db = None
+            elif self.tool == 'memory':
+                self.agent._memory_manager = SimpleNamespace()
+        elif kind == 'state':
+            if self.tool == 'session_search':
+                self.addCleanup(setattr, self.db, 'db_path', self.db.db_path)
+                self.db.db_path = Path(self.tmp) / 'other.db'
+            elif self.tool == 'memory':
+                self.agent._memory_store.memory_entries.append('changed while approving')
+        elif kind == 'function':
+            fn = {'session_search': 'session_search', 'memory': 'memory_tool'}[self.tool]
+            self.enterContext(patch.object(self.modules[self.tool], fn, lambda **kw: self.fail('changed function')))
+        else:
+            self.fail(kind)
+
+    def case(self, tool, kind):
+        self.tool = tool
+        if kind in ('allow', 'once', 'deny', 'user_deny', 'timeout', 'cancelled', 'no_approval'):
+            decision = {'allow': 'ALLOW', 'deny': 'DENY'}.get(kind, 'ESCALATE')
+            self.choice = {'user_deny': 'deny', 'timeout': 'timeout', 'cancelled': 'cancelled'}.get(kind, 'once')
+            if kind == 'no_approval':
+                import ctrlai_adapter.allow_hook as allow
+                self.enterContext(patch.object(allow, '_current_classic_cli_callback', return_value=None))
+            if decision == 'ESCALATE':
+                self.on_prompt = lambda: self.assertEqual([], self.raw_entries)
+            self.run_call(decision)
+            executed = int(kind in ('allow', 'once'))
+            self.check(executed, executed, error=not executed)
+        elif kind in ('exception', 'exception_once'):
+            self.fault = 'before_write'
+            self.run_call('ESCALATE' if kind == 'exception_once' else 'ALLOW')
+            self.check(1, 1, error=True, leaf=0)
+        elif kind in ('after_exception', 'after_exception_once'):
+            self.fault = 'after_write'
+            self.run_call('ESCALATE' if kind == 'after_exception_once' else 'ALLOW')
+            # Mutation/DB query already happened: execution evidence must survive.
+            self.check(1, 1, error=True)
+            self.assertEqual('raise', self.links.lookup(self.sid, 'runtime-case')['exit_kind'])
+        elif kind == 'deadline':
+            def expire(*unused):
+                record = self.links._records[(self.sid, 'runtime-case')]
+                self.links._clock = lambda: record.permit_deadline_at + 1
+            self.after_pre = expire
+            self.run_call()
+            self.check(0, 1, error=True)
+        elif kind == 'duplicate_dispatch':
+            original, duplicates = self.inline._execute_runtime, []
+            def twice(*args, **kwargs):
+                result = original(*args, **kwargs)
+                duplicates.append(original(*args, **kwargs))
+                return result
+            with patch.object(self.inline, '_execute_runtime', side_effect=twice):
+                self.run_call()
+            self.check(1, 1)
+            self.assertIn('error', json.loads(duplicates[0]))
+        elif kind == 'direct':
+            from agent.agent_runtime_helpers import invoke_tool
+            result = invoke_tool(self.agent, tool, self.arguments[tool], 'runtime-task', tool_call_id='runtime-case',
+                pre_tool_block_checked=True, skip_tool_request_middleware=True, skip_tool_execution_middleware=True)
+            self.assertIn('error', json.loads(result))
+            self.assertEqual((0, 0), (len(self.raw_entries), self.links.counts['permits_consumed']))
+        elif kind == 'missing_resource':
+            self.mutate('resource')
+            self.run_call()
+            self.check(0, 0, evaluation=False, error=True)
+        elif kind == 'middleware_failure':
+            def broken(**kwargs):
+                raise RuntimeError('isolated middleware failure')
+            self.manager._middleware['tool_execution'] = [broken]
+            self.manager._hooks['pre_tool_call'].clear()
+            self.run_call()
+            self.assertEqual((0, 0, 0), (len(self.raw_entries), self.links.counts['permits_consumed'], len(self.server.state['result_posts'])))
+        elif kind == 'skip_pre':
+            self.manager._hooks['pre_tool_call'].clear()
+            self.run_call()
+            self.assertEqual((0, 0, 0), (len(self.raw_entries), self.links.counts['permits_consumed'], len(self.server.state['result_posts'])))
+        elif kind == 'cancel_before_entry':
+            from tools import interrupt
+            self.after_pre = lambda *a: interrupt.set_interrupt(True)
+            self.run_call()
+            self.check(0, 1, error=True)
+        elif kind == 'replay':
+            self.run_call()
+            self.run_call()
+            self.assertEqual((1, 1, 1), (len(self.raw_entries), self.links.counts['permits_consumed'], len(self.server.state['result_posts'])))
+        elif kind == 'plugin_off':
+            for close in reversed(self.unloads):
+                close()
+            self.manager._hooks['pre_tool_call'].clear()
+            self.run_call()
+            self.assertEqual(1, len(self.raw_entries))
+            self.assertEqual(1, len(self.leaf_entries))
+            self.assertEqual(0, self.links.counts['permits_consumed'])
+            self.assertEqual([], self.server.state['posts'])
+            self.assertNotIn('error', json.loads(self.messages[-1]['content']))
+        else:
+            self.on_prompt = lambda: self.mutate(kind)
+            self.run_call('ESCALATE')
+            self.check(0, 0, error=True)
+
+
+    def test_session_search_cross_profile_is_not_opened(self):
+        self.tool = 'session_search'
+        for args in ({'profile': 'foreign', 'query': 'note'}, {'session_id': 'foreign/history'}):
+            self.run_call(args=args)
+            self.assertEqual([], self.raw_entries)
+            self.assertEqual([], self.db_reads)
+        self.assertEqual([], self.server.state['posts'])
+        self.assertEqual(0, self.links.counts['permits_consumed'])
+
+
+    def test_session_search_getter_change_is_blocked(self):
+        self.tool = 'session_search'
+        self.on_prompt = lambda: setattr(self.agent, '_get_session_db_for_recall', lambda: self.fail('late getter'))
+        self.run_call('ESCALATE')
+        self.check(0, 0, error=True)
+
+    def test_memory_store_method_change_is_blocked(self):
+        self.tool = 'memory'
+        self.on_prompt = lambda: setattr(self.agent._memory_store, 'add', lambda *a: self.fail('late store method'))
+        self.run_call('ESCALATE')
+        self.check(0, 0, error=True)
+
+    def test_memory_directory_change_is_blocked(self):
+        self.tool = 'memory'
+        self.on_prompt = lambda: os.environ.update(HERMES_HOME=self.tmp + '/changed')
+        # Return to the original Host profile for its result publisher. The approval
+        # validation has already rejected the changed execution directory.
+        self.after_pre = lambda *unused: os.environ.update(HERMES_HOME=self.tmp)
+        self.run_call('ESCALATE')
+        self.check(0, 0, error=True)
+
+
+    def test_session_search_discovery_uses_bound_database(self):
+        self.tool = 'session_search'
+        self.run_call(args={'query': 'archived', 'limit': '2'})
+        self.check(1, 1)
+        payload = json.loads(self.messages[-1]['content'])
+        self.assertTrue(payload['success'])
+        self.assertIn('isolated-history', json.dumps(payload))
+        evaluated = json.loads(self.router.store._records[(self.sid, 'runtime-case')].payload)['arguments']
+        self.assertEqual({'query': 'archived', 'limit': 2}, evaluated)
+        self.assertEqual(evaluated, self.posts[0]['args'])
+
+    def test_session_search_scroll_uses_bound_database(self):
+        self.tool = 'session_search'
+        self.run_call(args={'session_id': 'isolated-history', 'around_message_id': self.message_id, 'window': 1})
+        self.check(1, 1)
+        self.assertIn('isolated archived note', self.messages[-1]['content'])
+
+
+    def test_resource_snapshot_replacement_cannot_change_approval(self):
+        self.tool = 'memory'
+        def replace():
+            import ctrlai_adapter.runtime_bridge as bridge
+            self.agent._memory_store.memory_entries.append('changed after approval')
+            # Even a replacement Host capture cannot rewrite the gate's dependencies.
+            controller = bridge._CONTROLLER
+            self.selected.context_refs = controller.capture_runtime_context(self.selected)
+        self.on_prompt = replace
+        self.run_call('ESCALATE')
+        self.check(0, 0, error=True)
+
+    def test_memory_batch_uses_bound_store_and_directory(self):
+        self.tool = 'memory'
+        self.run_call(args={'target': 'memory', 'operations': [
+            {'action': 'add', 'content': 'isolated resource note'}, {'action': 'add', 'content': 'second note'}]})
+        self.check(1, 1)
+        self.assertEqual(['isolated resource note', 'second note'], self.agent._memory_store.memory_entries)
+
+
+    def test_replaced_memory_resolver_is_never_invoked_by_validation(self):
+        self.tool = 'memory'
+        def replace():
+            self.enterContext(patch.object(self.modules['memory'], 'get_memory_dir',
+                                           lambda: self.fail('unapproved resolver invoked')))
+        self.on_prompt = replace
+        self.run_call('ESCALATE')
+        self.check(0, 0, error=True)
+
+
+    def test_session_search_connection_callee_change_is_blocked(self):
+        self.tool = 'session_search'
+        def replace():
+            self.db._conn.execute = lambda *a, **k: self.fail('unapproved database callee')
+            self.addCleanup(delattr, self.db._conn, 'execute')
+        self.on_prompt = replace
+        self.run_call('ESCALATE')
+        self.check(0, 0, error=True)
+
+    def test_session_search_row_factory_change_is_blocked(self):
+        self.tool = 'session_search'
+        def replace():
+            self.addCleanup(setattr, self.db._conn, 'row_factory', self.db._conn.row_factory)
+            self.db._conn.row_factory = lambda *a: self.fail('unapproved row factory')
+        self.on_prompt = replace
+        self.run_call('ESCALATE')
+        self.check(0, 0, error=True)
+
+
+def _resource_case(tool, kind):
+    def test(self):
+        self.case(tool, kind)
+    return test
+
+
+for _tool in RuntimeResourceGateTests.tools:
+    for _kind in ('allow', 'once', 'deny', 'user_deny', 'timeout', 'cancelled', 'no_approval',
+                  'exception', 'exception_once', 'after_exception', 'after_exception_once', 'skip_pre', 'cancel_before_entry', 'replay', 'plugin_off',
+                  'deadline', 'duplicate_dispatch', 'direct', 'missing_resource', 'middleware_failure',
+                  'arguments', 'executor', 'agent', 'profile', 'call_id', 'resource', 'state', 'function'):
+        setattr(RuntimeResourceGateTests, 'test_' + _tool + '_' + _kind, _resource_case(_tool, _kind))
+
+
+class UnboundRuntimeSequentialGateTests(unittest.TestCase):
+    """Unbound special executors cannot borrow an existing Runtime permit contract."""
+    tools = ('session_search', 'memory', 'desktop_preview', 'setup_beat',
+             'manage_connections', 'manage_catalog', 'setup_mcp')
+    builtin_settings = {'ctrlai_builtin_agent_id': 'hermes-local-agent', 'ctrlai_builtin_tools': list(tools)}
+    setUpClass = RuntimeTodoGateTests.__dict__['setUpClass']
+    tearDownClass = RuntimeTodoGateTests.__dict__['tearDownClass']
+    register_native = RuntimeTodoGateTests.register_native
+    approve = RuntimeTodoGateTests.approve
+
+    def setUp(self):
+        RuntimeSequentialSettlementTests.setUp(self)
+        self.agent.enabled_toolsets = None
+        self.agent.valid_tool_names = set(self.tools)
+        self.agent.platform = 'desktop'
+        self.raw_calls = []
+        codes = {self.inline._RAW_INLINE_TOOL_EXECUTORS[name].__code__ for name in self.tools}
+        previous, threads = sys.getprofile(), threading.getprofile()
+        def observe(frame, event, arg):
+            if event == 'call' and frame.f_code in codes:
+                self.raw_calls.append(frame.f_code.co_name)
+        sys.setprofile(observe); threading.setprofile(observe)
+        self.addCleanup(sys.setprofile, previous)
+        self.addCleanup(threading.setprofile, threads)
+
+    def refuse(self, name, *, skip_pre):
+        # This response must never be requested: these targets have no verified
+        # pre-bound invocation. A ready server is not permission by itself.
+        self.server.state['script'] = [controls.ready('ALLOW')]
+        if skip_pre:
+            self.manager._hooks['pre_tool_call'].clear()
+        arguments = {
+            'session_search': {'query': 'isolated fixture'},
+            'memory': {'action': 'add', 'target': 'memory', 'content': 'isolated fixture'},
+            'desktop_preview': {'action': 'read', 'start': 0, 'count': 1},
+            'setup_beat': {'beat': 'next'},
+            'manage_connections': {'action': 'status'},
+            'manage_catalog': {'action': 'search', 'query': 'isolated fixture'},
+            'setup_mcp': {'action': 'install', 'server': 'isolated-fixture'},
+        }
+        tc = SimpleNamespace(id='unbound-runtime-case',
+            function=SimpleNamespace(name=name, arguments=json.dumps(arguments[name])))
+        executor.execute_tool_calls_sequential(self.agent, SimpleNamespace(tool_calls=[tc]),
+                                             self.messages, 'runtime-task', finalize=False)
+        self.assertEqual([], self.raw_calls)
+        self.assertEqual([], self.executor_threads)
+        self.assertEqual([], self.prompts)
+        self.assertEqual((0, 0), (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+        self.assertEqual([], self.server.state['posts'])
+        self.assertEqual([], self.server.state['result_posts'])
+        self.assertEqual(0, self.links.counts['callback_attempts'])
+        self.assertEqual(1, len(self.posts))
+        self.assertEqual((self.sid, 'unbound-runtime-case'),
+                         (self.posts[0]['session_id'], self.posts[0]['tool_call_id']))
+        self.assertIn('error', json.loads(self.messages[-1]['content']))
+        self.assertEqual('unbound-runtime-case', self.messages[-1]['tool_call_id'])
+        record = self.links.lookup(self.sid, 'unbound-runtime-case')
+        if skip_pre:
+            self.assertIsNone(record)
+        else:
+            self.assertEqual(('NOT_EXECUTED', 'NOT_REQUIRED', None, 0, 0),
+                (record['execution'], record['callback_state'], record['evaluation_id'], record['entries'], record['exits']))
+        self.assertFalse(self.agent._tool_worker_threads)
+        self.assertEqual(self.network_before, len(_network_attempts))
+
+
+def _unbound_runtime_case(tool, skip_pre):
+    def test(self):
+        self.refuse(tool, skip_pre=skip_pre)
+    return test
+
+
+for _tool in UnboundRuntimeSequentialGateTests.tools:
+    for _skip_pre in (False, True):
+        setattr(UnboundRuntimeSequentialGateTests, 'test_' + _tool + ('_without_pre' if _skip_pre else '_unbound'),
+                _unbound_runtime_case(_tool, _skip_pre))
+
+
 def _runtime_todo_mutation(kind, *, during_approval):
     def test(self):
         def mutate():

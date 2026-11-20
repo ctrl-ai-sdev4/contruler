@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 from contextlib import contextmanager
 from contextvars import ContextVar
 from threading import current_thread
@@ -48,6 +49,15 @@ def emit_terminal_post_tool_call(
     hook_ids_override: Optional[dict] = None,
 ) -> None:
     """Emit the one terminal ``post_tool_call`` hook for a tool_call_id (best-effort)."""
+    call = _runtime_current.get()
+    if (type(call) is RuntimeCall and call.active and call.host_entry is not None
+            and hook_ids_override is None):
+        ids = tool_hook_ids(agent, effective_task_id, tool_call_id)
+        if (ids.get("session_id"), ids.get("tool_call_id")) == call.ids[1:3]:
+            # The sequential publisher owns the frozen ID (and supplies its override).
+            # A refused nested invoke, including a copied context, cannot settle its parent.
+            logging.getLogger(__name__).debug("Ignoring nested terminal POST for active Host call")
+            return
     try:
         from model_tools import _emit_post_tool_call_hook
         _emit_post_tool_call_hook(
@@ -120,6 +130,9 @@ def _tool(
     def _exec(agent, args: dict, ctx: InlineToolContext) -> Any:
         call = _runtime_current.get()
         if _runtime_required():
+            if _host_helper_active(call, _exec, agent, args, ctx):
+                return call.host_entry.caller(module, func, args, arg_specs,
+                                             **{key: value(agent, ctx) for key, value in fixed.items()})
             if (type(call) is not RuntimeCall or call.raw is not _exec
                     or not call.valid() or call.invocation is None):
                 raise RuntimeError("Runtime invocation missing or changed")
@@ -138,13 +151,30 @@ def _callback_tool(module: str, func: str, callback_attr: str, *arg_specs: _ArgS
     return _tool(module, func, *arg_specs, callback=lambda agent, ctx: getattr(agent, callback_attr, None))
 
 
+def _bound_runtime_invocation(executor):
+    """Only the selected executor may use the already authorized, frozen plan."""
+    if not _runtime_required():
+        return None
+    call = _runtime_current.get()
+    if (type(call) is not RuntimeCall or not call.valid() or call.raw is not executor
+            or call.invocation is None):
+        raise RuntimeError("Runtime resource invocation missing or changed")
+    invocation = call.invocation
+    # Do not expose a reusable route to a second raw invocation inside a callback.
+    call.invocation = None
+    return invocation
+
+
 def _session_search(agent, args: dict, ctx: InlineToolContext) -> Any:
-    session_db = agent._get_session_db_for_recall()
+    invocation = _bound_runtime_invocation(_session_search)
+    # Do not open a DB while preparing a guarded call. The plan owns an existing DB.
+    session_db = dict(invocation.fixed)["db"] if invocation else agent._get_session_db_for_recall()
     if not session_db:
         from hermes_state import format_session_db_unavailable
 
         return json.dumps({"success": False, "error": format_session_db_unavailable()})
-    return _call_tool(
+    caller = invocation.caller if invocation else _call_tool
+    return caller(
         "tools.session_search_tool", "session_search", args,
         (
             ("query", "query", ""), ("role_filter", "role_filter"), ("limit", "limit", 3),
@@ -153,22 +183,27 @@ def _session_search(agent, args: dict, ctx: InlineToolContext) -> Any:
             ("detail", "detail", "adaptive"), ("after", "after"), ("before", "before"),
             ("exclude_session_ids", "exclude_session_ids"),
         ),
-        db=session_db, current_session_id=agent.session_id,
+        **(dict(invocation.fixed) if invocation else
+           {"db": session_db, "current_session_id": agent.session_id}),
+        _runtime_function=invocation.function if invocation else None,
     )
 
 
 def _memory(agent, args: dict, ctx: InlineToolContext) -> Any:
-    result = _call_tool(
+    invocation = _bound_runtime_invocation(_memory)
+    caller = invocation.caller if invocation else _call_tool
+    result = caller(
         "tools.memory_tool", "memory_tool", args,
         (
             ("action", "action"), ("target", "target"), ("content", "content"),
             ("old_text", "old_text"), ("new_text", "new_text"), ("operations", "operations"),
         ),
-        store=agent._memory_store,
+        **(dict(invocation.fixed) if invocation else {"store": agent._memory_store}),
+        _runtime_function=invocation.function if invocation else None,
     )
     # Mirror built-in memory writes to external providers; gating lives in
     # MemoryManager.notify_memory_tool_write.
-    if agent._memory_manager:
+    if invocation is None and agent._memory_manager:
         agent._memory_manager.notify_memory_tool_write(
             result,
             args,
@@ -187,16 +222,20 @@ _read_preview = _callback_tool(
 
 
 def _desktop_preview(agent, args: dict, ctx: InlineToolContext) -> Any:
+    _require_host_entry("desktop_preview", _RUNTIME_REFERENCES["desktop_preview"][1], agent, args, ctx)
     # action=read needs the GUI callback (agent-level); open/close go through the
     # registry handler like any other tool.
     if (args.get("action") or "").strip() == "read":
-        return _read_preview(agent, args, ctx)
+        call = current_runtime_call("desktop_preview")
+        helper = call.host_entry.helpers[0] if call is not None and call.host_entry is not None else _read_preview
+        return helper(agent, args, ctx)
     from tools.preview_tool import _handle_preview
 
     return _handle_preview(args)
 
 
 def _manage_connections(agent, args: dict, ctx: InlineToolContext) -> Any:
+    _require_host_entry("manage_connections", _RUNTIME_REFERENCES["manage_connections"][1], agent, args, ctx)
     # The GUI callback lives on the agent; registry dispatch never forwards it.
     from tools.connectors import manage_connections
     from tools.connectors.gateway import config as gateway_config
@@ -234,6 +273,7 @@ def _scope_in_connected_mcp_servers(agent, result: Any) -> None:
 
 
 def _manage_catalog(agent, args: dict, ctx: InlineToolContext) -> Any:
+    _require_host_entry("manage_catalog", _RUNTIME_REFERENCES["manage_catalog"][1], agent, args, ctx)
     # The card callback lives on the agent; only a desktop chat draws catalog rows.
     from tools.connectors.catalog_tool import manage_catalog
 
@@ -245,6 +285,7 @@ def _manage_catalog(agent, args: dict, ctx: InlineToolContext) -> Any:
 
 
 def _setup_beat(agent, args: dict, ctx: InlineToolContext) -> Any:
+    _require_host_entry("setup_beat", _RUNTIME_REFERENCES["setup_beat"][1], agent, args, ctx)
     # The run record lives on the session row and the card callback on the agent. A card the user wrote
     # past ends the turn as a new message does: setup_beat runs inline (never parallel), so its result is
     # kept and the loop stops before the next model call.
@@ -259,9 +300,12 @@ def _setup_beat(agent, args: dict, ctx: InlineToolContext) -> Any:
 
 
 def _setup_mcp_shim(agent, args: dict, ctx: InlineToolContext) -> Any:
+    _require_host_entry("setup_mcp", _RUNTIME_REFERENCES["setup_mcp"][1], agent, args, ctx)
     # Replay shim for conversations whose cached prompt still names setup_mcp.
     # Not in _LEGACY_TOOL_ALIASES: inline tools bypass handle_function_call.
-    return _manage_connections(agent, {
+    call = current_runtime_call("setup_mcp")
+    delegate = call.host_entry.helpers[0] if call is not None and call.host_entry is not None else _manage_connections
+    return delegate(agent, {
         "action": args.get("action", "install"),
         "connectors": [{"name": args.get("server", ""), "mcp": True}],
     }, ctx)
@@ -339,9 +383,16 @@ INLINE_TOOL_EXECUTORS: dict[str, InlineToolExecutor] = {
 _RUNTIME_GATE_NAMES = frozenset({
     "todo_list", "clarify", "read_terminal", "read_window_below",
     "drive_preview", "annotate_preview", "gui_tour", "set_theme",
+    "session_search", "memory",
+    "desktop_preview", "setup_beat", "manage_connections", "manage_catalog", "setup_mcp",
 })
+_HOST_EXECUTOR_NAMES = frozenset({"desktop_preview", "setup_beat", "manage_connections", "manage_catalog", "setup_mcp"})
 _RUNTIME_REFERENCES = {name: (INLINE_TOOL_EXECUTORS[name], _RAW_INLINE_TOOL_EXECUTORS[name])
                        for name in _RUNTIME_GATE_NAMES}
+_RUNTIME_RESOURCE_MODULES = {
+    "session_search": ("tools.session_search_tool", "hermes_state"),
+    "memory": ("tools.memory_tool", "tools.memory_tool_store"),
+}
 _runtime_authority = None
 _runtime_current = ContextVar("hermes_runtime_execution", default=None)
 _RUNTIME_IDS = ("task_id", "session_id", "tool_call_id", "turn_id", "api_request_id")
@@ -365,6 +416,49 @@ def _runtime_required():
     return _runtime_current.get() is not None or required()
 
 
+def _runtime_scope_snapshot(agent):
+    """Freeze effective discovery permissions, without calling a tool or provider."""
+    snapshot = []
+    for key in ("enabled_toolsets", "disabled_toolsets", "valid_tool_names"):
+        value = getattr(agent, key, None)
+        if value is None:
+            snapshot.append(None)
+        elif type(value) in (list, tuple, set, frozenset) and all(type(item) is str for item in value):
+            snapshot.append(tuple(sorted(value)))
+        else:
+            return None
+    return tuple(snapshot)
+
+
+def _host_helper_active(call, helper, agent, args, ctx):
+    if (type(call) is not RuntimeCall or not call.valid() or call.agent is not agent or call.ctx is not ctx
+            or call.host_entry is None or call.host_entry.execution != "host_executor"
+            or helper not in call.host_entry.helpers or args is not call.host_arguments):
+        return False
+    # Only a direct helper call from the actual authorized Host body is internal.
+    return sys._getframe(2).f_code is call.host_entry.function.__code__
+
+
+def _require_host_entry(name, executor, agent, args, ctx):
+    """Protect raw entry as well as the public wrapper, using the consumed call's frame."""
+    if not _runtime_required():
+        return
+    call = _runtime_current.get()
+    if (type(call) is not RuntimeCall or not call.valid() or call.agent is not agent or call.ctx is not ctx
+            or call.host_entry is None or call.host_entry.execution != "host_executor"):
+        raise RuntimeError("Host executor has no authorized entry")
+    invocation = call.host_entry
+    if call.name == name and invocation.function is executor and args is call.host_arguments:
+        if call.invocation is not invocation:
+            raise RuntimeError("Host executor entry already used")
+        call.invocation = None
+        return
+    if (executor in invocation.helpers and call.invocation is None
+            and sys._getframe(2).f_code is invocation.function.__code__):
+        return
+    raise RuntimeError("Host executor does not match the authorized call")
+
+
 class RuntimeDispatch:
     """The actual sequential Host selection, also retained by a RuntimeCall."""
     def __init__(self, name, agent, executor, ctx):
@@ -373,6 +467,12 @@ class RuntimeDispatch:
         self.name, self.agent, self.executor, self.ctx = name, agent, executor, ctx
         self.managed, self.authority = _runtime_required(), _runtime_authority
         self.hook_ids = tool_hook_ids(agent, ctx.effective_task_id, ctx.tool_call_id)
+        self.host_execution = name in _HOST_EXECUTOR_NAMES
+        self.scope_snapshot = _runtime_scope_snapshot(agent) if self.host_execution else None
+        if self.managed and name in _RUNTIME_RESOURCE_MODULES:
+            # These imports define code only; no getter, DB open or provider is invoked.
+            for module in _RUNTIME_RESOURCE_MODULES[name]:
+                import_module(module)
         self.context_refs = (self.authority.capture_runtime_context(self)
                              if self.managed and self.authority is not None else None)
 
@@ -396,6 +496,7 @@ class RuntimeCall:
         self.profile, self.thread = dispatch.profile, current_thread()
         self.authority, self.attachment, self.active = dispatch.authority, None, True
         self.invocation = None
+        self.host_entry, self.host_arguments = None, None
 
     def valid(self):
         from tools.registry import registry
@@ -403,6 +504,8 @@ class RuntimeCall:
                 and type(self.dispatch) is RuntimeDispatch and self.authority is not None
                 and self.authority is _runtime_authority and self.profile == registry.current_scope_key()
                 and self.ids == self.scope_ids
+                and (not self.dispatch.host_execution
+                     or self.dispatch.scope_snapshot == _runtime_scope_snapshot(self.agent))
                 and self.dispatch.name == self.name and self.dispatch.agent is self.agent
                 and self.dispatch.ctx is self.ctx and self.dispatch.executor is self.executor
                 and self.executor is _RUNTIME_REFERENCES[self.name][0]
@@ -419,7 +522,8 @@ def current_runtime_call(name):
 
 def runtime_post_ids(name):
     call = _runtime_current.get()
-    if type(call) is RuntimeCall and call.active and call.thread is current_thread() and call.name == name:
+    if (type(call) is RuntimeCall and call.active and call.thread is current_thread()
+            and call.name == name and call.host_entry is None):
         return dict(zip(_RUNTIME_IDS, call.ids))
     return None
 
@@ -434,6 +538,7 @@ def runtime_dispatch_scope(dispatch, agent, name, args, ids):
         yield args
         return
     call = RuntimeCall(dispatch, ids)
+    call.arguments = coerce_tool_args(name, args)
     token = _runtime_current.set(call)
     try:
         if call.agent is agent and call.valid():
@@ -451,7 +556,11 @@ def runtime_dispatch_scope(dispatch, agent, name, args, ids):
 
 def normalize_runtime_arguments(name, args):
     # Called after execution middleware rewrites, immediately before PRE.
-    return coerce_tool_args(name, args) if current_runtime_call(name) is not None else args
+    call = current_runtime_call(name)
+    if call is None:
+        return args
+    call.arguments = coerce_tool_args(name, args)
+    return call.arguments
 
 
 def _execute_runtime(name, executor, agent, args, ctx):
@@ -469,8 +578,12 @@ def _execute_runtime(name, executor, agent, args, ctx):
         return tool_error("CTRL+AI runtime gate: execution not permitted")
     if type(checked) is not dict:
         return tool_error("CTRL+AI runtime gate: checked arguments unavailable")
+    if invocation.execution == "host_executor" and invocation.function is not executor:
+        return tool_error("CTRL+AI runtime gate: original executor changed")
     call.invocation = invocation
     call.authority.observe_runtime(call, "enter")
+    if invocation.execution == "host_executor":
+        call.host_entry, call.host_arguments = invocation, checked
     try:
         result = executor(agent, checked, ctx)
     except BaseException as exc:
@@ -481,6 +594,8 @@ def _execute_runtime(name, executor, agent, args, ctx):
             logging.getLogger(__name__).exception("Runtime executor raised for %s", name)
             return tool_error(f"Error executing tool '{name}': {exc}")
         raise
+    finally:
+        call.host_entry, call.host_arguments = None, None
     call.authority.observe_runtime(call, "return")
     return result
 
