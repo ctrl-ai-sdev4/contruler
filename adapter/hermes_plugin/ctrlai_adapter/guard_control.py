@@ -25,7 +25,7 @@ structure) and the validated result is kept in the IntakeRecord.
 
 DENY blocks as a policy DENY. ESCALATE and TRANSFORM are accepted as normal
 results (decision, directive, trace ids and message / transform stay unchanged).
-ESCALATE approval supports terminal/read_file and verified native MCP calls in
+ESCALATE approval supports verified controlled sync Registry built-ins and native MCP calls in
 the classic CLI, with the loop and a current public tool_execution middleware frame.
 It reuses allow_hook's existing CLI lookup and input/display boundary, never the
 policy response parser or TerminalResume's Handler override. Pending approval
@@ -446,16 +446,29 @@ class ClassicApprovalScope:
     execution middleware and therefore cannot authorize an ESCALATE approval.
     """
 
-    def __init__(self):
+    def __init__(self, *, builtin=None):
+        # Validated router settings: None disables built-in approval frames.
+        self.builtin = builtin
         self.current = ContextVar("contruler_guard_approval_call", default=None)
+
+    def builtin_target(self, tool_name):
+        """Only configured, currently verified synchronous Registry built-ins."""
+        if (self.builtin is None or type(tool_name) is not str
+                or (self.builtin[1] is not None and tool_name not in self.builtin[1])):
+            return None
+        from .hermes_registry import builtin_approval_target
+        return builtin_approval_target(tool_name)
 
     def middleware(self, *, tool_name, args, next_call, task_id="", session_id="",
                    tool_call_id="", turn_id="", api_request_id="", **kwargs):
-        # The prefix selects a call-frame candidate, never establishes MCP identity or approval.
-        if tool_name not in ("terminal", "read_file") and not (
-                type(tool_name) is str and tool_name.startswith("mcp__")):
+        # MCP's prefix selects a candidate; its independent identity checks remain at PRE.
+        is_mcp = type(tool_name) is str and tool_name.startswith("mcp__")
+        target = None if is_mcp else self.builtin_target(tool_name)
+        if not is_mcp and target is None:
             return next_call(args)
         frame = (get_ident(), tool_name, (task_id, session_id, tool_call_id, turn_id, api_request_id))
+        if not is_mcp:
+            frame += (target,)
         token = self.current.set(frame)
         try:
             return next_call(args)
@@ -464,12 +477,20 @@ class ClassicApprovalScope:
 
     def capture(self, tool_name, ids):
         frame = self.current.get()
-        if frame is not None and frame == (get_ident(), tool_name, ids):
+        if type(frame) is tuple and frame[:3] == (get_ident(), tool_name, ids):
             return frame
         return None
 
     def active(self, frame):
-        return frame is not None and self.current.get() is frame and frame[0] == get_ident()
+        if (type(frame) is not tuple or len(frame) not in (3, 4)
+                or self.current.get() is not frame or frame[0] != get_ident()):
+            return False
+        if len(frame) == 3:
+            return type(frame[1]) is str and frame[1].startswith("mcp__")
+        current = self.builtin_target(frame[1])
+        before = frame[3]
+        return (current is not None and current[0] == before[0]
+                and all(now is old for now, old in zip(current[1:], before[1:])))
 
 
 def _classic_approval_gate(registry_name, ids, links, scope, frame, *, mcp_target=None):
@@ -501,8 +522,7 @@ def _request_guard_user_decision(registry_name, args, record, link, links, deadl
     from .allow_hook import _current_classic_cli_callback, _request_user_decision
     from .hermes_registry import canonical_arguments
     is_mcp = type(registry_name) is str and registry_name.startswith("mcp__")
-    if (links is None or (registry_name not in ("terminal", "read_file") and not is_mcp)
-            or scope is None or frame is None):
+    if links is None or scope is None or frame is None:
         return CONTROL_USER_DECISION_UNSUPPORTED, None
     choice = None
     try:
@@ -524,6 +544,12 @@ def _request_guard_user_decision(registry_name, args, record, link, links, deadl
                 return CONTROL_APPROVAL_FAILED, None
             gate_options["mcp_target"] = target
             display_options["mcp_tool"] = tool
+        else:
+            target = scope.builtin_target(registry_name)
+            if target is None or request["tool"] != {
+                    "origin": "built_in", "tool_name": target[0].tool_name,
+                    "agent_id": scope.builtin[0]}:
+                return CONTROL_APPROVAL_FAILED, None
         gate = _classic_approval_gate(registry_name, ids, links, scope, frame, **gate_options)
         evaluated = request["arguments"]
         expected = canonical_arguments(evaluated)

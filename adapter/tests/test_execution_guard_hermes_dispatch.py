@@ -29,7 +29,7 @@ import threading
 import time
 from types import FunctionType
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_allow_hermes_dispatch as base  # noqa: E402
@@ -67,7 +67,7 @@ def _function_source(source, path, name):
 def load_real_pre_tool_block():
     """Hermes' own `_pre_tool_block` + `tool_hook_ids`, compiled unchanged (shape B)."""
     namespace = {'__name__': 'agent.tool_executor', 'Optional': __import__('typing').Optional,
-                 '__builtins__': __builtins__}
+                 '__builtins__': __builtins__, 'logger': Mock()}
     for source, path, name in ((INLINE_SOURCE, INLINE_PATH, 'tool_hook_ids'),
                                (EXECUTOR_SOURCE, EXECUTOR_PATH, '_pre_tool_block')):
         # both modules use `from __future__ import annotations`: compile the functions the same way
@@ -141,7 +141,7 @@ class ExecutionBoundaryTests(gld.ScriptedLoopDispatchTests):
         return patch.object(self.plugins_module, '_dispatch_pre_tool_call_hooks', failing)
 
     def invoke_b(self, tool, args, call_id, *, session_id=None):
-        """agent/tool_executor shape: REAL _pre_tool_block (fail-open on a dispatcher exception), then
+        """agent/tool_executor shape: REAL _pre_tool_block (fail-closed on a dispatcher exception), then
         handle_function_call with the hook skipped (_resolve_sequential_dispatch), terminal POST."""
         session_id = session_id or self.session_id
         agent = type('Agent', (), {'session_id': session_id, '_current_turn_id': 'synthetic_turn',
@@ -258,18 +258,22 @@ class ExecutionBoundaryTests(gld.ScriptedLoopDispatchTests):
         self.assertEqual([], self.handler_ids)
         v = self.view('c1')
         self.assertEqual(('NOT_EXECUTED', 'ACKED'), (v['execution'], v['callback_state']))
-        self.assertGreaterEqual(v.get('gate_refusals') or 0, 1)
-        self.assertIsNotNone(self.links.session_blocked(self.session_id))
-        self.assertIsNone(self.view('c2'))                       # refused at admit: nothing sent for c2
+        self.assertEqual(0, v['gate_refusals'])  # Host blocks before dispatch reaches the probe.
+        self.assertIsNone(self.links.session_blocked(self.session_id))
+        self.assertEqual(('NOT_EXECUTED', 'ACKED'),
+                         (self.view('c2')['execution'], self.view('c2')['callback_state']))
 
-    def test_06b_x1_positive_control_an_allowed_call_still_runs_once(self):
+    def test_06b_x1_failure_blocks_and_normal_allow_still_runs_once(self):
         self.script(gcd.ready('ALLOW'))
         with self.fail_dispatcher_after_hooks():
             self.invoke(LABELS, {'user_google_email': ME}, 'ok1')
         self.record('06b_X1_allow', [(self.session_id, 'ok1')], verdict='POSITIVE_CONTROL')
         self.assertEqual(['dispatcher_raised_after_hooks'], self.injected)
-        self.assertEqual(1, self.handler_count('ok1'))
-        self.assertEqual(('EXECUTED', 'ACKED'), (self.view('ok1')['execution'], self.view('ok1')['callback_state']))
+        self.assertEqual(0, self.handler_count('ok1'))
+        self.assertEqual(('NOT_EXECUTED', 'ACKED'), (self.view('ok1')['execution'], self.view('ok1')['callback_state']))
+        self.invoke(LABELS, {'user_google_email': ME}, 'ok2')
+        self.assertEqual(1, self.handler_count('ok2'))
+        self.assertEqual(('EXECUTED', 'ACKED'), (self.view('ok2')['execution'], self.view('ok2')['callback_state']))
         self.assertIsNone(self.links.session_blocked(self.session_id))
 
     def test_07_x1_b_tool_executor_shape(self):
@@ -282,15 +286,19 @@ class ExecutionBoundaryTests(gld.ScriptedLoopDispatchTests):
         self.assertEqual(2, len(self.injected))
         self.assertEqual([], self.handler_ids)
         self.assertEqual(('NOT_EXECUTED', 'ACKED'), (self.view('c1')['execution'], self.view('c1')['callback_state']))
-        self.assertIsNotNone(self.links.session_blocked(self.session_id))
+        self.assertEqual(('NOT_EXECUTED', 'ACKED'), (self.view('c2')['execution'], self.view('c2')['callback_state']))
+        self.assertIsNone(self.links.session_blocked(self.session_id))
 
     def test_07b_x1_b_positive_control(self):
         self.script(gcd.ready('ALLOW'))
         with self.fail_dispatcher_after_hooks():
             self.invoke_b(LABELS, {'user_google_email': ME}, 'ok1')
         self.record('07b_X1_B_allow', [(self.session_id, 'ok1')], verdict='POSITIVE_CONTROL')
-        self.assertEqual(1, self.handler_count('ok1'))
-        self.assertEqual(('EXECUTED', 'ACKED'), (self.view('ok1')['execution'], self.view('ok1')['callback_state']))
+        self.assertEqual(0, self.handler_count('ok1'))
+        self.assertEqual(('NOT_EXECUTED', 'ACKED'), (self.view('ok1')['execution'], self.view('ok1')['callback_state']))
+        self.invoke(LABELS, {'user_google_email': ME}, 'ok2')
+        self.assertEqual(1, self.handler_count('ok2'))
+        self.assertEqual(('EXECUTED', 'ACKED'), (self.view('ok2')['execution'], self.view('ok2')['callback_state']))
 
     def test_08a_hook_skipped_from_the_first_call_of_a_tool_present_at_registration(self):
         out = json.loads(self.skip_hook(READ, {'user_google_email': ME, 'message_id': 'm'}, 'h1'))
@@ -595,15 +603,16 @@ class ExecutionBoundaryTests(gld.ScriptedLoopDispatchTests):
                     verdict='LIMIT')
         self.assertEqual(1, self.handler_count('q2', self.session_id + '-q'))
 
-    def test_limit_builtin_tool_under_x1(self):
-        """LIMIT: guard_control never permits built-in Tools (the Hook blocks them), but the gate wraps
-        native MCP entries only; with Hermes' dispatcher failing open a built-in Handler runs."""
+    def test_28_uncontrolled_builtin_is_blocked_under_x1(self):
+        """The patched Host blocks dispatcher failures even for an unwrapped, uncontrolled tool."""
         self.register_extra(BUILTIN, self.counting('builtin'), toolset='synthetic_builtin')
         with self.fail_dispatcher_after_hooks():
             out = json.loads(self.invoke(BUILTIN, {'q': 1}, 'b1'))
-        self.record('B_LIMIT_builtin_under_X1', [(self.session_id, 'b1')], verdict='LIMIT',
+        self.record('B_builtin_under_X1', [(self.session_id, 'b1')],
                     hermes_return=str(out)[:60])
-        self.assertEqual(1, self.handler_count('b1'))
+        self.assertEqual(0, self.handler_count('b1'))
+        self.assertIn('pre_tool_call hook dispatch failed', out['error'])
+        self.assertEqual([], self.server.state['posts'])
 
 
 def load_tests(loader, tests, pattern):

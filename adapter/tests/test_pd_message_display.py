@@ -23,6 +23,7 @@ from prompt_toolkit.utils import get_cwidth
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_escalate_renderer import Renderer, REPO  # noqa: E402
+from test_allow_hermes_dispatch import displayed_approval  # noqa: E402
 
 allow = importlib.import_module('ctrlai_adapter.allow_hook')
 
@@ -66,16 +67,15 @@ class PDMessageDisplayTests(unittest.TestCase):
         command, description, flags = received[0]
         self.assertEqual(allow._INPUT_POC_NOTICE, command)
         self.assertEqual({'allow_session': False, 'allow_permanent': False,
-                          'require_complete_display': True}, flags)
+                          'require_complete_display': True, 'approval_title': 'CONTRULER 실행 승인 요청'}, flags)
         # Decode both complete payloads independently. No field, duplicate, type,
         # whitespace, newline or unknown message extension may be discarded.
-        policy, target = description.split('\n\nTool request:\n', 1)
-        self.assertTrue(policy.startswith('Policy:\n'))
-        self.assertEqual(message, json.loads(policy.removeprefix('Policy:\n')))
-        self.assertEqual({'tool_name': tool, 'arguments': arguments}, json.loads(target))
+        policy, target = displayed_approval(description)
+        self.assertEqual(message, policy)
+        self.assertEqual({'tool_name': tool, 'arguments': arguments}, target)
         return command, description
 
-    def test_real_pd_examples_and_short_requests_fit_fixed_100_by_24_renderer(self):
+    def test_real_pd_examples_are_complete_across_bounded_100_by_24_pages(self):
         requests = (
             ('terminal', {'command': 'pwd'}),
             ('read_file', {'path': '/trial/note.txt', 'limit': 2}),
@@ -86,24 +86,29 @@ class PDMessageDisplayTests(unittest.TestCase):
                 with self.subTest(pd=name, tool=tool, arguments=arguments):
                     before = copy.deepcopy((message, arguments))
                     command, description = self.capture(tool, arguments, message)
-                    frame = self.renderer.frame(command, description, columns=100, rows=24)
-                    # Soft wrapping can move spaces across fragment boundaries.
-                    # Require all complete non-whitespace value characters, not
-                    # merely a title/key or one representative risk marker.
+                    result, frames = self.select(tool, arguments, message, sizes=((100, 24),))
+                    count = len(frames[-1]['page_frame'].plan.pages)
+                    visible = ''
+                    for index in range(count):
+                        if index:
+                            result, frames = self.select(tool, arguments, message,
+                                                         sizes=((100, 24),), page_index=index)
+                        frame = frames[-1]
+                        self.assertEqual(index, frame['page_frame'].page_index)
+                        self.assertEqual(description, frame['page_frame'].plan.description)
+                        # Selecting a page programmatically supplies no review evidence.
+                        self.assertEqual('once' if count == 1 else 'display_incomplete', result)
+                        self.assertLessEqual(len(frame['panel'].splitlines()), frame['available'])
+                        cells = lambda line: sum(
+                            0 if unicodedata.category(ch) in ('Mn', 'Me', 'Cf') else
+                            2 if unicodedata.east_asian_width(ch) in ('W', 'F') else 1 for ch in line)
+                        rows = sum(max(1, math.ceil(cells(line) / 100)) for line in frame['panel'].splitlines())
+                        self.assertLessEqual(rows, frame['available'])
+                        visible += ''.join(frame['content'].split())
                     required = [tool, *map(str, arguments.values()), message['title'],
                                 *message['risks'], *message['unchecked']]
-                    visible = ''.join(frame['content'].split())
                     for value in required:
                         self.assertIn(''.join(value.split()), visible)
-                    self.assertLessEqual(len(frame['panel'].splitlines()), frame['available'])
-                    # These examples contain Hangul and ASCII, not arbitrary
-                    # grapheme clusters. Count Hangul double-width cells too;
-                    # source len()/newline checks alone can undercount rows.
-                    cells = lambda line: sum(
-                        0 if unicodedata.category(ch) in ('Mn', 'Me', 'Cf') else
-                        2 if unicodedata.east_asian_width(ch) in ('W', 'F') else 1 for ch in line)
-                    rows = sum(max(1, math.ceil(cells(line) / 100)) for line in frame['panel'].splitlines())
-                    self.assertLessEqual(rows, frame['available'])
                     self.assertEqual(before, (message, arguments))
 
     def test_all_fields_duplicates_extras_and_execution_arguments_round_trip(self):

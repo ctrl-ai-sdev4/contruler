@@ -657,7 +657,7 @@ def register(ctx) -> None:
     always blocks: a 202 receipt is not an execution decision (see pre_intake).
     guard_control sends the same PRE request, then reads the evaluation's final
     control result and continues on verified ALLOW/CONTINUE or a validated
-    classic CLI once for terminal/read_file ESCALATE (see guard_control).
+    classic CLI once for verified sync Registry built-in or native MCP ESCALATE (see guard_control).
     With `ctrlai_result_token` guard_control also closes the
     loop: per-session order, PRE<->execution linking via the Handler probe and
     POST, and ARSF's result callback (guard_loop). pre_intake has no callback.
@@ -745,7 +745,7 @@ def register(ctx) -> None:
                     if router.links is not None:
                         try:
                             from .guard_control import ClassicApprovalScope
-                            scope = ClassicApprovalScope()
+                            scope = ClassicApprovalScope(builtin=router.builtin)
                             handle = ctx.register_middleware("tool_execution", scope.middleware)
                             if handle is not None and handle.active is True:
                                 router.approval_scope = scope

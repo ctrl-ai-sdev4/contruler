@@ -82,7 +82,6 @@ class LocalDiscoveryAgentTests(unittest.TestCase):
         cls.server.shutdown()
         cls.thread.join()
         cls.server.server_close()
-        _home.cleanup()
 
     def setUp(self):
         self.registry = registry_module.registry
@@ -114,6 +113,7 @@ class LocalDiscoveryAgentTests(unittest.TestCase):
         self.settings = {'ctrlai_execution_mode': 'guard_control', 'ctrlai_arsf_url': self.url,
             'ctrlai_control_token': scripted.CONTROL_TOKEN, 'ctrlai_result_token': scripted.RESULT_TOKEN,
             'ctrlai_control_deadline_seconds': 5, 'ctrlai_control_poll_seconds': 0.05}
+        self.settings.update(getattr(self, 'builtin_settings', {}))
         unloads = []
         public = plugins.PluginContext(plugins.PluginManifest(name='ctrlai_adapter', source='user'), self.manager)
         self.context = SimpleNamespace(get_config=self.settings.get, on_unload=unloads.append,
@@ -407,5 +407,94 @@ class LocalDiscoveryAgentTests(unittest.TestCase):
         self.assertEqual(('NOT_EXECUTED', 'ACKED'), (view['execution'], view['callback_state']))
 
 
+class SyncBuiltinEscalateAgentTests(unittest.TestCase):
+    """Real Agent pipeline; real built-in identities are inspected, never executed.
+
+    Execution cases replace only write_file/patch handlers with memory-only
+    functions defined in the loaded file module's namespace. UI selection is
+    synthetic; the separate PTY suite covers the actual approval renderer.
+    """
+    builtin_settings = {'ctrlai_builtin_agent_id': 'hermes-local-agent'}
+    setUpClass = classmethod(LocalDiscoveryAgentTests.setUpClass.__func__)
+    # The module's disposable Home is shared with the original class.
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.thread.join()
+        cls.server.server_close()
+    setUp = LocalDiscoveryAgentTests.setUp
+    register_native = LocalDiscoveryAgentTests.register_native
+    invoke = LocalDiscoveryAgentTests.invoke
+
+    def test_all_sixty_loaded_sync_registry_builtins_get_verified_frames(self):
+        metadata = model_tools._metadata_push._builtin['tools']
+        runtime = hermes_registry.agent_runtime_tool_names()
+        sync = [row for row in metadata if row['name'] not in runtime and row['is_async'] is False]
+        self.assertEqual(83, len(metadata))
+        self.assertEqual(60, len(sync))
+        self.assertEqual(8, sum(row['is_async'] is True for row in metadata))
+        self.assertEqual(15, sum(row['name'] in runtime for row in metadata))
+        scope = self.router.approval_scope
+        for row in sync:
+            with self.subTest(tool=row['name']):
+                def inspect_frame(args):
+                    frame = scope.capture(row['name'], ('audit-task', 'audit-session', row['name'], 'turn', 'api'))
+                    self.assertIsNotNone(frame)
+                    self.assertTrue(scope.active(frame))
+                    self.assertEqual(row['name'], frame[3][0].tool_name)
+                    self.assertIsInstance(frame[3][2], hermes_registry.HandlerProbe)
+                    return 'inspected without dispatch'
+                self.assertEqual('inspected without dispatch', scope.middleware(
+                    tool_name=row['name'], args={}, next_call=inspect_frame, task_id='audit-task',
+                    session_id='audit-session', tool_call_id=row['name'], turn_id='turn', api_request_id='api'))
+                self.assertIsNone(scope.current.get())
+        self.assertEqual([], self.server.state['posts'])
+        self.assertEqual(0, self.links.counts['permits_issued'])
+        self.assertEqual(self.network_before, len(_network_attempts))
+
+    def test_sync_once_and_deny_through_real_agent_pipeline(self):
+        from tools import file_tools, approval_context
+        import ctrlai_adapter.allow_hook as allow
+        self.agent.enabled_toolsets = ['file']
+        self.agent.valid_tool_names = {'write_file', 'patch'}
+        calls = []
+        self.enterContext(patch.dict(vars(file_tools), {'_ctrlai_test_calls': calls}))
+        for name in ('write_file', 'patch'):
+            previous = self.registry.get_entry(name)
+            handler = eval("lambda args, **kw: (_ctrlai_test_calls.append(dict(args)) or "
+                           "'{\"synthetic\":true}')", vars(file_tools))
+            self.registry.register(name=name, toolset='file', schema=previous.schema, handler=handler)
+            current = self.registry.get_entry(name)
+            self.addCleanup(self.registry.restore_registration, name, current, previous)
+        key = approval_context.set_current_session_key('sync-builtin-agent-test')
+        self.addCleanup(approval_context.reset_current_session_key, key)
+        self.server.state['script'] = [controls.ready('ESCALATE')]
+        for name, choice in (('write_file', 'once'), ('patch', 'once'), ('write_file', 'deny')):
+            with self.subTest(tool=name, choice=choice):
+                def callback(command, description, **flags):
+                    self.assertTrue(flags['require_complete_display'])
+                    self.assertFalse(flags['allow_session'])
+                    self.assertFalse(flags['allow_permanent'])
+                    self.assertIn('"' + name + '"', description)
+                    return choice
+                with patch.object(allow, '_current_classic_cli_callback', return_value=callback):
+                    args = {'path': 'synthetic-only.txt', 'content': choice}
+                    result, cid, _ = self.invoke(name, args)
+                view = self.links.lookup(self.agent.session_id, cid)
+                self.assertEqual(('EXECUTED' if choice == 'once' else 'NOT_EXECUTED', 'ACKED'),
+                                 (view['execution'], view['callback_state']))
+                self.assertEqual(1 if choice == 'once' else 0, view['entries'])
+                if choice == 'once':
+                    self.assertEqual(args, calls[-1])
+                    self.assertEqual('CONSUMED', view['permit_state'])
+        self.assertEqual(2, len(calls))
+        self.assertEqual((2, 2), (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+        self.assertEqual(3, len(self.server.state['result_posts']))
+        self.assertEqual(self.network_before, len(_network_attempts))
+
+
 if __name__ == '__main__':
-    unittest.main()
+    try:
+        unittest.main()
+    finally:
+        _home.cleanup()

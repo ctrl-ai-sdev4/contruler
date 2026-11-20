@@ -423,7 +423,7 @@ class GuardEscalateDispatchTests(unittest.TestCase):
                 scope.middleware(tool_name=gld.SEARCH, args=args, next_call=fail)
             self.assertEqual((gld.threading.get_ident(), gld.SEARCH, ('', '', '', '', '')), frames[0])
             self.assertIs(scope.current.get(), parent)
-            for tool in ('write_file', 'plugin_tool', None):
+            for tool in ('patch', 'plugin_tool', None):
                 with self.subTest(tool=tool):
                     def next_call(final_args):
                         self.assertIs(args, final_args)
@@ -878,9 +878,140 @@ class GuardEscalateDispatchTests(unittest.TestCase):
         v = self.assert_settled('no-gate', False, 0)
         self.assertIsNone(v['permit_state'])
 
-    def test_mcp_without_frame_and_other_builtin_stay_unsupported_without_prompt(self):
+    def test_generic_write_once_dispatches_exact_snapshot_and_consumes_one_permit(self):
+        args = {'path': 'synthetic-only.txt', 'content': '승인할 합성 내용'}
+        self.invoke('write_file', args, 'generic-once')
+        v = self.assert_settled('generic-once', True, 1)
+        self.assertEqual([('write_file', args)], self.builtin_calls)
+        self.assertEqual(('once', 'CONSUMED'), (v['user_decision'], v['permit_state']))
+        self.assertEqual((1, 1), (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+        request = json.loads(self.intake('generic-once').payload)
+        self.assertEqual({'origin': 'built_in', 'tool_name': 'write_file', 'agent_id': builtins.AGENT_ID},
+                         request['tool'])
+        self.assertEqual(args, request['arguments'])
+        self.assertEqual(1, len(self.prompts))
+        self.assertIn('"write_file"', self.prompts[0][1])
+        self.assertTrue(self.prompts[0][2]['require_complete_display'])
+        self.assertFalse(self.prompts[0][2]['allow_session'])
+        self.assertFalse(self.prompts[0][2]['allow_permanent'])
+        self.assertEqual(1, len(self.server.state['result_posts']))
+
+    def test_generic_lambda_builtin_once_without_a_fixed_tool_list(self):
+        self.unload()
+        self.install_adapter(None)
+        self.assertEqual((builtins.AGENT_ID, None), self.router.approval_scope.builtin)
+        def hook(**kwargs):
+            self.routed_args = kwargs['args']
+            self.routed_ids = (kwargs['session_id'], kwargs['tool_call_id'])
+            return self.router(**kwargs)
+        self.manager._hooks['pre_tool_call'] = [hook]
+        self.invoke('patch', {'content': 'lambda snapshot'}, 'generic-lambda')
+        self.assert_settled('generic-lambda', True, 1)
+        self.assertEqual([('write_file', {'content': 'lambda snapshot'})], self.builtin_calls)
+
+    def test_generic_non_once_never_issues_a_permit(self):
+        for n, choice in enumerate(('deny', 'cancelled', 'timeout', 'display_incomplete', 'session', 'always')):
+            with self.subTest(choice=choice):
+                self.choice = choice
+                cid = 'generic-choice-' + str(n)
+                self.invoke('write_file', {}, cid)
+                v = self.assert_settled(cid, False, 0)
+                self.assertIsNone(v['permit_state'])
+                self.assertEqual('user_denied' if choice == 'deny' else 'user_decision_failed', v['control_outcome'])
+        self.assertEqual([], self.builtin_calls)
+
+    def test_generic_args_changed_during_prompt_never_issue_permit(self):
+        self.on_prompt = lambda: self.routed_args.update(content='changed')
+        self.invoke('write_file', {'content': 'evaluated'}, 'generic-args')
+        self.assertIsNone(self.assert_settled('generic-args', False, 0)['permit_state'])
+
+    def test_generic_args_changed_after_approval_are_refused(self):
+        self.after_router = lambda kw, result: kw['args'].update(content='changed')
+        self.invoke('write_file', {'content': 'evaluated'}, 'generic-final-args')
+        self.assertEqual('ARGS_MISMATCH', self.assert_settled('generic-final-args', False, 0)['gate_last_reason'])
+
+    def test_generic_registry_entry_replaced_with_same_probe_during_prompt_blocks(self):
+        def replace_entry():
+            self.register_builtin(self.entry_handler('write_file'), 'write_file')
+        self.on_prompt = replace_entry
+        self.invoke('write_file', {}, 'generic-entry')
+        self.assertIsNone(self.assert_settled('generic-entry', False, 0)['permit_state'])
+
+    def test_generic_original_changed_after_approval_is_refused_by_captured_probe(self):
+        self.after_router = lambda *a: setattr(self.entry_handler('write_file'), 'original', self.lambda_reference)
+        self.invoke('write_file', {}, 'generic-original')
+        self.assertEqual('APPROVAL_MISMATCH', self.assert_settled('generic-original', False, 0)['gate_last_reason'])
+
+    def test_generic_registry_entry_replaced_with_same_probe_after_approval_blocks(self):
+        self.after_router = lambda *a: self.register_builtin(self.entry_handler('write_file'), 'write_file')
+        self.invoke('write_file', {}, 'generic-final-entry')
+        self.assertEqual('APPROVAL_MISMATCH', self.assert_settled('generic-final-entry', False, 0)['gate_last_reason'])
+
+    def test_generic_different_handler_during_prompt_blocks(self):
+        self.on_prompt = lambda: self.register_builtin(self.lambda_reference, 'write_file')
+        self.invoke('write_file', {}, 'generic-new-handler')
+        self.assertIsNone(self.assert_settled('generic-new-handler', False, 0)['permit_state'])
+
+    def test_generic_evaluated_source_must_match_trusted_builtin_settings(self):
+        def mismatched_source(request, eid):
+            record = self.intake('generic-source')
+            evaluated = json.loads(record.payload)
+            evaluated['tool']['agent_id'] = 'foreign-source'
+            record.payload = json.dumps(evaluated).encode('utf-8')
+            return 200, gcd.control_body(request, eid, decision='ESCALATE')
+        self.script(mismatched_source)
+        self.invoke('write_file', {}, 'generic-source')
+        self.assertIsNone(self.assert_settled('generic-source', False, 0)['permit_state'])
+        self.assertEqual([], self.prompts)
+
+    def test_generic_ids_must_match_every_execution_frame_field(self):
+        for key in ('task_id', 'session_id', 'tool_call_id', 'turn_id', 'api_request_id'):
+            with self.subTest(field=key):
+                cid = 'generic-id-' + key
+                self.invoke('write_file', {}, cid, frame_updates={key: 'foreign'})
+                self.assertIsNone(self.assert_settled(cid, False, 0)['permit_state'])
+        self.assertEqual([], self.prompts)
+
+    def test_generic_once_cannot_be_replayed(self):
+        self.invoke('write_file', {}, 'generic-replay')
+        out = self.model_tools.handle_function_call(
+            'write_file', {}, task_id='synthetic_task', session_id=self.session_id,
+            tool_call_id='generic-replay', turn_id='synthetic_turn', api_request_id='synthetic_api',
+            skip_pre_tool_call_hook=True, skip_tool_request_middleware=True, skip_tool_execution_middleware=True)
+        self.assertIn('error', json.loads(out))
+        self.assert_settled('generic-replay', True, 1)
+        self.assertEqual(1, len(self.builtin_calls))
+        self.assertEqual(1, len(self.prompts))
+        self.assertEqual((1, 1), (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+
+    def test_generic_cancel_and_expiry_prevent_entry(self):
+        self.on_prompt = lambda: setattr(self, 'stop', True)
+        self.invoke('write_file', {}, 'generic-stop')
+        self.assertIsNone(self.assert_settled('generic-stop', False, 0)['permit_state'])
+
+    def test_generic_expired_after_approval_prevents_entry(self):
+        clock = self.use_clock()
+        self.after_router = lambda *a: setattr(clock, 'now', clock.now + 9)
+        self.invoke('write_file', {}, 'generic-expired')
+        self.assertEqual('APPROVAL_EXPIRED', self.assert_settled('generic-expired', False, 0)['gate_last_reason'])
+
+    def test_generic_async_runtime_and_foreign_handlers_never_prompt_or_send_pre(self):
+        self.registry.get_entry('write_file').is_async = True
+        self.register_builtin(self.lambda_reference, 'memory')
+        self.addCleanup(self.registry.deregister, 'memory')
+        self.register_builtin(synthetic_terminal, 'plugin_tool')
+        self.addCleanup(self.registry.deregister, 'plugin_tool')
+        for name in ('write_file', 'memory', 'plugin_tool', 'patch'):
+            with self.subTest(tool=name):
+                out = self.invoke(name, {}, 'generic-reject-' + name)
+                self.assertIn('error', json.loads(out))
+        self.assertEqual([], self.server.state['posts'])
+        self.assertEqual([], self.prompts)
+        self.assertEqual([], self.builtin_calls)
+
+    def test_mcp_and_generic_builtin_without_frame_stay_unsupported_without_prompt(self):
         for name, cid in ((gld.SEARCH, 'mcp'), ('write_file', 'other-builtin')):
-            self.invoke(name, {}, cid, outer=name != gld.SEARCH)
+            self.invoke(name, {}, cid, outer=False)
             v = self.assert_settled(cid, False, 0)
             self.assertEqual('user_decision_unsupported', v['control_outcome'])
         self.assertEqual([], self.prompts)

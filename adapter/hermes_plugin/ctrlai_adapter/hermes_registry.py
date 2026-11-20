@@ -749,6 +749,34 @@ def builtin_handler_gate(identity):
         return None
 
 
+def builtin_approval_target(tool_name):
+    """Snapshot the verified sync built-in identity, entry, probe and original.
+
+    Reuse the ordinary identity/gate checks, including terminal/read_file's
+    stricter references. An entry replacement reusing a probe is still a new
+    approval target. These are point-in-time checks, not source attestation or
+    protection against arbitrary same-process replacement after the last check.
+    """
+    try:
+        identity = observe_builtin_identity(tool_name)
+        gate = builtin_handler_gate(identity)
+        if gate is None:
+            return None
+        namespace = _loaded_namespace("tools.registry")
+        registry = namespace["registry"]
+        with registry._lock:
+            if registry.current_scope_key() != identity.scope:
+                return None
+            entry = registry.get_entry(tool_name, scope=identity.scope)
+            original = _probe_original(gate)
+            if (type(entry) is not namespace["ToolEntry"] or entry.handler is not gate
+                    or original is None or observe_builtin_identity(tool_name) != identity):
+                return None
+            return identity, entry, gate, original
+    except Exception:
+        return None
+
+
 def guard_registered_builtin_entries(names=None):
     """Wrap the current-scope built-in entries this Adapter controls -- `names` (a set) or, when None,
     EVERY Registry-dispatched built-in that passes `_builtin_reference_of` -- whose Handler is not yet
