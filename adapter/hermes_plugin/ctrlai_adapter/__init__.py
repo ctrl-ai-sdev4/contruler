@@ -631,6 +631,8 @@ def _register_loop(ctx, links, *, builtin=None) -> None:
     host = sys.modules.get("model_tools")
     register_handoff = getattr(host, "register_async_handoff_authority", None)
     unregister_handoff = getattr(host, "unregister_async_handoff_authority", None)
+    from .runtime_bridge import install_runtime_controller
+    close_runtime = install_runtime_controller(links, builtin) if builtin is not None else lambda: None
 
     def sweep_async(payload=None):
         if builtin is not None:
@@ -639,6 +641,7 @@ def _register_loop(ctx, links, *, builtin=None) -> None:
 
     def unload():
         clear_execution_gate(gate)
+        close_runtime()
         clear_async_call_preparer(links.prepare_async_call)
         if callable(unregister_handoff):
             unregister_handoff(links)

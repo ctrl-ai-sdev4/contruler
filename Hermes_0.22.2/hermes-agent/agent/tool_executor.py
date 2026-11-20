@@ -280,6 +280,7 @@ class _ToolCallRef:
     task_id: str
     call_id: str
     trace: list
+    runtime_ids: dict | None = None
 
     def middleware_kwargs(self) -> dict[str, Any]:
         """Keyword form ``_run_agent_tool_execution_middleware`` (and tests patching it) expect."""
@@ -300,6 +301,7 @@ class _ToolCallRef:
             effective_task_id=self.task_id,
             tool_call_id=self.call_id,
             middleware_trace=list(self.trace if trace is None else trace),
+            **({"hook_ids_override": self.runtime_ids} if self.runtime_ids is not None else {}),
             **outcome,
         )
 
@@ -713,6 +715,9 @@ def _dispatch_authorized_once(
         elif callback is not None:
             callback()
 
+    from agent.inline_tool_executors import normalize_runtime_arguments
+    ref.args = normalize_runtime_arguments(ref.name, ref.args)
+    state.args = ref.args
     block_message, block_error_type = scope_block, "tool_scope_block"
     if block_message is None:
         block_error_type = "plugin_block"
@@ -825,8 +830,12 @@ def _run_agent_tool_execution_middleware(
         trace.clear()
         trace.extend(request_result.trace)
         from tools.local_tool_discovery import agent_discovery_scope
+        from agent.inline_tool_executors import runtime_dispatch_scope
         with agent_discovery_scope(function_name, tool_hook_ids(agent, effective_task_id, tool_call_id),
-                                   getattr(agent, "enabled_toolsets", None), getattr(agent, "disabled_toolsets", None)):
+                                   getattr(agent, "enabled_toolsets", None), getattr(agent, "disabled_toolsets", None)), \
+                runtime_dispatch_scope(execute, agent, function_name, request_args,
+                                       tool_hook_ids(agent, effective_task_id, tool_call_id)) as execution_args:
+            request_args = execution_args
             return run_tool_execution_middleware(
                 function_name,
                 request_args,
@@ -930,6 +939,9 @@ def _run_sequential_tool_execution_middleware(
     they need no ``_SEQUENTIAL_DEADLINE_EXEMPT_TOOLS`` entry."""
     timeout_s = None if function_name in _SEQUENTIAL_DEADLINE_EXEMPT_TOOLS else _resolve_sequential_tool_timeout()
     ref = _ToolCallRef(function_name, function_args, effective_task_id, tool_call_id, middleware_trace)
+    from agent.inline_tool_executors import RuntimeDispatch
+    if type(execute) is RuntimeDispatch and execute.managed:
+        ref.runtime_ids = dict(execute.hook_ids)
     kwargs = dict(ref.middleware_kwargs(), execute=execute, scope_block=scope_block, display_index=display_index)
     from agent.terminal_approval_batch import take_prepared_call
     prepared = take_prepared_call(tool_call_id)
@@ -1691,7 +1703,13 @@ def _resolve_sequential_dispatch(agent, ref: _ToolCallRef, messages: list) -> _S
         # Agent-level tools that need live AIAgent state; table shared with invoke_tool.
         inline_executor = INLINE_TOOL_EXECUTORS[function_name]
         inline_ctx = InlineToolContext(effective_task_id=effective_task_id, tool_call_id=tool_call_id, messages=messages)
-        return _SequentialDispatch(lambda next_args: inline_executor(agent, next_args, inline_ctx), finish_in_finally=False)
+        from agent.inline_tool_executors import RuntimeDispatch, _RUNTIME_GATE_NAMES
+        selected = (RuntimeDispatch(function_name, agent, inline_executor, inline_ctx)
+                    if function_name in _RUNTIME_GATE_NAMES else
+                    lambda next_args: inline_executor(agent, next_args, inline_ctx))
+        if type(selected) is RuntimeDispatch and selected.managed:
+            ref.runtime_ids = dict(selected.hook_ids)
+        return _SequentialDispatch(selected, finish_in_finally=False)
     if function_name == "delegate_task":
         spinner = _start_quiet_tool_spinner(agent, function_name, function_args, label=_delegate_spinner_label(function_args))
         agent._delegate_spinner = spinner

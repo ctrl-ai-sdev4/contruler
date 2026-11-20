@@ -461,7 +461,8 @@ class ClassicApprovalScope:
                 or (self.builtin[1] is not None and tool_name not in self.builtin[1])):
             return None
         from .hermes_registry import builtin_approval_target
-        return builtin_approval_target(tool_name)
+        from .runtime_bridge import runtime_target
+        return builtin_approval_target(tool_name) or runtime_target(tool_name)
 
     def middleware(self, *, tool_name, args, next_call, task_id="", session_id="",
                    tool_call_id="", turn_id="", api_request_id="", **kwargs):
@@ -535,6 +536,10 @@ def _classic_approval_gate(registry_name, ids, links, scope, frame, *, mcp_targe
                 or any(now is not before for now, before in zip(current[1:], mcp_target[1:]))):
             return None
         return current[2]
+    from .runtime_bridge import RuntimeExecutionGate
+    target = scope.builtin_target(registry_name)
+    if target is not None and type(target[2]) is RuntimeExecutionGate:
+        return target[2]
     return bridge.builtin_handler_gate(bridge.observe_registry_builtin_identity(registry_name))
 
 
@@ -704,7 +709,10 @@ def run_guard_control(*, registry_name, session_id, tool_call_id, args, settings
                 gate = handler_gate(observe_registered_mcp_identity(registry_name))
             else:
                 from .hermes_registry import builtin_handler_gate, observe_registry_builtin_identity
-                gate = builtin_handler_gate(observe_registry_builtin_identity(registry_name))
+                from .runtime_bridge import runtime_target
+                runtime = runtime_target(registry_name)
+                gate = runtime[2] if runtime is not None else builtin_handler_gate(
+                    observe_registry_builtin_identity(registry_name))
         except (Exception, SystemExit):
             gate = None
         if gate is None:
@@ -712,8 +720,9 @@ def run_guard_control(*, registry_name, session_id, tool_call_id, args, settings
             return blocked(LOOP_OBSERVATION_UNAVAILABLE, record)
         try:
             from .hermes_registry import AsyncBuiltinProbe
+            from .runtime_bridge import RuntimeExecutionGate
             entry_options = ({"execution_frame": (approval_scope, approval_frame)}
-                             if type(gate) is AsyncBuiltinProbe and approval_scope is not None
+                             if type(gate) in (AsyncBuiltinProbe, RuntimeExecutionGate) and approval_scope is not None
                              and approval_frame is not None else {})
             links.permitted(link, record, gate=gate, deadline_at=deadline_at, **entry_options)
         except (Exception, SystemExit) as exc:

@@ -141,6 +141,7 @@ import uuid
 from collections import OrderedDict
 
 from .hermes_registry import AsyncBuiltinProbe, canonical_arguments, current_call_ids
+from .runtime_bridge import RuntimeExecutionGate
 from .pre_intake import (IntakeTransportError, OUTCOME_ACCEPTED, OUTCOME_CONTINUITY_LOST,
                          OUTCOME_EVALUATION_FAILED, _PATH, _exchange, receipt_retry_class,
                          resend_pre_request)
@@ -730,13 +731,14 @@ class LinkTable:
             elif getattr(intake, "control_decision", None) == "ESCALATE":
                 raise PermitRefused("APPROVAL_REQUIRED")
             if gate is not None:
-                if type(gate) is AsyncBuiltinProbe:
+                if type(gate) in (AsyncBuiltinProbe, RuntimeExecutionGate):
                     binding = approval[:2] if approval is not None else execution_frame
                     if (deadline_at is None or binding is None or not binding[0].active(binding[1])
                             or binding[1][1] != record.registry_name
                             or binding[1][2][1:3] != (record.session_id, record.call_id)
                             or binding[1][3][2] is not gate):
-                        raise PermitRefused("ASYNC_FRAME_REQUIRED")
+                        raise PermitRefused("RUNTIME_FRAME_REQUIRED" if type(gate) is RuntimeExecutionGate
+                                            else "ASYNC_FRAME_REQUIRED")
                     # Bind ALLOW as well as ESCALATE to the original pre-PRE target.
                     # This is execution metadata on the same one-time permit.
                     record.permit_binding = binding
@@ -886,6 +888,19 @@ class LinkTable:
             return None, "CANCELLED_BEFORE_ENTRY"
         return job, None
 
+    def close_runtime_target(self, call):
+        """A Host frame ended without entry: its existing permit cannot outlive it."""
+        with self._lock:
+            record = self._records.get(call.ids[1:3])
+            if (record is not None and record.permit_state == PERMIT_ISSUED
+                    and type(record.permit_gate) is RuntimeExecutionGate and record.permit_gate.call is call):
+                record.gate_refusals += 1
+                record.gate_last_reason = "RUNTIME_SCOPE_CLOSED"
+                self._count("gate_refused")
+                self._revoke(record, record.gate_last_reason)
+                self._decide(record)
+                self._cond.notify_all()
+
     def authorize_entry(self, ids, gate, args, *, async_context=None):
         """Execution gate (HandlerProbe, Tool thread; memory only): consume the call's permit.
 
@@ -933,6 +948,9 @@ class LinkTable:
             elif (type(gate) is AsyncBuiltinProbe
                   and (async_reason := gate.entry_refusal(ids, async_context, record.permit_binding, handoff=handoff)) is not None):
                 reason = async_reason
+            elif (type(gate) is RuntimeExecutionGate
+                  and (runtime_reason := gate.entry_refusal(ids, record.permit_binding)) is not None):
+                reason = runtime_reason
             elif ids[0] in self._blocked:
                 reason = "SESSION_BLOCKED"
             elif (record.execution is not None or record.entries or record.post_received
@@ -954,7 +972,7 @@ class LinkTable:
                     reason = "CANCELLED_BEFORE_ENTRY"
                     if record.cancel_reason is None:
                         record.cancel_reason, record.cancel_at = "THREAD_STOP_REQUESTED", self._clock()
-            if reason is None and type(gate) is AsyncBuiltinProbe:
+            if reason is None and type(gate) in (AsyncBuiltinProbe, RuntimeExecutionGate):
                 # Identity checks may take time; recheck the start budget and
                 # delegated parent's cancellation at the consumption boundary.
                 if self._clock() >= record.permit_deadline_at:

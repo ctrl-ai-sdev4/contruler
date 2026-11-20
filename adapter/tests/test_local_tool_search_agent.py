@@ -1323,6 +1323,571 @@ class HostAsyncBridgeCompatibilityTests(AsyncHostCleanupObservations, unittest.T
         self.assert_host_cleanup()
 
 
+class RuntimeTodoGateTests(unittest.TestCase):
+    """Real sequential Host selection, real isolated TodoStore and Guard contracts."""
+    builtin_settings = {'ctrlai_builtin_agent_id': 'hermes-local-agent', 'ctrlai_builtin_tools': ['todo_list']}
+    setUpClass = classmethod(LocalDiscoveryAgentTests.setUpClass.__func__)
+    tearDownClass = classmethod(LocalDiscoveryAgentTests.tearDownClass.__func__)
+    register_native = LocalDiscoveryAgentTests.register_native
+
+    def setUp(self):
+        import ctrlai_adapter.allow_hook as allow
+        from agent import inline_tool_executors as inline
+        from tools.todo_tool import TodoStore
+        LocalDiscoveryAgentTests.setUp(self)
+        self.inline, self.store = inline, TodoStore()
+        self.agent._todo_store = self.store
+        self.agent.enabled_toolsets = ['todo']
+        self.agent.valid_tool_names = {'todo_list'}
+        self.agent._tool_worker_threads_lock = threading.Lock()
+        self.agent._tool_worker_threads = set()
+        self.agent._interrupt_requested = False
+        self.sid = self.agent.session_id
+        self.writes, self.prompts, self.raw_entries = [], [], []
+        self.on_prompt = self.after_pre = self.before_run = None
+        self.choice = 'once'
+        self.payload = None
+        self.enterContext(patch.object(allow, '_current_classic_cli_callback', return_value=self.approve))
+        hook = self.manager._hooks['pre_tool_call'][0]
+        def pre(**payload):
+            self.payload = payload
+            self.host_call = self.inline.current_runtime_call('todo_list')
+            result = hook(**payload)
+            if self.after_pre is not None:
+                self.after_pre(payload, result)
+            return result
+        self.manager._hooks['pre_tool_call'][0] = pre
+        write_code = TodoStore.write.__code__
+        raw_code = inline._RAW_INLINE_TOOL_EXECUTORS['todo_list'].__code__
+        previous, threads = sys.getprofile(), threading.getprofile()
+        def observe(frame, event, arg):
+            if event == 'call' and frame.f_code is write_code:
+                record = self.links.lookup(self.sid, 'runtime-case')
+                self.writes.append((frame.f_locals['self'], None if record is None else record['permit_state']))
+            if (event == 'call' and frame.f_code is raw_code
+                    and frame.f_locals.get('module') == 'tools.todo_tool'):
+                self.raw_entries.append(frame.f_locals['agent'])
+        sys.setprofile(observe); threading.setprofile(observe)
+        self.addCleanup(sys.setprofile, previous)
+        self.addCleanup(threading.setprofile, threads)
+
+    def approve(self, command, description, **flags):
+        self.prompts.append((command, description, flags))
+        self.assertTrue(flags['require_complete_display'])
+        self.assertEqual(0, self.links.counts['permits_issued'])
+        if self.on_prompt is not None:
+            self.on_prompt()
+        return self.choice
+
+    def invoke(self, *, decision='ALLOW', args=None, worker=True):
+        self.server.state['script'] = [controls.ready(decision)]
+        args = {'todos': [{'id': '1', 'content': 'isolated runtime task', 'status': 'pending'}]} if args is None else args
+        tc = SimpleNamespace(id='runtime-case', function=SimpleNamespace(name='todo_list', arguments=json.dumps(args)))
+        parsed = executor._parse_tool_call(self.agent, tc)
+        ref = parsed.ref('runtime-task')
+        dispatch = executor._resolve_sequential_dispatch(self.agent, ref, [])
+        self.selected = dispatch.execute
+        if self.before_run is not None:
+            self.before_run()
+        runner = executor._run_sequential_tool_execution_middleware if worker else executor._run_agent_tool_execution_middleware
+        managed = runner(self.agent, **ref.middleware_kwargs(), execute=dispatch.execute, scope_block=parsed.scope_block)
+        if not managed.blocked:
+            ref.args = managed.args
+            ref.emit_post(self.agent, managed.result)
+        return managed
+
+    def assert_execution(self, count, *, issued=1):
+        view = self.links.lookup(self.sid, 'runtime-case')
+        self.assertEqual(('EXECUTED' if count else 'NOT_EXECUTED', 'ACKED', count, count),
+            (view['execution'], view['callback_state'], view['entries'], view['exits']))
+        self.assertEqual((issued, count), (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+        self.assertEqual(count, len(self.writes))
+        self.assertEqual(count, len(self.raw_entries))
+        self.assertEqual(count, self.store.snapshot()['revision'])
+        self.assertEqual(1, len(self.server.state['result_posts']))
+        result = json.loads(self.server.state['result_posts'][0][1])
+        self.assertEqual((self.sid, 'runtime-case', view['execution']),
+                         (result['session_id'], result['call_id'], result['execution']))
+        self.assertEqual(self.network_before, len(_network_attempts))
+        if count:
+            self.assertEqual('CONSUMED', self.writes[0][1])
+            self.assertIs(self.store, self.writes[0][0])
+        else:
+            self.assertEqual([], self.store.read())
+        return view
+
+    def test_allow_real_sequential_store_write_once(self):
+        entry = self.registry.get_entry('todo_list')
+        handler = entry.handler
+        result = self.invoke()
+        self.assertNotIn('error', json.loads(result.result))
+        self.assert_execution(1)
+        self.assertIsInstance(self.selected, self.inline.RuntimeDispatch)
+        self.assertFalse(self.host_call.active)
+        self.assertFalse(hermes_registry.observe_registry_builtin_identity('todo_list').matches_at_lookup)
+        self.assertNotIsInstance(self.host_call.attachment, hermes_registry.HandlerProbe)
+        self.assertIs(entry, self.registry.get_entry('todo_list'))
+        self.assertIs(handler, entry.handler)
+        self.assertEqual([], self.prompts)
+
+    def test_read_uses_one_permit_without_a_store_write(self):
+        managed = self.invoke(args={})
+        self.assertEqual([], json.loads(managed.result)['todos'])
+        view = self.links.lookup(self.sid, 'runtime-case')
+        self.assertEqual(('EXECUTED', 'ACKED', 1, 1),
+                         (view['execution'], view['callback_state'], view['entries'], view['exits']))
+        self.assertEqual((1, 1), (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+        self.assertEqual([], self.writes)
+        self.assertEqual(1, len(self.raw_entries))
+        self.assertEqual(0, self.store.snapshot()['revision'])
+        self.assertEqual(1, len(self.server.state['result_posts']))
+
+    def test_unverified_runtime_cannot_use_the_shared_boundary(self):
+        from agent.agent_runtime_helpers import invoke_tool
+        self.agent._memory_store = SimpleNamespace()
+        with patch('tools.memory_tool.memory_tool') as unverified:
+            result = invoke_tool(self.agent, 'memory', {'action': 'add', 'target': 'memory', 'content': 'synthetic'},
+                'runtime-task', tool_call_id='unsupported-runtime', pre_tool_block_checked=True,
+                skip_tool_execution_middleware=True)
+        self.assertIn('error', json.loads(result))
+        unverified.assert_not_called()
+        self.assertEqual(0, self.links.counts['permits_issued'])
+        self.assertEqual([], self.server.state['posts'])
+
+    def test_escalate_once_reuses_approval_and_permit(self):
+        self.invoke(decision='ESCALATE')
+        self.assertEqual('once', self.assert_execution(1)['user_decision'])
+        self.assertEqual(1, len(self.prompts))
+
+    def test_deny(self):
+        self.invoke(decision='DENY')
+        self.assert_execution(0, issued=0)
+
+    def test_user_deny(self):
+        self.choice = 'deny'
+        self.invoke(decision='ESCALATE')
+        self.assert_execution(0, issued=0)
+
+    def test_callback_missing(self):
+        import ctrlai_adapter.allow_hook as allow
+        with patch.object(allow, '_current_classic_cli_callback', return_value=None):
+            self.invoke(decision='ESCALATE')
+        self.assert_execution(0, issued=0)
+
+    def test_approval_timeout(self):
+        self.choice = 'timeout'
+        self.invoke(decision='ESCALATE')
+        self.assert_execution(0, issued=0)
+
+    def test_approval_cancelled(self):
+        self.choice = 'cancelled'
+        self.invoke(decision='ESCALATE')
+        self.assert_execution(0, issued=0)
+
+    def test_arguments_changed_during_approval(self):
+        self.on_prompt = lambda: self.payload['args']['todos'][0].update(content='changed')
+        self.invoke(decision='ESCALATE')
+        self.assert_execution(0, issued=0)
+
+    def test_normalization_precedes_policy(self):
+        todos = [{'id': '1', 'content': 'normalized task'}]
+        self.invoke(args={'todos': json.dumps(todos), 'merge': 'false'})
+        self.assert_execution(1)
+        body = json.loads(self.router.store._records[(self.sid, 'runtime-case')].payload)
+        self.assertEqual({'todos': todos, 'merge': False}, body['arguments'])
+        self.assertEqual({'origin': 'built_in', 'tool_name': 'todo_list', 'agent_id': 'hermes-local-agent'}, body['tool'])
+
+    def test_deadline_before_entry(self):
+        def expire(payload, result):
+            record = self.links._records[(self.sid, 'runtime-case')]
+            self.links._clock = lambda: record.permit_deadline_at + 1
+        self.after_pre = expire
+        self.invoke()
+        self.assert_execution(0)
+
+    def test_stop_before_entry(self):
+        from tools import interrupt
+        self.after_pre = lambda payload, result: interrupt.set_interrupt(True)
+        self.invoke()
+        self.assert_execution(0)
+
+    def test_post_cancelled_before_entry(self):
+        self.after_pre = lambda payload, result: self.links.on_post({
+            'session_id': self.sid, 'tool_call_id': 'runtime-case', 'status': 'cancelled'})
+        self.invoke()
+        self.assert_execution(0)
+
+    def test_permit_reuse_never_writes_twice(self):
+        original = self.inline._execute_runtime
+        duplicates = []
+        def twice(*args, **kwargs):
+            result = original(*args, **kwargs)
+            duplicates.append(original(*args, **kwargs))
+            return result
+        with patch.object(self.inline, '_execute_runtime', side_effect=twice):
+            self.invoke()
+        self.assert_execution(1)
+        self.assertIn('error', json.loads(duplicates[0]))
+
+    def test_pre_skipped_is_refused_at_executor(self):
+        self.manager._hooks['pre_tool_call'].clear()
+        result = self.invoke()
+        self.assertIn('error', json.loads(result.result))
+        self.assertEqual([], self.writes)
+        self.assertEqual([], self.raw_entries)
+        self.assertEqual((0, 0), (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+        self.assertEqual([], self.server.state['posts'])
+        self.assertEqual([], self.server.state['result_posts'])
+
+    def test_execution_middleware_dispatch_failure_cannot_bypass_gate(self):
+        with patch('hermes_cli.middleware.run_tool_execution_middleware', side_effect=RuntimeError('middleware failure')):
+            with self.assertRaises(RuntimeError):
+                self.invoke()
+        self.assertEqual([], self.writes)
+        self.assertEqual([], self.raw_entries)
+        self.assertEqual(0, self.links.counts['permits_consumed'])
+
+    def test_missing_approval_middleware_blocks_allow(self):
+        self.manager._middleware['tool_execution'].clear()
+        self.invoke()
+        self.assert_execution(0, issued=0)
+
+    def test_direct_invoke_without_pre_is_blocked(self):
+        from agent.agent_runtime_helpers import invoke_tool
+        result = invoke_tool(self.agent, 'todo_list', {'todos': [{'id': '1', 'content': 'blocked'}]},
+            'runtime-task', tool_call_id='direct-runtime', pre_tool_block_checked=True, skip_tool_execution_middleware=True)
+        self.assertIn('error', json.loads(result))
+        self.assertEqual([], self.writes)
+        self.assertEqual([], self.raw_entries)
+        self.assertEqual(0, self.links.counts['permits_issued'])
+
+    def test_parallel_dispatch_without_bound_selection_is_blocked(self):
+        from agent.agent_runtime_helpers import invoke_tool
+        managed = executor._run_agent_tool_execution_middleware(self.agent, function_name='todo_list',
+            function_args={'todos': [{'id': '1', 'content': 'blocked'}]}, effective_task_id='runtime-task',
+            tool_call_id='parallel-runtime', execute=lambda args: invoke_tool(self.agent, 'todo_list', args,
+                'runtime-task', tool_call_id='parallel-runtime', pre_tool_block_checked=True,
+                skip_tool_request_middleware=True, skip_tool_execution_middleware=True))
+        self.assertIn('error', json.loads(managed.result))
+        self.assertEqual([], self.writes)
+        self.assertEqual([], self.raw_entries)
+        self.assertEqual(0, self.links.counts['permits_issued'])
+
+
+    def test_real_middleware_fallback_with_skipped_pre_is_blocked(self):
+        def broken(**kwargs):
+            raise RuntimeError('middleware failed before next_call')
+        self.manager._middleware['tool_execution'] = [broken]
+        self.manager._hooks['pre_tool_call'].clear()
+        with patch.object(self.manager, '_report_hook_failure') as reported:
+            result = self.invoke()
+        self.assertTrue(result.dispatched)  # Hermes really continued after the middleware failure.
+        reported.assert_called_once()
+        self.assertIn('error', json.loads(result.result))
+        self.assertEqual([], self.writes)
+        self.assertEqual([], self.raw_entries)
+        self.assertEqual(0, self.links.counts['permits_issued'])
+        self.assertEqual([], self.server.state['posts'])
+
+    def test_missing_runtime_authority_is_fail_closed(self):
+        authority = self.inline._runtime_authority
+        self.inline.unregister_runtime_authority(authority)
+        self.addCleanup(self.inline.register_runtime_authority, authority)
+        self.invoke()
+        self.assertEqual([], self.writes)
+        self.assertEqual([], self.raw_entries)
+        self.assertEqual(0, self.links.counts['permits_issued'])
+        self.assertEqual([], self.server.state['posts'])
+
+    def test_missing_execution_gate_is_fail_closed(self):
+        hermes_registry.clear_execution_gate(hermes_registry._GATE)
+        self.invoke()
+        self.assertEqual([], self.writes)
+        self.assertEqual([], self.raw_entries)
+        self.assertEqual(0, self.links.counts['permits_issued'])
+        self.assertEqual([], self.server.state['posts'])
+
+    def test_plugin_off_preserves_ordinary_runtime_execution(self):
+        for close in reversed(self.unloads):
+            close()
+        # This fixture replaced the registered callback with its own observer.
+        self.manager._hooks['pre_tool_call'].clear()
+        result = self.invoke()
+        self.assertNotIn('error', json.loads(result.result))
+        self.assertEqual(1, len(self.writes))
+        self.assertEqual(1, self.store.snapshot()['revision'])
+        self.assertEqual(0, self.links.counts['permits_issued'])
+        self.assertEqual([], self.server.state['posts'])
+
+    def test_copied_context_cannot_steal_the_permit(self):
+        import contextvars
+        foreign = []
+        def dispatch(payload, result):
+            context = contextvars.copy_context()
+            thread = threading.Thread(target=lambda: foreign.append(context.run(self.selected, payload['args'])))
+            thread.start(); thread.join(5)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual([], self.writes)
+            self.assertEqual([], self.raw_entries)
+            self.assertEqual(0, self.links.counts['permits_consumed'])
+        self.after_pre = dispatch
+        self.invoke()
+        self.assert_execution(1)
+        self.assertIn('error', json.loads(foreign[0]))
+
+    def test_argument_change_after_allow_is_blocked(self):
+        self.after_pre = lambda payload, result: payload['args']['todos'][0].update(content='changed after PRE')
+        self.invoke()
+        self.assertEqual('ARGS_MISMATCH', self.assert_execution(0)['gate_last_reason'])
+
+    def test_execution_middleware_arguments_are_normalized_before_pre(self):
+        todos = [{'id': '1', 'content': 'rewritten normalized task'}]
+        def rewrite(*, next_call, **kwargs):
+            return next_call({'todos': json.dumps(todos), 'merge': 'false'})
+        self.manager._middleware['tool_execution'].insert(0, rewrite)
+        self.invoke()
+        self.assert_execution(1)
+        body = json.loads(self.router.store._records[(self.sid, 'runtime-case')].payload)
+        self.assertEqual({'todos': todos, 'merge': False}, body['arguments'])
+
+    def test_store_changed_after_selection_before_frame_is_not_accepted(self):
+        from tools.todo_tool import TodoStore
+        self.before_run = lambda: setattr(self.agent, '_todo_store', TodoStore())
+        self.invoke()
+        self.assertEqual([], self.writes)
+        self.assertEqual([], self.raw_entries)
+        self.assertEqual([], self.server.state['posts'])
+        self.assertEqual(0, self.links.counts['permits_issued'])
+
+    def test_profile_changed_after_selection_before_frame_is_not_accepted(self):
+        self.before_run = lambda: self.enterContext(patch.object(self.registry, 'current_scope_key', return_value='other-profile'))
+        self.invoke()
+        self.assertEqual([], self.writes)
+        self.assertEqual([], self.raw_entries)
+        self.assertEqual([], self.server.state['posts'])
+        self.assertEqual(0, self.links.counts['permits_issued'])
+
+    def test_agent_changed_after_selection_before_frame_is_not_accepted(self):
+        self.before_run = lambda: setattr(self.selected, 'agent', SimpleNamespace(**vars(self.agent)))
+        self.invoke()
+        self.assertEqual([], self.writes)
+        self.assertEqual([], self.raw_entries)
+        self.assertEqual([], self.server.state['posts'])
+        self.assertEqual(0, self.links.counts['permits_issued'])
+
+
+
+class RuntimeSequentialSettlementTests(unittest.TestCase):
+    """Exercise the Agent's worker, error handling and result publisher together."""
+    builtin_settings = RuntimeTodoGateTests.builtin_settings
+    setUpClass = RuntimeTodoGateTests.__dict__['setUpClass']
+    tearDownClass = RuntimeTodoGateTests.__dict__['tearDownClass']
+    register_native = RuntimeTodoGateTests.register_native
+    approve = RuntimeTodoGateTests.approve
+
+    def setUp(self):
+        from agent import inline_tool_executors as inline
+        original = inline._call_tool
+        self.fault = None
+        self.executor_threads = []
+        def execute(*args, **kwargs):
+            self.executor_threads.append(threading.current_thread())
+            if self.fault == 'before_write':
+                raise RuntimeError('synthetic runtime executor failure')
+            result = original(*args, **kwargs)
+            if self.fault == 'after_write':
+                raise RuntimeError('synthetic runtime executor failure')
+            return result
+        # Register with the injected helper already present: retain all identity checks.
+        self.enterContext(patch.object(inline, '_call_tool', execute))
+        RuntimeTodoGateTests.setUp(self)
+        self.agent.verbose_logging = False
+        self.agent.tool_progress_mode = 'off'
+        self.agent._should_emit_quiet_tool_messages = lambda: False
+        self.agent.tool_complete_callback = None
+        self.agent.log_prefix = '[isolated-runtime]'
+        self.agent._append_guardrail_observation = lambda name, args, result, **kw: result
+        self.agent._record_file_mutation_result = Mock()
+        self.agent._subdirectory_hints = SimpleNamespace(check_tool_call=lambda *a: None)
+        self.agent._tool_result_content_for_active_model = lambda name, result: result
+        self.agent._flush_messages_to_session_db = Mock(return_value=True)
+        self.messages = []
+
+    def run_call(self, decision='ALLOW', *, call_id='runtime-case', args=None):
+        self.server.state['script'] = [controls.ready(decision)]
+        args = {'todos': [{'id': '1', 'content': 'isolated runtime task', 'status': 'pending'}]} if args is None else args
+        tc = SimpleNamespace(id=call_id, function=SimpleNamespace(name='todo_list', arguments=json.dumps(args)))
+        # No manual ref.emit_post(): this is the production sequential result publisher.
+        executor.execute_tool_calls_sequential(self.agent, SimpleNamespace(tool_calls=[tc]),
+                                             self.messages, 'runtime-task', finalize=False)
+        return self.messages[-1]
+
+    def assert_settled(self, *, executed, issued, writes, error, call_id='runtime-case'):
+        record = self.links.lookup(self.sid, call_id)
+        self.assertEqual(('EXECUTED' if executed else 'NOT_EXECUTED', 'ACKED', executed, executed),
+                         (record['execution'], record['callback_state'], record['entries'], record['exits']))
+        self.assertEqual((issued, executed),
+                         (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+        self.assertEqual(executed, len(self.raw_entries))
+        self.assertEqual(executed, len(self.executor_threads))
+        self.assertTrue(all(t is not threading.current_thread() for t in self.executor_threads))
+        self.assertEqual(writes, len(self.writes))
+        self.assertEqual(writes, self.store.snapshot()['revision'])
+        if not writes:
+            self.assertEqual([], self.store.read())
+        posts = [p for p in self.posts if p['tool_call_id'] == call_id]
+        self.assertEqual(1, len(posts))
+        self.assertEqual((self.sid, call_id), (posts[0]['session_id'], posts[0]['tool_call_id']))
+        self.assertEqual('blocked' if not issued else ('error' if error else 'ok'), posts[0]['status'])
+        self.assertEqual(error, 'error' in json.loads(self.messages[-1]['content']))
+        self.assertEqual(call_id, self.messages[-1]['tool_call_id'])
+        results = [json.loads(p[1]) for p in self.server.state['result_posts']]
+        self.assertEqual(1, len(results))
+        self.assertEqual((self.sid, call_id, record['execution']),
+                         (results[0]['session_id'], results[0]['call_id'], results[0]['execution']))
+        self.assertEqual(posts[0]['result'] if executed else None, results[0]['result'])
+        self.assertEqual(bool(executed), record['result_delivered'])
+        if executed:
+            self.assertIsNone(record['result_loss'])
+        self.assertEqual(1, self.links.counts['acked'])
+        self.assertEqual(1, self.links.counts['callback_attempts'])
+        self.assertEqual(0, self.links.counts['post_duplicate'])
+        self.assertEqual(self.network_before, len(_network_attempts))
+        self.assertFalse(self.agent._tool_worker_threads)
+        self.agent._flush_messages_to_session_db.assert_called_once()
+        return record, posts[0]
+
+    def test_allow_normal_result_through_agent_publisher(self):
+        self.run_call()
+        self.assert_settled(executed=1, issued=1, writes=1, error=False)
+
+    def test_once_normal_result_through_agent_publisher(self):
+        self.run_call('ESCALATE')
+        record, _ = self.assert_settled(executed=1, issued=1, writes=1, error=False)
+        self.assertEqual('once', record['user_decision'])
+
+    def test_allow_executor_exception_before_store_write(self):
+        self.fault = 'before_write'
+        with self.assertLogs('agent.inline_tool_executors', level='ERROR') as logs:
+            self.run_call()
+        self.assertIsInstance(logs.records[0].exc_info[1], RuntimeError)
+        self.assertIn('synthetic runtime executor failure', logs.output[0])
+        record, post = self.assert_settled(executed=1, issued=1, writes=0, error=True)
+        self.assertEqual('raise', record['exit_kind'])
+        self.assertIn('synthetic runtime executor failure', json.loads(post['result'])['error'])
+
+    def test_once_executor_exception_after_store_write(self):
+        self.fault = 'after_write'
+        self.run_call('ESCALATE')
+        record, post = self.assert_settled(executed=1, issued=1, writes=1, error=True)
+        self.assertEqual(('once', 'raise'), (record['user_decision'], record['exit_kind']))
+        self.assertEqual('CONSUMED', self.writes[0][1])
+        self.assertIn('synthetic runtime executor failure', json.loads(post['result'])['error'])
+
+    def test_deny_through_agent_publisher(self):
+        self.run_call('DENY')
+        self.assert_settled(executed=0, issued=0, writes=0, error=True)
+
+    def test_user_deny_through_agent_publisher(self):
+        self.choice = 'deny'
+        self.run_call('ESCALATE')
+        self.assert_settled(executed=0, issued=0, writes=0, error=True)
+
+    def test_tamper_before_consumption_through_agent_publisher(self):
+        self.after_pre = lambda payload, result: payload['args']['todos'][0].update(content='changed')
+        self.run_call()
+        self.assertEqual('ARGS_MISMATCH',
+            self.assert_settled(executed=0, issued=1, writes=0, error=True)[0]['gate_last_reason'])
+
+    def test_cancel_before_consumption_through_agent_publisher(self):
+        from tools import interrupt
+        self.after_pre = lambda payload, result: interrupt.set_interrupt(True)
+        self.run_call()
+        self.assert_settled(executed=0, issued=1, writes=0, error=True)
+
+    def test_error_preserves_normalized_final_arguments(self):
+        self.fault = 'before_write'
+        todos = [{'id': '1', 'content': 'rewritten task', 'status': 'pending'}]
+        def rewrite(*, next_call, **kwargs):
+            return next_call({'todos': json.dumps(todos), 'merge': 'false'})
+        self.manager._middleware['tool_execution'].insert(0, rewrite)
+        self.run_call()
+        _, post = self.assert_settled(executed=1, issued=1, writes=0, error=True)
+        expected = {'todos': todos, 'merge': False}
+        self.assertEqual(expected, post['args'])
+        body = json.loads(self.router.store._records[(self.sid, 'runtime-case')].payload)
+        self.assertEqual(expected, body['arguments'])
+
+    def test_error_has_one_post_and_ack_then_next_call_succeeds(self):
+        self.fault = 'before_write'
+        self.run_call()
+        self.assert_settled(executed=1, issued=1, writes=0, error=True)
+        self.fault = None
+        self.run_call(call_id='runtime-followup')
+        self.assertEqual((2, 2), (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+        self.assertEqual(2, len(self.raw_entries))
+        self.assertEqual(1, self.store.snapshot()['revision'])
+        self.assertEqual(['runtime-case', 'runtime-followup'], [p['tool_call_id'] for p in self.posts])
+        self.assertEqual(['error', 'ok'], [p['status'] for p in self.posts])
+        self.assertEqual(2, len(self.server.state['result_posts']))
+        self.assertEqual(2, self.links.counts['acked'])
+        self.assertEqual(0, self.links.counts['post_duplicate'])
+        for call_id in ('runtime-case', 'runtime-followup'):
+            record = self.links.lookup(self.sid, call_id)
+            self.assertEqual(('EXECUTED', 'ACKED', 1, 1),
+                             (record['execution'], record['callback_state'], record['entries'], record['exits']))
+        self.assertNotIn('error', json.loads(self.messages[-1]['content']))
+
+    def test_plugin_off_executor_exception_keeps_legacy_propagation(self):
+        for close in reversed(self.unloads):
+            close()
+        self.manager._hooks['pre_tool_call'].clear()
+        self.fault = 'before_write'
+        with self.assertRaisesRegex(RuntimeError, 'synthetic runtime executor failure'):
+            self.run_call()
+        self.assertEqual(1, len(self.raw_entries))
+        self.assertEqual([], self.writes)
+        self.assertEqual([], self.posts)
+        self.assertEqual([], self.server.state['result_posts'])
+        self.assertEqual((0, 0), (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+        self.assertFalse(self.agent._tool_worker_threads)
+
+
+def _runtime_todo_mutation(kind, *, during_approval):
+    def test(self):
+        def mutate():
+            from tools.todo_tool import TodoStore
+            if kind == 'executor':
+                self.selected.executor = lambda agent, args, ctx: self.raw_entries.append('forged')
+            elif kind == 'raw_executor':
+                patcher = patch.dict(self.inline._RAW_INLINE_TOOL_EXECUTORS, {'todo_list': lambda *a: None})
+                self.enterContext(patcher)
+            elif kind == 'agent':
+                self.selected.agent = SimpleNamespace(**vars(self.agent))
+            elif kind == 'agent_session':
+                self.agent.session_id = 'other-session'
+            elif kind == 'store':
+                self.agent._todo_store = TodoStore()
+            elif kind == 'call_id':
+                self.selected.ctx.tool_call_id = 'other-call'
+            elif kind == 'scope':
+                self.enterContext(patch.object(self.registry, 'current_scope_key', return_value='other-profile'))
+        if during_approval:
+            self.on_prompt = mutate
+            self.invoke(decision='ESCALATE')
+        else:
+            self.after_pre = lambda payload, result: mutate()
+            self.invoke()
+        self.assert_execution(0, issued=0 if during_approval else 1)
+    return test
+
+
+for _mutation in ('executor', 'raw_executor', 'agent', 'agent_session', 'store', 'call_id', 'scope'):
+    for _during in (True, False):
+        setattr(RuntimeTodoGateTests, 'test_mutation_' + _mutation + ('_approval' if _during else '_entry'),
+                _runtime_todo_mutation(_mutation, during_approval=_during))
+
+
 def _host_target_mutation(kind, *, after_bind=False):
     def test(self):
         def mutate(job, record):

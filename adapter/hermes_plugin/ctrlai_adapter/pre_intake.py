@@ -662,8 +662,13 @@ def intake_builtin_call(*, tool_name, agent_id, session_id, tool_call_id, args, 
         return OUTCOME_NOT_SENT, None
     from .hermes_registry import BuiltinIdentityObservation, observe_registry_builtin_identity
     identity = observe_registry_builtin_identity(tool_name)
-    if (type(identity) is not BuiltinIdentityObservation or identity.matches_at_lookup is not True
-            or identity.tool_name != tool_name):
+    from .runtime_bridge import RuntimeIdentityObservation, observe_runtime_identity
+    if identity.matches_at_lookup is not True:
+        identity = observe_runtime_identity(tool_name)
+    if (type(identity) not in (BuiltinIdentityObservation, RuntimeIdentityObservation)
+            or identity.matches_at_lookup is not True or identity.tool_name != tool_name):
+        return OUTCOME_NOT_SENT, None
+    if type(identity) is RuntimeIdentityObservation and (identity.session_id, identity.call_id) != (session_id, tool_call_id):
         return OUTCOME_NOT_SENT, None
     return _send_intake(
         tool={"origin": "built_in", "tool_name": tool_name, "agent_id": agent_id},

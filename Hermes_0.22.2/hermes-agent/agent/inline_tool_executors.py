@@ -10,6 +10,10 @@ lazily at call time so ``patch("tools.x.y")`` in tests keeps working.
 from __future__ import annotations
 
 import json
+import logging
+from contextlib import contextmanager
+from contextvars import ContextVar
+from threading import current_thread
 from dataclasses import dataclass
 from importlib import import_module
 from typing import Any, Callable, Dict, Optional, Tuple
@@ -41,6 +45,7 @@ def emit_terminal_post_tool_call(
     error_type: Optional[str] = None,
     error_message: Optional[str] = None,
     middleware_trace: Optional[list] = None,
+    hook_ids_override: Optional[dict] = None,
 ) -> None:
     """Emit the one terminal ``post_tool_call`` hook for a tool_call_id (best-effort)."""
     try:
@@ -49,7 +54,8 @@ def emit_terminal_post_tool_call(
             function_name=function_name,
             function_args=function_args,
             result=result,
-            **tool_hook_ids(agent, effective_task_id, tool_call_id),
+            **(hook_ids_override or runtime_post_ids(function_name)
+               or tool_hook_ids(agent, effective_task_id, tool_call_id)),
             duration_ms=duration_ms,
             status=status,
             error_type=error_type,
@@ -304,13 +310,161 @@ _RAW_INLINE_TOOL_EXECUTORS: dict[str, InlineToolExecutor] = {
 
 def _coerced(name: str, executor: InlineToolExecutor) -> InlineToolExecutor:
     def _exec(agent, args: dict, ctx: InlineToolContext) -> Any:
-        return executor(agent, coerce_tool_args(name, args), ctx)
+        normalized = coerce_tool_args(name, args)
+        if name in _RUNTIME_GATE_NAMES or _runtime_required():
+            return _execute_runtime(name, executor, agent, normalized, ctx)
+        return executor(agent, normalized, ctx)
     return _exec
 
 
 INLINE_TOOL_EXECUTORS: dict[str, InlineToolExecutor] = {
     name: _coerced(name, executor) for name, executor in _RAW_INLINE_TOOL_EXECUTORS.items()
 }
+
+
+# Only wired tools enter this boundary. The executor references are Host-owned,
+# captured when this module constructs its real table, not inferred from a name.
+_RUNTIME_GATE_NAMES = frozenset({"todo_list"})
+_RUNTIME_REFERENCES = {name: (INLINE_TOOL_EXECUTORS[name], _RAW_INLINE_TOOL_EXECUTORS[name])
+                       for name in _RUNTIME_GATE_NAMES}
+_runtime_authority = None
+_runtime_current = ContextVar("hermes_runtime_execution", default=None)
+_RUNTIME_IDS = ("task_id", "session_id", "tool_call_id", "turn_id", "api_request_id")
+
+
+def register_runtime_authority(authority):
+    global _runtime_authority
+    if _runtime_authority is not None and _runtime_authority is not authority:
+        raise RuntimeError("Runtime execution authority already registered")
+    _runtime_authority = authority
+
+
+def unregister_runtime_authority(authority):
+    global _runtime_authority
+    if _runtime_authority is authority:
+        _runtime_authority = None
+
+
+def _runtime_required():
+    from tools.local_tool_discovery import required
+    return _runtime_current.get() is not None or required()
+
+
+class RuntimeDispatch:
+    """The actual sequential Host selection, also retained by a RuntimeCall."""
+    def __init__(self, name, agent, executor, ctx):
+        from tools.registry import registry
+        self.profile = registry.current_scope_key()
+        self.name, self.agent, self.executor, self.ctx = name, agent, executor, ctx
+        self.managed, self.authority = _runtime_required(), _runtime_authority
+        self.hook_ids = tool_hook_ids(agent, ctx.effective_task_id, ctx.tool_call_id)
+        self.context_refs = (self.authority.capture_runtime_context(self)
+                             if self.managed and self.authority is not None else None)
+
+    def __call__(self, args):
+        if self.managed or _runtime_required():
+            call = current_runtime_call(self.name)
+            if call is None or call.dispatch is not self:
+                from tools.registry import tool_error
+                return tool_error("CTRL+AI runtime gate: selected executor changed or scope missing")
+        return self.executor(self.agent, args, self.ctx)
+
+
+class RuntimeCall:
+    def __init__(self, dispatch, ids):
+        from tools.registry import registry
+        self.dispatch, self.name = dispatch, dispatch.name
+        self.agent, self.ctx, self.executor = dispatch.agent, dispatch.ctx, dispatch.executor
+        self.raw = _RUNTIME_REFERENCES[self.name][1]
+        self.ids = tuple(dispatch.hook_ids.get(key, "") for key in _RUNTIME_IDS)
+        self.scope_ids = tuple(ids.get(key, "") for key in _RUNTIME_IDS)
+        self.profile, self.thread = dispatch.profile, current_thread()
+        self.authority, self.attachment, self.active = dispatch.authority, None, True
+
+    def valid(self):
+        from tools.registry import registry
+        return (self.active and _runtime_current.get() is self and self.thread is current_thread()
+                and type(self.dispatch) is RuntimeDispatch and self.authority is not None
+                and self.authority is _runtime_authority and self.profile == registry.current_scope_key()
+                and self.ids == self.scope_ids
+                and self.dispatch.name == self.name and self.dispatch.agent is self.agent
+                and self.dispatch.ctx is self.ctx and self.dispatch.executor is self.executor
+                and self.executor is _RUNTIME_REFERENCES[self.name][0]
+                and INLINE_TOOL_EXECUTORS.get(self.name) is self.executor
+                and _RAW_INLINE_TOOL_EXECUTORS.get(self.name) is self.raw
+                and self.ids == tuple(tool_hook_ids(self.agent, self.ctx.effective_task_id,
+                                                   self.ctx.tool_call_id)[key] for key in _RUNTIME_IDS))
+
+
+def current_runtime_call(name):
+    call = _runtime_current.get()
+    return call if type(call) is RuntimeCall and call.name == name and call.valid() else None
+
+
+def runtime_post_ids(name):
+    call = _runtime_current.get()
+    if type(call) is RuntimeCall and call.active and call.thread is current_thread() and call.name == name:
+        return dict(zip(_RUNTIME_IDS, call.ids))
+    return None
+
+
+@contextmanager
+def runtime_dispatch_scope(dispatch, agent, name, args, ids):
+    """Bind before middleware/PRE on the execution thread; normalize before policy."""
+    if type(dispatch) is not RuntimeDispatch or name not in _RUNTIME_GATE_NAMES:
+        yield args
+        return
+    if not dispatch.managed and not _runtime_required():
+        yield args
+        return
+    call = RuntimeCall(dispatch, ids)
+    token = _runtime_current.set(call)
+    try:
+        if call.agent is agent and call.valid():
+            call.attachment = call.authority.bind_runtime_target(call)
+        yield args
+    finally:
+        call.active = False
+        try:
+            if call.authority is not None:
+                call.authority.close_runtime_target(call)
+        finally:
+            _runtime_current.reset(token)
+
+
+def normalize_runtime_arguments(name, args):
+    # Called after execution middleware rewrites, immediately before PRE.
+    return coerce_tool_args(name, args) if current_runtime_call(name) is not None else args
+
+
+def _execute_runtime(name, executor, agent, args, ctx):
+    if not _runtime_required():
+        return executor(agent, args, ctx)
+    from tools.registry import tool_error
+    call = current_runtime_call(name)
+    if (call is None or call.attachment is None or call.agent is not agent
+            or call.ctx is not ctx or call.raw is not executor):
+        return tool_error("CTRL+AI runtime gate: missing or changed Host execution target")
+    try:
+        checked = call.authority.authorize_runtime(call, args)
+    except (Exception, SystemExit):
+        return tool_error("CTRL+AI runtime gate: execution not permitted")
+    if type(checked) is not dict:
+        return tool_error("CTRL+AI runtime gate: checked arguments unavailable")
+    call.authority.observe_runtime(call, "enter")
+    try:
+        result = executor(agent, checked, ctx)
+    except BaseException as exc:
+        call.authority.observe_runtime(call, "raise")
+        if isinstance(exc, Exception):
+            # Return through the normal publisher with its final args and frozen IDs.
+            # The entry/raise observations still prove EXECUTED, even after a write.
+            logging.getLogger(__name__).exception("Runtime executor raised for %s", name)
+            return tool_error(f"Error executing tool '{name}': {exc}")
+        raise
+    call.authority.observe_runtime(call, "return")
+    return result
+
 
 # ``invoke_tool`` (concurrent path) consults the memory manager right after these three
 # names and before the remaining inline tools; ``message_agent`` falls through to the
@@ -325,6 +479,8 @@ def resolve_invoke_tool_executor(agent, function_name: str) -> Optional[InlineTo
     remaining inline tools (``message_agent`` excluded).
     """
     if function_name in INVOKE_TOOL_PRE_MEMORY_MANAGER_NAMES:
+        if function_name in _RUNTIME_GATE_NAMES and _runtime_required():
+            return _RUNTIME_REFERENCES[function_name][0]
         return INLINE_TOOL_EXECUTORS[function_name]
     memory_manager = agent._memory_manager
     if memory_manager and memory_manager.has_tool(function_name):
