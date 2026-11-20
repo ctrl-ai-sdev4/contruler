@@ -106,9 +106,10 @@ InlineToolExecutor = Callable[[Any, dict, InlineToolContext], Any]
 _ArgSpec = tuple[Any, ...]
 
 
-def _call_tool(module: str, func: str, args: dict, arg_specs: tuple[_ArgSpec, ...], **fixed: Any) -> Any:
+def _call_tool(module: str, func: str, args: dict, arg_specs: tuple[_ArgSpec, ...],
+               *, _runtime_function=None, **fixed: Any) -> Any:
     """Import ``module.func`` lazily and call it with args mapped per ``arg_specs`` plus ``fixed``."""
-    fn = getattr(import_module(module), func)
+    fn = _runtime_function if _runtime_function is not None else getattr(import_module(module), func)
     return fn(**{spec[0]: args.get(*spec[1:]) for spec in arg_specs}, **fixed)
 
 
@@ -117,6 +118,17 @@ def _tool(
 ) -> InlineToolExecutor:
     """Executor calling ``module.func`` with mapped args plus ``fixed`` kwargs computed from ``(agent, ctx)``."""
     def _exec(agent, args: dict, ctx: InlineToolContext) -> Any:
+        call = _runtime_current.get()
+        if _runtime_required():
+            if (type(call) is not RuntimeCall or call.raw is not _exec
+                    or not call.valid() or call.invocation is None):
+                raise RuntimeError("Runtime invocation missing or changed")
+            invocation = call.invocation
+            bound = dict(invocation.fixed)
+            if bound.keys() != fixed.keys():
+                raise RuntimeError("Runtime invocation dependencies do not match selected executor")
+            return invocation.caller(module, func, args, arg_specs,
+                                     _runtime_function=invocation.function, **bound)
         return _call_tool(module, func, args, arg_specs, **{k: f(agent, ctx) for k, f in fixed.items()})
     return _exec
 
@@ -324,7 +336,7 @@ INLINE_TOOL_EXECUTORS: dict[str, InlineToolExecutor] = {
 
 # Only wired tools enter this boundary. The executor references are Host-owned,
 # captured when this module constructs its real table, not inferred from a name.
-_RUNTIME_GATE_NAMES = frozenset({"todo_list"})
+_RUNTIME_GATE_NAMES = frozenset({"todo_list", "clarify", "read_terminal", "read_window_below"})
 _RUNTIME_REFERENCES = {name: (INLINE_TOOL_EXECUTORS[name], _RAW_INLINE_TOOL_EXECUTORS[name])
                        for name in _RUNTIME_GATE_NAMES}
 _runtime_authority = None
@@ -380,6 +392,7 @@ class RuntimeCall:
         self.scope_ids = tuple(ids.get(key, "") for key in _RUNTIME_IDS)
         self.profile, self.thread = dispatch.profile, current_thread()
         self.authority, self.attachment, self.active = dispatch.authority, None, True
+        self.invocation = None
 
     def valid(self):
         from tools.registry import registry
@@ -425,6 +438,7 @@ def runtime_dispatch_scope(dispatch, agent, name, args, ids):
         yield args
     finally:
         call.active = False
+        call.invocation = None
         try:
             if call.authority is not None:
                 call.authority.close_runtime_target(call)
@@ -445,12 +459,14 @@ def _execute_runtime(name, executor, agent, args, ctx):
     if (call is None or call.attachment is None or call.agent is not agent
             or call.ctx is not ctx or call.raw is not executor):
         return tool_error("CTRL+AI runtime gate: missing or changed Host execution target")
+    invocation = call.attachment.invocation
     try:
         checked = call.authority.authorize_runtime(call, args)
     except (Exception, SystemExit):
         return tool_error("CTRL+AI runtime gate: execution not permitted")
     if type(checked) is not dict:
         return tool_error("CTRL+AI runtime gate: checked arguments unavailable")
+    call.invocation = invocation
     call.authority.observe_runtime(call, "enter")
     try:
         result = executor(agent, checked, ctx)
@@ -478,9 +494,9 @@ def resolve_invoke_tool_executor(agent, function_name: str) -> Optional[InlineTo
     Precedence: todo_list/session_search/memory, then memory-manager tools, then the
     remaining inline tools (``message_agent`` excluded).
     """
+    if function_name in _RUNTIME_GATE_NAMES and _runtime_required():
+        return _RUNTIME_REFERENCES[function_name][0]
     if function_name in INVOKE_TOOL_PRE_MEMORY_MANAGER_NAMES:
-        if function_name in _RUNTIME_GATE_NAMES and _runtime_required():
-            return _RUNTIME_REFERENCES[function_name][0]
         return INLINE_TOOL_EXECUTORS[function_name]
     memory_manager = agent._memory_manager
     if memory_manager and memory_manager.has_tool(function_name):

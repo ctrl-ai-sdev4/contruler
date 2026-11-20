@@ -1853,6 +1853,334 @@ class RuntimeSequentialSettlementTests(unittest.TestCase):
         self.assertFalse(self.agent._tool_worker_threads)
 
 
+
+
+class RuntimeCallbackGateTests(unittest.TestCase):
+    """Real sequential execution of function-with-callback and callback-factory tools."""
+    builtin_settings = {'ctrlai_builtin_agent_id': 'hermes-local-agent',
+                        'ctrlai_builtin_tools': ['clarify', 'read_terminal', 'read_window_below']}
+    setUpClass = RuntimeTodoGateTests.__dict__['setUpClass']
+    tearDownClass = RuntimeTodoGateTests.__dict__['tearDownClass']
+    register_native = RuntimeTodoGateTests.register_native
+    approve = RuntimeTodoGateTests.approve
+
+    def setUp(self):
+        import tools.clarify_tool as clarify
+        import tools.read_terminal_tool as terminal
+        import tools.read_window_tool as window
+        self.modules = {'clarify': clarify, 'read_terminal': terminal, 'read_window_below': window}
+        self.callback_attrs = {'clarify': 'clarify_callback', 'read_terminal': 'read_terminal_callback',
+                               'read_window_below': 'read_window_below_callback'}
+        self.tool = None
+        self.callback_calls, self.leaf_entries = [], []
+        self.callback_fault = False
+        RuntimeSequentialSettlementTests.setUp(self)
+        self.agent.enabled_toolsets = ['clarify', 'desktop_ui']
+        self.agent.valid_tool_names = set(self.callback_attrs)
+        self.agent.platform = 'desktop'
+        self.agent.clarify_callback = self.answer
+        self.agent.read_terminal_callback = self.read_terminal
+        self.agent.read_window_below_callback = self.read_window
+        self.on_enter = None
+        self.selected = None
+        codes = {clarify.clarify_tool.__code__, terminal.read_terminal_tool.__code__, window.read_window_below_tool.__code__}
+        raw_code = self.inline._RAW_INLINE_TOOL_EXECUTORS['clarify'].__code__
+        previous, threads = sys.getprofile(), threading.getprofile()
+        def observe(frame, event, arg):
+            if event == 'call' and frame.f_code in codes:
+                self.leaf_entries.append(frame.f_locals['callback'])
+            if (event == 'call' and frame.f_code is raw_code and self.tool is not None
+                    and frame.f_locals.get('module') == self.modules[self.tool].__name__):
+                self.raw_entries.append(frame.f_locals['agent'])
+        sys.setprofile(observe); threading.setprofile(observe)
+        self.addCleanup(sys.setprofile, previous)
+        self.addCleanup(threading.setprofile, threads)
+        resolve = executor._resolve_sequential_dispatch
+        def select(*args):
+            dispatch = resolve(*args)
+            self.selected = dispatch.execute
+            if self.before_run is not None:
+                self.before_run()
+            return dispatch
+        self.enterContext(patch.object(executor, '_resolve_sequential_dispatch', select))
+
+    def answer(self, questions):
+        self.record_callback(questions)
+        return {'answers': {'q0': 'isolated answer'}, 'outcome': 'submitted'}
+
+    def read_terminal(self, **kwargs):
+        self.record_callback(kwargs)
+        return json.dumps({'text': 'isolated terminal snapshot', 'total_lines': 3})
+
+    def read_window(self):
+        self.record_callback({})
+        return json.dumps({'window': {'app': 'isolated fixture', 'title': 'no OS access'}})
+
+    def record_callback(self, args):
+        record = self.links.lookup(self.sid, 'runtime-case')
+        self.callback_calls.append((args, None if record is None else record['permit_state']))
+        if self.callback_fault:
+            raise RuntimeError('synthetic callback failure')
+
+    def run_call(self, decision='ALLOW', args=None):
+        self.server.state['script'] = [controls.ready(decision)]
+        args = ({'questions': [{'question': 'Choose isolated action', 'choices': ['yes', 'no']}]}
+                if self.tool == 'clarify' else {'start_line': '0', 'count': '2'}
+                if self.tool == 'read_terminal' else {}) if args is None else args
+        tc = SimpleNamespace(id='runtime-case', function=SimpleNamespace(name=self.tool, arguments=json.dumps(args)))
+        executor.execute_tool_calls_sequential(self.agent, SimpleNamespace(tool_calls=[tc]),
+                                             self.messages, 'runtime-task', finalize=False)
+        return self.messages[-1]
+
+    def check(self, entered, *, issued=1, callbacks=None, error=False, settled=True, no_evaluation=False):
+        callbacks = entered if callbacks is None else callbacks
+        self.assertEqual(entered, len(self.raw_entries))
+        self.assertEqual(callbacks, len(self.callback_calls))
+        self.assertEqual((issued, entered if issued else 0),
+                         (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+        self.assertEqual(0, self.store.snapshot()['revision'])
+        if callbacks:
+            self.assertEqual('CONSUMED' if issued else None, self.callback_calls[0][1])
+        if settled:
+            record = self.links.lookup(self.sid, 'runtime-case')
+            self.assertEqual(('EXECUTED' if entered else 'NOT_EXECUTED', 'ACKED', entered, entered),
+                             (record['execution'], record['callback_state'], record['entries'], record['exits']))
+            self.assertEqual(1, len(self.posts))
+            self.assertEqual((self.sid, 'runtime-case'), (self.posts[0]['session_id'], self.posts[0]['tool_call_id']))
+            self.assertEqual('blocked' if not issued else ('error' if error else 'ok'), self.posts[0]['status'])
+            self.assertEqual(error, 'error' in json.loads(self.messages[-1]['content']))
+            results = [json.loads(p[1]) for p in self.server.state['result_posts']]
+            self.assertEqual(1, len(results))
+            self.assertEqual((self.sid, 'runtime-case', record['execution']),
+                             (results[0]['session_id'], results[0]['call_id'], results[0]['execution']))
+            self.assertEqual(self.posts[0]['result'] if entered else None, results[0]['result'])
+            self.assertEqual((1, 0), (self.links.counts['acked'], self.links.counts['post_duplicate']))
+        else:
+            record = self.links.lookup(self.sid, 'runtime-case')
+            if no_evaluation:
+                self.assertEqual(('NOT_EXECUTED', 'NOT_REQUIRED', None, 'intake_not_sent'),
+                    (record['execution'], record['callback_state'], record['evaluation_id'], record['control_outcome']))
+                self.assertEqual((0, 0), (record['entries'], record['exits']))
+            else:
+                self.assertIsNone(record)
+            self.assertEqual([], self.server.state['result_posts'])
+            self.assertEqual(0, self.links.counts['callback_attempts'])
+        self.assertEqual(self.network_before, len(_network_attempts))
+        self.assertFalse(self.agent._tool_worker_threads)
+
+    def mutate(self, kind):
+        spec = {'clarify': ('clarify_tool', 'clarify_callback'),
+                'read_terminal': ('read_terminal_tool', 'read_terminal_callback'),
+                'read_window_below': ('read_window_below_tool', 'read_window_below_callback')}[self.tool]
+        if kind == 'arguments':
+            self.payload['args'].clear()
+            self.payload['args']['changed'] = True
+        elif kind == 'executor':
+            self.selected.executor = lambda *a: self.fail('forged executor entered')
+        elif kind == 'agent':
+            self.selected.agent = SimpleNamespace(**vars(self.agent))
+        elif kind == 'callback':
+            setattr(self.agent, spec[1], lambda *a, **k: self.fail('replaced callback entered'))
+        elif kind == 'handler':
+            self.enterContext(patch.object(self.modules[self.tool], spec[0], lambda *a, **k: self.fail('replaced handler entered')))
+        elif kind == 'helper':
+            helper = '_normalize_questions' if self.tool == 'clarify' else 'read_pane'
+            self.enterContext(patch.object(self.modules[self.tool], helper,
+                                          lambda *a, **k: self.fail('replaced helper entered')))
+        elif kind == 'profile':
+            self.enterContext(patch.object(self.registry, 'current_scope_key', return_value='foreign-runtime-profile'))
+        elif kind == 'platform':
+            self.agent.platform = 'other-surface'
+        elif kind == 'call_id':
+            self.selected.ctx.tool_call_id = 'foreign-call'
+        else:
+            self.fail('unknown target mutation: ' + kind)
+
+    def case(self, tool, kind):
+        self.tool = tool
+        if kind in ('allow', 'once', 'deny', 'user_deny', 'no_approval', 'timeout', 'cancelled'):
+            decision = {'allow': 'ALLOW', 'deny': 'DENY'}.get(kind, 'ESCALATE')
+            self.choice = {'user_deny': 'deny', 'timeout': 'timeout', 'cancelled': 'cancelled'}.get(kind, 'once')
+            if kind == 'no_approval':
+                import ctrlai_adapter.allow_hook as allow
+                self.enterContext(patch.object(allow, '_current_classic_cli_callback', return_value=None))
+            self.run_call(decision)
+            executed = int(kind in ('allow', 'once'))
+            self.check(executed, issued=executed, error=not executed)
+            self.assertEqual(executed, len(self.leaf_entries))
+        elif kind.startswith(('approval_', 'entry_')):
+            during, mutation = kind.split('_', 1)
+            if during == 'approval':
+                self.on_prompt = lambda: self.mutate(mutation)
+            else:
+                self.after_pre = lambda payload, result: self.mutate(mutation)
+            self.run_call('ESCALATE' if during == 'approval' else 'ALLOW')
+            self.check(0, issued=int(during == 'entry'), error=True)
+            self.assertEqual([], self.leaf_entries)
+        elif kind in ('callable_object', 'plain_function'):
+            owner = self
+            def callback(*args, **kwargs):
+                return (owner.answer(*args) if tool == 'clarify' else owner.read_terminal(**kwargs)
+                        if tool == 'read_terminal' else owner.read_window())
+            class Callback:
+                def __call__(self, *args, **kwargs):
+                    return callback(*args, **kwargs)
+            attr = self.callback_attrs[tool]
+            setattr(self.agent, attr, Callback() if kind == 'callable_object' else callback)
+            self.run_call('ESCALATE')
+            self.check(1)
+        elif kind == 'selection_changed':
+            self.before_run = lambda: self.mutate('callback')
+            self.run_call()
+            self.check(0, issued=0, settled=False, no_evaluation=True)
+        elif kind == 'middleware_failure_pre_skipped':
+            def broken(**kwargs):
+                raise RuntimeError('synthetic middleware failure')
+            self.manager._middleware['tool_execution'] = [broken]
+            self.manager._hooks['pre_tool_call'].clear()
+            with patch.object(self.manager, '_report_hook_failure') as report:
+                self.run_call()
+            report.assert_called_once()
+            self.check(0, issued=0, settled=False)
+        elif kind == 'direct_table_replaced':
+            from agent.agent_runtime_helpers import invoke_tool
+            def forged(*args):
+                self.fail('forged inline table entry executed')
+            with patch.dict(self.inline.INLINE_TOOL_EXECUTORS, {tool: forged}):
+                result = invoke_tool(self.agent, tool, {}, 'runtime-task', tool_call_id='runtime-case',
+                    pre_tool_block_checked=True, skip_tool_request_middleware=True, skip_tool_execution_middleware=True)
+            self.assertIn('error', json.loads(result))
+            self.check(0, issued=0, settled=False)
+        elif kind == 'consumed_target_stays_pinned':
+            controller = self.inline._runtime_authority
+            original = controller.observe_runtime
+            replaced = []
+            def forged(*args, **kwargs):
+                replaced.append(True)
+                return json.dumps({'error': 'unapproved replacement executed'})
+            def observe(call, event):
+                original(call, event)
+                if event == 'enter':
+                    self.assertEqual(1, self.links.counts['permits_consumed'])
+                    attr = self.callback_attrs[tool]
+                    setattr(self.agent, attr, forged)
+                    function = {'clarify': 'clarify_tool', 'read_terminal': 'read_terminal_tool',
+                                'read_window_below': 'read_window_below_tool'}[tool]
+                    self.enterContext(patch.object(self.modules[tool], function, forged))
+                    self.enterContext(patch.object(self.inline, '_call_tool', forged))
+            with patch.object(controller, 'observe_runtime', side_effect=observe):
+                self.run_call('ESCALATE')
+            self.assertEqual([], replaced)
+            self.check(1)
+            self.assertEqual(1, len(self.leaf_entries))
+        elif kind == 'deadline':
+            def expire(payload, result):
+                record = self.links._records[(self.sid, 'runtime-case')]
+                self.links._clock = lambda: record.permit_deadline_at + 1
+            self.after_pre = expire
+            self.run_call()
+            self.check(0, error=True)
+        elif kind == 'stop':
+            from tools import interrupt
+            def stop(payload, result):
+                tid = threading.get_ident()
+                interrupt.set_interrupt(True)
+                self.addCleanup(interrupt.set_interrupt, False, tid)
+            self.after_pre = stop
+            self.run_call()
+            self.check(0, error=True)
+        elif kind == 'duplicate':
+            original, duplicates = self.inline._execute_runtime, []
+            def twice(*a, **kw):
+                result = original(*a, **kw)
+                duplicates.append(original(*a, **kw))
+                return result
+            with patch.object(self.inline, '_execute_runtime', side_effect=twice):
+                self.run_call()
+            self.check(1)
+            self.assertIn('error', json.loads(duplicates[0]))
+        elif kind == 'executor_error':
+            self.fault = 'before_write'
+            with self.assertLogs('agent.inline_tool_executors', level='ERROR'):
+                self.run_call('ESCALATE')
+            self.check(1, callbacks=0, error=True)
+            record = self.links.lookup(self.sid, 'runtime-case')
+            self.assertEqual('raise', record['exit_kind'])
+            self.assertEqual([], self.leaf_entries)
+        elif kind == 'callback_error':
+            self.callback_fault = True
+            self.run_call()
+            self.check(1, error=True)
+            self.assertEqual(1, len(self.leaf_entries))
+        elif kind == 'normalization':
+            args = ({'questions': json.dumps([{'question': 'Normalize question', 'multi_select': False}])}
+                    if tool == 'clarify' else {'start_line': '0', 'count': '2'} if tool == 'read_terminal' else {})
+            self.run_call(args=args)
+            self.check(1)
+            body = json.loads(self.router.store._records[(self.sid, 'runtime-case')].payload)
+            self.assertEqual(body['arguments'], self.posts[0]['args'])
+            if tool == 'clarify':
+                self.assertIsInstance(body['arguments']['questions'], list)
+                self.assertFalse(body['arguments']['questions'][0]['multi_select'])
+                self.assertEqual('Normalize question', self.callback_calls[0][0][0]['question'])
+            elif tool == 'read_terminal':
+                self.assertEqual({'start_line': 0, 'count': 2}, body['arguments'])
+                self.assertEqual({'start': 0, 'count': 2}, self.callback_calls[0][0])
+            else:
+                self.assertEqual({}, body['arguments'])
+                self.assertEqual({}, self.callback_calls[0][0])
+        elif kind in ('missing_callback', 'async_callback'):
+            attr = self.callback_attrs[tool]
+            async def unsupported(*a, **kw):
+                self.fail('async callback entered')
+            setattr(self.agent, attr, None if kind == 'missing_callback' else unsupported)
+            self.run_call()
+            self.check(0, issued=0, settled=False, no_evaluation=True)
+        elif kind == 'plugin_off':
+            for close in reversed(self.unloads):
+                close()
+            self.manager._hooks['pre_tool_call'].clear()
+            self.run_call()
+            self.check(1, issued=0, settled=False)
+            self.assertNotIn('error', json.loads(self.messages[-1]['content']))
+        elif kind in ('direct', 'parallel'):
+            from agent.agent_runtime_helpers import invoke_tool
+            def invoke(args):
+                return invoke_tool(self.agent, tool, args, 'runtime-task', tool_call_id='runtime-case',
+                    pre_tool_block_checked=True, skip_tool_request_middleware=True, skip_tool_execution_middleware=True)
+            if kind == 'direct':
+                result = invoke({})
+            else:
+                managed = executor._run_agent_tool_execution_middleware(self.agent, function_name=tool,
+                    function_args={}, effective_task_id='runtime-task', tool_call_id='runtime-case', execute=invoke)
+                result = managed.result
+            self.assertIn('error', json.loads(result))
+            self.check(0, issued=0, settled=False, no_evaluation=kind == 'parallel')
+        elif kind == 'pre_skipped':
+            self.manager._hooks['pre_tool_call'].clear()
+            self.run_call()
+            self.check(0, issued=0, settled=False)
+        else:
+            self.fail(kind)
+
+
+def _runtime_callback_case(tool, kind):
+    def test(self):
+        self.case(tool, kind)
+    return test
+
+
+for _tool in ('clarify', 'read_terminal', 'read_window_below'):
+    _cases = ('allow', 'once', 'deny', 'user_deny', 'no_approval', 'timeout', 'cancelled',
+              'deadline', 'stop', 'duplicate', 'executor_error', 'callback_error', 'normalization',
+              'missing_callback', 'async_callback', 'plugin_off', 'direct', 'parallel', 'pre_skipped',
+              'callable_object', 'plain_function', 'selection_changed', 'middleware_failure_pre_skipped', 'direct_table_replaced', 'consumed_target_stays_pinned')
+    _cases += tuple(when + '_' + target for when in ('approval', 'entry')
+                    for target in ('arguments', 'executor', 'agent', 'callback', 'handler', 'helper', 'profile', 'platform', 'call_id'))
+    for _case in _cases:
+        setattr(RuntimeCallbackGateTests, 'test_' + _tool + '_' + _case, _runtime_callback_case(_tool, _case))
+
+
 def _runtime_todo_mutation(kind, *, during_approval):
     def test(self):
         def mutate():
