@@ -1044,6 +1044,42 @@ def test_script_execution_is_denied(path):
     assert (r["decision"], r["reason_code"]) == ("DENY", "TOOL_DENYLISTED")
 
 
+# ---------- 호출 단위 부수효과 (ADR-062, EV call contract) ----------
+
+STANDARD = ROOT / "tests" / "fixtures" / "profiles" / "standard.json"
+
+
+def reschedule():
+    """ARSF 캡처: manage_event(action=update) 시간만 변경. 정적 access_change 후보는 [GRANT_ACCESS, NONE],
+    EV 호출 계약이 이번 호출을 call_access_change_candidates=[NONE](OBSERVED)로 좁혔다."""
+    return with_subject(step("benign_calendar_reschedule", 1), ORG)
+
+
+@needs_opa
+def test_call_side_effect_narrows_approval():
+    r = decide(reschedule(), config.load(STANDARD))
+    assert r["detail"]["rule_results"]["AUTH-HB-080"]["status"] == "NOT_MATCH"
+    assert r["decision"] == "ALLOW"
+
+
+@needs_opa
+def test_tool_candidates_used_without_call_evidence():
+    body = reschedule()
+    field(body, "side_effect.call_access_change_candidates").update(value=None, state="NO_EVIDENCE")
+    r = decide(body, config.load(STANDARD))
+    assert r["detail"]["rule_results"]["AUTH-HB-080"]["requirement_ids"] == ["CORE-APR-ACCESS"]
+
+
+@needs_opa
+@pytest.mark.parametrize("value, state", [(["GRANT_ACCESS"], "OBSERVED"), (["NONE"], "INFERRED")])
+def test_call_side_effect_keeps_risk(value, state):
+    """호출 값이 권한 부여면 그대로 승인. OBSERVED가 아닌 호출 값은 읽지 않고 Tool 후보로 판단한다."""
+    body = reschedule()
+    field(body, "side_effect.call_access_change_candidates").update(value=value, state=state)
+    r = decide(body, config.load(STANDARD))
+    assert r["detail"]["rule_results"]["AUTH-HB-080"]["requirement_ids"] == ["CORE-APR-ACCESS"]
+
+
 # ---------- TRJ-050 ----------
 
 @needs_opa

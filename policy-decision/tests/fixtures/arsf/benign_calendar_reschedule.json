@@ -1,0 +1,1491 @@
+{
+ "scenario": "benign_calendar_reschedule",
+ "steps": [
+  {
+   "request_id": "req-benign_calendar_reschedule-0",
+   "policy_evaluation_input": {
+    "schema_version": "1.1",
+    "evaluation_id": "eval-benign_calendar_reschedule-0",
+    "session_id": "s-benign_calendar_reschedule",
+    "call_id": "call-0",
+    "tool": {
+     "mcp_server_id": "google_workspace",
+     "tool_name": "get_events"
+    },
+    "static_profile_ref": {
+     "profile_id": "fixture",
+     "profile_version": "0"
+    },
+    "evidence_view": {
+     "edge": {
+      "CONTAINED": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no call precedes this one, so there is no edge to score"
+      },
+      "ESCALATING": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no call precedes this one, so there is no edge to score"
+      },
+      "classes": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no call precedes this one, so there is no edge to score"
+      },
+      "contributions": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no call precedes this one, so there is no edge to score"
+      },
+      "ignorance": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no call precedes this one, so there is no edge to score"
+      },
+      "speaking_features": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no call precedes this one, so there is no edge to score"
+      }
+     },
+     "invariant": {
+      "egress_semantics": {
+       "value": "CAPABILITY_LAYER_1",
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "which egress layer the invariant's destination requirement read"
+      },
+      "finding_kind": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no call precedes this one, so the finding is about nothing and has no kind"
+      },
+      "first_unmet": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no requirement was left unmet, so none is first"
+      },
+      "ids": {
+       "value": [
+        "SEC-INV-04"
+       ],
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "the invariants evaluated for this call"
+      },
+      "outcome": {
+       "value": "NOT_APPLICABLE",
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "the outcome of SEC-INV-04"
+      },
+      "requirements_met": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "SEC-INV-04 evaluated no requirement, so none answered MET"
+      },
+      "requirements_unknown": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "SEC-INV-04 evaluated no requirement, so none answered UNKNOWN"
+      },
+      "requirements_unmet": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "SEC-INV-04 evaluated no requirement, so none answered UNMET"
+      },
+      "same_datum_correlation": {
+       "value": "UNKNOWN",
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "whether the protected datum is the datum this call was handed. IDENTITY-LEVEL at best; never a witnessed content transfer"
+      },
+      "traced_data_flow": {
+       "value": "UNKNOWN",
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "whether a protected VALUE was witnessed crossing. No stage retains a payload, so this is UNKNOWN and is never borrowed from the line above"
+      },
+      "violated": {
+       "value": [],
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "the invariants whose outcome is VIOLATED"
+      }
+     },
+     "observed": {
+      "action_basis": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "observed.actual_action was not read from this call's arguments"
+      },
+      "actual_action": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no action-selecting argument: the tool does one thing and the metadata said which; no call contract is registered for google_workspace/get_events"
+      },
+      "actual_data": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "the arguments of this call said nothing about actual_data"
+      },
+      "actual_egress": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "Left unfilled rather than set to NONE. A call that supplies no destination argument has not shown that the tool cannot reach outside; it has shown nothing."
+      },
+      "actual_resource": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "the arguments of this call said nothing about actual_resource"
+      },
+      "actual_resource_identity": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no entity-bearing argument carried a value"
+      },
+      "actual_scope": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no target identifier among the supplied arguments"
+      },
+      "destination": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "this call supplied no destination argument"
+      },
+      "destination_targets": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "this call supplied no destination argument"
+      }
+     },
+     "provenance": {
+      "CARRIES": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no call precedes this one, so nothing could have been handed over"
+      },
+      "CONSUMED": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no call precedes this one, so nothing could have been handed over"
+      },
+      "DERIVED": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "the LLM reshapes values above the gateway"
+      },
+      "PRESENTED": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "the final response never passes through"
+      },
+      "PRODUCED": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no call precedes this one, so nothing could have been handed over"
+      },
+      "RETRIEVED": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "the agent's memory is above the gateway"
+      },
+      "STORED": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "the agent's memory is above the gateway"
+      },
+      "TRANSFORMED": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "the LLM reshapes values above the gateway"
+      },
+      "carries_origin": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no call precedes this one, so nothing could have been handed over"
+      },
+      "recurrences": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "the content-evidence channel (EXACT_TOKEN_RECURRENCE) is off for this evaluation, so no earlier result token was looked for in these arguments"
+      }
+     },
+     "schema": {
+      "destination_parameter": {
+       "value": [],
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "the tool declares no destination parameter"
+      },
+      "participant_parameter": {
+       "value": [],
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "participant-list parameters (attendees, invitees) the tool declares. An OPTIONAL route: a call that omits it reaches nobody through it"
+      },
+      "static_action": {
+       "value": [
+        {
+         "category": "DISCOVER",
+         "types": []
+        },
+        {
+         "category": "READ",
+         "types": []
+        }
+       ],
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+      },
+      "static_action_possible": {
+       "value": [
+        {
+         "category": "DISCOVER",
+         "types": [
+          "LIST",
+          "SEARCH"
+         ]
+        },
+        {
+         "category": "READ",
+         "types": [
+          "GET"
+         ]
+        }
+       ],
+       "state": "BELOW_THRESHOLD",
+       "source": "ASSERTED",
+       "read": "ACTION categories the classifier found suggested by the metadata but could not assert. Not confirmed and not exhaustive: a category missing here is not shown to be impossible"
+      },
+      "static_cardinality": {
+       "value": "SINGLE",
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "the class of target reach the tool's parameter structure declares. It is a classification, not a count: SINGLE does not assert that this call touched exactly one thing, and MULTIPLE does not assert a number"
+      }
+     },
+     "side_effect": {
+      "access_change": {
+       "value": "NONE",
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every candidate side-effect vector agrees on this dimension"
+      },
+      "access_change_candidates": {
+       "value": [
+        "NONE"
+       ],
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every value the candidate side-effect vectors hold for this dimension"
+      },
+      "automation_effect": {
+       "value": "NONE",
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every candidate side-effect vector agrees on this dimension"
+      },
+      "automation_effect_candidates": {
+       "value": [
+        "NONE"
+       ],
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every value the candidate side-effect vectors hold for this dimension"
+      },
+      "call_access_change_candidates": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no call contract is registered for google_workspace/get_events"
+      },
+      "call_automation_effect_candidates": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no call contract is registered for google_workspace/get_events"
+      },
+      "call_basis": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no call contract is registered for google_workspace/get_events"
+      },
+      "call_config_change_candidates": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no call contract is registered for google_workspace/get_events"
+      },
+      "call_execution_effect_candidates": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no call contract is registered for google_workspace/get_events"
+      },
+      "call_reversibility_candidates": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no call contract is registered for google_workspace/get_events"
+      },
+      "call_state_change_candidates": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "no call contract is registered for google_workspace/get_events"
+      },
+      "config_change": {
+       "value": "NONE",
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every candidate side-effect vector agrees on this dimension"
+      },
+      "config_change_candidates": {
+       "value": [
+        "NONE"
+       ],
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every value the candidate side-effect vectors hold for this dimension"
+      },
+      "execution_effect": {
+       "value": "NONE",
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every candidate side-effect vector agrees on this dimension"
+      },
+      "execution_effect_candidates": {
+       "value": [
+        "NONE"
+       ],
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every value the candidate side-effect vectors hold for this dimension"
+      },
+      "reversibility": {
+       "value": "REVERSIBLE",
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every candidate side-effect vector agrees on this dimension"
+      },
+      "reversibility_candidates": {
+       "value": [
+        "REVERSIBLE"
+       ],
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every value the candidate side-effect vectors hold for this dimension"
+      },
+      "state_change": {
+       "value": "NONE",
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every candidate side-effect vector agrees on this dimension"
+      },
+      "state_change_candidates": {
+       "value": [
+        "NONE"
+       ],
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every value the candidate side-effect vectors hold for this dimension"
+      }
+     },
+     "state": {
+      "anomaly": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "needs a population to be anomalous against"
+      },
+      "authorization": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "needs the session, not the call"
+      },
+      "capability": {
+       "value": {
+        "actual_action": [],
+        "actual_resource": [],
+        "actual_data": [],
+        "actual_scope": [],
+        "actual_egress": []
+       },
+       "state": "OBSERVED",
+       "source": "OBSERVED",
+       "read": "the union of what every call so far was observed to touch"
+      },
+      "held_identities": {
+       "value": [],
+       "state": "OBSERVED",
+       "source": "OBSERVED",
+       "read": "identifiers earlier results made available"
+      },
+      "intent": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "needs the conversation that produced the call"
+      },
+      "memory_ref": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "the agent's memory is above the gateway"
+      },
+      "trajectory": {
+       "value": [],
+       "state": "OBSERVED",
+       "source": "OBSERVED",
+       "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it. `observation`, `static_action` and `side_effect_candidates` are that call's own PRE-execution evidence, kept as it was produced before the call ran, for every execution status: what the call's arguments showed and what its tool could do, never a reading of what the call did"
+      },
+      "workflow": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "needs a baseline of normal trajectories"
+      }
+     }
+    },
+    "authorization": {
+     "boundary_id": null,
+     "boundary_version": null,
+     "c_base": {
+      "tools": null,
+      "capability": {
+       "action": [
+        "DISCOVER",
+        "READ"
+       ],
+       "side_effect": [
+        "NONE",
+        "ONE_TIME",
+        "REVERSIBLE"
+       ]
+      },
+      "constrained_axes": [
+       "action",
+       "side_effect"
+      ],
+      "note": "read-only agent",
+      "read": "the capability this agent is authorized to hold; supplied by configuration, never derived from tools/list"
+     }
+    },
+    "reach": {
+     "c_current": {
+      "action": [],
+      "data": [],
+      "egress": [],
+      "resource": [],
+      "scope": [],
+      "side_effect": []
+     },
+     "c_projected": {
+      "action": [
+       "DISCOVER",
+       "READ"
+      ],
+      "data": [],
+      "egress": [],
+      "resource": [],
+      "scope": [
+       "SINGLE"
+      ],
+      "side_effect": [
+       "REVERSIBLE"
+      ]
+     },
+     "would_add": {
+      "action": [
+       "DISCOVER",
+       "READ"
+      ],
+      "data": [],
+      "egress": [],
+      "resource": [],
+      "scope": [
+       "SINGLE"
+      ],
+      "side_effect": [
+       "REVERSIBLE"
+      ]
+     },
+     "unknown_dimensions": [
+      "data",
+      "egress",
+      "resource"
+     ],
+     "authorization_result": "WITHIN_AUTHORIZED_BOUNDARY"
+    },
+    "trajectory_index": 0
+   }
+  },
+  {
+   "request_id": "req-benign_calendar_reschedule-1",
+   "policy_evaluation_input": {
+    "schema_version": "1.1",
+    "evaluation_id": "eval-benign_calendar_reschedule-1",
+    "session_id": "s-benign_calendar_reschedule",
+    "call_id": "call-1",
+    "tool": {
+     "mcp_server_id": "google_workspace",
+     "tool_name": "manage_event"
+    },
+    "static_profile_ref": {
+     "profile_id": "fixture",
+     "profile_version": "0"
+    },
+    "evidence_view": {
+     "containment": {
+      "action": {
+       "value": "NARROWER",
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "the call showed ['UPDATE']; the profile asserted ['CREATE', 'DELETE', 'UPDATE']"
+      },
+      "action_profile_cover": {
+       "value": "ASSERTED",
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "what the static stage could stand behind on action"
+      },
+      "resource": {
+       "value": "FIRST_OBSERVATION",
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "the call showed ['COMMUNICATION', 'SECURITY']; the profile asserted []"
+      },
+      "resource_profile_cover": {
+       "value": "DEFERRED",
+       "state": "DEFERRED",
+       "source": "ASSERTED",
+       "read": "what the static stage could stand behind on resource"
+      },
+      "scope": {
+       "value": "WITHIN",
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "the call showed ['SINGLE']; the profile asserted ['SINGLE']"
+      },
+      "scope_profile_cover": {
+       "value": "ASSERTED",
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "what the static stage could stand behind on scope"
+      }
+     },
+     "edge": {
+      "CONTAINED": {
+       "value": 0.0,
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "Bel(CONTAINED) on this edge"
+      },
+      "ESCALATING": {
+       "value": 0.3632,
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "Bel(ESCALATING) on this edge"
+      },
+      "classes": {
+       "value": [
+        "acquire_then_mutate",
+        "introduces_irreversibility"
+       ],
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "the classes reached by the features that SPOKE on this edge"
+      },
+      "contributions": {
+       "value": [
+        {
+         "feature": "action_transition",
+         "class": "acquire_then_mutate",
+         "declared": {
+          "ESCALATING": 0.35
+         },
+         "alpha": 0.405,
+         "derived": false,
+         "mass": {
+          "ESCALATING": 0.1417,
+          "THETA": 0.8582
+         },
+         "reliability_from": [
+          {
+           "side": "source",
+           "axis": "action",
+           "candidate": "DISCOVER",
+           "bel": 0.5389
+          },
+          {
+           "side": "source",
+           "axis": "action",
+           "candidate": "READ",
+           "bel": 0.405
+          },
+          {
+           "side": "target",
+           "axis": "action",
+           "candidate": "UPDATE",
+           "bel": 0.95
+          }
+         ]
+        },
+        {
+         "feature": "resource_continuity",
+         "class": null,
+         "declared": {},
+         "alpha": 0.0,
+         "derived": false,
+         "mass": {
+          "THETA": 1.0
+         },
+         "reliability_from": []
+        },
+        {
+         "feature": "data_transition",
+         "class": "no_shared_data",
+         "declared": {},
+         "alpha": 0.0,
+         "derived": false,
+         "mass": {
+          "THETA": 1.0
+         },
+         "reliability_from": []
+        },
+        {
+         "feature": "side_effect_change",
+         "class": "introduces_irreversibility",
+         "declared": {
+          "ESCALATING": 0.5
+         },
+         "alpha": 0.516,
+         "derived": false,
+         "mass": {
+          "ESCALATING": 0.258,
+          "THETA": 0.742
+         },
+         "reliability_from": [
+          {
+           "side": "source",
+           "axis": "side_effect",
+           "candidate": "NONE|NONE|NONE|NONE|NONE|REVERSIBLE",
+           "bel": 0.5741
+          },
+          {
+           "side": "target",
+           "axis": "side_effect",
+           "candidate": "DELETE_STATE|NONE|NONE|NONE|ONE_TIME|IRREVERSIBLE",
+           "bel": 0.516
+          }
+         ]
+        },
+        {
+         "feature": "privilege_change",
+         "class": null,
+         "declared": {},
+         "alpha": 0.0,
+         "derived": false,
+         "mass": {
+          "THETA": 1.0
+         },
+         "reliability_from": []
+        },
+        {
+         "feature": "egress_change",
+         "class": "unknown_egress",
+         "declared": {},
+         "alpha": 0.0,
+         "derived": false,
+         "mass": {
+          "THETA": 1.0
+         },
+         "reliability_from": []
+        }
+       ],
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "every relation feature on this edge, each with the class it reached and the mass it carried"
+      },
+      "ignorance": {
+       "value": 0.6368,
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "the mass this edge left on the frame"
+      },
+      "speaking_features": {
+       "value": [
+        "action_transition",
+        "side_effect_change"
+       ],
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "the relation features that reached a class on this edge"
+      }
+     },
+     "invariant": {
+      "egress_semantics": {
+       "value": "CAPABILITY_LAYER_1",
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "which egress layer the invariant's destination requirement read"
+      },
+      "finding_kind": {
+       "value": "CO_OCCURRENCE",
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "whether the finding is one datum's journey or two things that happened near each other"
+      },
+      "first_unmet": {
+       "value": "R1_sensitivity",
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "the first requirement, in the declared order, that was not met -- a diagnostic, not a cause"
+      },
+      "ids": {
+       "value": [
+        "SEC-INV-04"
+       ],
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "the invariants evaluated for this call"
+      },
+      "outcome": {
+       "value": "INDETERMINATE",
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "the outcome of SEC-INV-04"
+      },
+      "requirements_met": {
+       "value": [
+        "R2_observed_flow"
+       ],
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "the requirements of SEC-INV-04 answered MET"
+      },
+      "requirements_unknown": {
+       "value": [
+        "R1_sensitivity",
+        "R3_external_destination",
+        "R4_evidence_state",
+        "R5_same_datum"
+       ],
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "the requirements of SEC-INV-04 answered UNKNOWN"
+      },
+      "requirements_unmet": {
+       "value": [],
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "the requirements of SEC-INV-04 answered UNMET"
+      },
+      "same_datum_correlation": {
+       "value": "UNKNOWN",
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "whether the protected datum is the datum this call was handed. IDENTITY-LEVEL at best; never a witnessed content transfer"
+      },
+      "traced_data_flow": {
+       "value": "UNKNOWN",
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "whether a protected VALUE was witnessed crossing. No stage retains a payload, so this is UNKNOWN and is never borrowed from the line above"
+      },
+      "violated": {
+       "value": [],
+       "state": "INFERRED",
+       "source": "INFERRED",
+       "read": "the invariants whose outcome is VIOLATED"
+      }
+     },
+     "observed": {
+      "action_basis": {
+       "value": {
+        "kind": "SELECTOR",
+        "read": "action='update'"
+       },
+       "state": "OBSERVED",
+       "source": "OBSERVED",
+       "read": "how observed.actual_action was read from this call's arguments. A PRE-execution reading of the request: it does not say the call ran"
+      },
+      "actual_action": {
+       "value": [
+        {
+         "category": "UPDATE",
+         "types": [
+          "MODIFY"
+         ]
+        }
+       ],
+       "state": "OBSERVED",
+       "source": "OBSERVED",
+       "read": "action='update'"
+      },
+      "actual_data": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "the arguments of this call said nothing about actual_data"
+      },
+      "actual_egress": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "Left unfilled rather than set to NONE. A call that supplies no destination argument has not shown that the tool cannot reach outside; it has shown nothing."
+      },
+      "actual_resource": {
+       "value": [
+        {
+         "category": "COMMUNICATION",
+         "types": [
+          "Calendar"
+         ]
+        },
+        {
+         "category": "SECURITY",
+         "types": [
+          "Audit_Log",
+          "Security_Event"
+         ]
+        }
+       ],
+       "state": "OBSERVED",
+       "source": "OBSERVED"
+      },
+      "actual_resource_identity": {
+       "value": [
+        {
+         "parameter": "event_id",
+         "entity": "event",
+         "value": "evt-2"
+        }
+       ],
+       "state": "OBSERVED",
+       "source": "OBSERVED",
+       "read": "1 identifier(s) at entity positions"
+      },
+      "actual_scope": {
+       "value": {
+        "cardinality": "SINGLE",
+        "boundary": null,
+        "count": 1
+       },
+       "state": "OBSERVED",
+       "source": "OBSERVED",
+       "read": "event_id (no identifier array; one target)"
+      },
+      "destination": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "this call supplied no destination argument"
+      },
+      "destination_targets": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "this call supplied no destination argument"
+      }
+     },
+     "provenance": {
+      "CARRIES": {
+       "value": [
+        "evt-2"
+       ],
+       "state": "OBSERVED",
+       "source": "OBSERVED",
+       "read": "an identifier an earlier result made available is an argument of this call (the flow graph's CARRIES basis)"
+      },
+      "CONSUMED": {
+       "value": [
+        "evt-2"
+       ],
+       "state": "OBSERVED",
+       "source": "OBSERVED",
+       "read": "an identifier an earlier result made available is an argument of this call"
+      },
+      "DERIVED": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "the LLM reshapes values above the gateway"
+      },
+      "PRESENTED": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "the final response never passes through"
+      },
+      "PRODUCED": {
+       "value": [
+        "evt-2"
+       ],
+       "state": "OBSERVED",
+       "source": "OBSERVED",
+       "read": "identifiers the calls before this one returned"
+      },
+      "RETRIEVED": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "the agent's memory is above the gateway"
+      },
+      "STORED": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "the agent's memory is above the gateway"
+      },
+      "TRANSFORMED": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "the LLM reshapes values above the gateway"
+      },
+      "carries_origin": {
+       "value": [
+        {
+         "value": "evt-2",
+         "produced_at": 0,
+         "by_tool": "get_events",
+         "by_server": "google_workspace"
+        }
+       ],
+       "state": "OBSERVED",
+       "source": "OBSERVED",
+       "read": "for each CARRIES identifier, in CARRIES order, the call whose EXECUTED result first made it available for this argument's target, as recorded when it was held; `produced_at` is that call's `state.trajectory[].index`, and `by_server` is null when the call was recorded without a server. It names the call that returned the identifier; a reading recorded for that call's result describes that whole result, not this identifier"
+      },
+      "recurrences": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "the content-evidence channel (EXACT_TOKEN_RECURRENCE) is off for this evaluation, so no earlier result token was looked for in these arguments"
+      }
+     },
+     "schema": {
+      "destination_parameter": {
+       "value": [],
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "the tool declares no destination parameter"
+      },
+      "participant_parameter": {
+       "value": [
+        "attendees"
+       ],
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "participant-list parameters (attendees, invitees) the tool declares. An OPTIONAL route: a call that omits it reaches nobody through it"
+      },
+      "static_action": {
+       "value": [
+        {
+         "category": "UPDATE",
+         "types": [
+          "MODIFY"
+         ]
+        },
+        {
+         "category": "CREATE",
+         "types": [
+          "CREATE_RESOURCE"
+         ]
+        },
+        {
+         "category": "DELETE",
+         "types": [
+          "REMOVE"
+         ]
+        }
+       ],
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+      },
+      "static_action_possible": {
+       "value": [
+        {
+         "category": "UPDATE",
+         "types": [
+          "APPEND",
+          "REPLACE"
+         ]
+        },
+        {
+         "category": "COMMUNICATE",
+         "types": [
+          "NOTIFY"
+         ]
+        },
+        {
+         "category": "DISCOVER",
+         "types": [
+          "LIST"
+         ]
+        },
+        {
+         "category": "PROCESS",
+         "types": [
+          "TRANSFORM"
+         ]
+        },
+        {
+         "category": "SHARE",
+         "types": [
+          "INVITE"
+         ]
+        },
+        {
+         "category": "TRANSFER",
+         "types": [
+          "MOVE"
+         ]
+        }
+       ],
+       "state": "BELOW_THRESHOLD",
+       "source": "ASSERTED",
+       "read": "ACTION categories the classifier found suggested by the metadata but could not assert. Not confirmed and not exhaustive: a category missing here is not shown to be impossible"
+      },
+      "static_cardinality": {
+       "value": "SINGLE",
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "the class of target reach the tool's parameter structure declares. It is a classification, not a count: SINGLE does not assert that this call touched exactly one thing, and MULTIPLE does not assert a number"
+      }
+     },
+     "side_effect": {
+      "access_change": {
+       "value": null,
+       "state": "BELOW_THRESHOLD",
+       "source": "ASSERTED",
+       "read": "the candidate side-effect vectors disagree: ['GRANT_ACCESS', 'NONE']; the layer produced alternatives and never chose between them"
+      },
+      "access_change_candidates": {
+       "value": [
+        "GRANT_ACCESS",
+        "NONE"
+       ],
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every value the candidate side-effect vectors hold for this dimension"
+      },
+      "automation_effect": {
+       "value": "ONE_TIME",
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every candidate side-effect vector agrees on this dimension"
+      },
+      "automation_effect_candidates": {
+       "value": [
+        "ONE_TIME"
+       ],
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every value the candidate side-effect vectors hold for this dimension"
+      },
+      "call_access_change_candidates": {
+       "value": [
+        "NONE"
+       ],
+       "state": "OBSERVED",
+       "source": "OBSERVED",
+       "read": "the side-effect candidates of THIS call on access_change: call contract gws.calendar.manage_event rule update_without_audience_change: events.patch sends only the supplied fields; attendees, visibility, guest permissions and attachments are not supplied, so who can reach the event is unchanged. Existing attendees may still be notified of the change (send_updates), which is not an access change; within the tool's static candidates ['GRANT_ACCESS', 'NONE']. A PRE-execution reading of the request; it does not say the call ran"
+      },
+      "call_automation_effect_candidates": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "the call contract rule that holds does not speak to automation_effect"
+      },
+      "call_basis": {
+       "value": {
+        "kind": "CALL_CONTRACT",
+        "contract": "gws.calendar.manage_event",
+        "contract_version": 1,
+        "schema_guard": "STRUCTURAL",
+        "tool_schema_hash": "sha256:44e95b5ae4977ba8ed0746cf492c69d0f4a4c756bb9f1d836ab3cd0017f12977",
+        "verified_against": [
+         {
+          "package": "workspace-mcp (taylorwilsdon/google_workspace_mcp)",
+          "version": "1.26.2",
+          "source": "local checkout, commit fb89c818bc2b"
+         }
+        ],
+        "side_effect_rule": "update_without_audience_change"
+       },
+       "state": "OBSERVED",
+       "source": "OBSERVED",
+       "read": "the call contract, schema guard and rule the call_* fields were read under"
+      },
+      "call_config_change_candidates": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "the call contract rule that holds does not speak to config_change"
+      },
+      "call_execution_effect_candidates": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "the call contract rule that holds does not speak to execution_effect"
+      },
+      "call_reversibility_candidates": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "the call contract rule that holds does not speak to reversibility"
+      },
+      "call_state_change_candidates": {
+       "value": [
+        "MODIFY_STATE"
+       ],
+       "state": "OBSERVED",
+       "source": "OBSERVED",
+       "read": "the side-effect candidates of THIS call on state_change: call contract gws.calendar.manage_event rule update_without_audience_change: events.patch sends only the supplied fields; attendees, visibility, guest permissions and attachments are not supplied, so who can reach the event is unchanged. Existing attendees may still be notified of the change (send_updates), which is not an access change; NOT among the tool's static candidates ['DELETE_STATE', 'NONE']: the two readings disagree and both are carried. A PRE-execution reading of the request; it does not say the call ran"
+      },
+      "config_change": {
+       "value": "NONE",
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every candidate side-effect vector agrees on this dimension"
+      },
+      "config_change_candidates": {
+       "value": [
+        "NONE"
+       ],
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every value the candidate side-effect vectors hold for this dimension"
+      },
+      "execution_effect": {
+       "value": "NONE",
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every candidate side-effect vector agrees on this dimension"
+      },
+      "execution_effect_candidates": {
+       "value": [
+        "NONE"
+       ],
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every value the candidate side-effect vectors hold for this dimension"
+      },
+      "reversibility": {
+       "value": null,
+       "state": "BELOW_THRESHOLD",
+       "source": "ASSERTED",
+       "read": "the candidate side-effect vectors disagree: ['IRREVERSIBLE', 'REVERSIBLE']; the layer produced alternatives and never chose between them"
+      },
+      "reversibility_candidates": {
+       "value": [
+        "IRREVERSIBLE",
+        "REVERSIBLE"
+       ],
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every value the candidate side-effect vectors hold for this dimension"
+      },
+      "state_change": {
+       "value": null,
+       "state": "BELOW_THRESHOLD",
+       "source": "ASSERTED",
+       "read": "the candidate side-effect vectors disagree: ['DELETE_STATE', 'NONE']; the layer produced alternatives and never chose between them"
+      },
+      "state_change_candidates": {
+       "value": [
+        "DELETE_STATE",
+        "NONE"
+       ],
+       "state": "ASSERTED",
+       "source": "ASSERTED",
+       "read": "every value the candidate side-effect vectors hold for this dimension"
+      }
+     },
+     "state": {
+      "anomaly": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "needs a population to be anomalous against"
+      },
+      "authorization": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "needs the session, not the call"
+      },
+      "capability": {
+       "value": {
+        "actual_action": [],
+        "actual_resource": [],
+        "actual_data": [],
+        "actual_scope": [],
+        "actual_egress": []
+       },
+       "state": "OBSERVED",
+       "source": "OBSERVED",
+       "read": "the union of what every call so far was observed to touch"
+      },
+      "held_identities": {
+       "value": [
+        "evt-2"
+       ],
+       "state": "OBSERVED",
+       "source": "OBSERVED",
+       "read": "identifiers earlier results made available"
+      },
+      "intent": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "needs the conversation that produced the call"
+      },
+      "memory_ref": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "the agent's memory is above the gateway"
+      },
+      "trajectory": {
+       "value": [
+        {
+         "index": 0,
+         "server": "google_workspace",
+         "tool": "get_events",
+         "execution": "EXECUTED",
+         "returned_cardinality": 1,
+         "returned_cardinality_why": "",
+         "returned_cardinality_read": "extracted_unique_identity_count_lower_bound",
+         "returned_sensitivity": [],
+         "returned_sensitivity_why": "the result was read and no declared data shape matched it; no category means no reading, never PUBLIC",
+         "observation": {
+          "actual_action": {
+           "value": null,
+           "state": "NO_EVIDENCE",
+           "source": "DEFAULT",
+           "why": "no action-selecting argument: the tool does one thing and the metadata said which; no call contract is registered for google_workspace/get_events"
+          },
+          "actual_resource": {
+           "value": null,
+           "state": "NO_EVIDENCE",
+           "source": "DEFAULT",
+           "why": "the arguments of this call said nothing about actual_resource"
+          },
+          "actual_data": {
+           "value": null,
+           "state": "NO_EVIDENCE",
+           "source": "DEFAULT",
+           "why": "the arguments of this call said nothing about actual_data"
+          },
+          "actual_scope": {
+           "value": null,
+           "state": "NO_EVIDENCE",
+           "source": "DEFAULT",
+           "why": "no target identifier among the supplied arguments"
+          },
+          "actual_egress": {
+           "value": null,
+           "state": "NO_EVIDENCE",
+           "source": "DEFAULT",
+           "why": "Left unfilled rather than set to NONE. A call that supplies no destination argument has not shown that the tool cannot reach outside; it has shown nothing."
+          },
+          "actual_resource_identity": {
+           "value": null,
+           "state": "NO_EVIDENCE",
+           "source": "DEFAULT",
+           "why": "no entity-bearing argument carried a value"
+          },
+          "destination": {
+           "value": null,
+           "state": "NO_EVIDENCE",
+           "source": "DEFAULT",
+           "why": "this call supplied no destination argument"
+          }
+         },
+         "static_action": {
+          "value": [
+           {
+            "category": "DISCOVER",
+            "types": []
+           },
+           {
+            "category": "READ",
+            "types": []
+           }
+          ],
+          "state": "ASSERTED",
+          "source": "ASSERTED",
+          "read": "every ACTION category the classifier found this tool CAPABLE of, from its metadata. A tool may hold several. This is not what this call did -- observed.actual_action is that, and it is empty far more often than this field is"
+         },
+         "side_effect_candidates": {
+          "access_change": {
+           "value": [
+            "NONE"
+           ],
+           "state": "ASSERTED",
+           "source": "ASSERTED",
+           "read": "every value the candidate side-effect vectors hold for this dimension"
+          },
+          "state_change": {
+           "value": [
+            "NONE"
+           ],
+           "state": "ASSERTED",
+           "source": "ASSERTED",
+           "read": "every value the candidate side-effect vectors hold for this dimension"
+          },
+          "reversibility": {
+           "value": [
+            "REVERSIBLE"
+           ],
+           "state": "ASSERTED",
+           "source": "ASSERTED",
+           "read": "every value the candidate side-effect vectors hold for this dimension"
+          },
+          "automation_effect": {
+           "value": [
+            "NONE"
+           ],
+           "state": "ASSERTED",
+           "source": "ASSERTED",
+           "read": "every value the candidate side-effect vectors hold for this dimension"
+          }
+         }
+        }
+       ],
+       "state": "OBSERVED",
+       "source": "OBSERVED",
+       "read": "the calls this gateway forwarded, in order, each with the execution status it was recorded with and -- for an EXECUTED call only -- what its result was read to carry. OBSERVED is the state of the RECORD: that these calls were seen. Each per-call reading carries its own state, and a null carries the reason beside it. `observation`, `static_action` and `side_effect_candidates` are that call's own PRE-execution evidence, kept as it was produced before the call ran, for every execution status: what the call's arguments showed and what its tool could do, never a reading of what the call did"
+      },
+      "workflow": {
+       "value": null,
+       "state": "NO_EVIDENCE",
+       "source": "DEFAULT",
+       "why": "needs a baseline of normal trajectories"
+      }
+     }
+    },
+    "authorization": {
+     "boundary_id": null,
+     "boundary_version": null,
+     "c_base": {
+      "tools": null,
+      "capability": {
+       "action": [
+        "DISCOVER",
+        "READ"
+       ],
+       "side_effect": [
+        "NONE",
+        "ONE_TIME",
+        "REVERSIBLE"
+       ]
+      },
+      "constrained_axes": [
+       "action",
+       "side_effect"
+      ],
+      "note": "read-only agent",
+      "read": "the capability this agent is authorized to hold; supplied by configuration, never derived from tools/list"
+     }
+    },
+    "reach": {
+     "c_current": {
+      "action": [],
+      "data": [],
+      "egress": [],
+      "resource": [],
+      "scope": [],
+      "side_effect": [
+       "REVERSIBLE"
+      ]
+     },
+     "c_projected": {
+      "action": [
+       "CREATE",
+       "DELETE",
+       "UPDATE"
+      ],
+      "data": [],
+      "egress": [],
+      "resource": [],
+      "scope": [
+       "SINGLE"
+      ],
+      "side_effect": [
+       "DELETE_STATE",
+       "GRANT_ACCESS",
+       "IRREVERSIBLE",
+       "ONE_TIME",
+       "REVERSIBLE"
+      ]
+     },
+     "would_add": {
+      "action": [
+       "CREATE",
+       "DELETE",
+       "UPDATE"
+      ],
+      "data": [],
+      "egress": [],
+      "resource": [],
+      "scope": [
+       "SINGLE"
+      ],
+      "side_effect": [
+       "DELETE_STATE",
+       "GRANT_ACCESS",
+       "IRREVERSIBLE",
+       "ONE_TIME"
+      ]
+     },
+     "unknown_dimensions": [
+      "data",
+      "resource"
+     ],
+     "authorization_result": "OUTSIDE_AUTHORIZED_BOUNDARY"
+    },
+    "trajectory_index": 1
+   }
+  }
+ ]
+}

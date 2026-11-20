@@ -45,7 +45,7 @@ current_index := object.get(input.pei, "trajectory_index", null)
 
 # ---------- ③ 비멱등 ----------
 
-state_change := evidence.field("side_effect", "state_change_candidates")
+state_change := evidence.side_effect_field("state_change_candidates")
 
 idempotent_values := {v | some v in cfg.state_change_candidates_not}
 

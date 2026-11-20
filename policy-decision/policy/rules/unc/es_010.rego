@@ -33,7 +33,7 @@ not_applicable if count(requirements) == 0
 
 # ---------- 고영향 판단 ----------
 
-candidates(dim) := evidence.field("side_effect", dim)
+candidates(dim) := evidence.side_effect_field(dim)
 
 dimension_hit(d) if evidence.candidate_hit(d)
 
@@ -104,7 +104,7 @@ missing := sort([sprintf("pei.evidence_view.%s", [req.path]) |
 	not satisfied(req)
 ])
 
-decisive := [{"path": sprintf("pei.evidence_view.side_effect.%s", [d.dimension]), "state": candidates(d.dimension).state} |
+decisive := [{"path": evidence.side_effect_path(d.dimension), "state": candidates(d.dimension).state} |
 	some d in definition
 	dimension_hit(d)
 ]
@@ -112,7 +112,7 @@ decisive := [{"path": sprintf("pei.evidence_view.side_effect.%s", [d.dimension])
 result := res.not_match(rule_id, "NOT_HIGH_IMPACT") if {
 	not high_impact
 	not high_impact_unknown
-} else := res.indeterminate(rule_id, "HIGH_IMPACT_UNDETERMINED", sort([sprintf("pei.evidence_view.side_effect.%s", [d.dimension]) |
+} else := res.indeterminate(rule_id, "HIGH_IMPACT_UNDETERMINED", sort([evidence.side_effect_path(d.dimension) |
 	some d in definition
 	dimension_unknown(d)
 ])) if {
