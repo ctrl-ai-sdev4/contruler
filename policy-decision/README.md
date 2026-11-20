@@ -206,7 +206,7 @@ Enterprise 설정을 Admin Console에서 적용한 버전으로 쓰려면 `DECIS
 
 ## 주의
 
-- 행동(`actual_action`)은 행동을 고르는 인자가 있는 Tool에서만 관측됨. 없으면 `schema.static_action`(PEI v1.1)을 씀. 범주가 1개면 확정으로, 여러 개면 "후보"로 다룸 (`lib/request.rego`). 후보일 때 AUTH-HB-020은 후보가 모두 금지일 때만 DENY, 일부만 금지면 INDETERMINATE (ADR-020 ③). AUTH-HB-040은 후보마다 결과를 구해 모두 같을 때만 결론, 다르면 INDETERMINATE. 예: 일괄 라벨 Tool은 후보가 UPDATE·DELETE라 DELETE만 금지하면 INDETERMINATE.
+- 행동(`actual_action`)은 행동을 고르는 인자가 있는 Tool에서만 관측됨. 없으면 `schema.static_action`(PEI v1.1)을 씀. 범주가 1개면 확정으로, 여러 개면 "후보"로 다룸 (`lib/request.rego`). 후보일 때 AUTH-HB-020은 후보가 모두 금지일 때만 DENY, 일부만 금지면 INDETERMINATE (ADR-020 ③). AUTH-HB-040은 후보마다 결과를 구해 모두 같을 때만 결론, 다르면 INDETERMINATE. 예: 일괄 라벨 Tool은 후보가 UPDATE·DELETE라 DELETE만 금지하면 INDETERMINATE. 행동을 아예 모를 때(둘 다 없음)는 INDETERMINATE(`ACTION_UNKNOWN`)지만, 금지가 DELETE뿐이고 `side_effect.state_change_candidates`에 `DELETE_STATE`가 없으면 금지 행동일 수 없으므로 NOT_MATCH (`FORBIDDEN_ACTION_EXCLUDED_BY_EFFECT`, ADR-063).
 - AUTH-HB-030: 자원 ID가 관측되지 않으면 금지 목록 비교는 NOT_MATCH (AUTH-HB-050과 같은 기준).
 - AUTH-HB-030은 자원 ID의 실제 근거 등급을 보존하며, INFERRED인 금지 자원 일치도 DENY임 (ADR-054). AUTH-HB-040은 행동별 한도에 행동 근거도 포함함. 전체 행동(`*`) 한도는 행동 근거 없이 판단하며, 절대 한도가 여럿 넘으면 가장 엄격한 한도를 표시함. 조정 가능 한도 초과는 TRANSFORM(`TARGETS_REDUCE`).
 

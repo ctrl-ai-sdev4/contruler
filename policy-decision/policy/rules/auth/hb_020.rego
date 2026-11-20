@@ -12,12 +12,15 @@
 # 결과 (금지 = 금지 목록에 있음 또는 강제 허용 밖):
 #   이 Tool에 적용되는 규칙 없음            → NOT_MATCH
 #   행동을 모름 (actual_action, static_action 모두 없음) → INDETERMINATE
+#     단, 금지가 DELETE뿐이고 Tool 효과 후보(side_effect.state_change_candidates)에 DELETE_STATE가 없으면
+#     금지 행동일 수 없다 → NOT_MATCH (FORBIDDEN_ACTION_EXCLUDED_BY_EFFECT, ADR-063)
 #   확정 행동 중 금지가 있음                → MATCH (DENY)
 #   후보 행동이 모두 금지                   → MATCH (DENY, ADR-020 ③)
 #   후보 행동 일부만 금지                   → INDETERMINATE (실제 행동에 따라 결과가 바뀜)
 #   금지 없음                             → NOT_MATCH
 package ctrlai.rules.auth.hb_020
 
+import data.ctrlai.lib.evidence
 import data.ctrlai.lib.request
 import data.ctrlai.lib.result as res
 
@@ -59,6 +62,28 @@ partially_forbidden if {
 	count(request.actions - forbidden) > 0
 }
 
+# ---------- 행동을 모를 때: 효과 후보로 금지 행동 배제 ----------
+# 행동 범주 → 그 행동이 반드시 내는 효과. DELETE만 둔다: 행동을 모르는 Tool의 효과 후보는 MCP 주석
+# (readOnlyHint·destructiveHint)에서 오고, 주석은 권한 변경·코드 실행을 말하지 않아 SHARE·EXECUTE는 배제할 수 없다.
+effect_of := {"DELETE": {"dimension": "state_change_candidates", "includes": "DELETE_STATE"}}
+
+denied_by_rules := {a |
+	some r in applicable
+	some a in object.get(r, "deny", [])
+}
+
+# 허용 목록 강제는 "목록 밖 전부 금지"라 효과로 배제할 수 없다. 추정 state의 후보는 근거가 아니다 (ADR-037).
+excluded_by_effect if {
+	not request.action_known
+	every r in applicable {
+		not object.get(r, "allow_enforced", false)
+	}
+	every a in denied_by_rules {
+		evidence.candidate_known(effect_of[a])
+		not evidence.candidate_hit(effect_of[a])
+	}
+}
+
 action_basis := "CONFIRMED" if request.action_confirmed
 
 else := "CANDIDATES"
@@ -67,6 +92,14 @@ decisive := [request.action_decisive, {"path": "policy.operation_policy", "state
 
 result := res.not_match(rule_id, "NO_OPERATION_RULE_FOR_TOOL") if {
 	count(applicable) == 0
+} else := object.union(
+	res.not_match(rule_id, "FORBIDDEN_ACTION_EXCLUDED_BY_EFFECT"),
+	{
+		"excluded_actions": sort([a | some a in denied_by_rules]),
+		"basis_inputs": [{"path": evidence.side_effect_path(effect_of[a].dimension), "state": evidence.side_effect_field(effect_of[a].dimension).state} | some a in denied_by_rules],
+	},
+) if {
+	excluded_by_effect
 } else := res.indeterminate(rule_id, "ACTION_UNKNOWN", ["pei.evidence_view.observed.actual_action", "pei.evidence_view.schema.static_action"]) if {
 	not request.action_known
 } else := object.union(
