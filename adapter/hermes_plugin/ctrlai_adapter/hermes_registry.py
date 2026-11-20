@@ -548,6 +548,36 @@ def handler_gate(identity):
         return None
 
 
+def mcp_approval_target(registry_name):
+    """Snapshot a verified native MCP identity, entry, probe and original for approval.
+
+    Reuse the ordinary identity/gate checks; keep entry identity as well so a
+    replacement that reuses the same probe cannot inherit a pending approval.
+    Registry/MCP locks are never nested. These remain point-in-time checks,
+    not protection against a replacement after the last check or an ABA race.
+    """
+    try:
+        identity = observe_registered_mcp_identity(registry_name)
+        gate = handler_gate(identity)
+        if gate is None:
+            return None
+        namespace = _loaded_namespace("tools.registry")
+        registry = namespace["registry"]
+        with registry._lock:
+            if registry.current_scope_key() != identity.scope:
+                return None
+            entry = registry.get_entry(registry_name, scope=identity.scope)
+            original = _probe_original(gate)
+            if (type(entry) is not namespace["ToolEntry"] or entry.handler is not gate
+                    or original is None):
+                return None
+        if observe_registered_mcp_identity(registry_name) != identity:
+            return None
+        return identity, entry, gate, original
+    except Exception:
+        return None
+
+
 #: 2026-11-12 (product): Tools Hermes runs INSIDE the agent loop or through a provider object, never
 #: through the Registry Handler this module gates (agent/inline_tool_executors.INLINE_TOOL_EXECUTORS,
 #: model_tools._AGENT_LOOP_TOOLS, agent/agent_runtime_helpers.AGENT_RUNTIME_POST_HOOK_TOOL_NAMES of

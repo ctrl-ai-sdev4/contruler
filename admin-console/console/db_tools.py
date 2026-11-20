@@ -16,7 +16,7 @@ def main():
         parser.error('interval must be 1..60 seconds')
     db=Database()
     if args.command=='migrate':
-        print('Console migration 001: '+('APPLIED' if db.migrate() else 'ALREADY_APPLIED'))
+        print('Console migrations through 002: '+('APPLIED' if db.migrate() else 'ALREADY_APPLIED'))
         return
     db.check()
     if args.command=='check':

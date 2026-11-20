@@ -958,7 +958,7 @@ CONTROL_DOC = {
 RESULT_REQUEST_SCHEMA = {
     "title": "ResultCallback",
     "description": (
-        "Exactly five fields, a DIFFERENT contract from the PRE request. "
+        "Five required fields and optional user_decision, a DIFFERENT contract from the PRE request. "
         "`execution` is REQUIRED and is never inferred from `result`. "
         "`result` may be any JSON value, including null (`EXECUTED` + null is "
         "valid). Validated from the RAW BYTES: body <= "
@@ -982,6 +982,7 @@ RESULT_REQUEST_SCHEMA = {
     "type": "object", "additionalProperties": False,
     "required": ["request_id", "session_id", "call_id", "execution", "result"],
     "properties": {
+        "user_decision": {"enum": ["ALLOW", "DENY"], "description": "Explicit Adapter-reported human choice for this call."},
         "request_id": _NON_BLANK,
         "session_id": {**_NON_BLANK,
                        "description": "Must equal the PRE request's."},
@@ -1035,6 +1036,7 @@ RESULT_RESPONSE_SCHEMA = {
                          "result_used_as_evidence", "newly_held_count"],
             "properties": {
                 "state_advanced_as_executed_fact": {"type": "boolean"},
+                "user_decision": {"enum": ["ALLOW", "DENY"]},
                 "result_present": {
                     "type": "boolean",
                     "description": "The callback's `result` field was non-null. "

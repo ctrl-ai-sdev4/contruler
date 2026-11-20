@@ -71,6 +71,8 @@
       "7_strength": "ROLE when the name carries a role_token, the description a recipient_marker, or the tool sends to the entity the parameter identifies; FORM otherwise. Only a ROLE destination records an identifier in observed.destination_targets; a non-address value at a FORM destination is unread",
       "same_recogniser": "destination_arguments and argument_roles both read profiler/runtime.py _routing, so a parameter is never a destination in one and content in the other"
     },
+    "participant_tokens": ["attendee", "attendees", "invitee", "invitees"],
+    "participant_note": "2026-11-19. A parameter whose name carries one of these tokens lists principals the call itself reaches: adding an attendee invites that address and admits it to the record. It is read as a ROLE destination even when the tool's description holds no transmission verb ('Manages calendar events'), so recognition test 6 is not applied to it. The self, inbound and not-a-place tests still apply (guests_can_invite_others is a flag, not a place). Measured on google_workspace_mcp (123 tools): manage_event.attendees is the only parameter recognised.",
     "role_tokens": ["to", "cc", "bcc", "recipient", "recipients", "destination"],
     "recipient_markers": ["recipient", "destination", "new owner"],
     "not_a_place": {

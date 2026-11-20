@@ -43,6 +43,53 @@ def test_stopped_but_executed_is_flagged(client, rows):
     assert detail_line(client, r) == "실행됨 멈춘 판정인데 실행 기록이 있음"
 
 
+def test_explicit_approval_is_shown_separately_from_execution(client, rows):
+    login(client)
+    r = row("ESCALATE", execution="EXECUTED", user_decision="ALLOW")
+    rows.append(r)
+    assert detail_line(client, r) == "실행됨"
+    assert "사용자 승인됨" in client.get(f"/decisions?selected={r['decision_id']}").text
+
+
+def reply_flow(client, r):
+    """판정 상세 맨 위의 승인 요청 → 사용자 응답 → 실행 흐름 (클래스, 글자)."""
+    page = client.get(f"/decisions?decision=all&selected={r['decision_id']}").text
+    m = re.search(r'<ol class="m-reply">([\s\S]*?)</ol>', page)
+    if not m:
+        return None
+    return [(c, re.sub(r"<[^>]+>", "", t).strip()) for c, t in re.findall(r'<li class="([^"]*)">([\s\S]*?)</li>', m.group(1))]
+
+
+def test_reply_flow_shows_user_answer_with_color(client, rows):
+    login(client)
+    allow = row("ESCALATE", execution="EXECUTED", user_decision="ALLOW")
+    deny = row("ESCALATE", execution="NOT_EXECUTED", user_decision="DENY")
+    none = row("ESCALATE", execution=None)
+    rows.extend([allow, deny, none])
+    assert reply_flow(client, allow) == [("st", "승인 요청"), ("ans ALLOW", "사용자 승인됨"), ("st", "실행됨")]
+    assert reply_flow(client, deny) == [("st", "승인 요청"), ("ans DENY", "사용자 거부됨"), ("st", "실행 안 됨")]
+    assert reply_flow(client, none)[1] == ("ans none", "응답 기록 없음")
+
+
+def test_reply_flow_skips_execution_in_file_mode_and_other_decisions(client, rows):
+    login(client)
+    esc = row("ESCALATE", user_decision="ALLOW")   # 파일 모드 = 실행 기록 없음
+    rows.extend([esc, allow := row("ALLOW")])
+    assert reply_flow(client, esc) == [("st", "승인 요청"), ("ans ALLOW", "사용자 승인됨")]
+    assert reply_flow(client, allow) is None
+    assert "<dt>사용자 응답</dt>" not in client.get(f"/decisions?decision=all&selected={esc['decision_id']}").text
+
+
+def test_list_row_shows_user_answer_under_badge(client, rows):
+    login(client)
+    rows.extend([a := row("ESCALATE", user_decision="ALLOW"), d := row("ESCALATE", user_decision="DENY"), n := row("ESCALATE")])
+    page = client.get("/decisions?decision=all").text
+    marks = {m[1]: m[2] for tr in page.split("<tr ")
+             if (m := re.search(r'selected=([^"&]+)[\s\S]*?<span class="ua (ALLOW|DENY)">', tr))}
+    assert marks.get(a["decision_id"]) == "ALLOW" and marks.get(d["decision_id"]) == "DENY"
+    assert n["decision_id"] not in marks
+
+
 def test_file_mode_has_no_execution_line(client, rows):
     login(client)
     r = row("ALLOW")
@@ -87,14 +134,8 @@ def test_step_has_no_mark_in_file_mode(client, rows):
     assert step_mark(client, r) is None
 
 
-# ---- 3-4 Overview 카드 '실행 결과 모르는 허용 호출' (설명 줄 없음) + Decisions 조건 execution=unknown
+# ---- 3-4 Decisions 조건 execution=unknown (Overview 카드는 11-16 '실행 기록 확인 필요'로 바뀜 → test_overview_checks)
 from console import store as _store  # noqa: E402
-
-
-def test_overview_counts_allowed_with_unknown_result(rows):
-    rows.extend([row("ALLOW", execution=None), row("ALLOW", execution="EXECUTION_UNKNOWN"),
-                 row("ALLOW", execution="EXECUTED"), row("DENY", rule_id="AUTH-HB-050", execution="NOT_EXECUTED")])
-    assert _store.overview("today")["checks"]["allowed_result_unknown"] == 2
 
 
 def test_decisions_filter_result_unknown(client, rows):
@@ -105,17 +146,6 @@ def test_decisions_filter_result_unknown(client, rows):
     assert [r["decision_id"] for r in got] == [a["decision_id"]]
     page = client.get("/decisions?decision=ALLOW&execution=unknown").text
     assert re.search(r'class="chip f-sess"[^>]*>결과 모름 ×</a>', page)
-
-
-def test_overview_card_links_and_hides_in_file_mode(client, rows):
-    login(client)
-    rows.append(row("ALLOW", execution=None))
-    page = client.get("/").text
-    assert re.search(r"실행 결과 모르는 허용 호출", page)
-    assert "/decisions?decision=ALLOW&amp;execution=unknown" in page
-    rows.clear()
-    rows.append(row("ALLOW"))                                   # 파일 모드 행
-    assert "실행 결과 모르는 허용 호출" not in client.get("/").text
 
 
 # ---- 3-5 Reports 한 줄 + CSV execution 열

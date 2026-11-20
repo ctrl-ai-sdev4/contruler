@@ -721,7 +721,8 @@ class RuntimeState:
 #       project having taken the weaker reading on its behalf.
 
 from profiler.runtime import (  # noqa: E402  -- kept beside the code that needs it
-    declared_destination_parameters, destination_arguments, destination_hosts,
+    declared_destination_parameters, declared_participant_parameters,
+    destination_arguments, destination_hosts,
     destination_targets, supplied)
 
 from evidence.field import (ASSERTED, BELOW_THRESHOLD, EVIDENCE_STATES,  # noqa: E402
@@ -769,6 +770,18 @@ def observed_namespace(observation: dict, *, arguments: dict, tool: dict, config
     fields["destination_targets"] = (
         missing(targets_read) if targets is None else
         Field(value=targets, state=OBSERVED, source=data_source, read=targets_read))
+    # 2026-11-19. HOW observed.actual_action was read: {"kind": "SELECTOR"} (an
+    # action-selecting argument, generic) or {"kind": "CALL_CONTRACT", contract,
+    # schema_guard, tool_schema_hash, verified_against, action_rule} (a verified
+    # per-server contract, profiler/call_contract.py). It qualifies the action; it
+    # is not an action. Absent whenever actual_action is.
+    basis = observation.get("action_basis")
+    fields["action_basis"] = (
+        Field(value=copy.deepcopy(basis), state=OBSERVED, source=data_source,
+              read="how observed.actual_action was read from this call's arguments. "
+                   "A PRE-execution reading of the request: it does not say the call ran")
+        if isinstance(basis, dict) and observed.get("actual_action") else
+        missing("observed.actual_action was not read from this call's arguments"))
     return fields
 
 
@@ -807,6 +820,32 @@ def _static_field(profile: dict | None, axis: str, value, *, read: str,
                  read=read)
 
 
+def _possible_action_field(profile: dict | None, *, absent_why: str) -> Field:
+    """`schema.static_action_possible`: candidates the classifier saw and could not assert.
+
+    NOT A BOUND. These are categories some sentence of the tool's metadata
+    suggested, each below the assert threshold. The list is neither confirmed
+    (any of them may be wrong) nor exhaustive (the tool may do something no
+    sentence mentioned), so the ABSENCE of a category here is not evidence the
+    tool cannot do it, and a consumer must not lower risk on it. It exists so
+    that "nothing asserted" can be told from "nothing even suspected", and so a
+    reviewer sees what the static layer was looking at.
+
+    The state is always BELOW_THRESHOLD when a list is carried -- whatever the
+    axis's own fill state -- because that is what these candidates are. An
+    empty or absent list is NO_EVIDENCE with value None, never [].
+    """
+    if profile is None:
+        return missing(absent_why)
+    possible = (profile.get("possible") or {}).get("action")
+    if not isinstance(possible, list) or not possible:
+        return missing("the static profile carries no below-threshold action candidate")
+    return Field(value=copy.deepcopy(possible), state=BELOW_THRESHOLD, source=SRC_ASSERTED,
+                 read="ACTION categories the classifier found suggested by the metadata but "
+                      "could not assert. Not confirmed and not exhaustive: a category missing "
+                      "here is not shown to be impossible")
+
+
 def schema_namespace(tool: dict, config, suppression=None, *,
                      profile: dict | None = None) -> dict[str, Field]:
     """`schema.*` -- what the tool DECLARES, before this call is looked at.
@@ -832,6 +871,14 @@ def schema_namespace(tool: dict, config, suppression=None, *,
             value=declared, state=ASSERTED, source=SRC_ASSERTED,
             read=("parameters the tool declares as places it sends to"
                   if declared else "the tool declares no destination parameter")),
+        # 2026-11-19. Optional routes: a participant list the tool takes. Not in
+        # destination_parameter (see declared_participant_parameters); a call that
+        # supplies one has its addresses in observed.destination.
+        "participant_parameter": Field(
+            value=declared_participant_parameters(tool, config, suppression),
+            state=ASSERTED, source=SRC_ASSERTED,
+            read="participant-list parameters (attendees, invitees) the tool declares. "
+                 "An OPTIONAL route: a call that omits it reaches nobody through it"),
         # P0-2. POTENTIAL action, never observed action.
         "static_action": _static_field(
             profile, "action", static.get("action"),
@@ -840,6 +887,9 @@ def schema_namespace(tool: dict, config, suppression=None, *,
                  "what this call did -- observed.actual_action is that, and it "
                  "is empty far more often than this field is",
             absent_why=no_profile),
+        # 2026-11-19. The classifier's below-threshold ACTION candidates
+        # (`possible.action`), which used to stop at this boundary.
+        "static_action_possible": _possible_action_field(profile, absent_why=no_profile),
         # P0-4. A static CLASS of target reach, never a count.
         "static_cardinality": _static_field(
             profile, "scope", scope.get("cardinality"),
@@ -851,13 +901,65 @@ def schema_namespace(tool: dict, config, suppression=None, *,
     }
 
 
-def side_effect_namespace(profile: dict, data_source: str) -> dict[str, Field]:
+def _call_side_effect_fields(observation: dict | None, static_seen: dict[str, list],
+                             data_source: str) -> dict[str, Field]:
+    """`side_effect.call_<dimension>_candidates` -- the candidates of THIS call (2026-11-19).
+
+    The six `<dimension>_candidates` fields are the TOOL's candidates: every
+    value any of its static side-effect vectors holds. For a consolidated tool
+    that is the union over everything the tool can do (`manage_event` holds
+    GRANT_ACCESS because it can invite), whatever this call asked for.
+
+    These six fields are the call-level reading, filled ONLY for a dimension a
+    verified call contract names for this combination of arguments
+    (profiler/call_contract.py). State OBSERVED: the arguments were observed and
+    the mapping is the server's verified behaviour. A dimension no rule names is
+    NO_EVIDENCE with the reason -- never copied from the static field, so a
+    consumer can tell "this call was read" from "only the tool was".
+
+    Disagreement with the static candidates is not resolved here. When the
+    call-level values are not all among the static ones, both are carried and
+    the `read` text says so; the static fields are never rewritten.
+    """
+    obs = observation or {}
+    narrowed = obs.get("call_side_effect")
+    why = obs.get("read_call_side_effect") or "no call contract was consulted for this call"
+    basis = obs.get("call_side_effect_basis")
+    fields: dict[str, Field] = {}
+    for dimension in SIDE_EFFECT_DIMENSIONS:
+        values = (narrowed or {}).get(dimension) if isinstance(narrowed, dict) else None
+        if not values:
+            fields[f"call_{dimension}_candidates"] = missing(
+                why if not isinstance(narrowed, dict) else
+                f"the call contract rule that holds does not speak to {dimension}")
+            continue
+        static = static_seen.get(dimension) or []
+        outside = sorted(set(values) - set(static))
+        note = (f"; NOT among the tool's static candidates {static}: the two readings disagree "
+                "and both are carried" if static and outside else
+                "; the static profile carries no candidate for this dimension" if not static else
+                f"; within the tool's static candidates {static}")
+        fields[f"call_{dimension}_candidates"] = Field(
+            value=sorted(values), state=OBSERVED, source=data_source,
+            read=f"the side-effect candidates of THIS call on {dimension}: {why}{note}. "
+                 "A PRE-execution reading of the request; it does not say the call ran")
+    fields["call_basis"] = (
+        Field(value=copy.deepcopy(basis), state=OBSERVED, source=data_source,
+              read="the call contract, schema guard and rule the call_* fields were read under")
+        if isinstance(basis, dict) and isinstance(narrowed, dict) else missing(why))
+    return fields
+
+
+def side_effect_namespace(profile: dict, data_source: str,
+                          observation: dict | None = None) -> dict[str, Field]:
     candidates = (profile.get("static_profile") or {}).get("side_effect") or []
     fill = (profile.get("fill_state") or {}).get("side_effect") or NO_EVIDENCE
     fields: dict[str, Field] = {}
+    static_seen: dict[str, list] = {}
     for dimension in SIDE_EFFECT_DIMENSIONS:
         seen = sorted({c.get(dimension) for c in candidates
                        if isinstance(c, dict) and c.get(dimension) is not None})
+        static_seen[dimension] = [] if fill == NO_EVIDENCE else seen
         if seen and fill == NO_EVIDENCE:
             # The same defect containment_namespace had: a NO_EVIDENCE fill
             # stamped onto a value, which the evidence contract refuses. A
@@ -899,6 +1001,7 @@ def side_effect_namespace(profile: dict, data_source: str) -> dict[str, Field]:
         else:
             fields[dimension] = missing(
                 "the static profile holds no side-effect vector for this tool")
+    fields.update(_call_side_effect_fields(observation, static_seen, data_source))
     return fields
 
 
@@ -1179,7 +1282,7 @@ def build_evaluation_input(state: "RuntimeState", *, observation: dict, argument
                                        config=config, suppression=suppression,
                                        data_source=state.data_source),
         "schema": schema_namespace(tool, config, suppression, profile=profile),
-        "side_effect": side_effect_namespace(profile, state.data_source),
+        "side_effect": side_effect_namespace(profile, state.data_source, observation),
         "containment": containment_namespace(containment, profile),
         "edge": edge_namespace(edge),
         "invariant": invariant_namespace(invariants),

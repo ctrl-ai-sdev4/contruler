@@ -438,6 +438,22 @@ def test_a_different_callback_after_recording_is_a_conflict(server, change):
     assert h.status(eid)["result"]["execution"] == "EXECUTED"
 
 
+def test_user_decision_is_audited_and_bound_to_the_replayed_result(server):
+    h = Harness(server.url)
+    eid = h.pre(SEARCH)["evaluation_id"]
+    body = {"request_id": "result-1", "session_id": "sess-1", "call_id": "call-1",
+            "execution": "NOT_EXECUTED", "result": None}
+    def submit(choice):
+        return h.result(eid, raw=json.dumps({**body, "user_decision": choice}).encode())
+    assert submit("timeout").status_code == 400
+    first = submit("DENY")
+    assert first.status_code == 200
+    assert first.json()["result_summary"]["user_decision"] == "DENY"
+    assert submit("DENY").json() == first.json()
+    assert submit("ALLOW").status_code == 409
+    assert h.index() == 1
+
+
 def test_concurrent_identical_callbacks_apply_once(server):
     h = Harness(server.url)
     eid = h.pre(SEARCH)["evaluation_id"]

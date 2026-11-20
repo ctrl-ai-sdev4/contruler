@@ -83,7 +83,8 @@ class Session:
         # DECISION_UNAVAILABLE and does not forward.
         key = gw.identify(event.tool, event.server)
         profile = gw.profiles[key]
-        observation = observe(event.as_call(), metadata, gw.config, gw.suppression_for(key[0]))
+        observation = observe(event.as_call(), metadata, gw.config, gw.suppression_for(key[0]),
+                              server=key[0])
         rows = contain(profile, observation, gw.config)
         endpoints = gw._endpoints(self.last_step, self.last_identity, key, observation)
         edge = gw._edge(endpoints)

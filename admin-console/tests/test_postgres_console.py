@@ -41,7 +41,7 @@ def db():
             conn.execute(f'DROP SCHEMA {schema} CASCADE')
 
 
-def seed(db,company='company-a',user='emp-a',device='pc-a',session='same-session',call=None,execution=None):
+def seed(db,company='company-a',user='emp-a',device='pc-a',session='same-session',call=None,execution=None,decided=True):
     call=call or uuid.uuid4().hex
     owner={'company_id':company,'user_id':user,'device_id':device}
     body={'request_id':'req-'+call,'session_id':session,'call_id':call,
@@ -59,6 +59,8 @@ def seed(db,company='company-a',user='emp-a',device='pc-a',session='same-session
             'call_id':r.call_id,'request_id':r.request_id,'decided_at':datetime.now(timezone.utc).isoformat(),
             'decision':'ALLOW','reason_code':'NO_MATCHING_RULE','policy_version':'core-0.1.0',
             'detail':{'rule_results':{},'fail_closed':False}}
+    if not decided:
+        return r,None
     with db.runtime_db.connection() as conn:
         conn.execute(f'INSERT INTO {db.runtime}.runtime_decisions(evaluation_id,session_key,pei_hash,context,policy_data,build_id,pd_outcome) '
                      'VALUES(%s,%s,%s,%s,%s,%s,%s)',(r.evaluation_id,
@@ -85,10 +87,31 @@ def test_project_idempotency_isolation_and_execution(db):
     assert r['decision']=='ALLOW' and r['execution']=='NOT_EXECUTED'
     assert next(r for r in rows if r['evaluation_id']==first.evaluation_id)['execution'] is None
     # A later callback updates the separate status projection, never the immutable Decision.
-    r=replace(first,result_response={'execution':'EXECUTED'})
+    r=replace(first,result_response={'execution':'EXECUTED', 'result_summary':{'user_decision':'ALLOW'}})
     with db.runtime_db.connection() as conn: PostgresEvaluationStore(db.runtime_db).write(r,conn)
     assert project(db)['decisions']==0
-    assert next(r for r in a.rows() if r['evaluation_id']==first.evaluation_id)['execution']=='EXECUTED'
+    joined=next(r for r in a.rows() if r['evaluation_id']==first.evaluation_id)
+    assert joined['execution']=='EXECUTED' and joined['user_decision']=='ALLOW'
+    assert next(r for r in a.statuses() if r['evaluation_id']==first.evaluation_id)['user_decision']=='ALLOW'
+
+
+def test_undecided_counts_only_finished_calls_without_decision(db):
+    for execution in ('NOT_EXECUTED','NOT_EXECUTED','EXECUTION_UNKNOWN',None,'EXECUTED'):
+        seed(db,company='undecided-a',execution=execution,decided=False)
+    seed(db,company='undecided-a',execution='NOT_EXECUTED')       # 판정 있음
+    seed(db,company='undecided-b',execution='NOT_EXECUTED',decided=False)
+    assert project(db)['errors']==0
+    a=Repository(db,'undecided-a')
+    assert a.undecided()=={'NOT_EXECUTED':2,'EXECUTION_UNKNOWN':1}
+    assert a.undecided(start=datetime(2999,1,1,tzinfo=timezone.utc))=={}
+    assert a.undecided(end=datetime(2000,1,1,tzinfo=timezone.utc))=={}
+    calls=a.undecided_calls(session=session_ref('undecided-a','emp-a','pc-a','same-session'))
+    assert sorted(c['execution'] for c in calls)==['EXECUTION_UNKNOWN','NOT_EXECUTED','NOT_EXECUTED']
+    assert a.undecided_calls(session='other')==[]
+    every=a.undecided_calls()
+    assert len(every)==3 and {c['session_ref'] for c in every}=={session_ref('undecided-a','emp-a','pc-a','same-session')}
+    assert {c['user_id'] for c in every}=={'emp-a'}
+    assert a.undecided_calls(start=datetime(2999,1,1,tzinfo=timezone.utc))==[]
 
 
 def test_policy_concurrency_rollback_and_immutability(db):

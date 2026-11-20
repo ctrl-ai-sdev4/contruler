@@ -691,6 +691,14 @@ def register(ctx) -> None:
                 if router is not None:
                     callback = router
         elif type(mode) is str and mode == "guard_control":
+            # Fence direct discovery even when Guard settings below are refused.
+            discovery_guard = None
+            try:
+                from tools.local_tool_discovery import register_guard
+                discovery_guard = register_guard()
+                ctx.on_unload(discovery_guard.close)
+            except (Exception, SystemExit):
+                pass  # Unsupported Hosts still block discovery at PRE.
             # Explicit opt-in: PRE intake + final control read (guard_control.py).
             # Continues on verified ALLOW or the limited validated once workflow; every refused or
             # missing setting keeps the rejecting callback (never unguarded).
@@ -733,7 +741,8 @@ def register(ctx) -> None:
                 router = make_control_router(url, token, g3_disabled=_policy_g3_disabled,
                                              **optional)
                 if router is not None:
-                    if router.links is not None and router.builtin is not None:
+                    router.discovery_guard = discovery_guard
+                    if router.links is not None:
                         try:
                             from .guard_control import ClassicApprovalScope
                             scope = ClassicApprovalScope()

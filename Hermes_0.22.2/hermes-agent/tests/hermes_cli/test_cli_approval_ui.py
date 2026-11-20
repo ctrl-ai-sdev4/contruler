@@ -492,6 +492,13 @@ class TestClearOverlaysForInterrupt:
         cli._paint_now = MagicMock()
         return cli
 
+    def test_guard_prompt_interruption_has_no_user_denial(self):
+        cli = self._make_cli()
+        answers = queue.Queue()
+        cli._approval_state = {"response_queue": answers, "require_complete_display": True}
+        cli._clear_active_overlays_for_interrupt()
+        assert answers.get_nowait() == "cancelled"
+
     def test_clears_all_four_overlays_and_unblocks_queues(self):
         cli = self._make_cli()
         approval_q = queue.Queue()

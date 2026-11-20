@@ -75,6 +75,42 @@ def _state_before(record) -> dict | None:
     return out
 
 
+_SIDE_EFFECT_DIMENSIONS = ("state_change", "access_change", "config_change",
+                           "execution_effect", "automation_effect", "reversibility")
+
+
+def _call_evidence(record) -> dict | None:
+    """What the D1 said about THIS call's action and side effects (2026-11-19).
+
+    Vocabulary values and evidence states only -- action categories, side-effect
+    candidates, the contract that read them. No argument value, no address: the
+    destination is reported as a state and a count.
+    """
+    fields = _fields(record.pei)
+    if not fields:
+        return None
+
+    def shell(path: str) -> dict:
+        f = fields.get(path) or {}
+        return {"value": f.get("value"), "state": f.get("state")}
+
+    destination = fields.get("observed.destination") or {}
+    targets = fields.get("observed.destination_targets") or {}
+    side_effect = {}
+    for dimension in _SIDE_EFFECT_DIMENSIONS:
+        side_effect[dimension] = {"tool_candidates": shell(f"side_effect.{dimension}_candidates"),
+                                  "call_candidates": shell(f"side_effect.call_{dimension}_candidates")}
+    return {"actual_action": shell("observed.actual_action"),
+            "action_basis": shell("observed.action_basis"),
+            "static_action": shell("schema.static_action"),
+            "static_action_possible": shell("schema.static_action_possible"),
+            "side_effect": side_effect,
+            "side_effect_call_basis": shell("side_effect.call_basis"),
+            "destination": {"state": destination.get("state"),
+                            "domain_count": len(destination["value"]) if isinstance(destination.get("value"), list) else None,
+                            "target_count": len(targets["value"]) if isinstance(targets.get("value"), list) else None}}
+
+
 def _d1_digest(record) -> str | None:
     try:
         from .d1 import build_d1
@@ -134,6 +170,7 @@ def build_receipt(record, control) -> dict:
             "tool": _tool(record),
             "profile": dict(record.profile_ref) if isinstance(record.profile_ref, Mapping) else None,
             "state_before": _state_before(record),
+            "call_evidence": _call_evidence(record),
             "d1_sha256": _d1_digest(record) if record.pei is not None else None,
             "decision": _decision(control),
             "settlement": _settlement(record)}

@@ -1031,10 +1031,16 @@ class LinkTable:
             self._settle(record, CB_NOT_REQUIRED, "EVALUATION_ALREADY_SETTLED")
             return
         record.callback_request_id = str(uuid.uuid4())
-        head = json.dumps({"request_id": record.callback_request_id,
-                           "session_id": record.session_id, "call_id": record.call_id,
-                           "execution": execution}, ensure_ascii=False,
-                          separators=(",", ":")).encode("utf-8")
+        fields = {"request_id": record.callback_request_id, "session_id": record.session_id,
+                  "call_id": record.call_id, "execution": execution}
+        if record.user_decision == "once":
+            fields["user_decision"] = "ALLOW"
+        elif record.user_decision == "deny":
+            # Older Hermes versions also return deny when an interrupt drains the UI queue.
+            modal = sys.modules.get("hermes_cli.cli_modal_mixin")
+            if getattr(modal, "DISTINCT_APPROVAL_INTERRUPT", False) is True:
+                fields["user_decision"] = "DENY"
+        head = json.dumps(fields, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         body = head[:-1] + b',"result":' + (result_json if result_json is not None else b"null") + b"}"
         if len(body) > MAX_CALLBACK_BODY_BYTES:
             record.result_delivered, record.result_loss = False, "RESULT_TOO_LARGE"

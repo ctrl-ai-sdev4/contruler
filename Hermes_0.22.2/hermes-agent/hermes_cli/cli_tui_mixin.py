@@ -204,26 +204,26 @@ class CLITuiMixin:
         return panel.close()
 
     def _get_approval_display_fragments(self):
-        """Render the dangerous-command approval panel.
+        """Render complete-display pages or the legacy dangerous-command panel.
 
         Layout priority: title + command + choices must always render, even in a short terminal
         or with a long multi-paragraph description. The description sits at the bottom
         and is truncated to the remaining row budget, so HSplit never clips approve/deny off-screen.
         """
         from cli import _panel_box_width, _wrap_panel_text_keep_ws
-        from functools import partial
         state = self._approval_state
         if not state:
             return []
-        # CONTRULER opts into cell metrics; other Hermes panels retain their existing layout.
-        cell_width = state.get("require_complete_display", False)
-        wrap = partial(_wrap_panel_text_keep_ws, cell_width=True) if cell_width else _wrap_panel_text_keep_ws
+        if state.get("require_complete_display", False):
+            from hermes_cli.cli_approval_page_display import render_approval_page
+            return render_approval_page(self, _Panel, _approval_choice_label, t, _PANEL_RESERVED_BELOW)
+        wrap = _wrap_panel_text_keep_ws
         command = state["command"]
         description = state["description"]
         choices = state["choices"]
         selected = state.get("selected", 0)
         show_full = state.get("show_full", False)
-        title = t("cli.tui.approval_title")
+        title = state.get("title") or t("cli.tui.approval_title")
 
         preview_lines = wrap(description, 60)
         preview_lines.extend(wrap(command, 60))
@@ -231,7 +231,7 @@ class CLITuiMixin:
             prefix = '❯ ' if i == selected else '  '
             label = _approval_choice_label(choice)
             preview_lines.extend(wrap(f"{prefix}{label}", 60, subsequent_indent="  "))
-        box_width = _panel_box_width(title, preview_lines, cell_width=cell_width)
+        box_width = _panel_box_width(title, preview_lines)
         inner_text_width = max(8, box_width - 2)
 
         # Pre-wrap the mandatory content — command + choices must always render.
@@ -272,7 +272,7 @@ class CLITuiMixin:
 
         # Render title → command → choices → description; description last so any overflow
         # clips the least-critical content, never the command or choices.
-        panel = _Panel('class:approval-border', box_width, cell_width=cell_width)
+        panel = _Panel('class:approval-border', box_width)
         panel.row('class:approval-title', title)
         if not use_compact_chrome:
             panel.blank()
@@ -288,65 +288,18 @@ class CLITuiMixin:
                 panel.blank()
             for wrapped in desc_wrapped:
                 panel.row('class:approval-desc', wrapped)
-        fragments = panel.close()
-        if state.get("require_complete_display", False):
-            # CONTRULER: native truncation (including View) must never authorize a Tool.
-            state["display_complete"] = (
-                cmd_wrapped == wrap(command, inner_text_width)
-                and desc_wrapped == (wrap(description, inner_text_width) if description else []))
-        return fragments
+        return panel.close()
+
+    def _approval_current_page_is_complete(self) -> bool:
+        """Check current page cells and source/layout; create no display-completion history."""
+        from hermes_cli.cli_approval_page_display import current_page_is_complete
+        return current_page_is_complete(
+            self, _Panel, _approval_choice_label, t, _PANEL_RESERVED_BELOW, _approval_screen_matches)
 
     def _approval_display_is_complete(self) -> bool:
-        """CONTRULER opt-in: recheck native fragments against the painted window at selection."""
-        from prompt_toolkit.utils import get_cwidth
-        import unicodedata
-
-        try:
-            state = self._approval_state
-            app = self._app
-            size = app.output.get_size()
-            window = self._approval_window
-            info = window.render_info
-            screen = app.renderer.last_rendered_screen
-            # A resize without a repaint, missing layout, or unpainted panel cannot prove visibility.
-            if info is None or screen is None or app.renderer._last_size != size:
-                return False
-            position = screen.visible_windows_to_write_positions.get(window)
-            if position is None:
-                return False
-            fragments = self._get_approval_display_fragments()
-            if not state.get("display_complete", False):
-                return False
-            # Terminal controls / invisible format characters have no reliable visual receipt.
-            if any(unicodedata.category(ch).startswith("C") and ch != "\n"
-                   for ch in state["command"] + state["description"]):
-                return False
-
-            def visible_text(parts):
-                # Number-key selection can move the cursor before the next repaint.
-                return "".join(text.replace("❯", " ") if style in (
-                    "class:approval-choice", "class:approval-selected") else text
-                    for style, text, *_ in parts)
-
-            expected = visible_text(fragments)
-            painted = "\n".join(visible_text(info.ui_content.get_line(i))
-                                for i in range(info.ui_content.line_count))
-            lines = expected.splitlines()
-            return all((
-                painted == expected, window.horizontal_scroll == 0, info.vertical_scroll == 0,
-                position.xpos >= 0, position.ypos >= 0,
-                position.xpos + position.width <= size.columns,
-                position.ypos + position.height <= size.rows,
-                len(lines) <= min(info.window_height, max(0, size.rows - _PANEL_RESERVED_BELOW)),
-                # Hermes wraps by Python length; wide glyphs can overflow its panel body.
-                all(get_cwidth(line) <= min(info.window_width, size.columns, get_cwidth(lines[0]))
-                    for line in lines),
-                _approval_screen_matches(screen, info),
-                set(range(len(lines))) <= {
-                    row for row, col in info.visible_line_to_row_col.values() if col == 0}))
-        except Exception:
-            # Unknown renderer/output state is an approval failure, never implicit consent.
-            return False
+        """Whole-request gate: validate prior page receipts and the current actual screen."""
+        from hermes_cli.cli_approval_page_review import all_pages_are_complete
+        return all_pages_are_complete(self)
 
     def _get_tui_prompt_symbols(self) -> tuple[str, str]:
         """Return ``(normal_prompt, state_suffix)`` for the active skin.
@@ -2084,6 +2037,8 @@ class CLITuiMixin:
 
     def _tui_bind_overlay_navigation(self, kb) -> None:
         """Clarify / approval / slash-confirm / model picker / command palette navigation keys."""
+        from hermes_cli.cli_approval_page_review import bind_page_keys
+        bind_page_keys(self, kb)
         _clarify_nav = Condition(lambda: bool(self._clarify_state) and not self._clarify_freetext)
         kb.add('up', filter=_clarify_nav)(self._tui_clarify_up)
         kb.add('down', filter=_clarify_nav)(self._tui_clarify_down)
@@ -2197,7 +2152,11 @@ class CLITuiMixin:
 
     def _tui_overlay_widget(self, fragments_fn, state_attr: str):
         """Wrapped, auto-sized panel shown while ``self.<state_attr>`` is not None."""
-        window = Window(FormattedTextControl(fragments_fn), wrap_lines=True)
+        control = FormattedTextControl(fragments_fn)
+        if state_attr == "_approval_state":
+            from hermes_cli.cli_approval_page_display import ApprovalPageControl
+            control = ApprovalPageControl(self, fragments_fn)
+        window = Window(control, wrap_lines=True)
         if state_attr == "_approval_state":
             # CONTRULER selection checks the actual allocated/painted approval viewport.
             self._approval_window = window

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "_ui.html" as ui %}
 {% block title %}Sessions{% endblock %}
 {% block shell_class %}v3{% endblock %}
 {% block subtitle %}{{ period_label(period) }} 세션 {{ page.counts.total }}개 · 확인 필요 {{ page.counts.needs_review }}개{% endblock %}
@@ -16,6 +17,8 @@
         <a class="chip {{ 'on' if flag == 'all' }}" href="{{ qs(query, flag='all', n=None, selected=None, q=None if flag == 'by_user' else q or None) }}">전체 <b>{{ page.counts.total }}</b></a>
         {#- 직원 값은 DB 기록에만 있다 → 파일 모드는 칩 없음 #}
         {%- if users %}<a class="chip {{ 'on' if flag == 'by_user' }}" href="{{ qs(query, flag='by_user', n=None, selected=None, q=None) }}">직원별 <b>{{ users | length }}</b></a>{% endif %}
+        {#- 판정 없이 끝난 호출이 있는 세션 (11-16). 실행 기록은 DB에만 → 파일 모드는 칩 없음 #}
+        {%- if page.counts.undecided is not none %}<a class="chip {{ 'on' if flag == 'undecided' }}" href="{{ qs(query, flag='undecided', n=None, selected=None, q=None if flag == 'by_user' else q or None) }}">판정 없는 호출 <b>{{ page.counts.undecided }}</b></a>{% endif %}
       </nav>{% endmacro %}
 {% if flag == "by_user" %}{% include "_by_user.html" %}{% else %}
 <div class="ss">
@@ -50,7 +53,7 @@
   {% if detail %}{% set s = detail %}
     <header class="ss-head">
       <div><h2 class="ss-hid">{{ s.session_id }}</h2>
-        <div class="ss-sub">{% if s.user_id %}{{ s.user_id }} · {{ s.device_id }} · {% endif %}{{ s.started_at | kst("%m/%d %H:%M") }}–{{ s.ended_at | kst("%H:%M") }} · 정책 {{ s.rows | map(attribute="policy_version") | unique | join(", ") }}</div></div>
+        <div class="ss-sub">{% if s.user_id %}{{ s.user_id }} · {{ s.device_id }} · {% endif %}{{ s.started_at | kst("%m/%d %H:%M") }}–{{ s.ended_at | kst("%H:%M") }}{% if s.rows %} · 정책 {{ s.rows | map(attribute="policy_version") | unique | join(", ") }}{% else %} · 판정 없음{% endif %}</div></div>
       <div class="ss-hr">
         {% if s.review_reasons %}<span class="ss-rv">확인 필요</span>{% endif %}
         <a class="btn" href="/sessions/{{ s.get("session_ref", s.session_id) | urlencode }}.json">JSON 내려받기</a>
@@ -70,7 +73,7 @@
       {% endif %}
       <div class="ss-facts">
         <div class="ss-fc"><span class="ss-k">호출</span><span class="ss-v"><b>{{ s.call_count }}번</b></span></div>
-        <div class="ss-fc"><span class="ss-k">판정</span><span class="ss-v">{{ counts(s.counts) }}</span></div>
+        <div class="ss-fc"><span class="ss-k">판정</span><span class="ss-v">{% if s.counts %}{{ counts(s.counts) }}{% else %}없음{% endif %}</span></div>
         <div class="ss-fc"><span class="ss-k">가진 최고 등급</span><span class="ss-v">{{ lv(s.max_held_level, s.held_unknown) }}{% if s.held_from is not none %}<small>#{{ s.held_from | call_no }} 호출부터</small>{% endif %}</span></div>
         <div class="ss-fc"><span class="ss-k">회사 밖</span><span class="ss-v"><b>{{ s.external_destinations | length }}곳</b>
           {%- if s.external_destinations %}<small title="{{ s.external_destinations | join(', ') }}">{{ s.external_destinations | join(", ") }}</small>{% endif %}</span></div>
@@ -106,8 +109,23 @@
 
     <section class="card" id="ss-calls">
       <div class="ui-head"><h2>호출 순서</h2><span class="ss-cs">누르면 판정 상세</span></div>
+      <div class="ss-st ss-th" aria-hidden="true"><span></span><span>시각</span><span>호출</span><span>가진 데이터</span><span>판정</span></div>
       <ol class="ss-tl">
       {% for t in s.steps %}
+        {%- if t.undecided %}
+        {#- 판정 없이 끝난 호출 (11-16): 판정 상세가 없어 링크 없음 -#}
+        <li class="ss-st">
+          <span class="ss-no">—</span>
+          <span class="ss-time">{{ t.received_at | kst("%H:%M") }}</span>
+          <div>
+            <div class="ss-tool">{{ t.tool_name }}</div>
+            <div class="ss-what"><span>Contruler 판정이 나오기 전에 끝난 호출 · 정책 차단 아님</span></div>
+          </div>
+          <span class="ss-held"></span>
+          <span class="ss-dec"><span class="badge">판정 없음</span>
+            <span class="ss-ex ex-unk">{{ "실행 안 됨" if t.execution == "NOT_EXECUTED" else "실행 여부 모름" }}</span></span>
+        </li>
+        {%- else %}
         <li class="ss-st{{ ' focus' if focus and t.decision_id == focus }}"{% if focus and t.decision_id == focus %} aria-current="true"{% endif %}>
           <span class="ss-no {{ t.decision }}">{{ t.trajectory_index | call_no }}</span>
           <span class="ss-time">{{ t.decided_at | kst("%H:%M") }}</span>
@@ -119,12 +137,14 @@
               <a class="ss-go" href="/decisions/{{ t.decision_id | urlencode }}">판정 상세 →</a></div>{% endif %}
           </div>
           <span class="ss-held">{{ lv(t.held_level, t.held_unknown) }}</span>
-          <span class="ss-dec"><span class="badge b-{{ t.decision }}">{{ DECISION_LABEL[t.decision] }}</span>
+          <span class="ss-dec"><span class="badge b-{{ t.decision }}">{{ DECISION_LABEL[t.decision] }}</span>{% if t.decision == "ESCALATE" %}{{ ui.answer(t) }}{% endif %}
             {#- 실제 실행은 봐야 할 때만: 결과를 모름·미보고, 또는 멈춘 판정인데 실행됨 (정상은 글씨 없음) -#}
             {#- 확인 못 함·미보고는 목록에선 '결과 모름' 하나로 (정확한 구분은 판정 상세·CSV) -#}
             {%- if t.get("execution_tracked", true) and t.execution not in ("EXECUTED", "NOT_EXECUTED") %}<span class="ss-ex ex-unk">결과 모름</span>
-            {%- elif t.execution == "EXECUTED" and t.decision in ("DENY", "ESCALATE") %}<span class="ss-ex"><b class="ex-odd">실행됨</b></span>{% endif %}</span>
+            {%- elif t.execution == "EXECUTED" and (t.decision == "DENY" or (t.decision == "ESCALATE" and t.get("user_decision") != "ALLOW")) %}<span class="ss-ex"><b class="ex-odd">실행됨</b></span>
+            {%- elif t.execution == "NOT_EXECUTED" and t.decision == "ESCALATE" and t.get("user_decision") == "ALLOW" %}<span class="ss-ex ex-unk">실행 안 됨</span>{% endif %}</span>
         </li>
+        {%- endif %}
       {% endfor %}
       </ol>
       <p class="ss-note">가진 데이터 = 그 호출 때 이미 들고 있던 최고 등급 · 읽은 데이터의 등급은 다음 호출부터 반영돼요</p>

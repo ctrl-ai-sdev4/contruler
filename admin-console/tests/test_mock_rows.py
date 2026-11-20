@@ -54,7 +54,8 @@ def test_session_keeps_call_order_and_is_marked_mock():
 
 def test_rows_keep_pd_shape():
     keys = set(TEMPLATES[0])
-    assert all(set(r) == keys for r in run(days=2))
+    # user_decision은 PD가 아니라 Runtime 칸 (일부 ESCALATE fixture에만 있음)
+    assert all(set(r) - {"user_decision"} == keys for r in run(days=2))
 
 
 def test_store_reads_jsonl_in_data_dir_without_shifting(tmp_path, monkeypatch):

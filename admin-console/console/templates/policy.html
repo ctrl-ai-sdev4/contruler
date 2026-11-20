@@ -44,7 +44,7 @@
     {#- 최근 판정 한 건의 버전이라 '판정 중'으로 넓히지 않는다 (11-07 Codex 검토) #}
     {% elif st.verification_status == 'MATCH' %}<div class="pc-eng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>최근 판정 기준 적용 버전 {{ st.active_label }} · {{ st.observed_at | kst("%m/%d %H:%M") }} 판정 기준</div>
     {% else %}<div class="pc-eng warn">! 현재 적용 확인 대상 판정에서 다른 버전 사용: {{ st.observed_version }} ({{ st.observed_at | kst("%m/%d %H:%M") }})</div>{% endif %}
-    {% else %}<div class="pc-v"><b class="pc-n">없음</b></div><div class="pc-eng off">적용 기록이 없어요</div>{% endif %}
+    {% else %}<div class="pc-none-v">적용된 버전 없음</div>{% endif %}
   </div>
   {% if active_v %}
   <dl class="pc-stats">
@@ -94,7 +94,7 @@
     <label>적용·되돌리기 이유 <textarea name="note" required maxlength="500" rows="2"></textarea></label>
     <button type="submit" class="btn primary">선택한 정책 적용</button>
   </form>
-  {% elif db_mode %}<p>적용 기능은 Guard의 DB 정책 연결을 확인한 뒤 활성화합니다. 초안 저장은 가능합니다.</p>{% endif %}
+  {% elif db_mode %}<p class="pc-foot">적용 기능은 Contruler의 DB 정책 연결을 확인한 뒤 활성화합니다. 초안 저장은 가능합니다.</p>{% endif %}
 </section>
 <script>
 // 줄 아무 곳이나 눌러도 그 버전 설정 (링크·키보드는 칸 안 링크로 그대로)
@@ -103,7 +103,7 @@ document.querySelectorAll("tr[data-href]").forEach(tr => tr.addEventListener("cl
 }));
 </script>
 
-<div class="pc-bottom">
+<div class="pc-bottom{{ ' solo' if not settings }}">
   {% if settings %}{% set cur = versions | selectattr("version_no", "equalto", settings.version_no) | first %}
   <section class="card table-card pc-table" id="settings">
     <div class="pc-h">

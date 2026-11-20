@@ -470,6 +470,8 @@ class CLITerminalMixin:
         ``_RESIZE_HOLD_MAX`` seconds, so output never freezes for the whole drag. A signal that
         leaves the width alone holds nothing.
         """
+        from hermes_cli.cli_approval_page_review import invalidate_review
+        invalidate_review(self)
         try:
             lock = getattr(self, "_resize_recovery_lock", None)
             if lock is None:

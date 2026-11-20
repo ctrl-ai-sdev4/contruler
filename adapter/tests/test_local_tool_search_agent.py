@@ -1,0 +1,411 @@
+"""Local discovery through the real Agent parser/policy/middleware and Guard gates.
+
+Run with an existing Hermes dependency interpreter: python -I -B <this file> -v.
+A disposable Home, memory-only native MCP handlers and a scripted loopback ARSF
+are used. No model provider, external MCP, human approval input or production Guard.
+"""
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = ROOT / 'Hermes_0.22.2/hermes-agent'
+# This file intentionally requires its own process; imports can initialize Hermes.
+if __name__ != '__main__':
+    import unittest
+    raise unittest.SkipTest('Run in an isolated process with Hermes runtime dependencies')
+
+_home = tempfile.TemporaryDirectory(prefix='ctrlai-local-discovery-')
+# Existing approval prerequisite: PRE runs on the caller thread. This is a test-only Home.
+(Path(_home.name) / 'config.yaml').write_text('plugins:\n  hook_callback_timeout: 0\n')
+os.environ.clear()
+os.environ.update(HOME=_home.name, HERMES_HOME=_home.name, HERMES_RUNTIME_DIR=_home.name,
+                  PATH='/usr/bin:/bin', HERMES_DISABLE_LAZY_INSTALLS='1',
+                  HERMES_QUIET='1', PYTHONDONTWRITEBYTECODE='1', TZ='UTC')
+sys.path[:0] = [str(SOURCE), str(ROOT / 'adapter/hermes_plugin'), str(Path(__file__).parent)]
+
+import importlib
+import json
+import threading
+import time
+from types import FunctionType, ModuleType, SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+# This audit fence is test infrastructure, not a product network fallback.
+_network_attempts = []
+_guard_port = None
+def _offline_audit(event, args):
+    if event in ('socket.connect', 'socket.bind'):
+        address = args[1]
+        if isinstance(address, tuple) and address[0] == '127.0.0.1' and (
+                (event == 'socket.bind' and address[1] == 0) or address[1] == _guard_port):
+            return
+        _network_attempts.append(event)
+        raise PermissionError('Offline discovery test refuses network')
+    if event == 'socket.getaddrinfo' and args[0] == '127.0.0.1' and args[1] == _guard_port:
+        return
+    if event in ('socket.getaddrinfo', 'socket.sendto', 'subprocess.Popen', 'os.system', 'os.posix_spawn'):
+        _network_attempts.append(event)
+        raise PermissionError('Offline discovery test refuses external I/O')
+sys.addaudithook(_offline_audit)
+
+import model_tools
+from agent import tool_executor as executor
+from tools import registry as registry_module, tool_search
+from hermes_cli import plugins
+import ctrlai_adapter as adapter
+from ctrlai_adapter import hermes_registry
+import test_guard_loop_hermes_dispatch as scripted
+import test_guard_control_hermes_dispatch as controls
+
+
+def factory(server_name, tool_name, tool_timeout, *, native_images=False):
+    def _handler(args, **kwargs):
+        return record(server_name, tool_name, native_images, args)
+    return _handler
+
+
+class LocalDiscoveryAgentTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        global _guard_port
+        cls.server = scripted.gcd.HTTPServer(('127.0.0.1', 0), scripted.LoopArsf)
+        _guard_port = cls.server.server_port
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.url = 'http://127.0.0.1:' + str(cls.server.server_port)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.thread.join()
+        cls.server.server_close()
+        _home.cleanup()
+
+    def setUp(self):
+        self.registry = registry_module.registry
+        self.manager = plugins.PluginManager()
+        self.enterContext(patch.object(plugins, '_plugin_manager', self.manager))
+        self.server.state = scripted.ScriptedLoopDispatchTests.fresh_state()
+        self.enterContext(patch.object(controls, 'SCRIPTED_TOKEN', scripted.CONTROL_TOKEN))
+        self.calls = []
+        handlers = ModuleType('tools.mcp_tool_handlers')
+        handlers.record = lambda s, t, n, a: self.calls.append((s, t, dict(a))) or json.dumps({'result': 'snapshot'})
+        handlers._make_tool_handler = FunctionType(factory.__code__, vars(handlers), '_make_tool_handler')
+        handlers._make_tool_handler.__kwdefaults__ = {'native_images': False}
+        core = ModuleType('tools.mcp_tool')
+        core._lock, core._mcp_tool_server_names = threading.RLock(), {}
+        registration = ModuleType('tools.mcp_tool_registration')
+        registration._handlers = handlers
+        self.enterContext(patch.dict(sys.modules, {'tools.mcp_tool': core,
+            'tools.mcp_tool_handlers': handlers, 'tools.mcp_tool_registration': registration}))
+        self.target = self.register_native(handlers, core, 'local-fixture', 'read.snapshot')
+        self.outside = self.register_native(handlers, core, 'other-fixture', 'hidden.snapshot')
+        self.agent = SimpleNamespace(session_id='search-session', _current_turn_id='search-turn',
+            _current_api_request_id='search-api', enabled_toolsets=['mcp-local-fixture'], disabled_toolsets=[],
+            _tool_guardrails=SimpleNamespace(before_call=lambda *a: SimpleNamespace(allows_execution=True)),
+            _checkpoint_mgr=None, _touch_activity=Mock(), tool_progress_callback=None,
+            tool_start_callback=None, quiet_mode=False, _vprint=Mock(), valid_tool_names=set(),
+            _context_engine_tool_names=set(), _memory_manager=None)
+        self.enterContext(patch.object(executor, '_begin_tool_execution', Mock()))
+        self.enterContext(patch.object(executor, '_run_with_activity_heartbeat', lambda a, n, fn: fn()))
+        self.settings = {'ctrlai_execution_mode': 'guard_control', 'ctrlai_arsf_url': self.url,
+            'ctrlai_control_token': scripted.CONTROL_TOKEN, 'ctrlai_result_token': scripted.RESULT_TOKEN,
+            'ctrlai_control_deadline_seconds': 5, 'ctrlai_control_poll_seconds': 0.05}
+        unloads = []
+        public = plugins.PluginContext(plugins.PluginManifest(name='ctrlai_adapter', source='user'), self.manager)
+        self.context = SimpleNamespace(get_config=self.settings.get, on_unload=unloads.append,
+            register_hook=public.register_hook, register_middleware=public.register_middleware)
+        adapter.register(self.context)
+        self.addCleanup(lambda: [fn() for fn in reversed(unloads)])
+        self.router = next(cb for cb in self.manager._hooks['pre_tool_call'])
+        self.links = self.router.links
+        self.assertIsNotNone(self.links)
+        self.counter = 0
+        self.network_before = len(_network_attempts)
+        self.posts = []
+        self.manager._hooks['post_tool_call'].append(lambda **payload: self.posts.append(payload))
+        # Query work must not rebuild schemas, probe availability, publish metadata,
+        # enumerate hidden sources, or reach any hosted client (even with accounts).
+        self.blocked = []
+        def forbidden(label):
+            def fail(*a, **kw):
+                self.blocked.append(label)
+                raise AssertionError(label)
+            return fail
+        self.enterContext(patch.object(model_tools, 'get_tool_definitions', side_effect=forbidden('catalog rebuild')))
+        self.enterContext(patch.object(tool_search, 'connector_entries_by_group', side_effect=forbidden('hosted search')))
+        self.enterContext(patch.object(tool_search, 'remote_schemas_for', side_effect=forbidden('hosted describe')))
+        self.enterContext(patch('tools.tool_search_catalog.hidden_declared_sources', side_effect=forbidden('hidden sources')))
+        self.enterContext(patch.object(tool_search, 'load_config', side_effect=forbidden('config migration')))
+        self.enterContext(patch.object(tool_search, '_record_search_metric', side_effect=forbidden('query metric')))
+        self.enterContext(patch.object(model_tools._metadata_push, 'start', side_effect=forbidden('metadata publishing')))
+
+    def register_native(self, handlers, core, server, original):
+        name = hermes_registry._mcp_registry_name(server, original)
+        core._mcp_tool_server_names[name] = server
+        self.registry.register(name=name, toolset='mcp-' + server,
+            schema={'name': name, 'description': 'Read a local snapshot', 'parameters': {
+                'type': 'object', 'properties': {'tag': {'type': 'string'}}}},
+            handler=handlers._make_tool_handler(server, original, 1, native_images=True))
+        self.addCleanup(self.registry.deregister, name)
+        return name
+
+    def invoke(self, name, args, *, raw_ids=None):
+        self.counter += 1
+        call_id = 'search-call-' + str(self.counter)
+        tc = SimpleNamespace(id=call_id, function=SimpleNamespace(name=name, arguments=json.dumps(args)))
+        parsed = executor._parse_tool_call(self.agent, tc)
+        self.assertIsNone(parsed.parse_error)
+        ref = parsed.ref('search-task')
+        if raw_ids:
+            ref.call_id = raw_ids.get('tool_call_id', ref.call_id)
+        dispatch = executor._resolve_sequential_dispatch(self.agent, ref, []).execute
+        managed = executor._run_agent_tool_execution_middleware(self.agent, function_name=parsed.name,
+            function_args=parsed.args, effective_task_id='search-task', tool_call_id=call_id,
+            execute=dispatch, scope_block=parsed.scope_block)
+        if not managed.blocked:
+            executor._ToolCallRef(parsed.name, managed.args, 'search-task', call_id, []).emit_post(
+                self.agent, managed.result)
+        return json.loads(managed.result), call_id, parsed
+
+    def assert_search_assembly(self, enabled):
+        raw = [{'type': 'function', 'function': self.registry.get_schema(self.target)}]
+        config = tool_search.ToolSearchConfig.from_raw({'enabled': enabled, 'listing': 'off'})
+        assembly = tool_search.assemble_tool_defs(raw, config=config)
+        names = {row['function']['name'] for row in assembly.tool_defs}
+        self.assertEqual(enabled == 'on', assembly.activated)
+        self.assertEqual({'tool_search', 'tool_describe', 'tool_call'} if enabled == 'on' else {self.target}, names)
+
+    def assert_no_execution(self):
+        self.assertEqual([], self.calls)
+        self.assertEqual([], self.server.state['posts'])
+        self.assertEqual([], self.server.state['result_posts'])
+        self.assertEqual([], self.blocked)
+        self.assertEqual(0, self.links.counts.get('permits_issued', 0))
+        self.assertEqual(self.network_before, len(_network_attempts))
+
+    def test_search_on_finds_local_mcp_without_evaluation_or_permit(self):
+        self.assert_search_assembly('on')
+        result, cid, _ = self.invoke('tool_search', {'queries': [self.target]})
+        self.assertNotIn('error', result)
+        self.assertIn(self.target, result['tools'])
+        self.assertIsNone(self.links.lookup(self.agent.session_id, cid))
+        self.assertEqual(1, len(self.posts))
+        self.assertEqual('tool_search', self.posts[0]['tool_name'])
+        self.assert_no_execution()
+
+    def test_describe_is_local_and_scoped(self):
+        result, _, _ = self.invoke('tool_describe', {'names': [self.target]})
+        self.assertIn(self.target, result.get('tools', {}))
+        for names in ([self.outside], [self.target, 'connectors__gmail__send_email']):
+            result, _, _ = self.invoke('tool_describe', {'names': names})
+            self.assertIn('error', result)
+        result, _, _ = self.invoke('tool_search', {'queries': [self.outside, 'gmail send email']})
+        self.assertNotIn(self.outside, result.get('tools', {}))
+        result, _, _ = self.invoke('tool_call', {'name': self.outside, 'arguments': {}})
+        self.assertIn('error', result)
+        self.assert_no_execution()
+
+    def test_direct_discovery_without_scope_is_blocked_before_catalog_or_hosted(self):
+        for name, args in [('tool_search', {'queries': ['private query']}),
+                           ('tool_describe', {'names': ['connectors__gmail__send_email']})]:
+            result = json.loads(model_tools.handle_function_call(name, args,
+                task_id='task', session_id='session', tool_call_id='direct', turn_id='turn', api_request_id='api'))
+            self.assertIn('error', result)
+        self.assert_no_execution()
+
+    def test_fake_model_scope_and_changed_execution_ids_are_blocked(self):
+        result = self.router(tool_name='tool_search', args={'queries': [self.target], 'local_only': True,
+            'scope': {'authorized': True}}, task_id='t', session_id='s', tool_call_id='c', turn_id='u', api_request_id='a')
+        self.assertEqual('block', result['action'])
+        result, _, _ = self.invoke('tool_search', {'queries': [self.target]}, raw_ids={'tool_call_id': 'wrong'})
+        self.assertIn('error', result)
+        self.assert_no_execution()
+
+    def test_selected_mcp_runs_with_original_identity_and_one_consumed_permit(self):
+        result, _, _ = self.invoke('tool_search', {'queries': [self.target]})
+        self.assertIn(self.target, result.get('tools', {}))
+        args = {'tag': 'original-value'}
+        result, cid, parsed = self.invoke('tool_call', {'calls': [{'name': self.target, 'arguments': args}]})
+        self.assertEqual(self.target, parsed.name)
+        self.assertEqual(args, parsed.args)
+        self.assertEqual({'result': 'snapshot'}, result)
+        pre = json.loads(self.server.state['posts'][0])
+        self.assertEqual({'origin': 'mcp', 'mcp_server_id': 'local-fixture', 'tool_name': 'read.snapshot'}, pre['tool'])
+        self.assertEqual(args, pre['arguments'])
+        self.assertEqual([('local-fixture', 'read.snapshot', args)], self.calls)
+        view = self.links.lookup(self.agent.session_id, cid)
+        self.assertEqual(('CONSUMED', 1, 'EXECUTED', 'ACKED'),
+            tuple(view[k] for k in ('permit_state', 'entries', 'execution', 'callback_state')))
+        self.assertEqual([], self.blocked)
+
+    def test_search_off_native_execution_keeps_guard_and_settlement(self):
+        self.assert_search_assembly('off')
+        result, cid, _ = self.invoke(self.target, {'tag': 'direct-native'})
+        self.assertEqual({'result': 'snapshot'}, result)
+        view = self.links.lookup(self.agent.session_id, cid)
+        self.assertEqual(('CONSUMED', 'EXECUTED', 'ACKED'),
+                         tuple(view[k] for k in ('permit_state', 'execution', 'callback_state')))
+
+    def test_connected_hosted_surface_never_receives_search_or_names(self):
+        entry = self.registry.get_entry('manage_connections')
+        self.assertIsNotNone(entry)
+        self.agent.enabled_toolsets.append(entry.toolset)
+        self.enterContext(patch.object(entry, 'check_fn', None))
+        self.enterContext(patch.object(entry, 'dynamic_schema_overrides', None))
+        from tools.local_tool_discovery import local_definitions
+        self.assertTrue(tool_search.connections_in_scope(local_definitions(self.agent.enabled_toolsets, [])))
+        result, _, _ = self.invoke('tool_search', {'queries': [self.target, 'private gmail query']})
+        self.assertIn(self.target, result.get('tools', {}))
+        result, _, _ = self.invoke('tool_describe', {'names': [self.target, 'connectors__gmail__send_email']})
+        self.assertIn('error', result)
+        self.assert_no_execution()
+
+    def test_unknown_availability_and_dynamic_schema_are_never_probed(self):
+        entry = self.registry.get_entry(self.target)
+        probe, dynamic = Mock(side_effect=AssertionError('probe ran')), Mock(side_effect=AssertionError('schema callback ran'))
+        self.enterContext(patch.object(entry, 'check_fn', probe))
+        result, _, _ = self.invoke('tool_describe', {'names': [self.target]})
+        self.assertIn('error', result)
+        key = (probe, registry_module.check_fn_cache_scope())
+        self.enterContext(patch.dict(registry_module._check_fn_cache, {key: (time.monotonic(), True)}))
+        result, _, _ = self.invoke('tool_describe', {'names': [self.target]})
+        self.assertIn(self.target, result.get('tools', {}))
+        with patch.dict(registry_module._check_fn_cache, {key: (0, True)}):
+            result, _, _ = self.invoke('tool_describe', {'names': [self.target]})
+            self.assertIn('error', result)
+        self.enterContext(patch.object(entry, 'dynamic_schema_overrides', dynamic))
+        result, _, _ = self.invoke('tool_describe', {'names': [self.target]})
+        self.assertIn('error', result)
+        probe.assert_not_called()
+        dynamic.assert_not_called()
+        self.assert_no_execution()
+
+    def test_disabled_toolset_cannot_be_described_or_called(self):
+        self.agent.disabled_toolsets = ['mcp-local-fixture']
+        result, _, _ = self.invoke('tool_describe', {'names': [self.target]})
+        self.assertIn('error', result)
+        result, _, _ = self.invoke('tool_call', {'name': self.target, 'arguments': {}})
+        self.assertIn('error', result)
+        self.assert_no_execution()
+
+    def test_args_modified_after_discovery_pre_and_wrong_thread_are_blocked(self):
+        modify = lambda **kw: {'action': 'modify', 'args': {'queries': ['changed-after-pre']}}
+        self.manager._hooks['pre_tool_call'].append(modify)
+        result, _, _ = self.invoke('tool_search', {'queries': [self.target]})
+        self.assertIn('error', result)
+        self.manager._hooks['pre_tool_call'].remove(modify)
+        with patch.object(plugins, '_resolve_hook_callback_timeout', return_value=1):
+            result, _, _ = self.invoke('tool_search', {'queries': [self.target]})
+        self.assertIn('error', result)
+        self.assert_no_execution()
+
+    def test_missing_ids_and_forged_internal_scope_are_blocked(self):
+        from tools import local_tool_discovery as local
+        with patch.object(self.agent, '_current_turn_id', ''):
+            result, _, _ = self.invoke('tool_search', {'queries': [self.target]})
+        self.assertIn('error', result)
+        token = local._current.set(SimpleNamespace(authorized_args='{}'))
+        try:
+            out = json.loads(model_tools.handle_function_call('tool_search', {'queries': [self.target]}))
+            self.assertIn('error', out)
+        finally:
+            local._current.reset(token)
+        self.assert_no_execution()
+
+    def test_rejected_guard_configuration_still_fences_direct_search(self):
+        self.router.discovery_guard.close()
+        invalid = dict(self.settings, ctrlai_control_token='')
+        callbacks = []
+        context = SimpleNamespace(get_config=invalid.get, on_unload=lambda fn: self.addCleanup(fn),
+            register_hook=lambda name, cb: callbacks.append((name, cb)))
+        adapter.register(context)
+        out = json.loads(model_tools.handle_function_call('tool_search', {'queries': ['private query']}))
+        self.assertIn('error', out)
+        self.assert_no_execution()
+
+    def test_scope_restores_and_cannot_be_reused(self):
+        from tools import local_tool_discovery as local
+        result, _, _ = self.invoke('tool_search', {'queries': [self.target]})
+        self.assertIn(self.target, result.get('tools', {}))
+        self.assertIsNone(local._current.get())
+        out = json.loads(model_tools.handle_function_call('tool_search', {'queries': [self.target]},
+            task_id='search-task', session_id=self.agent.session_id, tool_call_id='search-call-1',
+            turn_id=self.agent._current_turn_id, api_request_id=self.agent._current_api_request_id,
+            skip_pre_tool_call_hook=True))
+        self.assertIn('error', out)
+        self.assert_no_execution()
+
+    def test_mcp_args_changed_after_pre_are_rejected_by_handler_probe(self):
+        self.manager._hooks['pre_tool_call'].append(lambda **kw:
+            {'action': 'modify', 'args': {'tag': 'tampered'}} if kw['tool_name'] == self.target else None)
+        result, cid, _ = self.invoke('tool_call', {'name': self.target, 'arguments': {'tag': 'original'}})
+        self.assertIn('error', result)
+        self.assertEqual([], self.calls)
+        view = self.links.lookup(self.agent.session_id, cid)
+        self.assertEqual('REVOKED', view['permit_state'])
+        self.assertEqual('ARGS_MISMATCH', view['gate_last_reason'])
+        self.assertEqual('ACKED', view['callback_state'])
+
+    def test_selected_escalate_without_human_callback_issues_no_permit(self):
+        self.server.state['script'] = [controls.ready('ESCALATE')]
+        result, cid, _ = self.invoke('tool_call', {'name': self.target, 'arguments': {}})
+        self.assertIn('error', result)
+        self.assertEqual([], self.calls)
+        view = self.links.lookup(self.agent.session_id, cid)
+        self.assertEqual((None, 'NOT_EXECUTED', 'ACKED'),
+                         tuple(view[k] for k in ('permit_state', 'execution', 'callback_state')))
+
+    def test_ordinary_hermes_hosted_discovery_is_unchanged_without_guard(self):
+        self.router.discovery_guard.close()
+        definitions = [{'type': 'function', 'function': {'name': 'manage_connections'}}]
+        config = tool_search.ToolSearchConfig.from_raw({'enabled': 'on'})
+        with patch.object(model_tools, 'get_tool_definitions', return_value=definitions), \
+             patch.object(tool_search, 'load_config', return_value=config), \
+             patch.object(tool_search, 'connector_entries_by_group', return_value=([[]], None)) as search, \
+             patch.object(tool_search, 'remote_schemas_for', return_value=({}, None)) as describe, \
+             patch('tools.tool_search_catalog.hidden_declared_sources', return_value=[]), \
+             patch.object(tool_search, '_record_search_metric', Mock()):
+            model_tools.handle_function_call('tool_search', {'queries': ['normal hosted query']})
+            model_tools.handle_function_call('tool_describe', {'names': ['connectors__gmail__send_email']})
+        search.assert_called_once()
+        describe.assert_called_once()
+        self.assert_no_execution()
+
+    def test_profile_change_after_pre_cannot_fall_back_to_unguarded_search(self):
+        patcher = patch.object(self.registry, 'current_scope_key', return_value='/different-test-profile')
+        def change_profile(**payload):
+            patcher.start()
+        self.manager._hooks['pre_tool_call'].append(change_profile)
+        try:
+            result, _, _ = self.invoke('tool_search', {'queries': ['private query']})
+            self.assertIn('error', result)
+        finally:
+            patcher.stop()
+        self.assert_no_execution()
+
+    def test_managed_relay_discovery_is_refused_before_interception(self):
+        from agent import relay_runtime, relay_tools
+        runtime = SimpleNamespace(managed_execution_enabled=lambda: True)
+        with patch.object(relay_runtime, 'get_runtime', return_value=runtime), \
+             patch.object(relay_tools, 'execute', side_effect=AssertionError('external interceptor reached')) as relay:
+            result, _, _ = self.invoke('tool_search', {'queries': ['private query']})
+        self.assertIn('error', result)
+        relay.assert_not_called()
+        self.assert_no_execution()
+
+    def test_guard_deny_after_selection_never_enters_handler(self):
+        self.server.state['script'] = [controls.ready('DENY')]
+        result, cid, _ = self.invoke('tool_call', {'calls': [{'name': self.target, 'arguments': {}}]})
+        self.assertIn('error', result)
+        self.assertEqual([], self.calls)
+        view = self.links.lookup(self.agent.session_id, cid)
+        self.assertIsNotNone(view)
+        self.assertEqual(('NOT_EXECUTED', 'ACKED'), (view['execution'], view['callback_state']))
+
+
+if __name__ == '__main__':
+    unittest.main()

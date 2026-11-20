@@ -40,6 +40,7 @@ from __future__ import annotations
 import re
 from typing import Any, Sequence
 
+from .call_contract import KIND_SELECTOR, read_call
 from .classify import classify_axis
 from .context import Suppression, build_context
 from .loader import Config
@@ -272,8 +273,13 @@ def _routing(tool: dict, args, config: Config,
     sends = None
 
     out: dict[str, tuple[str, str | None]] = {}
+    participants = {t.lower() for t in rt.get("participant_tokens", [])}
     for name in args:
-        named = _name_tokens(name) & tokens
+        # 2026-11-19. A participant list (attendees, invitees) names principals the
+        # call reaches by itself: adding one invites and admits that address. It is
+        # a destination whatever verbs the tool's description uses.
+        participant = bool(_name_tokens(name) & participants)
+        named = (_name_tokens(name) & tokens) or participant
         directional = _sends_to_entity(tool, name, rt)
         if not named and not directional:
             out[name] = (CONTENT, None)
@@ -296,10 +302,10 @@ def _routing(tool: dict, args, config: Config,
             continue
         if sends is None:
             sends = _transmits(tool, rt)
-        if not sends:
+        if not sends and not participant:
             out[name] = (CONTENT, None)
             continue
-        strong = (directional or (_name_tokens(name) & roles)
+        strong = (directional or participant or (_name_tokens(name) & roles)
                   or any(m in prose for m in recipient))
         out[name] = (DESTINATION, ROLE if strong else FORM)
     return out
@@ -411,8 +417,28 @@ def declared_destination_parameters(tool: dict, config: Config,
     that no argument resolved is not an absent destination.
     """
     props = (tool.get("inputSchema") or tool.get("input_schema") or {}).get("properties") or {}
-    return sorted(destination_arguments(tool, {name: "" for name in props},
-                                        config, suppression))
+    participants = set(declared_participant_parameters(tool, config, suppression))
+    return sorted(name for name in destination_arguments(
+        tool, {name: "" for name in props}, config, suppression) if name not in participants)
+
+
+def declared_participant_parameters(tool: dict, config: Config,
+                                    suppression: "Suppression | None" = None) -> list[str]:
+    """Participant-list parameters (taxonomy/runtime.json destination.participant_tokens).
+
+    Kept OUT of `declared_destination_parameters` on purpose (2026-11-19). That
+    list is read as "this tool always routes somewhere": a consumer treats a
+    declared destination no argument resolved as an unknown destination. A
+    participant list is an optional route -- `manage_event(action="update",
+    start_time=...)` reaches nobody new -- so declaring it there would turn every
+    call that omits it into "destination unknown". When the argument IS supplied
+    it is read as a destination like any other (`destination_arguments`).
+    """
+    rt = _rt(config).get("destination", {})
+    tokens = {t.lower() for t in rt.get("participant_tokens", [])}
+    props = (tool.get("inputSchema") or tool.get("input_schema") or {}).get("properties") or {}
+    named = {name: "" for name in props if _name_tokens(name) & tokens}
+    return sorted(destination_arguments(tool, named, config, suppression)) if named else []
 
 
 def observed_egress(tool: dict, args: dict, config: Config,
@@ -840,10 +866,26 @@ def observed_value_data(args: dict, config: Config,
 # --- the observation -------------------------------------------------------
 
 def observe(call: dict, tool: dict, config: Config,
-            suppression: Suppression | None = None) -> dict:
-    """Everything one call's arguments can honestly say, before it runs."""
-    args = supplied(call.get("arguments") or {})
+            suppression: Suppression | None = None, *, server: str | None = None) -> dict:
+    """Everything one call's arguments can honestly say, before it runs.
+
+    `server` (2026-11-19) is the call's source id. It is what a call contract
+    (profiler/call_contract.py) is keyed by; without it no contract is consulted
+    and the reading is exactly what it was before contracts existed.
+    """
+    raw_args = call.get("arguments") or {}
+    args = supplied(raw_args)
     action, action_detail = observed_action(tool, args, config)
+    # The selector reading comes first and is never overridden: it is generic and
+    # needs no contract. A contract speaks on ACTION only where the selector had
+    # nothing to read, and on SIDE EFFECT wherever one of its rules holds.
+    contract = read_call(tool, raw_args if isinstance(raw_args, dict) else {}, config, server=server)
+    action_basis = {"kind": KIND_SELECTOR, "read": action_detail} if action else None
+    if action is None and contract["action"] is not None:
+        action, action_detail = contract["action"], contract["action_why"]
+        action_basis = dict(contract["basis"])
+    elif action is None and contract["action_why"] and "no action-selecting argument" in action_detail:
+        action_detail = f"{action_detail}; {contract['action_why']}"
     scope, scope_detail = observed_scope(tool, args, config)
     egress, egress_detail = observed_egress(tool, args, config, suppression)
     axes = observed_axes(tool, args, config, suppression)
@@ -913,6 +955,14 @@ def observe(call: dict, tool: dict, config: Config,
         # the shape reader, because `the destination did not fill DATA` is a
         # claim a reviewer has to be able to check against the positions.
         "argument_roles": roles,
+        # 2026-11-19. HOW the action above was read (selector / call contract), and
+        # the side-effect candidates of THIS call where a verified contract names
+        # them. Both are pre-execution readings of the request; neither says the
+        # call ran. None = nothing was read (the static profile stands).
+        "action_basis": action_basis,
+        "call_side_effect": contract["side_effect"],
+        "call_side_effect_basis": (dict(contract["basis"]) if contract["side_effect"] is not None else None),
+        "read_call_side_effect": contract["side_effect_why"],
         "unfilled": dict(_rt(config).get("slots", {}).get("cannot_be_filled_here", {})),
     }
 

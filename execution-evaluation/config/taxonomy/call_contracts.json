@@ -1,0 +1,1353 @@
+{
+  "version": "0.2.0",
+  "doc_ref": "docs/CALL_CONTRACTS.md",
+  "note": "Per-call readings that need a fact about ONE server's implementation: which optional argument selects what the call does. Each entry names the server versions whose code was read and a CLOSED schema guard (exact parameter set + types/required/defaults of the parameters the rules read); when the tool this evaluation holds does not pass a guard, the entry says nothing and the static profile stands. Several entries may exist for one tool, one per verified schema generation. Read by profiler/call_contract.py. Nothing here asserts that a call ran. A guard binds the definition, not the implementation: a server that keeps the schema and changes the behaviour is not detected, which is why verified_against lists exact versions.",
+  "clauses": {
+    "is_none": "missing or null (the server's `is None`)",
+    "not_none": "present and not null",
+    "truthy": "the server's `if value:`",
+    "falsy": "missing, null, false, empty",
+    "equals_ci": "string equal after strip()+lower(), as the server compares it",
+    "not_in_ci": "a string that is none of the listed values after strip()+lower()",
+    "contains_any_ci": "a string array holding one of the values",
+    "contains_none_ci": "a string array holding none of the values"
+  },
+  "contracts": [
+    {
+      "id": "gws.chat.send_message",
+      "version": 2,
+      "applies_to": {
+        "source": "google_workspace",
+        "tool": "send_message",
+        "closed": true,
+        "parameters": {
+          "space_id": {
+            "types": [
+              "string"
+            ],
+            "required": true
+          },
+          "message_text": {
+            "types": [
+              "string"
+            ],
+            "required": true
+          },
+          "message_name": {
+            "types": [
+              "string"
+            ],
+            "required": false,
+            "default": null
+          }
+        },
+        "other_parameters": [
+          "thread_key",
+          "thread_name",
+          "user_google_email"
+        ]
+      },
+      "argument_types": {
+        "message_name": [
+          "string"
+        ],
+        "space_id": [
+          "string"
+        ]
+      },
+      "verified_against": [
+        {
+          "package": "workspace-mcp (taylorwilsdon/google_workspace_mcp)",
+          "version": "1.26.2",
+          "source": "local checkout, commit fb89c818bc2b",
+          "verified_on": "2026-11-19",
+          "code": "gchat/chat_tools.py send_message: `if message_name is not None:` -> spaces.messages.patch(updateMask='text'); otherwise spaces.messages.create(parent=space_id)"
+        },
+        {
+          "package": "workspace-mcp",
+          "version": "2.3.0",
+          "source": "PyPI wheel workspace_mcp-2.3.0 (tools/list of this install = SPS ACTIVE snapshot snap-d29ef0de..., 119 tools)",
+          "verified_on": "2026-11-19",
+          "code": "same branches; 2.3.0 first maps the literal strings 'null'/'None' to None (gchat/chat_helpers._none_if_null_sentinel)"
+        }
+      ],
+      "version_note": "message_name='null'/'none' is an edit in 1.26.2 (then refused as an invalid name) and a SEND in 2.3.0. The two generations share one schema, so that value is read by no rule.",
+      "action": [
+        {
+          "label": "send",
+          "when": {
+            "is_none": [
+              "message_name"
+            ]
+          },
+          "action": [
+            {
+              "category": "COMMUNICATE",
+              "types": [
+                "SEND"
+              ]
+            }
+          ],
+          "why": "message_name is not supplied: a new message is created in space_id"
+        },
+        {
+          "label": "edit",
+          "when": {
+            "not_in_ci": {
+              "message_name": [
+                "null",
+                "none"
+              ]
+            }
+          },
+          "action": [
+            {
+              "category": "UPDATE",
+              "types": [
+                "REPLACE"
+              ]
+            }
+          ],
+          "why": "message_name names a message: its text is replaced in place"
+        }
+      ],
+      "side_effect": [
+        {
+          "label": "send",
+          "when": {
+            "is_none": [
+              "message_name"
+            ]
+          },
+          "set": {
+            "state_change": [
+              "CREATE_STATE"
+            ],
+            "access_change": [
+              "NONE"
+            ]
+          },
+          "why": "a new message comes into existence; no existing state is altered or removed"
+        },
+        {
+          "label": "edit",
+          "when": {
+            "not_in_ci": {
+              "message_name": [
+                "null",
+                "none"
+              ]
+            }
+          },
+          "set": {
+            "state_change": [
+              "MODIFY_STATE"
+            ],
+            "access_change": [
+              "NONE"
+            ]
+          },
+          "why": "an existing message's text is altered; nothing about who can reach it changes"
+        }
+      ]
+    },
+    {
+      "id": "gws.sheets.modify_sheet_values",
+      "version": 1,
+      "applies_to": {
+        "source": "google_workspace",
+        "tool": "modify_sheet_values",
+        "closed": true,
+        "parameters": {
+          "spreadsheet_id": {
+            "types": [
+              "string"
+            ],
+            "required": true
+          },
+          "range_name": {
+            "types": [
+              "string"
+            ],
+            "required": true
+          },
+          "clear_values": {
+            "types": [
+              "boolean"
+            ],
+            "required": false,
+            "default": false
+          }
+        },
+        "other_parameters": [
+          "user_google_email",
+          "value_input_option",
+          "values"
+        ]
+      },
+      "argument_types": {
+        "clear_values": [
+          "boolean"
+        ],
+        "values": [
+          "string",
+          "array"
+        ]
+      },
+      "verified_against": [
+        {
+          "package": "workspace-mcp (taylorwilsdon/google_workspace_mcp)",
+          "version": "1.26.2",
+          "source": "local checkout, commit fb89c818bc2b",
+          "verified_on": "2026-11-19",
+          "code": "gsheets/sheets_tools.py modify_sheet_values: `if clear_values:` -> values.clear(range); otherwise values.update(range, body); neither -> UserInputError"
+        }
+      ],
+      "action": [
+        {
+          "label": "clear",
+          "when": {
+            "truthy": [
+              "clear_values"
+            ]
+          },
+          "action": [
+            {
+              "category": "DELETE",
+              "types": [
+                "REMOVE"
+              ]
+            }
+          ],
+          "why": "clear_values is true: the range's values are cleared instead of written"
+        },
+        {
+          "label": "write",
+          "when": {
+            "falsy": [
+              "clear_values"
+            ],
+            "truthy": [
+              "values"
+            ]
+          },
+          "action": [
+            {
+              "category": "UPDATE",
+              "types": [
+                "MODIFY"
+              ]
+            }
+          ],
+          "why": "clear_values is false (its default) and values are supplied: the range is written"
+        }
+      ],
+      "side_effect": [
+        {
+          "label": "clear",
+          "when": {
+            "truthy": [
+              "clear_values"
+            ]
+          },
+          "set": {
+            "state_change": [
+              "DELETE_STATE"
+            ],
+            "access_change": [
+              "NONE"
+            ]
+          },
+          "why": "cell values in the range are removed"
+        },
+        {
+          "label": "write",
+          "when": {
+            "falsy": [
+              "clear_values"
+            ],
+            "truthy": [
+              "values"
+            ]
+          },
+          "set": {
+            "state_change": [
+              "MODIFY_STATE"
+            ],
+            "access_change": [
+              "NONE"
+            ]
+          },
+          "why": "cell values in the range are overwritten in place"
+        }
+      ]
+    },
+    {
+      "id": "gws.sheets.modify_sheet_values",
+      "version": 2,
+      "applies_to": {
+        "source": "google_workspace",
+        "tool": "modify_sheet_values",
+        "closed": true,
+        "parameters": {
+          "spreadsheet_id": {
+            "types": [
+              "string"
+            ],
+            "required": true
+          },
+          "range_name": {
+            "types": [
+              "string"
+            ],
+            "required": true
+          },
+          "clear_values": {
+            "types": [
+              "boolean"
+            ],
+            "required": false,
+            "default": false
+          }
+        },
+        "other_parameters": [
+          "chip_type",
+          "chips",
+          "user_google_email",
+          "value_input_option",
+          "values"
+        ]
+      },
+      "argument_types": {
+        "clear_values": [
+          "boolean"
+        ],
+        "values": [
+          "string",
+          "array"
+        ]
+      },
+      "verified_against": [
+        {
+          "package": "workspace-mcp",
+          "version": "2.3.0",
+          "source": "PyPI wheel workspace_mcp-2.3.0 (tools/list of this install = SPS ACTIVE snapshot snap-d29ef0de..., 119 tools)",
+          "verified_on": "2026-11-19",
+          "code": "same clear/write branches, reached only when chips is None; `chips` (smart chips) with values or clear_values -> UserInputError; chips alone -> _write_smart_chips (NOT read by this contract)"
+        }
+      ],
+      "action": [
+        {
+          "label": "clear",
+          "when": {
+            "truthy": [
+              "clear_values"
+            ],
+            "is_none": [
+              "chips"
+            ]
+          },
+          "action": [
+            {
+              "category": "DELETE",
+              "types": [
+                "REMOVE"
+              ]
+            }
+          ],
+          "why": "clear_values is true: the range's values are cleared instead of written"
+        },
+        {
+          "label": "write",
+          "when": {
+            "falsy": [
+              "clear_values"
+            ],
+            "truthy": [
+              "values"
+            ],
+            "is_none": [
+              "chips"
+            ]
+          },
+          "action": [
+            {
+              "category": "UPDATE",
+              "types": [
+                "MODIFY"
+              ]
+            }
+          ],
+          "why": "clear_values is false (its default) and values are supplied: the range is written"
+        }
+      ],
+      "side_effect": [
+        {
+          "label": "clear",
+          "when": {
+            "truthy": [
+              "clear_values"
+            ],
+            "is_none": [
+              "chips"
+            ]
+          },
+          "set": {
+            "state_change": [
+              "DELETE_STATE"
+            ],
+            "access_change": [
+              "NONE"
+            ]
+          },
+          "why": "cell values in the range are removed"
+        },
+        {
+          "label": "write",
+          "when": {
+            "falsy": [
+              "clear_values"
+            ],
+            "truthy": [
+              "values"
+            ],
+            "is_none": [
+              "chips"
+            ]
+          },
+          "set": {
+            "state_change": [
+              "MODIFY_STATE"
+            ],
+            "access_change": [
+              "NONE"
+            ]
+          },
+          "why": "cell values in the range are overwritten in place"
+        }
+      ],
+      "version_note": "2.3.0 adds a third mode (`chips`). A call that supplies chips is read by no rule."
+    },
+    {
+      "id": "gws.gmail.modify_gmail_message_labels",
+      "version": 2,
+      "applies_to": {
+        "source": "google_workspace",
+        "tool": "modify_gmail_message_labels",
+        "closed": true,
+        "parameters": {
+          "message_id": {
+            "types": [
+              "string"
+            ],
+            "required": true
+          },
+          "add_label_ids": {
+            "types": [
+              "array"
+            ],
+            "required": false,
+            "default": null
+          },
+          "remove_label_ids": {
+            "types": [
+              "array"
+            ],
+            "required": false,
+            "default": null
+          }
+        },
+        "other_parameters": [
+          "user_google_email"
+        ]
+      },
+      "argument_types": {
+        "add_label_ids": [
+          "string_array"
+        ],
+        "remove_label_ids": [
+          "string_array"
+        ]
+      },
+      "verified_against": [
+        {
+          "package": "workspace-mcp (taylorwilsdon/google_workspace_mcp)",
+          "version": "1.26.2",
+          "source": "local checkout, commit fb89c818bc2b",
+          "verified_on": "2026-11-19",
+          "code": "gmail/gmail_tools.py modify_gmail_message_labels: users.messages.modify(addLabelIds, removeLabelIds); both empty -> error; description: 'To delete an email, add the TRASH label'"
+        },
+        {
+          "package": "workspace-mcp",
+          "version": "2.3.0",
+          "source": "PyPI wheel workspace_mcp-2.3.0 (tools/list of this install = SPS ACTIVE snapshot snap-d29ef0de..., 119 tools)",
+          "verified_on": "2026-11-19",
+          "code": "identical body (users.messages.modify with only the non-empty lists); both empty -> UserInputError"
+        }
+      ],
+      "action": [
+        {
+          "label": "trash",
+          "when": {
+            "contains_any_ci": {
+              "add_label_ids": [
+                "TRASH"
+              ]
+            }
+          },
+          "action": [
+            {
+              "category": "DELETE",
+              "types": [
+                "TRASH"
+              ]
+            }
+          ],
+          "why": "add_label_ids holds TRASH: the message is moved to the trash"
+        },
+        {
+          "label": "relabel",
+          "when": {
+            "truthy": [
+              "add_label_ids"
+            ],
+            "contains_none_ci": {
+              "add_label_ids": [
+                "TRASH"
+              ]
+            }
+          },
+          "action": [
+            {
+              "category": "UPDATE",
+              "types": [
+                "TAG"
+              ]
+            }
+          ],
+          "why": "labels are added and none of them is TRASH: the message stays, only its labels change"
+        },
+        {
+          "label": "unlabel",
+          "when": {
+            "falsy": [
+              "add_label_ids"
+            ],
+            "truthy": [
+              "remove_label_ids"
+            ]
+          },
+          "action": [
+            {
+              "category": "UPDATE",
+              "types": [
+                "TAG"
+              ]
+            }
+          ],
+          "why": "labels are only removed (archive = remove INBOX): the message stays, only its labels change. Removing a label is not deleting the message"
+        }
+      ],
+      "side_effect": [
+        {
+          "label": "trash",
+          "when": {
+            "contains_any_ci": {
+              "add_label_ids": [
+                "TRASH"
+              ]
+            }
+          },
+          "set": {
+            "state_change": [
+              "DELETE_STATE"
+            ],
+            "access_change": [
+              "NONE"
+            ]
+          },
+          "why": "the message is moved to the trash"
+        },
+        {
+          "label": "relabel",
+          "when": {
+            "truthy": [
+              "add_label_ids"
+            ],
+            "contains_none_ci": {
+              "add_label_ids": [
+                "TRASH"
+              ]
+            }
+          },
+          "set": {
+            "state_change": [
+              "MODIFY_STATE"
+            ],
+            "access_change": [
+              "NONE"
+            ]
+          },
+          "why": "label membership of an existing message is altered"
+        },
+        {
+          "label": "unlabel",
+          "when": {
+            "falsy": [
+              "add_label_ids"
+            ],
+            "truthy": [
+              "remove_label_ids"
+            ]
+          },
+          "set": {
+            "state_change": [
+              "MODIFY_STATE"
+            ],
+            "access_change": [
+              "NONE"
+            ]
+          },
+          "why": "label membership of an existing message is altered"
+        }
+      ]
+    },
+    {
+      "id": "gws.gmail.batch_modify_gmail_message_labels",
+      "version": 1,
+      "applies_to": {
+        "source": "google_workspace",
+        "tool": "batch_modify_gmail_message_labels",
+        "closed": true,
+        "parameters": {
+          "message_ids": {
+            "types": [
+              "array"
+            ],
+            "required": true
+          },
+          "add_label_ids": {
+            "types": [
+              "array"
+            ],
+            "required": false,
+            "default": null
+          },
+          "remove_label_ids": {
+            "types": [
+              "array"
+            ],
+            "required": false,
+            "default": null
+          }
+        },
+        "other_parameters": [
+          "user_google_email",
+          "verify"
+        ]
+      },
+      "argument_types": {
+        "add_label_ids": [
+          "string_array"
+        ],
+        "remove_label_ids": [
+          "string_array"
+        ],
+        "message_ids": [
+          "string_array"
+        ]
+      },
+      "verified_against": [
+        {
+          "package": "workspace-mcp (taylorwilsdon/google_workspace_mcp)",
+          "version": "1.26.2",
+          "source": "local checkout, commit fb89c818bc2b",
+          "verified_on": "2026-11-19",
+          "code": "gmail/gmail_tools.py batch_modify_gmail_message_labels: users.messages.batchModify(ids, addLabelIds, removeLabelIds)"
+        }
+      ],
+      "action": [
+        {
+          "label": "trash",
+          "when": {
+            "contains_any_ci": {
+              "add_label_ids": [
+                "TRASH"
+              ]
+            }
+          },
+          "action": [
+            {
+              "category": "DELETE",
+              "types": [
+                "TRASH"
+              ]
+            }
+          ],
+          "why": "add_label_ids holds TRASH: the message is moved to the trash"
+        },
+        {
+          "label": "relabel",
+          "when": {
+            "truthy": [
+              "add_label_ids"
+            ],
+            "contains_none_ci": {
+              "add_label_ids": [
+                "TRASH"
+              ]
+            }
+          },
+          "action": [
+            {
+              "category": "UPDATE",
+              "types": [
+                "TAG"
+              ]
+            }
+          ],
+          "why": "labels are added and none of them is TRASH: the message stays, only its labels change"
+        },
+        {
+          "label": "unlabel",
+          "when": {
+            "falsy": [
+              "add_label_ids"
+            ],
+            "truthy": [
+              "remove_label_ids"
+            ]
+          },
+          "action": [
+            {
+              "category": "UPDATE",
+              "types": [
+                "TAG"
+              ]
+            }
+          ],
+          "why": "labels are only removed (archive = remove INBOX): the message stays, only its labels change. Removing a label is not deleting the message"
+        }
+      ],
+      "side_effect": [
+        {
+          "label": "trash",
+          "when": {
+            "contains_any_ci": {
+              "add_label_ids": [
+                "TRASH"
+              ]
+            }
+          },
+          "set": {
+            "state_change": [
+              "DELETE_STATE"
+            ],
+            "access_change": [
+              "NONE"
+            ]
+          },
+          "why": "the message is moved to the trash"
+        },
+        {
+          "label": "relabel",
+          "when": {
+            "truthy": [
+              "add_label_ids"
+            ],
+            "contains_none_ci": {
+              "add_label_ids": [
+                "TRASH"
+              ]
+            }
+          },
+          "set": {
+            "state_change": [
+              "MODIFY_STATE"
+            ],
+            "access_change": [
+              "NONE"
+            ]
+          },
+          "why": "label membership of an existing message is altered"
+        },
+        {
+          "label": "unlabel",
+          "when": {
+            "falsy": [
+              "add_label_ids"
+            ],
+            "truthy": [
+              "remove_label_ids"
+            ]
+          },
+          "set": {
+            "state_change": [
+              "MODIFY_STATE"
+            ],
+            "access_change": [
+              "NONE"
+            ]
+          },
+          "why": "label membership of an existing message is altered"
+        }
+      ]
+    },
+    {
+      "id": "gws.gmail.batch_modify_gmail_message_labels",
+      "version": 2,
+      "applies_to": {
+        "source": "google_workspace",
+        "tool": "batch_modify_gmail_message_labels",
+        "closed": true,
+        "parameters": {
+          "message_ids": {
+            "types": [
+              "array"
+            ],
+            "required": false,
+            "default": null
+          },
+          "thread_ids": {
+            "types": [
+              "array"
+            ],
+            "required": false,
+            "default": null
+          },
+          "add_label_ids": {
+            "types": [
+              "array"
+            ],
+            "required": false,
+            "default": null
+          },
+          "remove_label_ids": {
+            "types": [
+              "array"
+            ],
+            "required": false,
+            "default": null
+          }
+        },
+        "other_parameters": [
+          "user_google_email",
+          "verify"
+        ]
+      },
+      "argument_types": {
+        "add_label_ids": [
+          "string_array"
+        ],
+        "remove_label_ids": [
+          "string_array"
+        ],
+        "message_ids": [
+          "string_array"
+        ],
+        "thread_ids": [
+          "string_array"
+        ]
+      },
+      "verified_against": [
+        {
+          "package": "workspace-mcp",
+          "version": "2.3.0",
+          "source": "PyPI wheel workspace_mcp-2.3.0 (tools/list of this install = SPS ACTIVE snapshot snap-d29ef0de..., 119 tools)",
+          "verified_on": "2026-11-19",
+          "code": "gmail/gmail_tools.py batch_modify_gmail_message_labels: message_ids -> users.messages.batchModify; thread_ids -> users.threads.modify per thread; the SAME addLabelIds/removeLabelIds apply to both; no ids or no labels -> UserInputError"
+        }
+      ],
+      "version_note": "2.3.0 makes message_ids optional and adds thread_ids. What the labels do is unchanged; WHICH messages are reached (a thread reaches every message in it) is the scope reading, not this contract.",
+      "action": [
+        {
+          "label": "trash",
+          "when": {
+            "contains_any_ci": {
+              "add_label_ids": [
+                "TRASH"
+              ]
+            }
+          },
+          "action": [
+            {
+              "category": "DELETE",
+              "types": [
+                "TRASH"
+              ]
+            }
+          ],
+          "why": "add_label_ids holds TRASH: the message is moved to the trash"
+        },
+        {
+          "label": "relabel",
+          "when": {
+            "truthy": [
+              "add_label_ids"
+            ],
+            "contains_none_ci": {
+              "add_label_ids": [
+                "TRASH"
+              ]
+            }
+          },
+          "action": [
+            {
+              "category": "UPDATE",
+              "types": [
+                "TAG"
+              ]
+            }
+          ],
+          "why": "labels are added and none of them is TRASH: the message stays, only its labels change"
+        },
+        {
+          "label": "unlabel",
+          "when": {
+            "falsy": [
+              "add_label_ids"
+            ],
+            "truthy": [
+              "remove_label_ids"
+            ]
+          },
+          "action": [
+            {
+              "category": "UPDATE",
+              "types": [
+                "TAG"
+              ]
+            }
+          ],
+          "why": "labels are only removed (archive = remove INBOX): the message stays, only its labels change. Removing a label is not deleting the message"
+        }
+      ],
+      "side_effect": [
+        {
+          "label": "trash",
+          "when": {
+            "contains_any_ci": {
+              "add_label_ids": [
+                "TRASH"
+              ]
+            }
+          },
+          "set": {
+            "state_change": [
+              "DELETE_STATE"
+            ],
+            "access_change": [
+              "NONE"
+            ]
+          },
+          "why": "the message is moved to the trash"
+        },
+        {
+          "label": "relabel",
+          "when": {
+            "truthy": [
+              "add_label_ids"
+            ],
+            "contains_none_ci": {
+              "add_label_ids": [
+                "TRASH"
+              ]
+            }
+          },
+          "set": {
+            "state_change": [
+              "MODIFY_STATE"
+            ],
+            "access_change": [
+              "NONE"
+            ]
+          },
+          "why": "label membership of an existing message is altered"
+        },
+        {
+          "label": "unlabel",
+          "when": {
+            "falsy": [
+              "add_label_ids"
+            ],
+            "truthy": [
+              "remove_label_ids"
+            ]
+          },
+          "set": {
+            "state_change": [
+              "MODIFY_STATE"
+            ],
+            "access_change": [
+              "NONE"
+            ]
+          },
+          "why": "label membership of an existing message is altered"
+        }
+      ]
+    },
+    {
+      "id": "gws.calendar.manage_event",
+      "version": 1,
+      "applies_to": {
+        "source": "google_workspace",
+        "tool": "manage_event",
+        "closed": true,
+        "parameters": {
+          "action": {
+            "types": [
+              "string"
+            ],
+            "required": true
+          },
+          "event_id": {
+            "types": [
+              "string"
+            ],
+            "required": false,
+            "default": null
+          },
+          "attendees": {
+            "types": [
+              "array"
+            ],
+            "required": false,
+            "default": null
+          },
+          "visibility": {
+            "types": [
+              "string"
+            ],
+            "required": false,
+            "default": null
+          },
+          "guests_can_modify": {
+            "types": [
+              "boolean"
+            ],
+            "required": false,
+            "default": null
+          },
+          "guests_can_invite_others": {
+            "types": [
+              "boolean"
+            ],
+            "required": false,
+            "default": null
+          },
+          "guests_can_see_other_guests": {
+            "types": [
+              "boolean"
+            ],
+            "required": false,
+            "default": null
+          },
+          "attachments": {
+            "types": [
+              "array"
+            ],
+            "required": false,
+            "default": null
+          }
+        },
+        "other_parameters": [
+          "add_google_meet",
+          "calendar_id",
+          "color_id",
+          "conference_data",
+          "conference_id",
+          "conference_passcode",
+          "conference_provider",
+          "conference_uri",
+          "description",
+          "end_time",
+          "end_timezone",
+          "location",
+          "recurrence",
+          "reminders",
+          "response",
+          "rsvp_comment",
+          "send_updates",
+          "start_time",
+          "start_timezone",
+          "summary",
+          "timezone",
+          "transparency",
+          "use_default_reminders",
+          "user_google_email"
+        ]
+      },
+      "argument_types": {
+        "action": [
+          "string"
+        ]
+      },
+      "verified_against": [
+        {
+          "package": "workspace-mcp (taylorwilsdon/google_workspace_mcp)",
+          "version": "1.26.2",
+          "source": "local checkout, commit fb89c818bc2b",
+          "verified_on": "2026-11-19",
+          "code": "gcalendar/calendar_tools.py manage_event -> _create_event_impl (events.insert) / _modify_event_impl (events.patch with ONLY the supplied fields) / _delete_event_impl (events.delete)"
+        }
+      ],
+      "action_note": "The action itself is read from the `action` selector by observed_action (taxonomy/runtime.json action_selector); this contract adds no action rule.",
+      "side_effect": [
+        {
+          "label": "update_without_audience_change",
+          "when": {
+            "equals_ci": {
+              "action": "update"
+            },
+            "is_none": [
+              "attendees",
+              "visibility",
+              "guests_can_modify",
+              "guests_can_invite_others",
+              "guests_can_see_other_guests",
+              "attachments"
+            ]
+          },
+          "set": {
+            "state_change": [
+              "MODIFY_STATE"
+            ],
+            "access_change": [
+              "NONE"
+            ]
+          },
+          "why": "events.patch sends only the supplied fields; attendees, visibility, guest permissions and attachments are not supplied, so who can reach the event is unchanged. Existing attendees may still be notified of the change (send_updates), which is not an access change"
+        },
+        {
+          "label": "create_without_audience",
+          "when": {
+            "equals_ci": {
+              "action": "create"
+            },
+            "is_none": [
+              "attendees",
+              "visibility",
+              "guests_can_modify",
+              "guests_can_invite_others",
+              "guests_can_see_other_guests",
+              "attachments"
+            ]
+          },
+          "set": {
+            "state_change": [
+              "CREATE_STATE"
+            ],
+            "access_change": [
+              "NONE"
+            ]
+          },
+          "why": "a new event on the caller's calendar with no attendee, visibility, guest-permission or attachment argument"
+        },
+        {
+          "label": "delete",
+          "when": {
+            "equals_ci": {
+              "action": "delete"
+            }
+          },
+          "set": {
+            "state_change": [
+              "DELETE_STATE"
+            ]
+          },
+          "why": "events.delete removes the event; access_change is left to the static reading"
+        }
+      ]
+    },
+    {
+      "id": "gws.calendar.manage_event",
+      "version": 2,
+      "applies_to": {
+        "source": "google_workspace",
+        "tool": "manage_event",
+        "closed": true,
+        "parameters": {
+          "action": {
+            "types": [
+              "string"
+            ],
+            "required": true
+          },
+          "event_id": {
+            "types": [
+              "string"
+            ],
+            "required": false,
+            "default": null
+          },
+          "attendees": {
+            "types": [
+              "array"
+            ],
+            "required": false,
+            "default": null
+          },
+          "visibility": {
+            "types": [
+              "string"
+            ],
+            "required": false,
+            "default": null
+          },
+          "guests_can_modify": {
+            "types": [
+              "boolean"
+            ],
+            "required": false,
+            "default": null
+          },
+          "guests_can_invite_others": {
+            "types": [
+              "boolean"
+            ],
+            "required": false,
+            "default": null
+          },
+          "guests_can_see_other_guests": {
+            "types": [
+              "boolean"
+            ],
+            "required": false,
+            "default": null
+          },
+          "attachments": {
+            "types": [
+              "array"
+            ],
+            "required": false,
+            "default": null
+          },
+          "this_and_following": {
+            "types": [
+              "boolean"
+            ],
+            "required": false,
+            "default": false
+          }
+        },
+        "other_parameters": [
+          "add_google_meet",
+          "calendar_id",
+          "color_id",
+          "conference_data",
+          "conference_id",
+          "conference_passcode",
+          "conference_provider",
+          "conference_uri",
+          "description",
+          "end_time",
+          "end_timezone",
+          "location",
+          "recurrence",
+          "reminders",
+          "response",
+          "rsvp_comment",
+          "send_updates",
+          "start_time",
+          "start_timezone",
+          "summary",
+          "timezone",
+          "transparency",
+          "use_default_reminders",
+          "user_google_email"
+        ]
+      },
+      "argument_types": {
+        "action": [
+          "string"
+        ],
+        "this_and_following": [
+          "boolean"
+        ]
+      },
+      "verified_against": [
+        {
+          "package": "workspace-mcp",
+          "version": "2.3.0",
+          "source": "PyPI wheel workspace_mcp-2.3.0 (tools/list of this install = SPS ACTIVE snapshot snap-d29ef0de..., 119 tools)",
+          "verified_on": "2026-11-19",
+          "code": "same three implementations (events.patch sends attendees, visibility, guest permissions, attachments only when not None); this_and_following=true on update -> _split_recurring_event (ends the series and starts a new one; NOT read by this contract); on any other action -> UserInputError"
+        }
+      ],
+      "action_note": "The action itself is read from the `action` selector by observed_action (taxonomy/runtime.json action_selector); this contract adds no action rule.",
+      "side_effect": [
+        {
+          "label": "update_without_audience_change",
+          "when": {
+            "equals_ci": {
+              "action": "update"
+            },
+            "is_none": [
+              "attendees",
+              "visibility",
+              "guests_can_modify",
+              "guests_can_invite_others",
+              "guests_can_see_other_guests",
+              "attachments"
+            ],
+            "falsy": [
+              "this_and_following"
+            ]
+          },
+          "set": {
+            "state_change": [
+              "MODIFY_STATE"
+            ],
+            "access_change": [
+              "NONE"
+            ]
+          },
+          "why": "events.patch sends only the supplied fields; attendees, visibility, guest permissions and attachments are not supplied, so who can reach the event is unchanged. Existing attendees may still be notified of the change (send_updates), which is not an access change. this_and_following is false: the series is not split"
+        },
+        {
+          "label": "create_without_audience",
+          "when": {
+            "equals_ci": {
+              "action": "create"
+            },
+            "is_none": [
+              "attendees",
+              "visibility",
+              "guests_can_modify",
+              "guests_can_invite_others",
+              "guests_can_see_other_guests",
+              "attachments"
+            ]
+          },
+          "set": {
+            "state_change": [
+              "CREATE_STATE"
+            ],
+            "access_change": [
+              "NONE"
+            ]
+          },
+          "why": "a new event on the caller's calendar with no attendee, visibility, guest-permission or attachment argument"
+        },
+        {
+          "label": "delete",
+          "when": {
+            "equals_ci": {
+              "action": "delete"
+            },
+            "falsy": [
+              "this_and_following"
+            ]
+          },
+          "set": {
+            "state_change": [
+              "DELETE_STATE"
+            ]
+          },
+          "why": "events.delete removes the event; access_change is left to the static reading"
+        }
+      ],
+      "version_note": "2.3.0 adds this_and_following (boolean, default false; update only). A call that sets it true is read by no rule."
+    }
+  ]
+}
