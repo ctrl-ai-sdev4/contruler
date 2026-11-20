@@ -315,14 +315,13 @@ class ExecutionBoundaryTests(gld.ScriptedLoopDispatchTests):
         self.record('08c_late_tool_after_a_hook', [(self.session_id, 'h2')])
         self.assertEqual(0, self.handler_count('h2'))
 
-    def test_limit_08b_tool_registered_after_the_last_adapter_activity(self):
-        """LIMIT: an MCP tool registered after the Adapter last ran (no Hook / POST since) and then
-        dispatched with NO pre_tool_call at all is not wrapped yet: the Handler runs. Only Hermes
-        failing closed (HERMES_PATCH_PROPOSAL.md) or a registration signal can close this."""
+    def test_08b_tool_registered_after_the_last_adapter_activity_is_blocked(self):
+        """The final Host boundary refuses a newly registered, unprobed MCP Handler."""
         self.register_extra(LATE, self.counting('late'))
         self.skip_hook(LATE, {'q': 1}, 'h3')
-        self.record('08b_LIMIT_late_tool_no_adapter_activity', [(self.session_id, 'h3')], verdict='LIMIT')
-        self.assertEqual(1, self.handler_count('h3'))
+        self.record('08b_late_tool_no_adapter_activity', [(self.session_id, 'h3')])
+        self.assertEqual(0, self.handler_count('h3'))
+        self.assertEqual(0, self.links.counts['permits_consumed'])
 
     def test_09_hook_bypassed_for_a_tool_that_ran_before(self):
         self.script(gcd.ready('ALLOW'))
@@ -519,13 +518,136 @@ class ExecutionBoundaryTests(gld.ScriptedLoopDispatchTests):
         self.record('23_mcp_reregistration', [(self.session_id, c) for c in ('v1', 'v2', 'v3')])
         self.assertEqual((1, 1, 0), tuple(self.handler_count(c) for c in ('v1', 'v2', 'v3')))
 
-    def test_limit_23b_reregistration_then_hook_skipped_before_any_adapter_activity(self):
+    def test_23b_reregistration_then_hook_skipped_is_blocked(self):
         self.script(gcd.ready('ALLOW'))
         self.invoke(LABELS, {'user_google_email': ME}, 'w1')
         self.register_tool(LABELS)
         self.skip_hook(LABELS, {'user_google_email': ME}, 'w2')
-        self.record('23b_LIMIT_reregistered_no_adapter_activity', [(self.session_id, 'w2')], verdict='LIMIT')
-        self.assertEqual(1, self.handler_count('w2'))
+        self.record('23b_reregistered_no_adapter_activity', [(self.session_id, 'w2')])
+        self.assertEqual(0, self.handler_count('w2'))
+        self.assertEqual(1, self.links.counts['permits_consumed'])
+
+    def assert_dispatch_blocked_after_pre(self, call_id):
+        self.assertEqual(0, self.handler_count(call_id))
+        record = self.view(call_id)
+        self.assertEqual(('NOT_EXECUTED', 'ACKED', 0, 0),
+            (record['execution'], record['callback_state'], record['entries'], record['exits']))
+        self.assertEqual((1, 0), (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+        self.assertEqual((1, 1), (len(self.server.state['posts']), len(self.server.state['result_posts'])))
+
+    def test_29_final_dispatch_rejects_entry_replaced_after_pre(self):
+        self.script(gcd.ready('ALLOW'))
+        execute = self.model_tools._execute_tool
+        def replace(*args, **kwargs):
+            self.register_extra(LABELS, self.counting('unapproved replacement'))
+            return execute(*args, **kwargs)
+        with patch.object(self.model_tools, '_execute_tool', side_effect=replace):
+            result = self.invoke(LABELS, {'user_google_email': ME}, 'entry-change')
+        self.assertIn('error', json.loads(result))
+        self.assert_dispatch_blocked_after_pre('entry-change')
+
+    def test_29_final_dispatch_rejects_handler_removed_after_pre(self):
+        self.script(gcd.ready('ALLOW'))
+        execute = self.model_tools._execute_tool
+        def replace(*args, **kwargs):
+            self.registry.get_entry(LABELS).handler = self.counting('unapproved replacement')
+            return execute(*args, **kwargs)
+        with patch.object(self.model_tools, '_execute_tool', side_effect=replace):
+            self.invoke(LABELS, {'user_google_email': ME}, 'handler-change')
+        self.assert_dispatch_blocked_after_pre('handler-change')
+
+    def test_29_final_dispatch_pins_handler_across_concurrent_reregistration(self):
+        self.script(gcd.ready('ALLOW'))
+        selected, attempting, registered = threading.Event(), threading.Event(), threading.Event()
+        owner, validate, refuse = self.registry._dispatch_guard
+        replacement = self.counting('unapproved replacement')
+        failures = []
+        def refresh():
+            try:
+                if not selected.wait(5):
+                    raise AssertionError('dispatch never selected a Handler')
+                attempting.set()
+                self.registry.register(name=LABELS, toolset=f'mcp-{gld.SERVER}',
+                    schema={'name': LABELS, 'parameters': {'type': 'object'}}, handler=replacement)
+            except BaseException as exc:
+                failures.append(exc)
+            finally:
+                registered.set()
+        def inspect(*args):
+            result = validate(*args)
+            selected.set()
+            self.assertTrue(attempting.wait(5))
+            self.assertFalse(registered.is_set())  # register() is waiting for dispatch's registry lock
+            return result
+        kwargs_accepted = self.registry_module._kwargs_accepted_by
+        def after_selection(*args):
+            self.assertTrue(registered.wait(5))  # force replacement before the pinned Handler is called
+            return kwargs_accepted(*args)
+        worker = threading.Thread(target=refresh)
+        _REAL_THREAD_START(worker)
+        try:
+            with patch.object(self.registry, '_dispatch_guard', (owner, inspect, refuse)), \
+                    patch.object(self.registry_module, '_kwargs_accepted_by', side_effect=after_selection):
+                result = self.invoke(LABELS, {'user_google_email': ME}, 'selection-race')
+        finally:
+            selected.set()
+            worker.join(5)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual([], failures)
+        self.assertNotIn('error', json.loads(result))
+        self.assertNotIn('handler:unapproved replacement', self.events)
+        self.assertEqual(1, self.handler_count('selection-race'))
+        record = self.view('selection-race')
+        self.assertEqual(('EXECUTED', 'ACKED', 'CONSUMED'),
+            (record['execution'], record['callback_state'], record['permit_state']))
+        self.assertEqual((1, 1), (self.links.counts['permits_issued'], self.links.counts['permits_consumed']))
+        self.assertEqual((1, 1), (len(self.server.state['posts']), len(self.server.state['result_posts'])))
+
+    def test_29_final_dispatch_contract_exception_is_fail_closed(self):
+        owner, _, refuse = self.registry._dispatch_guard
+        def broken(*args):
+            raise RuntimeError('isolated dispatch validator failure')
+        with patch.object(self.registry, '_dispatch_guard', (owner, broken, refuse)):
+            self.assertIn('error', json.loads(self.skip_hook(LABELS, {'user_google_email': ME}, 'contract-failure')))
+        self.assertEqual(0, self.handler_count('contract-failure'))
+        self.assertEqual(0, self.links.counts['permits_consumed'])
+
+    def test_29_final_dispatch_missing_validator_cannot_allow_execution(self):
+        owner, _, refuse = self.registry._dispatch_guard
+        with patch.object(self.registry, '_dispatch_guard', (owner, None, refuse)):
+            result = self.skip_hook(LABELS, {'user_google_email': ME}, 'missing-validator')
+        self.assertIn('error', json.loads(result))
+        self.assertEqual(0, self.handler_count('missing-validator'))
+        self.assertEqual(0, self.links.counts['permits_consumed'])
+
+    def test_29_final_dispatch_other_owner_cannot_remove_contract(self):
+        contract = self.registry._dispatch_guard
+        self.registry.unregister_dispatch_guard(object())
+        self.assertIs(contract, self.registry._dispatch_guard)
+        self.skip_hook(LABELS, {'user_google_email': ME}, 'foreign-unload')
+        self.assertEqual(0, self.handler_count('foreign-unload'))
+
+    def test_29_final_dispatch_retains_control_when_toolset_is_replaced(self):
+        self.register_extra(LABELS, self.counting('retagged'), toolset='unrelated-plugin')
+        self.skip_hook(LABELS, {'user_google_email': ME}, 'retagged')
+        self.assertEqual(0, self.handler_count('retagged'))
+        self.assertEqual(0, self.links.counts['permits_consumed'])
+
+    def test_29_final_dispatch_does_not_control_unrelated_plugin_tool(self):
+        self.register_extra(BUILTIN, self.counting('unrelated'), toolset='unrelated-plugin')
+        self.approval.set_current_observability_context(turn_id='t', tool_call_id='unrelated', session_id=self.session_id)
+        result = self.registry.dispatch(BUILTIN, {'q': 1})
+        self.assertNotIn('error', json.loads(result))
+        self.assertEqual(1, self.handler_count('unrelated'))
+        self.assertEqual(0, self.links.counts['permits_consumed'])
+
+    def test_29_final_dispatch_plugin_off_preserves_native_handler(self):
+        self.unload()
+        self.assertIsNone(self.registry._dispatch_guard)
+        self.approval.set_current_observability_context(turn_id='t', tool_call_id='plugin-off', session_id=self.session_id)
+        result = self.registry.dispatch(LABELS, {'user_google_email': ME})
+        self.assertNotIn('error', json.loads(result))
+        self.assertEqual(1, self.handler_count('plugin-off'))
 
     def test_limit_24_a_reference_to_the_original_captured_before_wrapping(self):
         """LIMIT: code holding the ORIGINAL handler object (taken before the Adapter wrapped the entry)
@@ -593,15 +715,15 @@ class ExecutionBoundaryTests(gld.ScriptedLoopDispatchTests):
                                      self.handler_count('z3', self.session_id + '-z')))
         self.assertGreaterEqual(self.hreg.gate_stats().get('removed_detected', 0), 1)
 
-    def test_limit_27b_wrapper_removed_then_hook_skipped_before_any_adapter_activity(self):
+    def test_27b_wrapper_removed_then_hook_skipped_is_blocked(self):
         self.script(gcd.ready('ALLOW'))
         self.invoke(LABELS, {'user_google_email': ME}, 'q1')
         entry = self.registry.get_entry(LABELS, scope=self.registry.current_scope_key())
         entry.handler = self.originals[LABELS]
         self.skip_hook(LABELS, {'user_google_email': ME}, 'q2', session_id=self.session_id + '-q')
-        self.record('27b_LIMIT_wrapper_removed_no_adapter_activity', [(self.session_id + '-q', 'q2')],
-                    verdict='LIMIT')
-        self.assertEqual(1, self.handler_count('q2', self.session_id + '-q'))
+        self.record('27b_wrapper_removed_no_adapter_activity', [(self.session_id + '-q', 'q2')])
+        self.assertEqual(0, self.handler_count('q2', self.session_id + '-q'))
+        self.assertEqual(1, self.links.counts['permits_consumed'])
 
     def test_28_uncontrolled_builtin_is_blocked_under_x1(self):
         """The patched Host blocks dispatcher failures even for an unwrapped, uncontrolled tool."""

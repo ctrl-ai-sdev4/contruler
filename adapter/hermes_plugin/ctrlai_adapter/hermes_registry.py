@@ -316,8 +316,8 @@ def observe_registered_mcp_identity(registry_name) -> MCPIdentityObservation:
 # Without a gate (unloaded, or never configured) it refuses.
 # Every native-MCP entry of the current scope is wrapped when the loop is
 # registered and again on every PRE / POST Hook (guard_registered_mcp_entries),
-# so a Tool whose Hook was skipped or ignored is still gated -- except one
-# (re)registered after the Adapter last ran (see EXECUTION_GUARD_DESIGN.md).
+# so a Tool whose Hook was skipped or ignored is still gated. The final Host
+# dispatch contract also refuses entries (re)registered since the last sweep.
 
 _PROBE_LOCK = threading.Lock()
 _PROBES = {}          # id(original) -> (probe, entry); strong refs keep ids stable
@@ -1009,6 +1009,77 @@ def guard_registered_mcp_entries():
         return wrapped
     except Exception:
         return 0
+
+
+class _RegistryDispatchGuard:
+    """Registration evidence only. Existing probes remain the sole Permit consumers.
+
+    The Host calls this under its registry lock, before any Handler/coroutine call.
+    Remember protected slots so changing their provenance cannot make them unguarded.
+    """
+    def __init__(self, namespace, builtin):
+        self.namespace, self.registry, self.builtin = namespace, namespace["registry"], builtin
+        self.controlled = set()
+        for entry in self.registry.get_all_entries():
+            self._controlled(entry.name, self.registry.current_scope_key(), entry)
+
+    def _controlled(self, name, scope, entry):
+        key = (scope, name)
+        protected = key in self.controlled or (None, name) in self.controlled
+        mcp = type(entry.toolset) is str and entry.toolset.startswith("mcp-")
+        builtin = False
+        if self.builtin is not None and (self.builtin[1] is None or name in self.builtin[1]):
+            reference = _builtin_reference_of(name, entry, self.registry, self.namespace["ToolEntry"],
+                self.namespace, agent_runtime_tool_names(), is_async=entry.is_async)
+            builtin = type(reference) is not str
+        if mcp or builtin:
+            slot = None if self.registry._tools.get(name) is entry else scope
+            self.controlled.add((slot, name))
+            protected = True
+        return protected
+
+    def refuse(self, name, args):
+        # None can never match an issued permit's gate. Reuse the existing atomic
+        # refusal/revocation path so POST settles a known non-entry as NOT_EXECUTED.
+        # The Host invokes this only AFTER releasing its registry mutation lock.
+        gate = _GATE
+        if gate is not None:
+            gate(current_call_ids(), None, args)
+        _emit_probe("refused", current_call_ids(), name)
+
+    def validate(self, registry, name, scope, entry, handler, is_async):
+        if registry is not self.registry or type(entry) is not self.namespace["ToolEntry"] or entry.name != name:
+            return False
+        if not self._controlled(name, scope, entry):
+            return True  # unrelated Plugin tools retain native Hermes dispatch
+        if scope != registry.current_scope_key() or entry.handler is not handler or entry.is_async is not is_async:
+            return False
+        with _PROBE_LOCK:
+            original = _probe_original(handler)
+            held = None if original is None else _PROBES.get(id(original))
+            if (held is None or held[0] is not handler or held[1] is not entry
+                    or handler.registry_name != name or handler.is_async is not is_async):
+                return False
+        if type(entry.toolset) is str and entry.toolset.startswith("mcp-"):
+            return observe_registered_mcp_identity(name).matches_at_lookup is True
+        if self.builtin is None or (self.builtin[1] is not None and name not in self.builtin[1]):
+            return False
+        reference = _builtin_reference_of(name, entry, registry, self.namespace["ToolEntry"],
+            self.namespace, agent_runtime_tool_names(), is_async=is_async)
+        return type(reference) is not str and reference is original
+
+
+def install_registry_dispatch_guard(builtin=None):
+    """Bind the actual Hermes registry; a missing Host contract is an installation error."""
+    namespace = _loaded_namespace("tools.registry")
+    parts = _registry_parts(namespace)
+    if parts is None:
+        raise RuntimeError("Hermes Registry dispatch contract unavailable")
+    registry, _ = parts
+    with registry._lock:
+        authority = _RegistryDispatchGuard(namespace, builtin)
+        registry.register_dispatch_guard(authority, authority.validate, authority.refuse)
+    return lambda: registry.unregister_dispatch_guard(authority)
 
 
 def uninstall_handler_probes():

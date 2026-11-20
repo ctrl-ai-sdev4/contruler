@@ -633,6 +633,8 @@ def _register_loop(ctx, links, *, builtin=None) -> None:
     unregister_handoff = getattr(host, "unregister_async_handoff_authority", None)
     from .runtime_bridge import install_runtime_controller
     close_runtime = install_runtime_controller(links, builtin) if builtin is not None else lambda: None
+    from .hermes_registry import install_registry_dispatch_guard
+    close_registry = install_registry_dispatch_guard(builtin)
 
     def sweep_async(payload=None):
         if builtin is not None:
@@ -650,6 +652,7 @@ def _register_loop(ctx, links, *, builtin=None) -> None:
         _remove_post_sink(links.on_post)
         remove_probe_sink(links.on_probe)
         uninstall_handler_probes()
+        close_registry()
         links.close()
         receipt_log = getattr(links, "receipt_log", None)
         if receipt_log is not None:
