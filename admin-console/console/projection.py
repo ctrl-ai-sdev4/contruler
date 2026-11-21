@@ -17,6 +17,12 @@ def strings(value):
     return [v for v in value if isinstance(v,str)] if isinstance(value,list) else []
 
 
+def dest_classes(classes, domains):
+    """PD reports destination classes only when a destination rule MATCHes. A domain with no class is unknown, not internal."""
+    classes=strings(classes)
+    return classes or (['UNKNOWN'] if strings(domains) else [])
+
+
 def scope_count(value):
     """observed.actual_scope is {"count": n, ...}; screens need the number. Old rows stored a bare int."""
     n=value.get('count') if isinstance(value,dict) else value

@@ -5,7 +5,7 @@ import json
 
 from console import policy_check
 from console.database import Database, QueryLimitExceeded, company
-from console.projection import scope_count
+from console.projection import dest_classes, scope_count
 
 
 class ApplyConflict(policy_check.PolicyError):
@@ -39,7 +39,9 @@ class Repository:
             rows=cur.fetchall()
         if len(rows)>100000:
             raise QueryLimitExceeded('조회 범위가 100,000건을 넘습니다. 집계 조회의 SQL 분리 또는 조회 범위 제한이 필요합니다.')
-        return tuple({**s,**r,'target_count':scope_count(s.get('target_count'))} for r in rows for s in [r.pop('summary')])
+        return tuple({**s,**r,'target_count':scope_count(s.get('target_count')),
+                      'destination_classes':dest_classes(s.get('destination_classes'),s.get('destination_domains'))}
+                     for r in rows for s in [r.pop('summary')])
 
     def policy_rows(self, name):
         from psycopg.rows import dict_row
