@@ -440,6 +440,7 @@ class ToolRegistry:
         self._toolset_aliases: dict[str, str] = {}
         # MCP refresh mutates while other threads read: serialize writes, snapshot reads.
         self._lock = threading.RLock()
+        self._dispatch_guard = None  # optional Host execution contract; no policy in the registry
         # Bumped on every mutation; get_tool_definitions memoizes against it.
         self._generation: int = 0
 
@@ -904,23 +905,55 @@ class ToolRegistry:
             f"Tool handler returned unsupported result type: {result_type}",
             error_type="tool_result_contract", tool=name, result_type=result_type)
 
+    def register_dispatch_guard(self, owner, validate, refuse) -> None:
+        """Install one execution authority; dispatch snapshots it under the mutation lock."""
+        if owner is None or not callable(validate) or not callable(refuse):
+            raise TypeError("A dispatch guard requires an owner and validator")
+        with self._lock:
+            if self._dispatch_guard is not None and self._dispatch_guard[0] is not owner:
+                raise RuntimeError("Registry dispatch guard already registered")
+            self._dispatch_guard = (owner, validate, refuse)
+
+    def unregister_dispatch_guard(self, owner) -> None:
+        with self._lock:
+            if self._dispatch_guard is not None and self._dispatch_guard[0] is owner:
+                self._dispatch_guard = None
+
     def dispatch(
         self, name: str, args: dict, *, scope: Optional[str] = None, **kwargs) -> str | dict:
         """Execute a tool handler by name: async handlers bridged via ``_run_async()``,
         results normalized, every exception returned as ``{"error": ...}``."""
-        entry = self.get_entry(name, scope=scope)
-        if not entry:
-            return tool_error(f"Unknown tool: {name}")
         try:
+            # Select, validate and pin exactly one registration. Never reload its mutable
+            # handler after validation. Release before invoking: probes acquire LinkTable's
+            # lock, whose identity checks can themselves acquire the registry lock.
+            with self._lock:
+                selected_scope = scope or self.current_scope_key()
+                entry = self.get_entry(name, scope=selected_scope)
+                if not entry:
+                    return tool_error(f"Unknown tool: {name}")
+                handler, is_async = entry.handler, entry.is_async
+                contract = self._dispatch_guard
+                allowed = True
+                if contract is not None:
+                    try:
+                        allowed = contract[1](self, name, selected_scope, entry, handler, is_async) is True
+                    except Exception:
+                        logger.exception("Registry dispatch validator failed for %s", name)
+                        allowed = False
+            if not allowed:
+                # Settlement takes LinkTable's lock: never invoke it while holding ours.
+                contract[2](name, args)
+                raise PermissionError("CTRL+AI Registry dispatch target is not permitted")
             # Plugin contract (plugins/AGENTS.md): optional context kwargs (task_id, session_id, user_task,
             # parent_agent, ...) are signature-inspected like hook payloads, so a narrow ``handle(args)``
             # plugin handler is not broken by every field the dispatcher injects (#68318).
-            kwargs = _kwargs_accepted_by(entry.handler, kwargs)
-            if entry.is_async:
+            kwargs = _kwargs_accepted_by(handler, kwargs)
+            if is_async:
                 from model_tools import _run_async
-                result = _run_async(entry.handler(args, **kwargs))
+                result = _run_async(handler(args, **kwargs))
             else:
-                result = entry.handler(args, **kwargs)
+                result = handler(args, **kwargs)
             return self._normalize_handler_result(name, result)
         except Exception as e:
             # exc_info already renders the exception, so keep the message copy bounded.

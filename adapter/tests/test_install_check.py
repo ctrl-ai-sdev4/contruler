@@ -1,7 +1,6 @@
 """adapter/tools/ctrlai_install_check.py (2026-11-12). Normal discovery; files only in a TemporaryDirectory.
 
-The Hermes-source cases use CTRLAI_HERMES_SOURCE_ROOT (the same original d923a5eb tree the dispatch
-tests use) when it is set; otherwise they skip.
+Host cases use reviewed source bytes in temporary directories and fixed manifest expectations.
 """
 import importlib.util
 import io
@@ -10,6 +9,7 @@ import os
 from pathlib import Path
 import shutil
 import tempfile
+import subprocess
 import unittest
 from contextlib import redirect_stdout
 
@@ -17,7 +17,8 @@ HERE = Path(__file__).resolve().parent
 _spec = importlib.util.spec_from_file_location("ctrlai_install_check", HERE.parents[0] / "tools" / "ctrlai_install_check.py")
 ic = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ic)
-SRC = os.environ.get("CTRLAI_HERMES_SOURCE_ROOT")
+REPO = HERE.parents[1]
+SRC = Path(os.environ.get("CTRLAI_HERMES_SOURCE_ROOT", REPO / "Hermes_0.22.2/hermes-agent"))
 
 try:
     import yaml  # noqa: F401
@@ -86,22 +87,106 @@ class InstallCheckTests(unittest.TestCase):
         _, out = self.run_check()
         self.assertIn("sticky profile 'coder'", out)
 
-    @unittest.skipUnless(SRC, "CTRLAI_HERMES_SOURCE_ROOT not set")
-    def test_supported_hermes_source_has_an_explicit_patch_status(self):
-        _, out = self.run_check("--hermes-src", SRC)
-        self.assertTrue("PASS H2" in out or "WARN H2" in out)
-        self.assertTrue("ORIGINAL d923a5eb bytes" in out or "PASS H3" in out)
-        self.assertNotIn("mixed, missing or changed", out)
-
-    @unittest.skipUnless(SRC, "CTRLAI_HERMES_SOURCE_ROOT not set")
-    def test_mixed_patch_state_is_refused(self):
+    def copy_host(self):
         src = Path(self.tmp.name) / "src"
-        (src / "agent").mkdir(parents=True)
         for rel in ic.PATCH_FILES:
-            shutil.copy(Path(SRC) / rel, src / rel)
-        (src / "model_tools.py").write_text("# user edit\n")
-        _, out = self.run_check("--hermes-src", str(src))
-        self.assertIn("mixed, missing or changed", out)
+            dst = src / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(SRC / rel, dst)
+        return src
+
+    def patch_report(self, src):
+        report = ic.Report()
+        ic.check_patch(report, src)
+        self.assertEqual(1, len(report.items))
+        return report.items[0]
+
+    def test_supported_hermes_source_has_an_explicit_patch_status(self):
+        _, out = self.run_check("--hermes-src", str(SRC))
+        self.assertTrue("PASS H2" in out or "WARN H2" in out)
+        self.assertIn("PASS H3", out)
+
+    def test_verified_five_file_bundle_and_installed_copy(self):
+        expected = {"model_tools.py", "agent/tool_executor.py", "agent/agent_runtime_helpers.py",
+                    "tools/registry.py", "agent/inline_tool_executors.py"}
+        self.assertEqual(expected, set(ic.PATCH_FILES))
+        for src in (SRC, self.copy_host()):
+            result = self.patch_report(src)
+            self.assertEqual("PASS", result['level'])
+            self.assertEqual({rel: "PATCHED" for rel in expected}, result['files'])
+            self.assertEqual("45185725c7700c2d8f49f5f12edc56d588d51ab4", result['source_commit'])
+
+    def test_each_missing_file_is_refused(self):
+        src = self.copy_host()
+        for rel in ic.PATCH_FILES:
+            with self.subTest(file=rel):
+                path = src / rel
+                path.unlink()
+                result = self.patch_report(src)
+                self.assertEqual("FAIL", result['level'])
+                self.assertEqual("MISSING", result['files'][rel])
+                shutil.copy(SRC / rel, path)
+
+    def test_each_tampered_file_is_refused(self):
+        src = self.copy_host()
+        for rel in ic.PATCH_FILES:
+            with self.subTest(file=rel):
+                path = src / rel
+                path.write_bytes(path.read_bytes() + b"\n# unreviewed change\n")
+                result = self.patch_report(src)
+                self.assertEqual("FAIL", result['level'])
+                self.assertEqual("OTHER", result['files'][rel])
+                shutil.copy(SRC / rel, path)
+
+    def test_old_three_file_coverage_is_insufficient(self):
+        src = self.copy_host()
+        for rel in ("tools/registry.py", "agent/inline_tool_executors.py"):
+            (src / rel).write_text("# unknown host version\n")
+        result = self.patch_report(src)
+        self.assertEqual("FAIL", result['level'])
+        self.assertEqual(3, list(result['files'].values()).count("PATCHED"))
+        self.assertEqual(2, list(result['files'].values()).count("OTHER"))
+
+    def test_historical_and_current_versions_cannot_be_mixed(self):
+        src = self.copy_host()
+        old = subprocess.check_output(['git', 'show',
+            '468a2183e6a7696b79374af58d78f33bd98cf53a:Hermes_0.22.2/hermes-agent/tools/registry.py'], cwd=REPO)
+        (src / 'tools/registry.py').write_bytes(old)
+        result = self.patch_report(src)
+        self.assertEqual("FAIL", result['level'])
+        self.assertEqual("OTHER", result['files']['tools/registry.py'])
+        self.assertEqual(4, list(result['files'].values()).count("PATCHED"))
+
+    def test_unknown_bundle_is_refused(self):
+        src = self.copy_host()
+        for rel in ic.PATCH_FILES:
+            (src / rel).write_text("# unsupported source\n")
+        result = self.patch_report(src)
+        self.assertEqual("FAIL", result['level'])
+        self.assertEqual({"OTHER"}, set(result['files'].values()))
+
+    def test_h2_still_requires_supported_upstream_revision(self):
+        src = self.copy_host()
+        (src / '.git').mkdir()
+        head = src / '.git/HEAD'
+        head.write_text(ic.HERMES_COMMIT + '\n')
+        report = ic.Report(); ic.check_source(report, src)
+        self.assertEqual('PASS', report.items[0]['level'])
+        head.write_text('0' * 40 + '\n')
+        report = ic.Report(); ic.check_source(report, src)
+        self.assertEqual('FAIL', report.items[0]['level'])
+
+    def test_original_diagnostic_never_accepts_a_bundle(self):
+        # Diagnostic-only mock; the positive bundle tests use actual source files.
+        from unittest.mock import patch
+        src = self.copy_host()
+        actual = ic.sha
+        def original(path, normalize=False):
+            return ic.ORIGINAL_FILES.get(path.relative_to(src).as_posix(), actual(path, normalize))
+        with patch.object(ic, 'sha', side_effect=original):
+            result = self.patch_report(src)
+        self.assertEqual('FAIL', result['level'])
+        self.assertEqual(3, list(result['files'].values()).count('ORIGINAL'))
 
 
 if __name__ == "__main__":

@@ -73,7 +73,7 @@ HERMES_MODULES = (
 )
 ADAPTER_MODULES = (
     'allow_hook', 'hermes_registry', 'terminal_identity', 'request', 'policy_transport', 'terminal_resume',
-    'owner_identity',
+    'owner_identity', 'runtime_bridge', 'runtime_resources',
 )
 
 

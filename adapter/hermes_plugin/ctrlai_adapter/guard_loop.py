@@ -140,7 +140,8 @@ import time
 import uuid
 from collections import OrderedDict
 
-from .hermes_registry import canonical_arguments
+from .hermes_registry import AsyncBuiltinProbe, canonical_arguments, current_call_ids
+from .runtime_bridge import RuntimeExecutionGate
 from .pre_intake import (IntakeTransportError, OUTCOME_ACCEPTED, OUTCOME_CONTINUITY_LOST,
                          OUTCOME_EVALUATION_FAILED, _PATH, _exchange, receipt_retry_class,
                          resend_pre_request)
@@ -288,7 +289,7 @@ class LinkRecord:
                  "permit_epoch", "permit_gate", "permit_args", "gate_refusals", "gate_last_reason",
                  # 2026-11-08 cancellation: why / when this call was found cancelled before its Handler
                  "cancel_reason", "cancel_at",
-                 "user_decision", "approval_binding", "permit_deadline_at")
+                 "user_decision", "approval_binding", "permit_deadline_at", "permit_binding", "async_call", "async_handoff")
 
     def __init__(self, session_id, call_id, registry_name, now):
         self.session_id, self.call_id, self.registry_name = session_id, call_id, registry_name
@@ -325,7 +326,8 @@ class LinkRecord:
         self.send_seq = 0
         self.permit_state = self.permit_reason = None
         self.permit_issued_at = self.permit_consumed_at = None
-        self.permit_epoch = self.permit_gate = self.permit_args = None
+        self.permit_epoch = self.permit_gate = self.permit_args = self.permit_binding = None
+        self.async_call = self.async_handoff = None
         self.gate_refusals = 0
         self.gate_last_reason = None
         self.cancel_reason = self.cancel_at = None
@@ -336,7 +338,7 @@ class LinkRecord:
         return {name: (list(getattr(self, name)) if name in ("anomalies", "send_log") else getattr(self, name))
                 for name in self.__slots__
                 if name not in ("callback_body", "post_result_json", "sending", "intake",
-                                "permit_gate", "permit_args", "approval_binding")}
+                                "permit_gate", "permit_args", "approval_binding", "permit_binding", "async_call", "async_handoff")}
 
 
 def _serialize_result(payload):
@@ -495,7 +497,8 @@ class LinkTable:
         """Under the lock: an ISSUED permit can no longer be consumed (never re-issued)."""
         if record.permit_state == PERMIT_ISSUED:
             record.permit_state, record.permit_reason = PERMIT_REVOKED, reason
-            record.permit_gate = record.permit_args = None
+            record.permit_gate = record.permit_args = record.permit_binding = None
+            record.async_call = record.async_handoff = None
             self._count("permits_revoked")
 
     def _settle(self, record, state, reason):
@@ -689,7 +692,7 @@ class LinkTable:
             record.control_outcome = "escalate"
             return record.approval_binding
 
-    def permitted(self, record, intake, *, gate=None, deadline_at=None, approval=None):
+    def permitted(self, record, intake, *, gate=None, deadline_at=None, approval=None, execution_frame=None):
         """The PRE Hook returns None (continue) for this call; execution is not assumed.
 
         With `gate` (the verified entry's HandlerProbe; 2026-11-07) the call's ONE execution
@@ -701,6 +704,8 @@ class LinkTable:
         Handler cannot be entered through a probe.
         """
         self.bind_intake(record, intake)
+        # Async preparation keeps the existing permit ISSUED. Its actual coroutine
+        # entry consumes it under this table's lock, with the original Host frame.
         args = None
         if gate is not None:
             try:
@@ -726,6 +731,18 @@ class LinkTable:
             elif getattr(intake, "control_decision", None) == "ESCALATE":
                 raise PermitRefused("APPROVAL_REQUIRED")
             if gate is not None:
+                if type(gate) in (AsyncBuiltinProbe, RuntimeExecutionGate):
+                    binding = approval[:2] if approval is not None else execution_frame
+                    if (deadline_at is None or binding is None or not binding[0].active(binding[1])
+                            or binding[1][1] != record.registry_name
+                            or binding[1][2][1:3] != (record.session_id, record.call_id)
+                            or binding[1][3][2] is not gate):
+                        raise PermitRefused("RUNTIME_FRAME_REQUIRED" if type(gate) is RuntimeExecutionGate
+                                            else "ASYNC_FRAME_REQUIRED")
+                    # Bind ALLOW as well as ESCALATE to the original pre-PRE target.
+                    # This is execution metadata on the same one-time permit.
+                    record.permit_binding = binding
+                    record.permit_deadline_at = deadline_at
                 record.permit_state, record.permit_reason = PERMIT_ISSUED, None
                 record.permit_issued_at = self._clock()
                 record.permit_epoch, record.permit_gate, record.permit_args = bound, gate, args
@@ -734,7 +751,157 @@ class LinkTable:
             record.permitted = True
             self._decide(record)
 
-    def authorize_entry(self, ids, gate, args):
+    def prepare_async_call(self, ids, gate, args, context, coroutine):
+        """Associate the first prepared coroutine with the existing permit; never consume it.
+
+        The Host later receives only a coroutine. This association avoids treating
+        a copied ContextVar or an unrelated awaitable as that approved request.
+        Same-thread entry still uses the established execution gate.
+        """
+        with self._lock:
+            record = self._records.get(ids)
+            if (not self._closed and record is not None and record.permit_gate is gate
+                    and type(gate) is AsyncBuiltinProbe and record.permit_state == PERMIT_ISSUED
+                    and record.async_call is None):
+                record.async_call = (coroutine, gate, args, context)
+
+    def _async_pending_reason(self, record):
+        if self._closed:
+            return "UNLOADED"
+        if record.permit_state != PERMIT_ISSUED:
+            return "PERMIT_NOT_ISSUED"
+        if record.permit_deadline_at is None or self._clock() >= record.permit_deadline_at:
+            return "DEADLINE_PASSED"
+        if (record.post_received or record.execution is not None or record.entries
+                or record.callback_state != CB_UNDECIDED or record.session_id in self._blocked):
+            return "RECORD_NOT_OPEN"
+        if record.cancel_reason is not None or self._stop_now():
+            return "CANCELLED"
+        if self.bindings is not None:
+            bound, lost = self.bindings.lookup(record.session_id)
+            if lost is not None or bound != record.permit_epoch:
+                return "EPOCH_MISMATCH"
+        return None
+
+    def _refuse_async_handoff(self, record, reason):
+        # Memory only, under the same lock as permit consumption. A consumed
+        # permit is never rewritten: entry/exit observations retain execution.
+        if record.permit_state == PERMIT_ISSUED:
+            record.gate_refusals += 1
+            record.gate_last_reason = "ASYNC_HANDOFF_" + reason
+            self._count("gate_refused")
+            self._revoke(record, record.gate_last_reason)
+            self._decide(record)
+            self._cond.notify_all()
+
+    def prepare_async_handoff(self, job):
+        """Host parent callback before submission: validate without consuming.
+
+        These checks cannot be postponed to the worker: active() deliberately
+        authenticates the original thread, not a copy of its context.
+        """
+        ids = current_call_ids()
+        with self._lock:
+            record = self._records.get(ids)
+            if record is None or type(record.permit_gate) is not AsyncBuiltinProbe:
+                return None
+            call, binding = record.async_call, record.permit_binding
+            reason = self._async_pending_reason(record)
+            if reason is None:
+                if (call is None or call[0] is not job.coroutine or job.parent is not threading.current_thread()
+                        or record.async_handoff is not None or call[3][1] != ids):
+                    reason = "COROUTINE_MISMATCH"
+                elif binding is None or not binding[0].active(binding[1]):
+                    reason = "FRAME_MISMATCH"
+                elif record.approval_binding is not None and self._approval_context(
+                        record, record.intake, call[1]) != record.approval_binding[2]:
+                    reason = "APPROVAL_MISMATCH"
+                else:
+                    checked = canonical_arguments(call[2])
+                    reason = call[1].entry_refusal(ids, call[3], binding)
+                    if reason is None and (checked is None or checked[1] != record.permit_args):
+                        reason = "ARGS_MISMATCH"
+            if reason is not None:
+                self._refuse_async_handoff(record, reason)
+                raise PermitRefused("ASYNC_HANDOFF_" + reason)
+            record.async_handoff = (job, None)
+            return record
+
+    @staticmethod
+    def _host_worker(job):
+        host = sys.modules.get("model_tools")
+        lookup = getattr(host, "current_async_handoff", None)
+        return callable(lookup) and lookup(job.coroutine) is job
+
+    @staticmethod
+    def _parent_stop(job):
+        check = getattr(sys.modules.get("tools.interrupt"), "is_thread_interrupted", None)
+        # Cross-thread support requires an observable parent stop bit. Missing
+        # Host functionality is refused, never converted to permission.
+        return None if not callable(check) else bool(check(job.parent.ident))
+
+    def bind_async_handoff(self, job, record):
+        """Only the Host's actual worker can bind this existing call's job."""
+        with self._lock:
+            reason = self._async_pending_reason(record)
+            if reason is None and (record.async_handoff is None or record.async_handoff[0] is not job
+                    or record.async_handoff[1] is not None or not self._host_worker(job)):
+                reason = "WORKER_MISMATCH"
+            if reason is None and self._parent_stop(job) is not False:
+                reason = "PARENT_CANCELLED_OR_UNAVAILABLE"
+            if reason is None:
+                call = record.async_call
+                reason = call[1].entry_refusal((record.session_id, record.call_id), call[3],
+                                               record.permit_binding, handoff=job)
+            if reason is not None:
+                self._refuse_async_handoff(record, reason)
+                raise PermitRefused("ASYNC_HANDOFF_" + reason)
+            record.async_handoff = (job, threading.current_thread())
+
+    def finish_async_handoff(self, job, record, reason):
+        if record is None:
+            return
+        with self._lock:
+            if record.async_handoff is not None and record.async_handoff[0] is job:
+                self._refuse_async_handoff(record, reason.upper())
+                record.async_call = record.async_handoff = None
+
+    def close_async_frame(self, scope, frame):
+        with self._lock:
+            record = self._records.get(frame[2][1:3])
+            if (record is not None and record.permit_binding is not None
+                    and record.permit_binding[0] is scope and record.permit_binding[1] is frame):
+                self._refuse_async_handoff(record, "FRAME_CLOSED")
+
+    def _checked_async_handoff(self, record, gate, context):
+        if record.async_handoff is None:
+            return None, None
+        import asyncio
+        job, worker = record.async_handoff
+        call = record.async_call
+        if (call is None or call[1] is not gate or call[3] is not context
+                or call[0] is not job.coroutine or job.authority is not self or job.attachment is not record
+                or worker is not threading.current_thread() or not self._host_worker(job)
+                or asyncio.current_task() is not job.task or job.task.get_coro() is not call[0]):
+            return None, "ASYNC_HOST_MISMATCH"
+        if self._parent_stop(job) is not False or job.task.cancelling() or record.cancel_reason is not None:
+            return None, "CANCELLED_BEFORE_ENTRY"
+        return job, None
+
+    def close_runtime_target(self, call):
+        """A Host frame ended without entry: its existing permit cannot outlive it."""
+        with self._lock:
+            record = self._records.get(call.ids[1:3])
+            if (record is not None and record.permit_state == PERMIT_ISSUED
+                    and type(record.permit_gate) is RuntimeExecutionGate and record.permit_gate.call is call):
+                record.gate_refusals += 1
+                record.gate_last_reason = "RUNTIME_SCOPE_CLOSED"
+                self._count("gate_refused")
+                self._revoke(record, record.gate_last_reason)
+                self._decide(record)
+                self._cond.notify_all()
+
+    def authorize_entry(self, ids, gate, args, *, async_context=None):
         """Execution gate (HandlerProbe, Tool thread; memory only): consume the call's permit.
 
         Returns (detached checked arguments, None) -- the ONLY case in which the probe calls the
@@ -749,6 +916,8 @@ class LinkTable:
                 self._count("gate_refused")
                 return None, "CALL_IDS_UNAVAILABLE"
             record = self._records.get(ids)
+            handoff, host_reason = (self._checked_async_handoff(record, gate, async_context)
+                                    if record is not None and type(gate) is AsyncBuiltinProbe else (None, None))
             reason = None
             if record is None:
                 reason = "NO_PERMIT_FOR_CALL"
@@ -759,16 +928,29 @@ class LinkTable:
                 # 2026-11-08: Hermes abandoned this call (POST cancelled/timeout) before the permit was
                 # used; this is its abandoned worker arriving late -- expected, refused, not an attack
                 reason = "LATE_DISPATCH_AFTER_ABANDON"
+            elif (type(gate) is AsyncBuiltinProbe and record.permit_state == PERMIT_REVOKED
+                  and str(record.permit_reason).startswith("ASYNC_HANDOFF_")):
+                reason = "LATE_DISPATCH_AFTER_ABANDON"
             elif record.permit_state != PERMIT_ISSUED:
                 reason = "PERMIT_" + record.permit_state
+            elif host_reason is not None:
+                reason = host_reason
             elif record.permit_deadline_at is not None and self._clock() >= record.permit_deadline_at:
                 reason = "APPROVAL_EXPIRED"
             elif (record.approval_binding is not None
-                  and (not record.approval_binding[0].active(record.approval_binding[1])
+                  and (not (record.approval_binding[0].execution_active(record.approval_binding[1], handoff)
+                            if type(gate) is AsyncBuiltinProbe else
+                            record.approval_binding[0].active(record.approval_binding[1]))
                        or self._approval_context(record, record.intake, gate) != record.approval_binding[2])):
                 reason = "APPROVAL_MISMATCH"
             elif record.permit_gate is not gate or gate.registry_name != record.registry_name:
                 reason = "TOOL_MISMATCH"
+            elif (type(gate) is AsyncBuiltinProbe
+                  and (async_reason := gate.entry_refusal(ids, async_context, record.permit_binding, handoff=handoff)) is not None):
+                reason = async_reason
+            elif (type(gate) is RuntimeExecutionGate
+                  and (runtime_reason := gate.entry_refusal(ids, record.permit_binding)) is not None):
+                reason = runtime_reason
             elif ids[0] in self._blocked:
                 reason = "SESSION_BLOCKED"
             elif (record.execution is not None or record.entries or record.post_received
@@ -790,10 +972,18 @@ class LinkTable:
                     reason = "CANCELLED_BEFORE_ENTRY"
                     if record.cancel_reason is None:
                         record.cancel_reason, record.cancel_at = "THREAD_STOP_REQUESTED", self._clock()
+            if reason is None and type(gate) in (AsyncBuiltinProbe, RuntimeExecutionGate):
+                # Identity checks may take time; recheck the start budget and
+                # delegated parent's cancellation at the consumption boundary.
+                if self._clock() >= record.permit_deadline_at:
+                    reason = "APPROVAL_EXPIRED"
+                elif handoff is not None and (not self._host_worker(handoff) or self._parent_stop(handoff) is not False):
+                    reason = "CANCELLED_BEFORE_ENTRY"
             if reason is None:
                 record.permit_state = PERMIT_CONSUMED
                 record.permit_consumed_at = self._clock()
-                record.permit_gate = record.permit_args = None
+                record.permit_gate = record.permit_args = record.permit_binding = None
+                record.async_call = record.async_handoff = None
                 self._count("permits_consumed")
                 return checked[0], None
             self._count("gate_refused")

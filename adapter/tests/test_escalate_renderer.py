@@ -527,8 +527,10 @@ class EscalateRendererTests(unittest.TestCase):
         identity = SimpleNamespace(original_tool_name='search', server_name='mail')
         policy = dict(title='승인', risks=['위험'], unchecked=[])
         targets = (
-            ('terminal', dict(origin='built_in', tool_name='terminal')),
-            ('read_file', dict(origin='built_in', tool_name='read_file')),
+            ('terminal', dict(origin='built_in', tool_name='terminal', agent_id='test-agent')),
+            ('read_file', dict(origin='built_in', tool_name='read_file', agent_id='test-agent')),
+            ('write_file', dict(origin='built_in', tool_name='write_file', agent_id='test-agent')),
+            ('patch', dict(origin='built_in', tool_name='patch', agent_id='test-agent')),
             ('mcp__mail__search', dict(origin='mcp', tool_name='search', mcp_server_id='mail')))
         for name, tool in targets:
             for choice, args, size, expected, permits in (
@@ -569,11 +571,13 @@ class EscalateRendererTests(unittest.TestCase):
                             patch.object(registry, 'mcp_approval_target', return_value=(identity,)), \
                             patch.object(control, '_classic_approval_gate', return_value=gate):
                         result = control._request_guard_user_decision(
-                            name, args, record, object(), links, 10, lambda: 0, object(), object())
+                            name, args, record, object(), links, 10, lambda: 0,
+                            SimpleNamespace(builtin=('test-agent', None), builtin_target=lambda n:
+                                            (SimpleNamespace(tool_name=n),)), object())
                     self.assertEqual(expected, result)
                     self.assertEqual(permits, links.permitted.call_count)
 
-    def test_common_ui_does_not_enable_unsupported_guard_approvals(self):
+    def test_common_ui_requires_a_verified_configured_guard_target(self):
         control = importlib.import_module('ctrlai_adapter.guard_control')
         registry = importlib.import_module('ctrlai_adapter.hermes_registry')
         for tool in ('write_file', 'plugin_tool', 'mcp__unverified__search'):
@@ -583,10 +587,9 @@ class EscalateRendererTests(unittest.TestCase):
                 with patch.object(allow, '_current_classic_cli_callback', return_value=callback), \
                         patch.object(registry, 'mcp_approval_target', return_value=None):
                     result = control._request_guard_user_decision(
-                        tool, {}, record, object(), links, 10, lambda: 0, object(), object())
-                expected = (control.CONTROL_APPROVAL_FAILED if tool.startswith('mcp__')
-                            else control.CONTROL_USER_DECISION_UNSUPPORTED)
-                self.assertEqual((expected, None), result)
+                        tool, {}, record, object(), links, 10, lambda: 0,
+                        SimpleNamespace(builtin=None, builtin_target=lambda n: None), object())
+                self.assertEqual((control.CONTROL_APPROVAL_FAILED, None), result)
                 callback.assert_not_called()
                 links.permitted.assert_not_called()
 
@@ -604,7 +607,8 @@ class EscalateRendererTests(unittest.TestCase):
             with self.subTest(choice=choice, long=len(command) > 3, selection_size=selection_size):
                 args = {'command': command}
                 record = SimpleNamespace(session_id='session', call_id='call', control_message=message(),
-                                         payload=json.dumps({'arguments': args}))
+                                         payload=json.dumps({'tool': {'origin': 'built_in', 'tool_name': 'terminal',
+                                                                   'agent_id': 'test-agent'}, 'arguments': args}))
                 links, gate = Mock(), object()
 
                 def callback(command, description, **flags):
@@ -616,7 +620,9 @@ class EscalateRendererTests(unittest.TestCase):
                         patch.object(allow, '_current_classic_cli_callback', return_value=callback), \
                         patch.object(control, '_classic_approval_gate', return_value=gate):
                     result = control._request_guard_user_decision(
-                        'terminal', args, record, object(), links, 10, lambda: 0, object(), object())
+                        'terminal', args, record, object(), links, 10, lambda: 0,
+                        SimpleNamespace(builtin=('test-agent', None), builtin_target=lambda n:
+                                        (SimpleNamespace(tool_name=n),)), object())
                 self.assertEqual(expected, result)
                 self.assertEqual(permits, links.permitted.call_count)
 

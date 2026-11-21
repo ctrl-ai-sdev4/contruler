@@ -616,7 +616,7 @@ def _sweep_mcp_entries(payload=None):
     guard_registered_mcp_entries()
 
 
-def _register_loop(ctx, links) -> None:
+def _register_loop(ctx, links, *, builtin=None) -> None:
     """Wire one LinkTable to the POST Hook and the Handler probe / execution gate; undo all on unload.
 
     2026-11-07: the LinkTable becomes the execution gate every HandlerProbe consults before
@@ -627,13 +627,32 @@ def _register_loop(ctx, links) -> None:
     from .hermes_registry import (add_probe_sink, clear_execution_gate, guard_registered_mcp_entries,
                                   remove_probe_sink, set_execution_gate, uninstall_handler_probes)
     gate = links.authorize_entry
+    from .hermes_registry import clear_async_call_preparer, set_async_call_preparer
+    host = sys.modules.get("model_tools")
+    register_handoff = getattr(host, "register_async_handoff_authority", None)
+    unregister_handoff = getattr(host, "unregister_async_handoff_authority", None)
+    from .runtime_bridge import install_runtime_controller
+    close_runtime = install_runtime_controller(links, builtin) if builtin is not None else lambda: None
+    from .hermes_registry import install_registry_dispatch_guard
+    close_registry = install_registry_dispatch_guard(builtin)
+
+    def sweep_async(payload=None):
+        if builtin is not None:
+            from .hermes_registry import guard_registered_builtin_entries
+            guard_registered_builtin_entries(builtin[1], is_async=True)
 
     def unload():
         clear_execution_gate(gate)
+        close_runtime()
+        clear_async_call_preparer(links.prepare_async_call)
+        if callable(unregister_handoff):
+            unregister_handoff(links)
+        _remove_post_sink(sweep_async)
         _remove_post_sink(_sweep_mcp_entries)
         _remove_post_sink(links.on_post)
         remove_probe_sink(links.on_probe)
         uninstall_handler_probes()
+        close_registry()
         links.close()
         receipt_log = getattr(links, "receipt_log", None)
         if receipt_log is not None:
@@ -642,6 +661,12 @@ def _register_loop(ctx, links) -> None:
     add_probe_sink(links.on_probe)
     set_execution_gate(gate)
     guard_registered_mcp_entries()
+    if builtin is not None:
+        set_async_call_preparer(links.prepare_async_call)
+        if callable(register_handoff):
+            register_handoff(links)
+        sweep_async()
+        _add_post_sink(sweep_async)
     _add_post_sink(_sweep_mcp_entries)
     _add_post_sink(links.on_post)
     ctx.on_unload(unload)
@@ -657,7 +682,7 @@ def register(ctx) -> None:
     always blocks: a 202 receipt is not an execution decision (see pre_intake).
     guard_control sends the same PRE request, then reads the evaluation's final
     control result and continues on verified ALLOW/CONTINUE or a validated
-    classic CLI once for terminal/read_file ESCALATE (see guard_control).
+    classic CLI once for verified Registry built-in or native MCP ESCALATE (see guard_control).
     With `ctrlai_result_token` guard_control also closes the
     loop: per-session order, PRE<->execution linking via the Handler probe and
     POST, and ARSF's result callback (guard_loop). pre_intake has no callback.
@@ -745,16 +770,16 @@ def register(ctx) -> None:
                     if router.links is not None:
                         try:
                             from .guard_control import ClassicApprovalScope
-                            scope = ClassicApprovalScope()
+                            scope = ClassicApprovalScope(builtin=router.builtin, on_frame_exit=router.links.close_async_frame)
                             handle = ctx.register_middleware("tool_execution", scope.middleware)
                             if handle is not None and handle.active is True:
                                 router.approval_scope = scope
                         except (Exception, SystemExit, KeyboardInterrupt):
-                            pass  # No execution frame -> ESCALATE stays blocked.
+                            pass  # No frame -> ESCALATE and async built-in ALLOW stay blocked.
                     callback = router
                     links = getattr(router, "links", None)
                     if links is not None:
-                        _register_loop(ctx, links)
+                        _register_loop(ctx, links, builtin=router.builtin)
     except (Exception, SystemExit):
         # Query failures are distinct from explicit invalid values above,
         # but both register a rejecting callback with the same safe message.

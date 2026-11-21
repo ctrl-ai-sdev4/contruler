@@ -650,7 +650,7 @@ def intake_builtin_call(*, tool_name, agent_id, session_id, tool_call_id, args, 
     """Built-in Tool PRE (2026-11-12): the same intake as `intake_mcp_call`.
 
     The Tool must be one this Adapter observes as a loaded Hermes built-in
-    (hermes_registry.observe_builtin_identity: current-scope Registry entry whose
+    (hermes_registry.observe_registry_builtin_identity: current-scope Registry entry whose
     Handler is a function of a loaded Hermes `tools.*` module -- or this Adapter's
     probe around it -- pinned at first sight). `agent_id` is TRUSTED Plugin configuration (the Agent whose
     built-in Catalogue ARSF must use), never Hook or Tool input. The PRE names
@@ -660,10 +660,15 @@ def intake_builtin_call(*, tool_name, agent_id, session_id, tool_call_id, args, 
     if type(tool_name) is not str or not tool_name.strip() or type(agent_id) is not str \
             or not agent_id.strip():
         return OUTCOME_NOT_SENT, None
-    from .hermes_registry import BuiltinIdentityObservation, observe_builtin_identity
-    identity = observe_builtin_identity(tool_name)
-    if (type(identity) is not BuiltinIdentityObservation or identity.matches_at_lookup is not True
-            or identity.tool_name != tool_name):
+    from .hermes_registry import BuiltinIdentityObservation, observe_registry_builtin_identity
+    identity = observe_registry_builtin_identity(tool_name)
+    from .runtime_bridge import RuntimeIdentityObservation, observe_runtime_identity
+    if identity.matches_at_lookup is not True:
+        identity = observe_runtime_identity(tool_name)
+    if (type(identity) not in (BuiltinIdentityObservation, RuntimeIdentityObservation)
+            or identity.matches_at_lookup is not True or identity.tool_name != tool_name):
+        return OUTCOME_NOT_SENT, None
+    if type(identity) is RuntimeIdentityObservation and (identity.session_id, identity.call_id) != (session_id, tool_call_id):
         return OUTCOME_NOT_SENT, None
     return _send_intake(
         tool={"origin": "built_in", "tool_name": tool_name, "agent_id": agent_id},

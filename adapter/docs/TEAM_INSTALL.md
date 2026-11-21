@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | Contruler(ARSF/EV, PD, EN) 운영 | 서버 운영자 | 접속 주소, control/result 토큰(안전한 경로로), 내장 Tool agent id, 지원 MCP 이름 목록 |
 | SPS 정적 프로필(출처별 ACTIVE Catalogue) 등록 | SPS 운영자 | 지원 출처·Tool 목록, 알려진 차이(예: Notion `notion-fetch` 선택 인자) |
-| Hermes 패치 파일 3개 전달 | 배포 담당 | 3개 파일과 해시(3.2절). **저장소에 들어 있지 않습니다** |
+| Hermes Host 파일 5개 전달 | 배포 담당 | 5개 파일과 고정 해시(3.2절). 저장소의 Host 수정본에서 배포 |
 | Adapter 설치·설정 | 팀원 | — |
 | Notion·Google Workspace MCP 계정 연결 | 팀원(자기 계정) | 시험용 계정·합성 자료 |
 
@@ -82,38 +82,69 @@ HS="$HH/hermes-agent"; ls "$HS/model_tools.py" && git -C "$HS" rev-parse HEAD
   `HPY="$(head -1 "$(readlink -f "$(command -v hermes)")" | sed 's/^#!//')"; "$HPY" -c 'import model_tools,os;print(os.path.dirname(model_tools.__file__))'`
 - 커밋이 `d923a5eb487a17c0a68801bba9ef0f56c81040a8`가 아니면 여기서 멈추고 배포 담당에게 알리세요. 다른 버전에는 3.2의 파일을 쓰지 않습니다.
 
-### 3.2 Hermes 파일 3개 (dispatcher fail-closed 패치)
+### 3.2 Hermes Host 파일 5개 (검증된 보안 패치 조합)
 
-`pre_tool_call` 훅을 부르는 Hermes 코드가 예외로 끝났을 때 Tool이 실행되지 않게 하는 교체 파일입니다. **Git clone에는 들어 있지 않습니다.** 배포 담당에게 아래 3개 파일을 받습니다(라이선스: Hermes MIT).
+Upstream Hermes v0.22.2 기준은 `d923a5eb487a17c0a68801bba9ef0f56c81040a8`입니다(H2 유지).
+아래 조합은 **CTRL+AI 저장소 Commit `45185725c7700c2d8f49f5f12edc56d588d51ab4`**의
+`Hermes_0.22.2/hermes-agent/`에 포함돼 있습니다. 설치된 upstream Hermes Git HEAD를 이 값으로 바꾸지 않습니다.
+배포 산출물에는 아래 상대 경로를 유지한 Host 5개 파일 전부와 별도 Adapter Plugin 파일 전체(3.3)를 포함합니다.
+새 배포 자동화는 검증되지 않았으며 아래는 수동 적용 절차입니다.
 
-| 소스 루트 기준 경로 | 교체 전(원본) SHA-256 | 교체 후 SHA-256 |
-| --- | --- | --- |
-| `model_tools.py` | `fbb40d0058e3edd6c4e1608b8db9e922aaf38d2c9d0438c3811c6d6b01b45340` | `d0887a9a0c423d9ad1310a8dadc9389cebe78d39dd9a01b2899440de3dfa3e68` |
-| `agent/tool_executor.py` | `6a24abd8bb5dfa518f215782eaace3aabf4b0c3c869d93856513604db6d4ac5c` | `f8ad067dc6021ad0a161a3f6c93397dc3a2bcaf8fc8c09bd9cd977f98b3684d1` |
-| `agent/agent_runtime_helpers.py` | `295bd0adcb698ddeb87966f77a79ef1c8016702641db401bfe692ffb63e0dd49` | `53bedfc3343044c128837d6867c2b96f99cc29b58a84c680f9fb5c65c5b1fa23` |
-
-현재 상태는 설치 점검(3.5)의 `H3`이 알려 줍니다.
-
-| `H3` 결과 | 할 일 |
+| Host 소스 루트 기준 배포 경로 | 검증된 SHA-256 (CRLF는 LF로 정규화) |
 | --- | --- |
-| 세 파일 모두 PATCHED | 그대로 둡니다 |
-| 세 파일 모두 ORIGINAL | 아래 적용 |
-| 섞임·OTHER(사용자 수정 또는 다른 버전) | 덮어쓰지 말고 배포 담당과 확인 |
+| `model_tools.py` | `a84868f3a95fbc661976b13a45bbe2cfe9d4d6af1c1cb45c28ae1aa9f3fa5947` |
+| `agent/tool_executor.py` | `f610a4cc79de8400fe7be9a4296b7636417695258599c235c35bf918abbf23e7` |
+| `agent/agent_runtime_helpers.py` | `53bedfc3343044c128837d6867c2b96f99cc29b58a84c680f9fb5c65c5b1fa23` |
+| `tools/registry.py` | `394a814ddd2beb2124c98d71cf7d3243fcd93e79a5f011535180114db67b1624` |
+| `agent/inline_tool_executors.py` | `f107cd0f16ffa05cb67f508a0447c9c2f5598a0851f4c0f0f0dc1fc2711126e3` |
 
-적용 (Hermes 종료 후, 받은 파일이 있는 폴더를 `$PATCH`로):
+근거는 Registry/async/MCP 경계 집중 검증 154 PASS와 전체 Adapter 회귀
+1047 PASS / 299 SKIP / 기존 H3 1 FAIL입니다. fail-closed, Host async 위임·정리,
+Runtime 최종 게이트, Registry 재등록 우회 차단을 포함합니다. Permit 1회 소비는 Adapter와 함께 검증됐습니다.
+해시 일치는 검토된 바이트의 무결성을 뜻하며 보안 속성 전체나 실환경 E2E를 단독 증명하지 않습니다.
+과거 3개 파일 패치와 버전 혼합은 지원하지 않습니다.
+
+H3는 5개 모두 PATCHED일 때만 PASS입니다. ORIGINAL(확인된 과거 원본), OTHER(미확인/변조),
+MISSING 중 하나라도 있으면 FAIL입니다. 추가 두 파일의 원본 해시는 인증되지 않았으므로 OTHER로 표시합니다.
+Plugin 파일 동일성은 별도 P1 검사이며 Host H3를 대신하지 않습니다.
+
+Hermes를 종료하고, 신뢰할 수 있는 배포 묶음의 Host 루트를 `$PATCH`로 지정합니다.
+먼저 아래 읽기 전용 검사로 배포 묶음의 H3 PASS를 확인합니다.
+
+```bash
+# 저장소 루트에서 실행; PATCH는 위 표의 상대 경로를 보존한 Host 묶음입니다.
+python3 - "$PATCH" <<'PY'
+import importlib.util, sys
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("check", "adapter/tools/ctrlai_install_check.py")
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+r = m.Report(); m.check_patch(r, Path(sys.argv[1])); print(r.items)
+raise SystemExit(1 if r.failed else 0)
+PY
+```
+
+위 검사가 PASS일 때만 기존 설치본 5개를 모두 백업한 뒤 전부 적용합니다. Hermes는 계속 중지 상태로 둡니다.
 
 ```bash
 ( set -eu
-  cd "$HS"; B="$HH/ctrlai_hermes_originals_$(date -u +%Y%m%dT%H%M%SZ)"; mkdir -p "$B/agent"
-  cp -p model_tools.py "$B/"; cp -p agent/tool_executor.py agent/agent_runtime_helpers.py "$B/agent/"
-  ( cd "$PATCH" && sha256sum model_tools.py tool_executor.py agent_runtime_helpers.py )
-  cp "$PATCH/model_tools.py" model_tools.py
-  cp "$PATCH/tool_executor.py" agent/tool_executor.py
-  cp "$PATCH/agent_runtime_helpers.py" agent/agent_runtime_helpers.py
-  sha256sum model_tools.py agent/tool_executor.py agent/agent_runtime_helpers.py; echo "originals: $B" )
+  B="$HH/ctrlai_hermes_backup_$(date -u +%Y%m%dT%H%M%SZ)"
+  mkdir -p "$B/agent" "$B/tools"
+  for rel in model_tools.py agent/tool_executor.py agent/agent_runtime_helpers.py tools/registry.py agent/inline_tool_executors.py; do
+    cp -p "$HS/$rel" "$B/$rel"
+  done
+  for rel in model_tools.py agent/tool_executor.py agent/agent_runtime_helpers.py tools/registry.py agent/inline_tool_executors.py; do
+    cp "$PATCH/$rel" "$HS/$rel"
+  done
+  printf 'backup: %s\n' "$B"
+)
+python3 adapter/tools/ctrlai_install_check.py --hermes-home "$HH" --hermes-src "$HS"
 ```
 
-복구: Hermes 종료 → `$B`의 세 파일을 같은 위치로 복사 → 원본 해시 확인. `hermes update`나 `git pull` 전에는 먼저 복구합니다. Notion·Google 연결은 건드리지 않습니다.
+설치 점검에 FAIL이 있으면 Hermes를 시작하지 않습니다. `$B`는 출력된 실제 백업 경로로 지정합니다.
+복구는 Hermes 중지 상태에서 백업의 5개 파일을 **모두** 원래 상대 경로로 복사하고 백업과 동일한지 확인합니다.
+백업이 구형 조합이면 복구 후에도 현재 H3는 FAIL이며 CTRL+AI 통제 환경으로 재개하면 안 됩니다.
+업데이트 전에는 upstream과 호환되는 원본 백업 여부를 확인하고 다른 버전 파일을 덮어쓰지 않습니다.
+실제 설치·복구와 ESCALATE E2E는 별도 검증 대상입니다. Notion·Google 연결 설정은 변경하지 않습니다.
 
 ### 3.3 Adapter 배치
 
@@ -201,7 +232,7 @@ hermes mcp test <서버 이름>
 
 | 줄 | 확인 |
 | --- | --- |
-| H1–H3 | 홈, 소스 커밋, 패치 3개 |
+| H1–H3 | 홈, 소스 커밋, 패치 5개 |
 | P1 | 설치된 플러그인 파일 = 이 저장소 |
 | C1–C2 | 활성화, `guard_control`, 주소(HTTPS 또는 loopback), 토큰 SET·서로 다름, agent id, 영수증 폴더 |
 | M1 | MCP 이름 = SPS source id |
@@ -240,5 +271,5 @@ hermes mcp test <서버 이름>
 1. Hermes 종료.
 2. `hermes plugins disable ctrlai_adapter` (또는 백업한 `config.yaml`로 복원).
 3. 3.3 업데이트에서 만든 `plugins_backup/…` 폴더로 되돌리거나 `$HH/plugins/ctrlai_adapter`를 지웁니다(본인 판단).
-4. 3.2 복구 절차로 Hermes 파일 3개 원본 복원.
+4. 3.2 복구 절차로 Hermes Host 5개 파일 백업 복원.
 MCP 계정 연결은 그대로 남습니다.

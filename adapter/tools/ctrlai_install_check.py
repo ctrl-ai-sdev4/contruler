@@ -8,7 +8,7 @@
 Read-only. It never prints a token value, never edits a file and calls no Tool. Checks:
   H1 home          the Hermes home given (and a sticky non-default profile that would make it the wrong one)
   H2 source        Hermes source root, git HEAD = d923a5eb (v0.22.2)
-  H3 patch         the three dispatcher fail-closed files: ORIGINAL / PATCHED / OTHER (sha256)
+  H3 patch         the five verified Host files: ORIGINAL / PATCHED / OTHER / MISSING (sha256)
   P1 plugin files  <home>/plugins/ctrlai_adapter/ = this repository's adapter/hermes_plugin/ctrlai_adapter/
   C1 enabled       plugins.enabled has ctrlai_adapter (and plugins.disabled does not)
   C2 settings      guard_control, ARSF URL (scheme/host only), control/result tokens SET and distinct,
@@ -30,17 +30,25 @@ import urllib.request
 from pathlib import Path
 
 HERMES_COMMIT = "d923a5eb487a17c0a68801bba9ef0f56c81040a8"
+# Exact LF-normalized Host bundle reviewed at this adapter repository revision.
+# Evidence: Registry/async/MCP boundary tests 154 PASS; full Adapter regression
+# 1047 PASS, 299 SKIP, only the obsolete H3 manifest failed. Hashes attest these
+# reviewed bytes, not security properties by themselves. No legacy partial bundle is supported.
+HOST_SOURCE_COMMIT = "45185725c7700c2d8f49f5f12edc56d588d51ab4"
 PATCH_FILES = {
-    "model_tools.py": ("fbb40d0058e3edd6c4e1608b8db9e922aaf38d2c9d0438c3811c6d6b01b45340",
-                       "d0887a9a0c423d9ad1310a8dadc9389cebe78d39dd9a01b2899440de3dfa3e68"),
-    "agent/tool_executor.py": ("6a24abd8bb5dfa518f215782eaace3aabf4b0c3c869d93856513604db6d4ac5c",
-                               "f8ad067dc6021ad0a161a3f6c93397dc3a2bcaf8fc8c09bd9cd977f98b3684d1"),
-    "agent/agent_runtime_helpers.py": ("295bd0adcb698ddeb87966f77a79ef1c8016702641db401bfe692ffb63e0dd49",
-                                       "53bedfc3343044c128837d6867c2b96f99cc29b58a84c680f9fb5c65c5b1fa23"),
+    "model_tools.py": "a84868f3a95fbc661976b13a45bbe2cfe9d4d6af1c1cb45c28ae1aa9f3fa5947",
+    "agent/tool_executor.py": "f610a4cc79de8400fe7be9a4296b7636417695258599c235c35bf918abbf23e7",
+    "agent/agent_runtime_helpers.py": "53bedfc3343044c128837d6867c2b96f99cc29b58a84c680f9fb5c65c5b1fa23",
+    "tools/registry.py": "394a814ddd2beb2124c98d71cf7d3243fcd93e79a5f011535180114db67b1624",
+    "agent/inline_tool_executors.py": "f107cd0f16ffa05cb67f508a0447c9c2f5598a0851f4c0f0f0dc1fc2711126e3",
 }
-
-# Maintained Hermes v0.22.2 variant with Metadata supply hooks and the same fail-closed patch.
-INTEGRATED_PATCH_FILES = {'model_tools.py': '7fd48a6ee599da5f001c9895ae513107f6c71a1638b32d5d75af5736a52606d4', 'agent/tool_executor.py': 'f8ad067dc6021ad0a161a3f6c93397dc3a2bcaf8fc8c09bd9cd977f98b3684d1', 'agent/agent_runtime_helpers.py': '53bedfc3343044c128837d6867c2b96f99cc29b58a84c680f9fb5c65c5b1fa23'}
+# Diagnostic identification only, NEVER an accepted bundle. Original bytes of the
+# other two files have not been authenticated here and are reported as OTHER.
+ORIGINAL_FILES = {
+    "model_tools.py": "fbb40d0058e3edd6c4e1608b8db9e922aaf38d2c9d0438c3811c6d6b01b45340",
+    "agent/tool_executor.py": "6a24abd8bb5dfa518f215782eaace3aabf4b0c3c869d93856513604db6d4ac5c",
+    "agent/agent_runtime_helpers.py": "295bd0adcb698ddeb87966f77a79ef1c8016702641db401bfe692ffb63e0dd49",
+}
 
 PLUGIN = "ctrlai_adapter"
 REPO_PLUGIN = Path(__file__).resolve().parents[1] / "hermes_plugin" / PLUGIN
@@ -128,23 +136,25 @@ def check_source(r: Report, src: Path):
 
 
 def check_patch(r: Report, src: Path):
-    states = {}
-    for rel, (orig, patched) in PATCH_FILES.items():
+    states, actual = {}, {}
+    for rel, patched in PATCH_FILES.items():
         path = src / rel
         if not path.is_file():
-            states[rel] = "MISSING"
+            states[rel], actual[rel] = "MISSING", None
             continue
-        digest = sha(path, normalize=True)
-        states[rel] = "PATCHED" if digest in (patched, INTEGRATED_PATCH_FILES[rel]) else "ORIGINAL" if digest == orig else "OTHER"
-    values = set(states.values())
-    if values == {"PATCHED"}:
-        r.add("H3", "PASS", "dispatcher fail-closed patch applied to all three files", files=states)
-    elif values == {"ORIGINAL"}:
-        r.add("H3", "FAIL", "the three files are the ORIGINAL d923a5eb bytes: apply the patch (install guide 2.3)",
-              files=states)
-    else:
-        r.add("H3", "FAIL", "patch files are mixed, missing or changed (OTHER): do not overwrite; "
-              "restore the original Hermes files first or ask the deployment owner", files=states)
+        try:
+            digest = sha(path, normalize=True)
+        except OSError:
+            states[rel], actual[rel] = "OTHER", None
+            continue
+        actual[rel] = digest
+        states[rel] = ("PATCHED" if digest == patched else
+                       "ORIGINAL" if digest == ORIGINAL_FILES.get(rel) else "OTHER")
+    matched = all(state == "PATCHED" for state in states.values())
+    r.add("H3", "PASS" if matched else "FAIL",
+          ("all five Host files match verified bundle " + HOST_SOURCE_COMMIT[:8]) if matched else
+          "Host bundle is original, mixed, missing or changed (OTHER): keep Hermes stopped; verify the complete bundle",
+          files=states, sha256=actual, source_commit=HOST_SOURCE_COMMIT)
 
 
 def check_plugin(r: Report, home: Path):

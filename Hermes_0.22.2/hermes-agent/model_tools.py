@@ -91,6 +91,94 @@ def _get_worker_loop():
     return loop
 
 
+# A Host job proves a particular submission/worker, never permission to run a tool.
+_async_handoff_lock = threading.Lock()
+_async_handoff_authority = None
+_async_handoff_jobs = {}
+_async_handoff_worker = threading.local()
+
+
+class _AsyncHandoffJob:
+    __slots__ = ("coroutine", "parent", "worker", "task", "authority", "attachment", "closed")
+
+    def __init__(self, coroutine, authority):
+        self.coroutine, self.authority = coroutine, authority
+        self.parent = threading.current_thread()
+        self.worker = self.task = self.attachment = None
+        self.closed = False
+
+
+def register_async_handoff_authority(authority):
+    """Install the managed consumer of this Host's async submission lifecycle."""
+    global _async_handoff_authority
+    with _async_handoff_lock:
+        if _async_handoff_authority is not None and _async_handoff_authority is not authority:
+            raise RuntimeError("Async handoff authority already registered")
+        _async_handoff_authority = authority
+
+
+def unregister_async_handoff_authority(authority):
+    global _async_handoff_authority
+    with _async_handoff_lock:
+        if _async_handoff_authority is authority:
+            _async_handoff_authority = None
+        jobs = [job for job in _async_handoff_jobs.values() if job.authority is authority]
+    for job in jobs:
+        _finish_async_handoff(job, "unload", preserve_error=True)
+
+
+def current_async_handoff(coroutine):
+    """Only the actual Host worker can observe its still-live submission.
+
+    This is thread-local, not a ContextVar; copied turn context confers no job.
+    The consumer must additionally check the exact running Task before entry.
+    """
+    job = getattr(_async_handoff_worker, "job", None)
+    with _async_handoff_lock:
+        if (type(job) is _AsyncHandoffJob and _async_handoff_jobs.get(id(job)) is job
+                and not job.closed and job.worker is threading.current_thread()
+                and job.coroutine is coroutine and _async_handoff_authority is job.authority):
+            return job
+    return None
+
+
+def _prepare_async_handoff(coroutine):
+    with _async_handoff_lock:
+        authority = _async_handoff_authority
+        if authority is None:
+            return None
+        job = _AsyncHandoffJob(coroutine, authority)
+        _async_handoff_jobs[id(job)] = job
+    try:
+        job.attachment = authority.prepare_async_handoff(job)
+        if job.attachment is None:
+            _finish_async_handoff(job, "unmanaged")
+            return None
+        return job
+    except BaseException:
+        _finish_async_handoff(job, "prepare_failed", preserve_error=True)
+        raise
+
+
+def _finish_async_handoff(job, reason, *, preserve_error=False):
+    if job is None:
+        return
+    with _async_handoff_lock:
+        if job.closed:
+            return
+        job.closed = True
+        _async_handoff_jobs.pop(id(job), None)
+    # Never call the consumer while holding the Host lock (entry holds its own lock).
+    try:
+        job.authority.finish_async_handoff(job, job.attachment, reason)
+    except BaseException:
+        # The Host job is already closed and removed: failure cannot restore
+        # execution authority. Report it without replacing an in-flight error.
+        logger.exception("Async handoff finalizer failed (reason=%s)", reason)
+        if not preserve_error:
+            raise
+
+
 def _run_async(coro):
     """Run a coroutine from sync code; safe under a running loop (gateway/RL env)."""
     try:
@@ -104,42 +192,83 @@ def _run_async(coro):
         import concurrent.futures
         worker_loop: Optional[asyncio.AbstractEventLoop] = None
         loop_ready = threading.Event()
+        job = None
 
         def _run_in_worker():
             nonlocal worker_loop
             worker_loop = asyncio.new_event_loop()
             loop_ready.set()
+            worker_failed = False
             try:
                 asyncio.set_event_loop(worker_loop)
-                return worker_loop.run_until_complete(coro)
+                if job is None:
+                    return worker_loop.run_until_complete(coro)
+                with _async_handoff_lock:
+                    if job.closed or job.worker is not None:
+                        raise RuntimeError("Async handoff is closed or already bound")
+                    job.worker = threading.current_thread()
+                _async_handoff_worker.job = job
+                job.task = worker_loop.create_task(coro)
+                job.authority.bind_async_handoff(job, job.attachment)
+                return worker_loop.run_until_complete(job.task)
+            except BaseException:
+                worker_failed = True
+                raise
             finally:
-                try:  # drain tasks still pending after an external cancel
-                    pending = asyncio.all_tasks(worker_loop)
-                    for t in pending:
-                        t.cancel()
-                    if pending:
-                        worker_loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
-                except Exception:
-                    pass
-                worker_loop.close()
+                try:
+                    _finish_async_handoff(job, "worker_finished", preserve_error=worker_failed)
+                finally:
+                    _async_handoff_worker.job = None
+                    try:  # drain even when the finalizer or original coroutine failed
+                        pending = asyncio.all_tasks(worker_loop)
+                        for t in pending:
+                            t.cancel()
+                        if pending:
+                            worker_loop.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+                    except Exception:
+                        logger.exception("Async worker task cleanup failed")
+                    finally:
+                        worker_loop.close()
 
-        pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        pool = None
         # Carry profile + approval/sudo context so get_hermes_home() resolves correctly.
         from tools.thread_context import propagate_context_to_thread
-        future = pool.submit(propagate_context_to_thread(_run_in_worker))
+        future = None
+        parent_failed = False
         try:
+            pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+            job = _prepare_async_handoff(coro)
+            future = pool.submit(propagate_context_to_thread(_run_in_worker))
             return future.result(timeout=300)
         except concurrent.futures.TimeoutError:
-            # Cancel inside the worker's own loop so the thread can wind down.
-            if loop_ready.wait(timeout=1.0) and worker_loop is not None:
-                try:
-                    for t in asyncio.all_tasks(worker_loop):
-                        worker_loop.call_soon_threadsafe(t.cancel)
-                except RuntimeError:
-                    pass  # loop already closed
+            parent_failed = True
+            try:
+                _finish_async_handoff(job, "timeout", preserve_error=True)
+            finally:
+                # Cancellation must not depend on the consumer's finalizer.
+                if loop_ready.wait(timeout=1.0) and worker_loop is not None:
+                    try:
+                        for t in asyncio.all_tasks(worker_loop):
+                            worker_loop.call_soon_threadsafe(t.cancel)
+                    except RuntimeError:
+                        pass  # loop already closed
+            raise
+        except BaseException:
+            parent_failed = True
             raise
         finally:
-            pool.shutdown(wait=False)  # never block the caller on a stuck coroutine
+            try:
+                _finish_async_handoff(job, "parent_finished", preserve_error=parent_failed)
+            finally:
+                try:
+                    # Submission/preparation can fail before a Task owns the coroutine.
+                    import inspect
+                    if (future is None or (job is not None and job.worker is None)) and inspect.iscoroutine(coro):
+                        if inspect.getcoroutinestate(coro) == inspect.CORO_CREATED:
+                            coro.close()
+                finally:
+                    if pool is not None:
+                        pool.shutdown(wait=False)  # never join a stuck coroutine
 
     if threading.current_thread() is not threading.main_thread():
         return _get_worker_loop().run_until_complete(coro)
