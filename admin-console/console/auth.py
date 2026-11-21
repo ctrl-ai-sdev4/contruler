@@ -67,6 +67,29 @@ def reset() -> None:
     _failures.clear()
 
 
+# 서버 쪽 세션 목록: 쿠키에는 무작위 번호만 두고, 로그아웃·재시작하면 그 번호는 더 이상 통하지 않는다.
+# shortcut: 프로세스 메모리라 worker 1개 기준 (로그인 제한과 같음). 여러 worker로 늘리면 공유 저장소로 옮긴다
+SESSION_TTL = 8 * 3600   # 쿠키 max_age와 같게
+SESSIONS: dict[str, float] = {}
+
+
+def start_session() -> str:
+    now = time.monotonic()
+    for sid in [s for s, t in SESSIONS.items() if now - t >= SESSION_TTL]:
+        del SESSIONS[sid]
+    sid = secrets.token_urlsafe(32)
+    SESSIONS[sid] = now
+    return sid
+
+
+def session_alive(sid: str | None) -> bool:
+    return bool(sid) and time.monotonic() - SESSIONS.get(sid, -SESSION_TTL) < SESSION_TTL
+
+
+def end_session(sid: str | None) -> None:
+    SESSIONS.pop(sid or "", None)
+
+
 def safe_next(target: str | None) -> str:
     """로그인 뒤 돌아갈 주소. 다른 사이트로 보내지 않도록 우리 경로만 허용한다."""
     if target and target.startswith("/") and not target.startswith("//") and "\\" not in target:

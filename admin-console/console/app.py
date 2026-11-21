@@ -158,8 +158,13 @@ def _bad_query(request: Request, _exc: RequestValidationError):
     return render(request, "error.html", status_code=400, code=400, message="주소 조건이 올바르지 않습니다.")
 
 
+def signed_in_user(request: Request) -> str | None:
+    """서버 세션 목록에 살아 있는 쿠키만 로그인으로 본다 (로그아웃·재시작 뒤 복사한 쿠키는 무효)."""
+    return request.session.get("user") if auth.session_alive(request.session.get("sid")) else None
+
+
 def require_login(request: Request) -> str:
-    user = request.session.get("user")
+    user = signed_in_user(request)
     if not user:
         raise LoginRequired
     expected=os.environ.get('CONSOLE_EMAIL','').strip().lower()
@@ -190,7 +195,7 @@ def flag_of(value: str | None) -> bool | None:
 
 
 def render(request: Request, name: str, status_code: int = 200, **ctx) -> HTMLResponse:
-    return templates.TemplateResponse(request, name, {"user": request.session.get("user"),
+    return templates.TemplateResponse(request, name, {"user": signed_in_user(request),
                                       'db_mode':database.enabled(),
                                       'company_id':database.company() if database.enabled() else 'Sample Co.', **ctx},
                                       status_code=status_code)
@@ -215,6 +220,9 @@ def login(request: Request, email: str = Form(...), password: str = Form(...), n
         return render(request, "login.html", status_code=401, next=auth.safe_next(next),
                       error="이메일 또는 비밀번호가 맞지 않습니다.")
     auth.cleared(ip)
+    auth.end_session(request.session.get("sid"))   # 이전 세션 번호는 버린다
+    request.session.clear()
+    request.session["sid"] = auth.start_session()
     request.session["user"] = email.strip().lower()
     request.session["login_at"] = datetime.now(store.KST).isoformat()   # Users 화면 '이번 로그인' (세션에만 있음)
     return RedirectResponse(auth.safe_next(next), status_code=303)
@@ -222,6 +230,7 @@ def login(request: Request, email: str = Form(...), password: str = Form(...), n
 
 @app.post("/logout")
 def logout(request: Request):
+    auth.end_session(request.session.get("sid"))
     request.session.clear()
     return RedirectResponse("/login", status_code=303)
 
