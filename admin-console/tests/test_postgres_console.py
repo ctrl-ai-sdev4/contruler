@@ -41,7 +41,7 @@ def db():
             conn.execute(f'DROP SCHEMA {schema} CASCADE')
 
 
-def seed(db,company='company-a',user='emp-a',device='pc-a',session='same-session',call=None,execution=None,decided=True):
+def seed(db,company='company-a',user='emp-a',device='pc-a',session='same-session',call=None,execution=None,decided=True,failed=None):
     call=call or uuid.uuid4().hex
     owner={'company_id':company,'user_id':user,'device_id':device}
     body={'request_id':'req-'+call,'session_id':session,'call_id':call,
@@ -53,6 +53,8 @@ def seed(db,company='company-a',user='emp-a',device='pc-a',session='same-session
     r=replace(r,status='PEI_READY',pei={'fields':[{'field':'provenance.CARRIES','state':'OBSERVED','value':[]}]},
               d1_context={'trajectory_index':0},
               result_response={'execution':execution} if execution else None)
+    if failed:   # 판정 자체가 실패해 실행 결과가 오지 않은 호출 (예: STATE_SNAPSHOT_UNSUPPORTED)
+        r=replace(r,status='FAILED',failure={'code':failed,'retryable':False})
     with db.runtime_db.connection() as conn:
         s.write(r,conn)
     result={'decision_id':'dec-'+uuid.uuid4().hex,'evaluation_id':r.evaluation_id,'session_id':r.session_id,
@@ -100,16 +102,19 @@ def test_undecided_counts_only_finished_calls_without_decision(db):
         seed(db,company='undecided-a',execution=execution,decided=False)
     seed(db,company='undecided-a',execution='NOT_EXECUTED')       # 판정 있음
     seed(db,company='undecided-b',execution='NOT_EXECUTED',decided=False)
+    seed(db,company='undecided-a',decided=False,failed='STATE_SNAPSHOT_UNSUPPORTED')   # ISSUE-18: 끝난 실패는 포함
     assert project(db)['errors']==0
     a=Repository(db,'undecided-a')
-    assert a.undecided()=={'NOT_EXECUTED':2,'EXECUTION_UNKNOWN':1}
+    assert a.undecided()=={'NOT_EXECUTED':2,'EXECUTION_UNKNOWN':1,'FAILED':1}
     assert a.undecided(start=datetime(2999,1,1,tzinfo=timezone.utc))=={}
     assert a.undecided(end=datetime(2000,1,1,tzinfo=timezone.utc))=={}
     calls=a.undecided_calls(session=session_ref('undecided-a','emp-a','pc-a','same-session'))
-    assert sorted(c['execution'] for c in calls)==['EXECUTION_UNKNOWN','NOT_EXECUTED','NOT_EXECUTED']
+    assert sorted(str(c['execution']) for c in calls)==['EXECUTION_UNKNOWN','NOT_EXECUTED','NOT_EXECUTED','None']
+    failed=[c for c in calls if c['status']=='FAILED']
+    assert len(failed)==1 and failed[0]['failure_code']=='STATE_SNAPSHOT_UNSUPPORTED' and failed[0]['execution'] is None
     assert a.undecided_calls(session='other')==[]
     every=a.undecided_calls()
-    assert len(every)==3 and {c['session_ref'] for c in every}=={session_ref('undecided-a','emp-a','pc-a','same-session')}
+    assert len(every)==4 and {c['session_ref'] for c in every}=={session_ref('undecided-a','emp-a','pc-a','same-session')}
     assert {c['user_id'] for c in every}=={'emp-a'}
     assert a.undecided_calls(start=datetime(2999,1,1,tzinfo=timezone.utc))==[]
 

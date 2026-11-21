@@ -22,7 +22,7 @@ def test_db_mode_reads_counts_for_period(monkeypatch):
 
     monkeypatch.setattr(database, "enabled", lambda: True)
     monkeypatch.setattr(repo_mod, "Repository", Fake)
-    assert store.undecided("7d") == {"not_executed": 2, "unknown": 1, "total": 3}
+    assert store.undecided("7d") == {"not_executed": 2, "unknown": 1, "failed": 0, "total": 3}
     assert abs((seen["start"] - store.bounds("7d")[0]).total_seconds()) < 5
     assert seen["end"] is None                                    # 정해진 기간은 판정 목록처럼 끝 없이
     store.undecided("2026-11-01~2026-11-02")
@@ -187,3 +187,31 @@ def test_unknown_session_still_404(client, rows, monkeypatch):
     login(client)
     monkeypatch.setattr(store, "_undecided_calls", lambda sid: [])
     assert client.get("/sessions/nope.json").status_code == 404
+
+
+# ---- ISSUE-18: 판정 자체가 실패한 호출 (평가 FAILED, 실행 결과 없음)
+def test_failed_evaluation_counts_and_card(client, rows, monkeypatch):
+    class Fake:
+        def undecided(self, *, start=None, end=None):
+            return {"NOT_EXECUTED": 2, "EXECUTION_UNKNOWN": 1, "FAILED": 4}
+
+    monkeypatch.setattr(database, "enabled", lambda: True)
+    monkeypatch.setattr(repo_mod, "Repository", Fake)
+    assert store.undecided("7d") == {"not_executed": 2, "unknown": 1, "failed": 4, "total": 7}
+    monkeypatch.setattr(database, "enabled", lambda: False)
+    login(client)
+    monkeypatch.setattr(store, "undecided", lambda period: {"not_executed": 2, "unknown": 1, "failed": 4, "total": 7})
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/").text))
+    assert "실행 안 됨 2건 · 실행 여부 모름 1건 · 판정 실패 4건" in text
+
+
+def test_session_timeline_shows_failed_evaluation(client, rows, monkeypatch):
+    login(client)
+    a = row("ALLOW")
+    rows.append(a)
+    gap = {"call_id": "c-f", "tool_name": "terminal", "execution": None, "status": "FAILED",
+           "failure_code": "STATE_SNAPSHOT_UNSUPPORTED", "received_at": a["decided_at"] + timedelta(minutes=1)}
+    monkeypatch.setattr(store, "_undecided_calls", lambda sid: [gap])
+    step = _steps(client.get(f"/sessions?flag=all&selected={a['session_id']}").text)[-1]
+    assert "판정 실패" in step and "STATE_SNAPSHOT_UNSUPPORTED" in step and "정책 차단 아님" in step
+    assert "실행 미확인" in step and "실행 안 됨" not in step

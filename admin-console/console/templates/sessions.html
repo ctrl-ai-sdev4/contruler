@@ -119,11 +119,15 @@
           <span class="ss-time">{{ t.received_at | kst("%H:%M") }}</span>
           <div>
             <div class="ss-tool">{{ t.tool_name }}</div>
+            {%- if t.get("status") == "FAILED" %}
+            <div class="ss-what"><span>판정 실패 · {{ t.failure_code or "오류 코드 없음" }} · 정책 차단 아님</span></div>
+            {%- else %}
             <div class="ss-what"><span>Contruler 판정이 나오기 전에 끝난 호출 · 정책 차단 아님</span></div>
+            {%- endif %}
           </div>
           <span class="ss-held"></span>
           <span class="ss-dec"><span class="badge">판정 없음</span>
-            <span class="ss-ex ex-unk">{{ "실행 안 됨" if t.execution == "NOT_EXECUTED" else "실행 여부 모름" }}</span></span>
+            <span class="ss-ex ex-unk">{{ "실행 안 됨" if t.execution == "NOT_EXECUTED" else ("실행 미확인 (결과 미보고)" if t.execution is none else "실행 여부 모름") }}</span></span>
         </li>
         {%- else %}
         <li class="ss-st{{ ' focus' if focus and t.decision_id == focus }}"{% if focus and t.decision_id == focus %} aria-current="true"{% endif %}>

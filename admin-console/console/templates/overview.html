@@ -164,7 +164,7 @@
     {%- endcall %}{% endif %}
     {#- 판정 행이 없어 위 숫자들에 안 잡히는 호출. DB 모드에서만 (11-16) -#}
     {% if c.undecided is not none %}{% call ui.check(c.undecided.total, "n-esc", "확인", "판정 없이 끝난 호출", "/sessions?flag=undecided" ~ qp, "세션 보기") -%}
-      실행 안 됨 {{ c.undecided.not_executed }}건 · 실행 여부 모름 {{ c.undecided.unknown }}건 — Contruler 판정이 나오기 전에 끝난 호출, 정책 차단 아님
+      실행 안 됨 {{ c.undecided.not_executed }}건 · 실행 여부 모름 {{ c.undecided.unknown }}건{% if c.undecided.failed %} · 판정 실패 {{ c.undecided.failed }}건{% endif %} — Contruler 판정이 나오기 전에 끝난 호출, 정책 차단 아님
     {%- endcall %}{% endif %}
   </div>
 </section>

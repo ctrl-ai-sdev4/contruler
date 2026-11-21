@@ -196,8 +196,8 @@ def undecided(period: str) -> dict[str, int] | None:
     from console.postgres_repository import Repository
     start, end = bounds(period)
     c = Repository().undecided(start=start, end=end if _custom(period) else None)   # _in_period와 같은 범위
-    n, unknown = c.get("NOT_EXECUTED", 0), c.get("EXECUTION_UNKNOWN", 0)
-    return {"not_executed": n, "unknown": unknown, "total": n + unknown}
+    n, unknown, failed = c.get("NOT_EXECUTED", 0), c.get("EXECUTION_UNKNOWN", 0), c.get("FAILED", 0)
+    return {"not_executed": n, "unknown": unknown, "failed": failed, "total": n + unknown + failed}
 
 
 def _undecided_in_period(period: str) -> list[dict[str, Any]] | None:

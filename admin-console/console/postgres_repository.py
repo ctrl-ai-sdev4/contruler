@@ -94,9 +94,10 @@ class Repository:
             return cur.fetchall()
 
     def _undecided(self,select,tail,*,start=None,end=None,session=None):
-        """Finished calls with no PD decision. NULL execution is skipped: in-progress calls look the same."""
+        """Finished calls with no PD decision. NULL execution is skipped (in-progress calls look the same),
+        except a FAILED evaluation, which is finished even when no execution report ever arrives."""
         from psycopg.rows import dict_row
-        where=['s.company_id=%s',"s.execution IN ('NOT_EXECUTED','EXECUTION_UNKNOWN')",'d.evaluation_id IS NULL']
+        where=['s.company_id=%s',"(s.execution IN ('NOT_EXECUTED','EXECUTION_UNKNOWN') OR s.status='FAILED')",'d.evaluation_id IS NULL']
         params=[self.company]
         for condition,value in (('s.received_at>=%s',start),('s.received_at<%s',end),('s.session_ref=%s',session)):
             if value is not None:
@@ -108,10 +109,11 @@ class Repository:
             return cur.fetchall()
 
     def undecided(self,*,start=None,end=None):
-        rows=self._undecided('s.execution,count(*) AS n','GROUP BY s.execution',start=start,end=end)
-        return {r['execution']:r['n'] for r in rows}
+        kind="CASE WHEN s.status='FAILED' THEN 'FAILED' ELSE s.execution END"
+        rows=self._undecided(f'{kind} AS kind,count(*) AS n','GROUP BY 1',start=start,end=end)
+        return {r['kind']:r['n'] for r in rows}
 
-    CALL='s.session_ref,s.session_id,s.user_id,s.device_id,s.call_id,s.tool_name,s.received_at,s.execution'
+    CALL='s.session_ref,s.session_id,s.user_id,s.device_id,s.call_id,s.tool_name,s.received_at,s.execution,s.status,s.failure_code'
 
     def undecided_calls(self,*,start=None,end=None,session=None):
         # Same explicit bound as rows(): never silently truncate.
