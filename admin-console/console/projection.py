@@ -17,6 +17,12 @@ def strings(value):
     return [v for v in value if isinstance(v,str)] if isinstance(value,list) else []
 
 
+def scope_count(value):
+    """observed.actual_scope is {"count": n, ...}; screens need the number. Old rows stored a bare int."""
+    n=value.get('count') if isinstance(value,dict) else value
+    return n if isinstance(n,int) and not isinstance(n,bool) else None
+
+
 def normalize(record,result,owner,context=None,active_pin=None):
     if result.get('decision') not in ('ALLOW','DENY','ESCALATE','TRANSFORM'):
         return None
@@ -48,7 +54,7 @@ def normalize(record,result,owner,context=None,active_pin=None):
     candidates=sorted({v['category'] for v in static if isinstance(v,dict) and isinstance(v.get('category'),str)}) if isinstance(static,list) else []
     binding=(context or {}).get('policy_binding') or {}
     identity={k:owner[k] for k in ('company_id','user_id','device_id')}
-    summary={'target_ids':target_ids,'target_count':observed('observed.actual_scope'),
+    summary={'target_ids':target_ids,'target_count':scope_count(observed('observed.actual_scope')),
              'destination_domains':strings(observed('observed.destination')),'destination_classes':classes,
              'carried_ids':strings(observed('provenance.CARRIES')),'held_level':level,'held_unknown':held_unknown,
              'rule_results':rules,'message':result.get('message'),'actions':actions,'action_candidates':candidates,

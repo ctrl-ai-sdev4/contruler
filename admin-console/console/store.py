@@ -19,6 +19,7 @@ from typing import Any
 
 from console import explain, labels, policy_check, review
 from console import database
+from console.projection import scope_count
 from contextvars import ContextVar
 
 _request_cache = ContextVar('console_request_rows', default=None)
@@ -76,6 +77,7 @@ def _clean(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     reason_code 'UNKNOWN' = 기록 없음 (PD 사유 코드에 'UNKNOWN' 단독은 없음)."""
     return [{**r, "held_unknown": True if r.get("held_unknown") is None else r["held_unknown"],
              "reason_code": None if r.get("reason_code") == "UNKNOWN" else r.get("reason_code"),
+             "target_count": scope_count(r.get("target_count")),
              # 직원·기기는 DB 기록에만 있다. 파일 모드는 None → 화면에서 숨김
              "user_id": r.get("user_id"), "device_id": r.get("device_id"),
              # 실제 실행 여부는 DB(runtime_status)에만 있다. tracked = 실행 기록을 받는 모드, None = 결과 미보고
