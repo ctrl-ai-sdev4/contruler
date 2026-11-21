@@ -36,7 +36,12 @@
   <div class="ov-lead-box">
     <span class="ov-tag">{{ label }} · 판정한 도구 호출 {{ "{:,}".format(o.total) }}건</span>
     {% if o.total %}
+    {%- if o.stop_split %}{% set sp = o.stop_split %}
+    <p class="ov-lead"><span class="em">{{ "{:,}".format(o.stopped) }}건</span>을 멈춰 확인했어요</p>
+    <p class="ov-sub">{% for k, w in OUTCOME_WORDS if sp[k] %}{{ w }} {{ "{:,}".format(sp[k]) }}{{ " · " if not loop.last }}{% endfor %}</p>
+    {%- else %}
     <p class="ov-lead"><span class="em">{{ "{:,}".format(o.stopped) }}건</span>이 실행 전에 멈췄어요</p>
+    {%- endif %}
     <p class="ov-sub">전체의 {{ o.stop_rate | pct }}
       {%- if so.total %} · 기밀 이상 데이터를 가진 채 등록 안 된 외부로 향한 호출 <b>{{ so.total }}건</b> 포함 (차단 {{ so.deny }} · 승인 요청 {{ so.escalate }}){% endif %}</p>
     <p class="ov-note">정책 규칙 기준으로 멈춘 호출 · 판정마다 근거가 기록에 남아요</p>
@@ -158,9 +163,9 @@
       기밀 이상 데이터를 가진 채 사내가 아닌 곳으로 보내려 해 허용된 호출 · 그중 실린 자료가 확인된 것 <b>{{ c.held_sensitive_carried }}건</b>
     {%- endcall %}
     {#- 실행 기록을 받는 모드(DB)에서만. 멈춘 판정인데 실행됨이 있으면 '높음' (11-16) -#}
-    {% if c.execution_tracked %}{% set ex = c.execution_check %}{% set tone = "n-deny" if ex.odd_executed else "n-esc" %}
-    {%- call ui.check(ex.total, tone, "높음" if ex.odd_executed else "확인", "실행 기록 확인 필요", "/decisions?decision=&execution=check" ~ qp, "판정 보기") -%}
-      멈춘 판정인데 실행됨 {{ ex.odd_executed }} · 승인했는데 실행 안 됨 {{ ex.approved_not_run }} · 결과 모름 {{ ex.unknown }}
+    {% if c.execution_tracked %}{% set ex = c.execution_check %}{% set odd = ex.denied_run + ex.unapproved_run %}{% set tone = "n-deny" if odd else "n-esc" %}
+    {%- call ui.check(ex.total, tone, "높음" if odd else "확인", "실행 기록 확인 필요", "/decisions?decision=&execution=check" ~ qp, "판정 보기") -%}
+      차단됐는데 실행 {{ ex.denied_run }} · 승인 기록 없이 실행 {{ ex.unapproved_run }} · 승인했는데 실행 안 됨 {{ ex.approved_not_run }} · 결과 모름 {{ ex.unknown }}
     {%- endcall %}{% endif %}
     {#- 판정 행이 없어 위 숫자들에 안 잡히는 호출. DB 모드에서만 (11-16) -#}
     {% if c.undecided is not none %}{% call ui.check(c.undecided.total, "n-esc", "확인", "판정 없이 끝난 호출", "/sessions?flag=undecided" ~ qp, "세션 보기") -%}

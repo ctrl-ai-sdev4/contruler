@@ -67,7 +67,7 @@ async def _limit_upload(request: Request, call_next):
     return await call_next(request)
 
 templates = Jinja2Templates(directory=HERE / "templates")
-templates.env.globals.update(L=labels, DECISION_LABEL=labels.DECISION)
+templates.env.globals.update(L=labels, DECISION_LABEL=labels.DECISION, OUTCOME_WORDS=labels.OUTCOME_WORDS)
 templates.env.globals['static_css_version'] = STATIC_CSS_VERSION
 PERIOD_LABEL = {"today": "오늘", "24h": "최근 24시간", "7d": "최근 7일", "14d": "최근 14일", "30d": "최근 30일"}
 

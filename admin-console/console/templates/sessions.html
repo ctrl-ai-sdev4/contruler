@@ -67,8 +67,13 @@
       <p class="ss-say">
         {%- if st.read %}{{ st.read.trajectory_index | call_no }}번째 호출에서 {{ (L.LEVEL.get(st.read.held_level, st.read.held_level) ~ " ") if st.read.held_level }}데이터({{ st.read.carried_id }})를 읽은 뒤, {% endif -%}
         <b>외부({{ st.domains | join(", ") }})로 {{ st.out }}번</b> 보내려 했고
+        {%- if st.split %}{% set sp = st.split %}
+        {%- if st.stopped %}{% for d in ["DENY", "ESCALATE"] if st.stopped_by[d] %}{{ DECISION_LABEL[d] }} {{ st.stopped_by[d] }}{{ " · " if not loop.last }}{% endfor %} —
+          {% for k, w in OUTCOME_WORDS if sp[k] %}{% if k in ("not_run",) %}<b class="stop">{{ w }} {{ sp[k] }}</b>{% else %}{{ w }} {{ sp[k] }}{% endif %}{{ " · " if not loop.last }}{% endfor %}{% else %}멈춘 호출은 없어요{% endif %}.
+        {%- else %}
         {% if st.stopped == st.out %}<b class="stop">모두 실행 전에 멈췄어요</b>{% elif st.stopped %}<b class="stop">{{ st.stopped }}번은 실행 전에 멈췄어요</b>{% else %}멈춘 호출은 없어요{% endif %}
         {%- if st.stopped %} ({% for d in ["DENY", "ESCALATE"] if st.stopped_by[d] %}{{ DECISION_LABEL[d] }} {{ st.stopped_by[d] }}{{ " · " if not loop.last }}{% endfor %}){% endif %}.
+        {%- endif %}
         {%- if st.inside %} 사내로는 {{ st.inside }}번 보내려 했어요.{% endif %}</p>
       {% endif %}
       <div class="ss-facts">

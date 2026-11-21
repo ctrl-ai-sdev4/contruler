@@ -40,7 +40,7 @@ def test_stopped_but_executed_is_flagged(client, rows):
     login(client)
     r = row("DENY", rule_id="AUTH-HB-050", execution="EXECUTED")
     rows.append(r)
-    assert detail_line(client, r) == "실행됨 멈춘 판정인데 실행 기록이 있음"
+    assert detail_line(client, r) == "실행됨 차단됐는데 실행 기록이 있음"
 
 
 def test_explicit_approval_is_shown_separately_from_execution(client, rows):
@@ -156,7 +156,7 @@ def test_report_execution_line(client, rows):
     ex = _store.report("7d")["execution"]
     assert (ex["allowed"], ex["executed"], ex["unknown"], ex["stopped_executed"]) == (3, 2, 1, 1)
     text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/reports?range=7d").text))
-    assert "허용 3건 중 실행됨 2 · 결과 모름 1" in text and "멈춘 판정 중 실행 기록 1건" in text
+    assert "허용 3건 중 실행됨 2 · 결과 모름 1" in text and "멈춘 판정은 차단됐는데 실행 1" in text
 
 
 def test_report_has_no_execution_line_in_file_mode(client, rows):

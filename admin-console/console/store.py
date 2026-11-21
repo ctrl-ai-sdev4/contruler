@@ -536,6 +536,31 @@ def _result_unknown(r: dict[str, Any]) -> bool:
     return _tracked(r) and r.get("execution") not in ("EXECUTED", "NOT_EXECUTED")
 
 
+STOP_OUTCOMES = ("not_run", "approved_run", "unapproved_run", "denied_run", "unknown")
+
+
+def stop_outcome(r: dict[str, Any]) -> str | None:
+    """멈춘 판정(차단·승인 요청)이 실제로 어떻게 끝났나. 실행 기록이 없는 모드는 None (판정만 말한다)."""
+    if r["decision"] not in STOPPED or not _tracked(r):
+        return None
+    ex = r.get("execution")
+    if ex == "NOT_EXECUTED":
+        return "not_run"
+    if ex != "EXECUTED":
+        return "unknown"
+    if r["decision"] == "DENY":
+        return "denied_run"
+    return "approved_run" if r.get("user_decision") == "ALLOW" else "unapproved_run"
+
+
+def _stop_split(rows) -> dict[str, int] | None:
+    got = [o for o in map(stop_outcome, rows) if o]
+    if not got:
+        return None
+    c = Counter(got)
+    return {k: c[k] for k in STOP_OUTCOMES}
+
+
 def _execution_check(r: dict[str, Any]) -> str | None:
     """실행 기록이 판정·사용자 응답과 어긋나거나 모르는 호출 (11-16 Overview '실행 기록 확인 필요').
     화면 표시와 같은 기준: 멈춘 판정인데 실행됨 · 승인했는데 실행 안 됨 · 실행돼야 하는데 결과 모름."""
@@ -543,8 +568,8 @@ def _execution_check(r: dict[str, Any]) -> str | None:
         return None
     approved = r["decision"] == "ESCALATE" and r.get("user_decision") == "ALLOW"
     ex = r.get("execution")
-    if ex == "EXECUTED" and (r["decision"] == "DENY" or (r["decision"] == "ESCALATE" and not approved)):
-        return "odd_executed"
+    if stop_outcome(r) in ("denied_run", "unapproved_run"):
+        return stop_outcome(r)
     if approved and ex == "NOT_EXECUTED":
         return "approved_not_run"
     if (r["decision"] == "ALLOW" or approved) and _result_unknown(r):
@@ -554,7 +579,7 @@ def _execution_check(r: dict[str, Any]) -> str | None:
 
 def _execution_counts(rows) -> dict[str, int]:
     c = Counter(_execution_check(r) for r in rows)
-    out = {k: c[k] for k in ("odd_executed", "approved_not_run", "unknown")}
+    out = {k: c[k] for k in ("denied_run", "unapproved_run", "approved_not_run", "unknown")}
     return {**out, "total": sum(out.values())}
 
 
@@ -645,6 +670,7 @@ def _story(rows: list[dict[str, Any]], flows: list[dict[str, Any]]) -> dict[str,
                                "held_level": first["call"]["held_level"]},
             "domains": sorted({d for r in out for d in r["destination_domains"]}),
             "out": len(out), "stopped": sum(stopped.values()), "stopped_by": dict(stopped),
+            "split": _stop_split(out),   # 실행 기록이 있으면 '멈춤'을 실제 결과로 나눠 말한다
             "inside": sum(1 for r in rows if r["destination_domains"] and not _outside(r))}
 
 
@@ -888,7 +914,7 @@ def overview(period: str = "today") -> dict[str, Any]:
     sample = {(r["reason_code"], r["rule_id"], r["decision"]): r for r in stopped}
 
     return {
-        "total": len(rows), "stopped": len(stopped),
+        "total": len(rows), "stopped": len(stopped), "stop_split": _stop_split(stopped),
         "stop_rate": len(stopped) / len(rows) if rows else None, "stop_rate_7d": week_rate,
         "deny_avg_7d": sum(r["decision"] == "DENY" for r in week) / days if week else None,
         "prev_total": sum(prev_from <= r["decided_at"] < prev_to for r in _rows()),
@@ -1099,6 +1125,7 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
     kpi = [{"key": k, "cur": cur[k], "prev": prev[k],
             "avg4": sum(w[k] for w in weeks4) / 4 if days == 7 else None} for k in REPORT_KPIS]
     kpi[2]["allowed"] = sum(r["decision"] == "ALLOW" for r in rows if _sensitive_out(r))
+    kpi[2]["approved_run"] = sum(stop_outcome(r) == "approved_run" for r in rows if _sensitive_out(r))
 
     # 적용 중 정책 (없으면 Core만)
     versions = _read("policy_versions.json")
@@ -1250,8 +1277,8 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
                 "allowed": sum(r["decision"] == "ALLOW" for r in rows),
                 "executed": sum(r["decision"] == "ALLOW" and r["execution"] == "EXECUTED" for r in rows),
                 "unknown": sum(r["decision"] == "ALLOW" and _result_unknown(r) for r in rows),
-                "stopped_executed": sum(r["decision"] in STOPPED and r["execution"] == "EXECUTED"
-                                       and not (r["decision"] == "ESCALATE" and r.get("user_decision") == "ALLOW") for r in rows)}}
+                "stopped_executed": sum(stop_outcome(r) in ("denied_run", "unapproved_run") for r in rows),
+                "stop_split": _stop_split(rows)}}
 
 
 def audit_bundle(period: str, end: datetime) -> dict[str, Any]:

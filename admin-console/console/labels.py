@@ -13,6 +13,9 @@ LEVELS: list[str] = json.loads(CORE.read_text())["policy"]["data_movement_contro
 SENSITIVE_FROM = "CONFIDENTIAL"   # "기밀 이상" (설계 문서 3절)
 
 DECISION = {"ALLOW": "허용", "DENY": "차단", "ESCALATE": "승인 요청", "TRANSFORM": "변환"}
+# 멈춘 판정의 실제 결과 (store.stop_outcome). 순서 = 화면에 나오는 순서
+OUTCOME_WORDS = (("not_run", "실행 안 됨"), ("approved_run", "승인 후 실행"), ("unapproved_run", "승인 기록 없이 실행"),
+                 ("denied_run", "차단됐는데 실행"), ("unknown", "결과 모름"))
 LEVEL = {"PUBLIC": "공개", "INTERNAL": "사내", "CONFIDENTIAL": "기밀", "SENSITIVE": "민감",
          "RESTRICTED": "제한", "CRITICAL": "최고 기밀"}
 DEST_CLASS = {"INTERNAL": "사내", "TRUSTED_EXTERNAL": "등록된 외부", "EXTERNAL": "외부", "UNKNOWN": "모름"}

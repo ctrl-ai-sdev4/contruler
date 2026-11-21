@@ -22,7 +22,7 @@ def test_execution_check_counts_each_kind(rows):
     c = cases()
     rows.extend(r for v in c.values() for r in v)
     got = store.overview("today")["checks"]["execution_check"]
-    assert got == {"odd_executed": 3, "approved_not_run": 1, "unknown": 2, "total": 6}
+    assert got == {"denied_run": 1, "unapproved_run": 2, "approved_not_run": 1, "unknown": 2, "total": 6}
 
 
 def test_execution_check_filter_lists_same_rows(rows):
@@ -50,7 +50,7 @@ def test_overview_has_three_cards(client, rows):
     assert c and '<b class="num n-deny">6</b>' in c and '<span class="ui-sev n-deny">높음</span>' in c
     assert "/decisions?decision=&amp;execution=check" in c
     words = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", c))
-    assert "멈춘 판정인데 실행됨 3" in words and "승인했는데 실행 안 됨 1" in words and "결과 모름 2" in words
+    assert "차단됐는데 실행 1 · 승인 기록 없이 실행 2" in words and "승인했는데 실행 안 됨 1" in words and "결과 모름 2" in words
 
 
 def test_card_is_check_level_without_odd_execution(client, rows):
