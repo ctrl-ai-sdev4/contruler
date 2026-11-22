@@ -3,7 +3,12 @@
 {% block content %}
 <section class="card error-card" role="alert">
   <h2>{{ message }}</h2>
+  {% if retry %}
+  <p class="muted">시작은 끝보다 앞, 끝은 지금 이전, 길이는 1년 이내로 골라 주세요.</p>
+  <a class="btn primary" href="{{ retry }}">기간 다시 고르기</a>
+  {% else %}
   <p class="muted">주소를 다시 확인하거나 처음 화면에서 다시 시작하세요.</p>
+  {% endif %}
   <a class="btn" href="/">Overview로 가기</a>
 </section>
 {% endblock %}

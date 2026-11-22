@@ -6,6 +6,7 @@ import html
 import json
 import re
 import shutil
+from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -290,7 +291,7 @@ def test_csv_cells_cannot_run_as_spreadsheet_formulas(client, rows):
 def test_errors_are_pages_not_json(client):
     # 설계 3절: 잘못된 조건 → 400 화면, 없는 ID → 404 화면 (브라우저에 {"detail": ...} 글자가 보이지 않게)
     login(client)
-    for path, status, words in [("/decisions?range=week", 400, "알 수 없는 기간: week"),
+    for path, status, words in [("/decisions?range=week", 400, "기간을 다시 설정해 주세요"),
                                 ("/decisions/no-such-id", 404, "판정을 찾을 수 없습니다"),
                                 ("/policy?v=abc", 400, "주소 조건이 올바르지 않습니다")]:
         r = client.get(path)
@@ -859,3 +860,18 @@ def test_login_page_does_not_promise_ip_allowlist(client):
     page = client.get("/login").text
     assert "허용된 IP" not in page
     assert "로그인하지 않으면 모든 화면과 API 접근이 막힙니다." in page
+
+
+def test_bad_range_asks_to_set_it_again(client):
+    """기간을 잘못 고르면 원래 값 대신 다시 고르라는 문장 + 같은 화면(기간 없이)으로 돌아가는 버튼. 다른 조건은 유지."""
+    login(client)
+    later = (datetime.now(timezone.utc) + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M")
+    for q in ("from=2026-11-20T10:00&to=2026-11-19T10:00",     # 뒤집힘
+              f"from=2026-11-20T10:00&to={later}",              # 미래
+              "from=2025-01-01T00:00&to=2026-11-19T10:00",      # 1년 넘음
+              "range=week"):
+        r = client.get(f"/sessions?flag=all&{q}")
+        assert r.status_code == 400, q
+        assert "기간을 다시 설정해 주세요." in r.text and "알 수 없는 기간" not in r.text, q
+        assert "2026-11-20T10:00" not in r.text and "week" not in r.text.split("<main")[-1], q
+        assert 'href="/sessions?flag=all">기간 다시 고르기</a>' in r.text, q

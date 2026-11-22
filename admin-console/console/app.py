@@ -154,7 +154,8 @@ def _to_login(request: Request, _exc: LoginRequired):
 def _error_page(request: Request, exc: StarletteHTTPException):
     """400·403·404 등은 화면으로 (설계 3절). 메시지는 우리가 쓴 문장이고, 화면에 넣을 때 이스케이프된다."""
     message = "찾는 화면이 없습니다." if exc.detail == "Not Found" else str(exc.detail)   # 없는 주소는 Starlette 기본 문구
-    return render(request, "error.html", status_code=exc.status_code, code=exc.status_code, message=message)
+    return render(request, "error.html", status_code=exc.status_code, code=exc.status_code, message=message,
+                  retry=getattr(exc, "retry", None))
 
 
 @app.exception_handler(RequestValidationError)
@@ -191,6 +192,13 @@ def _query(request: Request, period: str, drop: tuple[str, ...]) -> dict[str, st
     return {**q, "range": period} if request.query_params.get("from") or request.query_params.get("to") else q
 
 
+class RangeError(StarletteHTTPException):
+    """기간을 잘못 골랐음 (뒤집힘 · 미래 · 1년 넘음 · 모르는 값). retry = 같은 화면을 기간 없이 다시 여는 주소."""
+    def __init__(self, retry: str):
+        super().__init__(400, "기간을 다시 설정해 주세요.")
+        self.retry = retry
+
+
 def range_of(request: Request, value: str | None, allowed=store.PERIODS, default: str = "today",
              message: str | None = None, report: bool = False, moments: bool = False) -> str:
     """기간. 주소에 있으면 그 값(잘못되면 400)이고 로그인 세션에 기억한다. 없으면 기억한 값, 이 화면에 없는 기간이면 default.
@@ -201,7 +209,11 @@ def range_of(request: Request, value: str | None, allowed=store.PERIODS, default
                 or (moments and store.moment_range(v)))
     if value is not None:
         if not ok(value):
-            raise HTTPException(400, message or f"알 수 없는 기간: {value}")
+            if message:
+                raise HTTPException(400, message)
+            # 들어온 값은 보여 주지 않는다. 같은 화면을 기간 없이(다른 조건은 그대로) 다시 여는 버튼을 준다
+            retry = {k: v for k, v in request.query_params.items() if k not in ("range", "from", "to")}
+            raise RangeError(request.url.path + (f"?{urlencode(retry)}" if retry else ""))
         request.session["range"] = value
         return value
     saved = request.session.get("range")
