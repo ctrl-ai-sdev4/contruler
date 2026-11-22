@@ -288,6 +288,43 @@ def test_policy_changes_count_new_deny_and_lowered_limits(rows, policy):
     assert "destination_policy" in c["changed"] and c["note"] == "메모 2"
 
 
+def tool_deny(version, **kw):
+    return row("DENY", rule_id="AUTH-HB-010", reason_code="TOOL_DENYLISTED", tool_name="notion-fetch",
+               version=version, **{"mcp_server_id": "srv", **kw})
+
+
+def test_policy_changes_one_line_per_apply(rows, policy):
+    """TC-092 ①: 같은 버전을 다시 적용해도 적용마다 한 줄. 비교 기준 = 그 적용 직전에 걸려 있던 버전, 멈춤은 그 구간만."""
+    blocked = {"status": "AVAILABLE", "value": {"deny": ["srv/notion-fetch"]}}
+    policy([version(1, "ent-1", tool_policy=blocked), version(2, "ent-2")],
+           [apply(1, 1, 12), apply(2, 2, 13), apply(3, 1, 14)])   # 11/03 ent-1 → 11/04 ent-2 → 11/05 ent-1
+    v1 = "core-0.1.0+ent-1"
+    rows += [tool_deny(v1, **at(3.5)),                                   # 첫 적용 구간
+             tool_deny(v1, **at(1)), tool_deny(v1, **at(1.5)),           # 다시 적용한 구간
+             tool_deny(v1, **at(1), mcp_server_id="other")]              # 다른 서버의 같은 이름 → 안 셈
+    third, second, first = store.report("7d", now=NOW)["changes"]
+    assert [c["label"] for c in (first, second, third)] == ["ent-1", "ent-2", "ent-1"]
+    assert [c["active"] for c in (first, second, third)] == [False, False, True]
+    assert first["new_tool_deny"] == third["new_tool_deny"] == ["srv/notion-fetch"]
+    assert (first["stopped_new_tool"], third["stopped_new_tool"]) == (1, 2)
+    # ent-2는 도구 금지를 푼 변경 → 셀 것 없음, 세지 않은 변경으로
+    assert second["new_tool_deny"] == [] and second["uncounted"] == ["tool_policy"]
+
+
+def test_tool_pattern_matches_like_pd_glob():
+    """PD glob.match(p, ["/"], ref)와 같이 '*'는 '/'를 넘지 않는다."""
+    assert store._tool_match("srv/*", "srv/a") and store._tool_match("srv/notion-*", "srv/notion-fetch")
+    assert not store._tool_match("srv/*", "other/a") and not store._tool_match("*", "srv/a")
+
+
+def test_policy_change_lists_kinds_it_does_not_count(rows, policy):
+    """TC-092 ②: 셀 수 없는 종류만 바뀌면 '셀 수 있는 변경 없음' 대신 그 이름."""
+    req = {"status": "AVAILABLE", "value": [{"id": "ENT-APR-1", "side_effect": []}]}
+    policy([version(1, "ent-1"), version(2, "ent-2", approval_requirements=req)], [apply(1, 1, 0), apply(2, 2, 13)])
+    (c,) = store.report("7d", now=NOW)["changes"]
+    assert c["uncounted"] == ["approval_requirements"]
+
+
 def test_no_policy_change_outside_period(rows, policy):
     policy([version(1, "ent-1")], [apply(1, 1, 0)])   # 10/22 적용 → 7일 기간 밖
     assert store.report("7d", now=NOW)["changes"] == []
@@ -593,3 +630,19 @@ def test_trend_chart_shows_no_record_cells_and_note(client, rows):
     assert "전 기간 기록 없음" in chart and 'class="avg"' not in chart
     assert f"판정 기록은 {first.astimezone(store.KST):%m/%d}부터 있어요" in page
     assert "빗금 = 판정 기록 없음" in page
+
+
+def test_reports_page_names_tool_stops_and_uncounted_kinds(client, rows, policy):
+    """TC-092 ②: 표 칸에 금지 도구 수, 셀 수 없는 변경은 '셀 수 있는 변경 없음' 대신 이름."""
+    from factory import T0
+    login(client)
+    d = (datetime.now(timezone.utc) - T0).days - 2   # 이틀 전·하루 전 적용 → 7일 보고서 안
+    blocked = {"status": "AVAILABLE", "value": {"deny": ["srv/notion-fetch"]}}
+    req = {"status": "AVAILABLE", "value": [{"id": "ENT-APR-1", "side_effect": []}]}
+    policy([version(1, "ent-1", tool_policy=blocked), version(2, "ent-2", tool_policy=blocked, approval_requirements=req)],
+           [apply(1, 1, d), apply(2, 2, d + 1)])
+    rows += [tool_deny("core-0.1.0+ent-1", decided_at=T0 + timedelta(days=d, hours=1))]
+    page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/reports?range=7d").text))
+    assert "1 금지 도구" in page
+    assert f"세지 않은 변경: {labels.SETTING['approval_requirements']}" in page
+    assert "셀 수 있는 변경 없음" not in page

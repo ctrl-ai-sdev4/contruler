@@ -242,13 +242,16 @@
           <tr><td><b>{{ c.label }}</b><span class="mut">{{ c.applied_at | kst("%m/%d %H:%M") }} 적용{{ " · 지금 적용 중" if c.active }}</span></td>
             <td>{% for k in c.changed %}{{ L.SETTING.get(k, k) }}{{ " · " if not loop.last }}{% else %}설정 변경 없음{% endfor %}
               {%- if c.new_deny %}<span class="mut">새 금지 목적지: {{ c.new_deny | join(", ") }}</span>{% endif %}
+              {%- if c.new_tool_deny %}<span class="mut">새 금지 도구: {{ c.new_tool_deny | join(", ") }}</span>{% endif %}
               {%- if c.note %}<span class="mut">"{{ c.note }}"</span>{% endif %}</td>
-            <td class="r">{% set parts = [] %}{% if c.new_deny %}{% set _ = parts.append(("금지 목적지", c.stopped_new_deny)) %}{% endif %}{% if c.lowered %}{% set _ = parts.append(("낮춘 한도", c.stopped_lowered)) %}{% endif %}
-              {%- if parts %}<b>{{ parts | map(attribute=1) | join(" + ") }}</b><span class="mut">{{ parts | map(attribute=0) | join(" · ") }}</span>{% else %}—<span class="mut">셀 수 있는 변경 없음</span>{% endif %}</td></tr>
+            <td class="r">{% set parts = [] %}{% if c.new_deny %}{% set _ = parts.append(("금지 목적지", c.stopped_new_deny)) %}{% endif %}{% if c.lowered %}{% set _ = parts.append(("낮춘 한도", c.stopped_lowered)) %}{% endif %}{% if c.new_tool_deny %}{% set _ = parts.append(("금지 도구", c.stopped_new_tool)) %}{% endif %}
+              {%- if parts %}<b>{{ parts | map(attribute=1) | join(" + ") }}</b><span class="mut">{{ parts | map(attribute=0) | join(" · ") }}</span>{% else %}—{% endif %}
+              {%- if c.uncounted %}<span class="mut">세지 않은 변경: {% for k in c.uncounted %}{{ L.SETTING.get(k, k) }}{{ " · " if not loop.last }}{% endfor %}</span>
+              {%- elif not parts %}<span class="mut">설정 변경 없음</span>{% endif %}</td></tr>
           {% endfor %}
         </tbody></table>
         {% else %}<p class="rp-none">기간 중 적용된 정책 변경이 없습니다.{% if d.active_version %} 지금 적용 중: {{ d.active_version }}{% endif %}</p>{% endif %}
-        <span class="rp-why">바뀐 설정으로 멈춤 = 기간 중 적용된 버전에서 바뀐 설정값(새 금지 목적지, 낮춘 한도)에 걸려 멈춘 판정 수. 이전 버전이었다면 허용됐을지는 다시 판정해 봐야 알 수 있어 세지 않았습니다.</span></div>
+        <span class="rp-why">바뀐 설정으로 멈춤 = 기간 중 적용된 버전에서 바뀐 설정값(새 금지 목적지, 낮춘 한도, 새 금지 도구)에 걸려 멈춘 판정 수. 적용 기록마다 한 줄, 비교 기준은 그 적용 직전에 걸려 있던 버전입니다. 다른 종류의 변경은 "세지 않은 변경"으로 이름만 적었습니다. 이전 버전이었다면 허용됐을지는 다시 판정해 봐야 알 수 있어 세지 않았습니다.</span></div>
       <div class="rp-foot"><span>보호 상태 = 적용 중 정책({{ d.active_version or "Core만" }}) 설정과 rule_results 기준</span><span>4 / 5</span></div>
     </div></article>
 
@@ -269,7 +272,7 @@
               ("추이", "이번 기간의 KST 날짜별. 31일이 넘으면 시작일부터 7일씩(날짜 = 그 주 첫날), 26주가 넘으면 달별. 점선 = 전 기간 멈춘 호출의 같은 단위 평균 (월 = 365/12일 환산)"),
               ("전송 시도가 허용된 기밀", "기밀 이상을 가진 채 회사 밖 목적지로 보내려 해 허용된 호출"),
               ("등록 안 된 목적지", "적용 중 정책의 사내 도메인 · 허용 목록 · 금지 목록 어디에도 없는 도메인"),
-              ("바뀐 설정으로 멈춤", "기간 중 적용된 버전에서 바뀐 설정값에 걸려 멈춘 판정. 이전 버전이었다면 허용됐을지는 세지 않음"),
+              ("바뀐 설정으로 멈춤", "기간 중 적용마다, 직전 버전 대비 새 금지 목적지 · 낮춘 한도 · 새 금지 도구에 걸려 멈춘 판정. 이전 버전이었다면 허용됐을지는 세지 않음"),
               ("처음 나타난 것", "기간 시작 전 30일 판정 기록에 없던 목적지 · 도구")] %}
           <tr><td style="width:150px"><b>{{ k }}</b></td><td>{{ v }}</td></tr>
           {% endfor %}

@@ -6,6 +6,7 @@ shortcut: 지금은 fixtures/decisions.json(PD tools/export_audit_rows.py로 만
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
 import os
@@ -1139,6 +1140,13 @@ def _numbers(x: Any, path: tuple = ()) -> dict[tuple, float]:
     return {p: n for k, v in items for p, n in _numbers(v, path + (k,)).items()}
 
 
+def _tool_match(pattern: str, ref: str) -> bool:
+    """PD lib/request tool_in과 같은 기준: glob.match(p, ["/"], ref) — '*'는 '/'를 넘지 않는다.
+    shortcut: 파일 모드 행은 mcp_server_id가 없어 "srv/..." 패턴에 안 맞음(0으로 셈), DB 행은 있음."""
+    p, r = pattern.split("/"), ref.split("/")
+    return len(p) == len(r) and all(fnmatch.fnmatchcase(x, y) for y, x in zip(p, r))
+
+
 def _value(policy: dict[str, Any], key: str) -> Any:
     return (policy.get(key) or {}).get("value") or {}
 
@@ -1278,26 +1286,39 @@ def report(period: str, now: datetime | None = None) -> dict[str, Any]:
         if r["rule_results"][k].get("status") == "INDETERMINATE"))}
         for k, n in indeterminate_heavy(rows)]
 
-    # 기간 중 정책 변경과 '바뀐 설정으로 멈춤' (새 금지 목적지 · 낮춘 한도만. 이전 버전이었다면 허용됐을지는 세지 않음)
+    # 기간 중 정책 변경과 '바뀐 설정으로 멈춤': 적용 기록마다 한 줄 (같은 버전을 다시 적용해도 따로, TC-092 ①).
+    # 비교 기준 = 그 적용 직전에 걸려 있던 버전 (첫 적용이면 Core만). 멈춤은 그 적용 ~ 다음 적용 사이 판정만.
+    # 세는 것 = 새 금지 목적지 · 낮춘 한도 · 새 금지 도구. 그 밖의 변경은 uncounted로 이름만 (TC-092 ②)
+    by_no = {v["version_no"]: v for v in list_versions()}
+    applies = _applies()
     changes = []
-    for v in list_versions():
-        if not (v["applied_from"] and start <= v["applied_from"] < now):
+    for prev, a, nxt in zip([None] + applies[:-1], applies, applies[1:] + [None]):
+        v = by_no.get(a["to_version"])
+        if not (v and start <= a["applied_at"] < now):
             continue
-        before = max((x for x in versions if x["version_no"] < v["version_no"]),
-                     key=lambda x: x["version_no"], default=None)
+        before = by_no.get(prev["to_version"]) if prev else None
         mine, old = v["config"]["policy"], (before["config"]["policy"] if before else {})
         new_deny = sorted({d.lower() for d in _value(mine, "destination_policy").get("deny", [])}
                           - {d.lower() for d in _value(old, "destination_policy").get("deny", [])})
         was, now_n = _numbers(_value(old, "limits")), _numbers(_value(mine, "limits"))
         lowered = ["limits"] if any(p in was and n < was[p] for p, n in now_n.items()) else []
-        under = [r for r in stopped if r["policy_version"] == v["policy_version"]]
-        changes.append({"label": v["label"], "policy_version": v["policy_version"], "applied_at": v["applied_from"],
-                        "active": v["status"] == "active", "note": v["note"],
-                        "changed": sorted(_changed_keys(mine, old)), "new_deny": new_deny, "lowered": lowered,
+        new_tool = sorted(set(_value(mine, "tool_policy").get("deny", [])) - set(_value(old, "tool_policy").get("deny", [])))
+        until = nxt["applied_at"] if nxt else now
+        under = [r for r in stopped if r["policy_version"] == v["policy_version"] and a["applied_at"] <= r["decided_at"] < until]
+        changed = sorted(_changed_keys(mine, old))
+        counted = {k for k, hit in (("destination_policy", new_deny), ("limits", lowered), ("tool_policy", new_tool)) if hit}
+        changes.append({"label": v["label"], "policy_version": v["policy_version"], "applied_at": a["applied_at"],
+                        "active": nxt is None, "note": v["note"],
+                        "changed": changed, "new_deny": new_deny, "lowered": lowered, "new_tool_deny": new_tool,
+                        "uncounted": [k for k in changed if k not in counted],
                         "stopped_new_deny": sum(any(d.lower() in new_deny for d in r["destination_domains"])
                                                 for r in under),
                         "stopped_lowered": sum(r["rule_id"] in labels.SETTING_RULES["limits"] for r in under)
-                        if lowered else 0})
+                        if lowered else 0,
+                        "stopped_new_tool": sum(r["reason_code"] == "TOOL_DENYLISTED" and any(
+                            _tool_match(p, f"{r.get('mcp_server_id') or ''}/{r['tool_name']}") for p in new_tool)
+                            for r in under)})
+    changes.reverse()   # 최신 적용부터 (예전 버전 순서와 같음)
 
     return {"period": period, "days": days,
             "doc": {"no": f"RPT-{last_day:%Y%m%d}-{suffix}", "start": start, "end": now, "created_at": made,
