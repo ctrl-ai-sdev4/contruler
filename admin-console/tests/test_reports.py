@@ -345,7 +345,7 @@ def test_reports_export_panel_offers_audit_zip_and_policy_history(client):
     # R-4: 감사 근거 ZIP을 화면 이동 없이 바로, 정책 버전 기록도 같은 칸에서
     login(client)
     panel = client.get("/reports?range=14d").text.split('aria-label="내보내기"')[1]
-    assert f'<a class="btn" href="/reports/audit.zip?range={span(14)}">감사 근거 ZIP</a>' in panel
+    assert re.search(rf'<a class="btn" href="/reports/audit.zip\?range={span(14)}&(?:amp;)?end=\d+">감사 근거 ZIP</a>', panel)
     assert 'href="/policy"' in panel and "정책 버전 기록" in panel
 
 
@@ -395,7 +395,7 @@ def test_reports_custom_range_form_and_links(client):
     header = page.split('<main class="content">')[0]
     assert f'name="from" value="{a}"' in header and f'name="to" value="{b}"' in header   # 직접 고르는 칸
     assert f'href="/decisions?range={a}~{b}&amp;decision=stopped"' in page   # 판정 보기 = 같은 기간
-    assert f'href="/reports/audit.zip?range={a}~{b}"' in page
+    assert re.search(rf'href="/reports/audit.zip\?range={a}~{b}&(?:amp;)?end=\d+"', page)
     preset = client.get("/reports?range=7d").text.split('<main class="content">')[0]
     assert 'name="from" value="' + _days_back(6) + '"' in preset   # 7일 버튼 = 오늘 포함 7일이 칸에 보임
 
@@ -475,7 +475,8 @@ def test_audit_zip_files_and_checksums_match_page(client):
 def test_audit_zip_rejects_bad_end_and_requires_login(client):
     assert client.get("/reports/audit.zip?range=7d&end=1", follow_redirects=False).status_code == 303
     login(client)
-    for q in ("range=7d", "range=7d&end=abc", "range=7d&end=99999999999", "range=today&end=1800000000"):
+    for q in ("range=7d", "range=7d&end=abc", "range=7d&end=99999999999", "range=today&end=1800000000",
+              "range=7d&end=1", "range=7d&end=315500000"):   # ISSUE-10: 1980년 이전은 ZIP 시각으로 못 써서 400 (전엔 500)
         assert client.get(f"/reports/audit.zip?{q}").status_code == 400, q
 
 

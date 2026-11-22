@@ -314,7 +314,7 @@
     </fieldset>
     <button class="btn primary" type="button" onclick="window.print()">PDF 내려받기</button>
     <a class="btn" href="/decisions.csv?range={{ period }}&amp;decision=stopped">CSV (멈춘 판정 목록)</a>
-    <a class="btn" href="/reports/audit.zip?range={{ period }}">감사 근거 ZIP</a>
+    <a class="btn" href="/reports/audit.zip?range={{ period }}&end={{ end_ts }}">감사 근거 ZIP</a>
     <div class="rp-ex-note">인쇄 창에서 대상을 'PDF로 저장'으로 고르면 A4 PDF가 됩니다. 파일 이름은 문서 번호예요.</div>
     {#- 접어서 패널이 900px 화면 안에 들어오게 (11-08) #}
     <details class="rp-fmt-wrap howto"><summary>다른 형식으로 받기</summary>

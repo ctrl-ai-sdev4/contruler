@@ -19,7 +19,7 @@
   {% include "_period.html" %}
   {% set rp = '14d' if period == '30d' else '7d' %}{# 보고서 기간은 7일 · 14일 (11-12) #}
   <a class="btn" href="/reports?range={{ rp }}">보고서 PDF</a>
-  <a class="btn" href="/reports/audit.zip?range={{ rp }}" title="판정 원본 · 정책 버전 · SHA-256 확인값">감사 근거 ZIP</a>
+  <a class="btn" href="/reports/audit.zip?range={{ rp }}&end={{ end_ts }}" title="판정 원본 · 정책 버전 · SHA-256 확인값">감사 근거 ZIP</a>
 </div>
 {% endblock %}
 {% block content %}

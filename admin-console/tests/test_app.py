@@ -444,7 +444,7 @@ def test_overview_policy_badge_says_latest_decision_and_offers_audit_zip(client,
     last = rows[0]["decided_at"].astimezone(store.KST).strftime("%m-%d %H:%M")
     assert "정책 반영됨" not in page and "최근 판정 버전 확인됨" in page
     assert f'title="최근 판정 {last} 기준"' in page
-    assert 'href="/reports/audit.zip?range=14d"' in page and "감사 근거 ZIP" in page   # 보고서는 7일·14일 (11-12)
+    assert re.search(r'href="/reports/audit.zip\?range=14d&(?:amp;)?end=\d+"', page) and "감사 근거 ZIP" in page   # 보고서는 7일·14일 (11-12)
 
 
 def test_overview_empty_states_tell_why_and_last_decision(client, rows):

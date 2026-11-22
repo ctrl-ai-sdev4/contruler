@@ -258,7 +258,7 @@ def logout(request: Request):
 def overview(request: Request, range: str | None = None):
     require_login(request)
     range = range_of(request, range)
-    return render(request, "overview.html", period=range, o=store.overview(range),
+    return render(request, "overview.html", period=range, o=store.overview(range), end_ts=int(datetime.now(timezone.utc).timestamp()),
                   trend=store.decision_trend(range),
                   query=dict(request.query_params), active="overview")
 
@@ -410,7 +410,7 @@ def reports(request: Request, range: str | None = None, type: str = "report", en
     dates = (*range.split("~"), datetime.now(store.KST).date().isoformat())   # 날짜 칸: 시작일, 끝일, 오늘(최대)
     if type == "report":
         return render(request, "reports.html", r=store.report(range), period=range, preset=preset, kind=type,
-                      account=user, dates=dates, note=note, active="reports")
+                      account=user, dates=dates, note=note, active="reports", end_ts=int(datetime.now(timezone.utc).timestamp()))
     end_at = _report_end(end) if end else datetime.now(timezone.utc).replace(microsecond=0)
     b = store.audit_bundle(range, end_at)
     files = [{"name": name, "count": count, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
@@ -431,10 +431,13 @@ def report_range(period: str) -> tuple[str, str | None]:
     return period, preset
 
 
+ZIP_EPOCH = int(datetime(1980, 1, 1, tzinfo=store.KST).timestamp())   # ZIP 파일 시각(KST)이 표현할 수 있는 가장 이른 때
+
+
 def _report_end(value: str) -> datetime:
     """감사 근거 기간의 끝 (초). 화면을 연 시각을 주소에 고정해, 나중에 받은 ZIP이 화면 확인값과 같은 행으로 만들어지게 한다."""
     now = datetime.now(timezone.utc)
-    if not value.isdigit() or not 0 < int(value) <= now.timestamp() + 60:
+    if not value.isdigit() or not ZIP_EPOCH <= int(value) <= now.timestamp() + 60:
         raise HTTPException(400, "기간 끝 시각이 올바르지 않습니다")
     return datetime.fromtimestamp(int(value), timezone.utc)
 
