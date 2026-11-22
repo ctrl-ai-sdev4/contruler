@@ -18,7 +18,7 @@
 {% set HELD_LABEL = {"sensitive": "기밀 이상", "normal": "사내 · 공개", "unknown": "모름 포함", "none": "가진 데이터 없음"} %}
 {% set CHECK_LABEL = {"MATCH": "일치", "INDETERMINATE": "판단 보류"} %}
 {# hidden은 정해 둔 키만: 체크박스와 같은 이름이 들어가면 체크를 풀어도 조건이 남는다 #}
-<form class="filters dc-filters" method="get" action="/decisions">
+<form id="filters" class="filters dc-filters" method="get" action="/decisions">
   <input type="hidden" name="range" value="{{ period }}">
   <input type="hidden" name="decision" value="{{ filters.decision or '' }}">
   {% if filters.session_id %}<input type="hidden" name="session_id" value="{{ filters.session_id }}">{% endif %}
@@ -72,6 +72,7 @@
     <label class="tog"><input type="checkbox" name="{{ name }}" value="1" {{ 'checked' if filters[name] }} onchange="{{ apply }}"><i aria-hidden="true"></i>{{ lab }}</label>
     {% endfor %}
     </span>
+    {% include "_pick_time.html" %}
     <noscript><button class="btn" type="submit">적용</button></noscript>
   </div>
 </form>

@@ -147,6 +147,29 @@ def _custom(period: str) -> tuple[date, date] | None:
         return None
 
 
+def _moment(period: str) -> tuple[datetime, datetime] | None:
+    """시각까지 고른 기간 "YYYY-MM-DDTHH:MM~YYYY-MM-DDTHH:MM" (KST, 끝 시각 미포함)의 (시작, 끝). 형식이 아니면 None (R4, 11-22)."""
+    a, sep, b = period.partition("~")
+    if not sep or "T" not in a or "T" not in b:
+        return None
+    try:
+        return datetime.fromisoformat(a).replace(tzinfo=KST), datetime.fromisoformat(b).replace(tzinfo=KST)
+    except ValueError:
+        return None
+
+
+def moment_range(period: str, now: datetime | None = None) -> bool:
+    """고를 수 있는 시각 기간인지: 시작 < 끝 <= 지금(+1분), 1년(366일) 이내. 판정 목록·세션만 받는다 (보고서는 날짜 단위)."""
+    ab = _moment(period)
+    now = now or datetime.now(timezone.utc)
+    return bool(ab) and ab[0] < ab[1] <= now + timedelta(minutes=1) and ab[1] - ab[0] <= timedelta(days=CUSTOM_MAX_DAYS)
+
+
+def _is_custom(period: str) -> bool:
+    """직접 고른 기간(날짜 또는 시각)인지. 정해진 기간(today·7d 등)은 끝이 '지금'이다."""
+    return _custom(period) is not None or _moment(period) is not None
+
+
 def custom_range(period: str, now: datetime | None = None) -> bool:
     """고를 수 있는 직접 기간인지: 시작 <= 끝 <= 오늘(KST), 1년(366일) 이내."""
     ab = _custom(period)
@@ -171,6 +194,8 @@ def fit_range(period: str, now: datetime | None = None) -> tuple[str | None, str
 def bounds(period: str, now: datetime | None = None) -> tuple[datetime, datetime]:
     """기간의 [시작, 끝). 정해진 기간은 지금부터 거꾸로, 직접 고른 기간은 시작일 0시 ~ 끝일 다음 날 0시 (지금을 넘지 않음)."""
     now = now or datetime.now(timezone.utc)
+    if m := _moment(period):
+        return m[0], min(m[1], now)
     ab = _custom(period)
     if ab is None:
         return since(period, now), now
@@ -180,7 +205,7 @@ def bounds(period: str, now: datetime | None = None) -> tuple[datetime, datetime
 
 def _in_period(period: str) -> list[dict[str, Any]]:
     start, end = bounds(period)
-    custom = _custom(period) is not None
+    custom = _is_custom(period)
     if database.enabled():
         return list(_db_rows(start=start, end=end)) if custom else list(_db_rows(start=start))
     if not custom:
@@ -194,7 +219,7 @@ def undecided(period: str) -> dict[str, int] | None:
         return None
     from console.postgres_repository import Repository
     start, end = bounds(period)
-    c = Repository().undecided(start=start, end=end if _custom(period) else None)   # _in_period와 같은 범위
+    c = Repository().undecided(start=start, end=end if _is_custom(period) else None)   # _in_period와 같은 범위
     n, unknown, failed = c.get("NOT_EXECUTED", 0), c.get("EXECUTION_UNKNOWN", 0), c.get("FAILED", 0)
     return {"not_executed": n, "unknown": unknown, "failed": failed, "total": n + unknown + failed}
 
@@ -205,7 +230,7 @@ def _undecided_in_period(period: str) -> list[dict[str, Any]] | None:
         return None
     from console.postgres_repository import Repository
     start, end = bounds(period)
-    return list(Repository().undecided_calls(start=start, end=end if _custom(period) else None))
+    return list(Repository().undecided_calls(start=start, end=end if _is_custom(period) else None))
 
 
 def _undecided_session(calls: list[dict[str, Any]]) -> dict[str, Any]:
@@ -395,7 +420,8 @@ def list_decisions(period: str = "today", decision: str | None = "stopped", fail
 
 def decision_trend(period: str = "today") -> list[dict[str, Any]]:
     """판정 추이 (차단·승인 요청·변환·전체). today·24h는 시간 단위, 7d·30d는 일 단위 (KST). 빈 칸도 0으로 넣어 축이 끊기지 않게 한다."""
-    hourly = period in ("today", "24h")
+    m = _moment(period)
+    hourly = period in ("today", "24h") or bool(m and m[1] - m[0] <= timedelta(days=2))   # 시각 기간이 짧으면 시간 단위
 
     def floor(t: datetime) -> datetime:
         t = t.astimezone(KST)

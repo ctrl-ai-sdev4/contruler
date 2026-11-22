@@ -4,7 +4,7 @@
 {% block shell_class %}v3{% endblock %}
 {% block subtitle %}{{ period_label(period) }} 세션 {{ page.counts.total }}개 · 확인 필요 {{ page.counts.needs_review }}개{% endblock %}
 {% block header %}
-<div class="right">{% include "_period.html" %}</div>
+<div class="right">{% include "_period.html" %}{% if flag != "by_user" %}{% include "_pick_time.html" %}{% endif %}</div>
 {% endblock %}
 {% block content %}
 {% set counts_order = ["DENY", "ESCALATE", "TRANSFORM", "ALLOW"] %}
@@ -25,7 +25,7 @@
   <section class="card ss-list" aria-label="세션 목록" data-new="{{ page.n - STEP }}">
     <div class="ss-top">
       {{ chips() }}
-      <form method="get" action="/sessions" role="search">
+      <form id="filters" method="get" action="/sessions" role="search">
         <input type="hidden" name="range" value="{{ period }}"><input type="hidden" name="flag" value="{{ flag }}">
         <label class="srch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
           <input type="search" name="q" value="{{ q }}" placeholder="세션 ID · 직원 · 목적지 · 대상 ID" aria-label="세션 ID · 직원 · 목적지 · 대상 ID 검색"></label>

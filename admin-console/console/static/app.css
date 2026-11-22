@@ -67,9 +67,9 @@ header.top h1{margin:0 8px 0 0;font-size:var(--fs-h);font-weight:600;color:var(-
 .seg a{padding:5px 12px;font-size:var(--fs-body);text-decoration:none;color:var(--sub);border-radius:var(--r-ctl)}
 .seg a.on{background:var(--hover);color:var(--ink);font-weight:600}
 /* Reports 기간 직접 고르기 (11-12) */
-.rp-range{display:flex;align-items:center;gap:6px;color:var(--sub);font-size:var(--fs-body)}
-.rp-range input{font:inherit;color:var(--ink);min-height:34px;padding:0 8px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--card);color-scheme:light dark}
-.rp-range input:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.rp-range,.pick-time{display:flex;align-items:center;gap:6px;color:var(--sub);font-size:var(--fs-body)}
+.rp-range input,.pick-time input{font:inherit;color:var(--ink);min-height:34px;padding:0 8px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--card);color-scheme:light dark}
+.rp-range input:focus-visible,.pick-time input:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:0 14px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--card);color:var(--ink);text-decoration:none;font:inherit;font-size:var(--fs-body);font-weight:500;cursor:pointer}
 .btn:hover{background:var(--hover);color:var(--ink)}
 .btn.primary{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}.btn.primary:hover{background:var(--brand-hover);border-color:var(--brand-hover);color:var(--on-brand)}

@@ -1,0 +1,8 @@
+{#- R4 (11-22) 판정 목록·세션: 시작 ~ 끝 시각 (KST, 끝 시각 미포함). 칸은 화면의 조건 폼(id=filters)에 붙어 다른 조건과 같이 간다 -#}
+{% set m = (period.split("~") if "T" in period else ["", ""]) %}
+<div class="pick-time" role="group" aria-label="시각 직접 고르기">
+  <input type="datetime-local" form="filters" name="from" value="{{ m[0] }}" aria-label="시작 시각">
+  <span aria-hidden="true">~</span>
+  <input type="datetime-local" form="filters" name="to" value="{{ m[1] }}" aria-label="끝 시각">
+  <button class="btn" type="submit" form="filters">적용</button>
+</div>

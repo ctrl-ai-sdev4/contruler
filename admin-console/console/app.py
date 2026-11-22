@@ -73,7 +73,10 @@ PERIOD_LABEL = {"today": "오늘", "24h": "최근 24시간", "7d": "최근 7일"
 
 
 def period_label(period: str) -> str:
-    """기간 이름. 직접 고른 기간은 '11/03 – 11/09' (하루면 '11/03')."""
+    """기간 이름. 직접 고른 기간은 '11/03 – 11/09' (하루면 '11/03'). 시각 기간은 '11/22 01:03 – 01:10' (날이 다르면 날짜도)."""
+    if m := store._moment(period):
+        a, b = m
+        return f"{a:%m/%d %H:%M} – " + (f"{b:%H:%M}" if a.date() == b.date() else f"{b:%m/%d %H:%M}")
     ab = store._custom(period)
     if ab is None:
         return PERIOD_LABEL[period]
@@ -173,13 +176,27 @@ def require_login(request: Request) -> str:
     return user
 
 
+def _from_to(request: Request, range: str | None) -> str | None:
+    """판정 목록·세션의 시각 칸(from · to, datetime-local)을 기간 "시작~끝"으로 (R4)."""
+    q = request.query_params
+    a, b = q.get("from", ""), q.get("to", "")
+    return f"{a}~{b}" if a or b else range   # 둘 다 비면 = 다른 조건만 바꿈 → 기간 그대로
+
+
+def _query(request: Request, period: str, drop: tuple[str, ...]) -> dict[str, str]:
+    """지금 주소 조건 (링크용). 시각 칸(from · to)은 기간 range로 바꿔 넣어, 다른 기간 버튼이 시각 칸에 덮이지 않게 한다."""
+    q = {k: v for k, v in request.query_params.items() if k not in (*drop, "from", "to")}
+    return {**q, "range": period} if request.query_params.get("from") or request.query_params.get("to") else q
+
+
 def range_of(request: Request, value: str | None, allowed=store.PERIODS, default: str = "today",
-             message: str | None = None, report: bool = False) -> str:
+             message: str | None = None, report: bool = False, moments: bool = False) -> str:
     """기간. 주소에 있으면 그 값(잘못되면 400)이고 로그인 세션에 기억한다. 없으면 기억한 값, 이 화면에 없는 기간이면 default.
     Overview에서 고른 기간이 사이드바로 옮겨 간 다른 화면에도 이어진다. 기억한 값은 default로 대신 보여 줄 때 지우지 않는다.
     report=True: 보고서 기간(14일 · 직접 고른 시작~끝)도 받는다. 보고서 링크로 넘어온 화면이 같은 기간을 보여 주게 (11-12)."""
     def ok(v) -> bool:
-        return v in allowed or (report and (v in store.REPORT_PERIODS or store.custom_range(v)))
+        return (v in allowed or (report and (v in store.REPORT_PERIODS or store.custom_range(v)))
+                or (moments and store.moment_range(v)))
     if value is not None:
         if not ok(value):
             raise HTTPException(400, message or f"알 수 없는 기간: {value}")
@@ -277,14 +294,14 @@ def decisions(request: Request, range: str | None = None, decision: str = "", fa
               held: str | None = None, check: str | None = None, domain: str | None = None, dest_top: str | None = None, policy_version: str | None = None, n: int = store.LIMIT,
               selected: str | None = None, user_id: str | None = None, execution: str | None = None, answer: str | None = None):
     require_login(request)
-    period = range_of(request, range, report=True)
+    period = range_of(request, _from_to(request, range), report=True, moments=True)
     filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
                                  q, dest_class, sensitive, held, check, domain, dest_top, policy_version, user_id, execution, answer)
     page = store.list_decisions(period, n=n, **filters)
     page["loaded"] = len(page["items"])   # 묶기 전 불러온 건수 — 머리줄 'X건을 Y줄로 묶음'
     page["items"] = review.group_repeats(page["items"])
     detail = store.get_decision(selected) if selected else None   # 줄을 눌렀을 때만 모달
-    query = {k: v for k, v in request.query_params.items() if k not in ("cursor", "selected")}
+    query = _query(request, period, ("cursor", "selected"))
     return render(request, "decisions.html", period=period, page=page, detail=detail, query=query,
                   patterns=store.patterns(selected, period) if detail else [], filters=filters, active="decisions",
                   STEP=store.LIMIT, LIST_MAX=store.LIST_MAX)
@@ -294,7 +311,7 @@ def decisions(request: Request, range: str | None = None, decision: str = "", fa
 def decisions_flow(request: Request, range: str | None = None):
     """Decisions 안 '데이터 흐름' 보기 (11-07 Data Flow 메뉴를 합침). /decisions/{decision_id}보다 먼저 등록."""
     require_login(request)
-    period = range_of(request, range, report=True)
+    period = range_of(request, _from_to(request, range), report=True, moments=True)
     return render(request, "decisions_flow.html", period=period, flow=store.data_flow(period),
                   query={"range": period}, active="decisions")
 
@@ -315,7 +332,7 @@ def decisions_csv(request: Request, range: str | None = None, decision: str = ""
     require_login(request)
     filters = _decision_filters(decision, fail_closed, reason_code, rule_id, tool_name, session_id, has_unknown,
                                  q, dest_class, sensitive, held, check, domain, dest_top, policy_version, user_id, execution, answer)
-    period = range_of(request, range, report=True)
+    period = range_of(request, _from_to(request, range), report=True, moments=True)
     cursor, out = None, []
     while True:   # 최대 1만 행
         page = store.list_decisions(period, cursor=cursor, limit=store.MAX_LIMIT, **filters)
@@ -358,7 +375,7 @@ def sessions(request: Request, range: str | None = None, flag: str = "all", q: s
              n: int = store.LIMIT, selected: str | None = None, focus: str | None = None):
     """focus = 판정에서 넘어올 때 그 판정 ID. 호출 순서에서 그 호출만 강조한다."""
     require_login(request)
-    period = range_of(request, range, report=True)
+    period = range_of(request, _from_to(request, range), report=True, moments=True)
     if flag not in store.SESSION_FLAGS:
         raise HTTPException(400, f"알 수 없는 목록 조건: {flag}")
     page = store.list_sessions(period, flag=flag, q=q or None, n=n)
@@ -367,7 +384,7 @@ def sessions(request: Request, range: str | None = None, flag: str = "all", q: s
         sid = None
     else:
         sid = selected or (page["items"][0]["session_ref"] if page["items"] else None)
-    query = {k: v for k, v in request.query_params.items() if k not in ("cursor", "selected", "focus")}
+    query = _query(request, period, ("cursor", "selected", "focus"))
     return render(request, "sessions.html", period=period, page=page, flag=flag, q=q or "", query=query, focus=focus, users=users,
                   detail=store.get_session(sid) if sid else None, active="sessions",
                   STEP=store.LIMIT, LIST_MAX=store.LIST_MAX)
