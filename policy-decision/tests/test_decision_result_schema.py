@@ -195,3 +195,18 @@ def test_message_dedups_and_fills_slots():
         "risks": [REQUIREMENT_SENTENCES["CORE-APR-ACCESS"], CODE_SENTENCES["APPROVAL_REQUIRED"][1], GENERIC_RISK],
         "unchecked": [path_sentence(sens)],
     }
+
+
+@pytest.mark.parametrize("basis, expected", [
+    ({"CORE-APR-BULK": "COUNT_UNKNOWN"}, "BULK_COUNT_UNKNOWN"),
+    ({"CORE-APR-BULK": "COUNT_OVER_LIMIT"}, "BULK"),
+    (None, "BULK"),  # scope_basis 없는 결과
+])
+def test_bulk_sentence_follows_scope_basis(basis, expected):
+    """대상 수를 몰라서 걸린 대량 변경은 '많은 항목'이라고 말하지 않는다 (ISSUE-16)."""
+    from resolver.response import _message, BULK_COUNT_UNKNOWN, REQUIREMENT_SENTENCES
+    hb080 = {"status": "MATCH", "requirement_ids": ["CORE-APR-BULK"], **({"scope_basis": basis} if basis else {})}
+    resolved = {"escalations": [{"rule_id": "AUTH-HB-080", "reason_code": "APPROVAL_REQUIRED", "missing_inputs": []}],
+                "rule_results": {"AUTH-HB-080": hb080}}
+    want = BULK_COUNT_UNKNOWN if expected == "BULK_COUNT_UNKNOWN" else REQUIREMENT_SENTENCES["CORE-APR-BULK"]
+    assert _message(resolved)["risks"] == [want]

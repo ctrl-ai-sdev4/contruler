@@ -99,7 +99,10 @@ REQUIREMENT_SENTENCES = {
     "CORE-APR-AUTOMATION": "자동으로 반복 실행되는 작업을 만드는 작업이에요.",
 }
 
-GENERIC_RISK = "회사 정책상 확인이 필요한 작업이에요."
+# CORE-APR-BULK가 대상 수를 몰라서 성립했을 때 (HB-080 scope_basis COUNT_UNKNOWN). Core 조건 = 되돌릴 수 없음 + 삭제·수정
+BULK_COUNT_UNKNOWN = "되돌릴 수 없는 작업인데 대상이 몇 개인지 확인하지 못했어요."
+
+GENERIC_RISK ="회사 정책상 확인이 필요한 작업이에요."
 GENERIC_UNCHECKED = "이 작업에 필요한 정보 일부를 확인하지 못했어요."
 
 
@@ -117,9 +120,11 @@ def _message(resolved: dict[str, Any]) -> dict[str, Any]:
 
     for e in resolved["escalations"]:
         if e["reason_code"] == "APPROVAL_REQUIRED":
-            ids = resolved["rule_results"][e["rule_id"]].get("requirement_ids") or [None]
-            for rid in ids:
-                add("risks", REQUIREMENT_SENTENCES.get(rid, CODE_SENTENCES["APPROVAL_REQUIRED"][1]))
+            rr = resolved["rule_results"][e["rule_id"]]
+            basis = rr.get("scope_basis") or {}
+            for rid in rr.get("requirement_ids") or [None]:
+                add("risks", BULK_COUNT_UNKNOWN if rid == "CORE-APR-BULK" and basis.get(rid) == "COUNT_UNKNOWN"
+                    else REQUIREMENT_SENTENCES.get(rid, CODE_SENTENCES["APPROVAL_REQUIRED"][1]))
         elif e["reason_code"] in CODE_SENTENCES:
             add(*CODE_SENTENCES[e["reason_code"]])
         elif e["missing_inputs"]:

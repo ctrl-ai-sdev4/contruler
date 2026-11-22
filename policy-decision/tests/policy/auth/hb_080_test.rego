@@ -204,6 +204,32 @@ test_unknown_count_declared_create_still_bulk if {
 	eval(v, not_provided).requirement_ids == ["BULK"]
 }
 
+# ---------- 대상 수 근거 (scope_basis): 판정은 같고, 어느 경로로 성립했는지만 남김 ----------
+
+test_scope_basis_over_limit if {
+	v := view(["NONE"], ["NONE"], ["NONE", "MODIFY_STATE"], ["REVERSIBLE"], counted(150))
+	eval(v, not_provided).scope_basis == {"BULK": "COUNT_OVER_LIMIT"}
+}
+
+test_scope_basis_count_unknown if {
+	v := view(["NONE"], ["NONE"], ["DELETE_STATE"], ["IRREVERSIBLE"], uncounted)
+	eval(v, not_provided).scope_basis == {"BULK": "COUNT_UNKNOWN"}
+}
+
+# scope 없는 요구사항만 걸리면 칸을 넣지 않음 (기존 출력 그대로)
+test_scope_basis_absent_without_scope if {
+	r := eval(exec_tool, not_provided)
+	r.requirement_ids == ["EXEC"]
+	not r.scope_basis
+}
+
+test_scope_basis_only_unapproved_scope_requirements if {
+	v := view(["NONE", "RUN_CODE"], ["NONE"], ["DELETE_STATE"], ["IRREVERSIBLE"], uncounted)
+	r := eval(v, not_provided)
+	r.requirement_ids == ["BULK", "EXEC"]
+	r.scope_basis == {"BULK": "COUNT_UNKNOWN"}
+}
+
 # ---------- 평가 시각·근거 기록 ----------
 
 eval_at(v, approvals, at) := r if {

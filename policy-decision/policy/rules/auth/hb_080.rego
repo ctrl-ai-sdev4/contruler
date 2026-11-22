@@ -61,7 +61,11 @@ side_effect_unknown(req) if {
 
 scope_met(req) if not req.scope
 
-scope_met(req) if {
+scope_met(req) if basis(req)
+
+# 대상 수 조건이 어느 경로로 성립했는지 (결과 scope_basis로 냄, 판정에는 쓰지 않음)
+basis(req) := "COUNT_OVER_LIMIT" if {
+	req.scope
 	count_known
 	scope.value.count > req.scope.count_greater_than
 }
@@ -72,7 +76,8 @@ creating_only if {
 	request.actions == {"CREATE"}
 }
 
-scope_met(req) if {
+basis(req) := "COUNT_UNKNOWN" if {
+	req.scope
 	not count_known
 	not creating_only
 	every c in req.scope.when_count_unknown {
@@ -187,6 +192,13 @@ needed := sort([req.id | some req in requirements; required(req)])
 
 unapproved := sort([req.id | some req in requirements; required(req); not approved(req)])
 
+scope_basis := {req.id: basis(req) | some req in requirements; req.id in unapproved; basis(req)}
+
+# scope 있는 요구사항이 걸렸을 때만 칸을 넣는다 (나머지 결과 형식은 그대로)
+extra := {"requirement_ids": unapproved, "scope_basis": scope_basis} if count(scope_basis) > 0
+
+else := {"requirement_ids": unapproved}
+
 # 승인 기록은 조회했을 때만 VERIFIED. 승인 시스템이 없거나(NOT_PROVIDED) 조회하지 못했으면 근거 없음으로 남긴다.
 approvals_state := "VERIFIED" if approvals.lookup_status == "AVAILABLE"
 
@@ -199,7 +211,7 @@ result := res.indeterminate(rule_id, "APPROVAL_LOOKUP_FAILED", ["ctx.approvals"]
 	count(needed) > 0
 } else := object.union(
 	res.match(rule_id, "ESCALATE", decisive, "APPROVAL_REQUIRED"),
-	{"requirement_ids": unapproved},
+	extra,
 ) if {
 	count(unapproved) > 0
 } else := res.indeterminate(rule_id, "REQUIREMENT_UNDETERMINED", ["pei.evidence_view.side_effect", "pei.evidence_view.observed.actual_scope"]) if {
