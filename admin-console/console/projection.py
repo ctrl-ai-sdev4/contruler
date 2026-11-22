@@ -29,6 +29,13 @@ def scope_count(value):
     return n if isinstance(n,int) and not isinstance(n,bool) else None
 
 
+def action_names(value):
+    """observed.actual_action is [{"category": "DELETE", "types": [...]}]; screens need the category. Old form: bare strings."""
+    if isinstance(value,str): return [value]
+    names=[v.get('category') if isinstance(v,dict) else v for v in value] if isinstance(value,list) else []
+    return list(dict.fromkeys(n for n in names if isinstance(n,str)))
+
+
 def normalize(record,result,owner,context=None,active_pin=None):
     if result.get('decision') not in ('ALLOW','DENY','ESCALATE','TRANSFORM'):
         return None
@@ -54,8 +61,7 @@ def normalize(record,result,owner,context=None,active_pin=None):
     targets=observed('observed.actual_resource_identity')
     target_ids=[v.get('value') for v in targets if isinstance(v,dict) and isinstance(v.get('value'),str)] if isinstance(targets,list) else []
     action=observed('observed.actual_action')
-    actions=strings(action)
-    if isinstance(action,str): actions=[action]
+    actions=action_names(action)
     static=fields.get('schema.static_action',{}).get('value') or []
     candidates=sorted({v['category'] for v in static if isinstance(v,dict) and isinstance(v.get('category'),str)}) if isinstance(static,list) else []
     binding=(context or {}).get('policy_binding') or {}
