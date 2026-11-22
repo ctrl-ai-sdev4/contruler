@@ -95,5 +95,6 @@ def resolve(opa_output: dict[str, Any]) -> dict[str, Any]:
         "problems": problems,
         "bundle_version": opa_output.get("bundle_version"),
         "enterprise_version": opa_output.get("enterprise_version"),
+        "request_summary": opa_output.get("request_summary"),
         "rule_results": results,
     }
