@@ -4,6 +4,23 @@ Adapter의 제품 코드·문서·회귀 테스트 변경과 생성·수정·삭
 
 ## Unreleased
 
+### 2026-11-22 — TRANSFORM 리뷰 보완: UTF-8 검증과 시험 명확화
+
+- `guard_control.py`: `_transform_ok`가 기존 `policy_transport._validate_transform`을 재사용. 비어 있거나 UTF-8로 인코딩할 수 없는 instruction 및 중첩 문자열을 기존 `structure` 오류로 거부. policy 코드는 변경하지 않음.
+- `test_guard_control.py`: 정상 유니코드 원문 전달과 단독 surrogate·중첩 문자열 거부를 검증.
+- 미추적 `test_guard_transform_agent.py`: 기존 느슨한 call ID 시험을 Hermes의 `original_d2` 정규화/독립 PRE와 Adapter 직접 중복 거부로 분리. 빈 instruction·단독 surrogate 미전달 및 정상 유니코드 전달 시험을 추가해 12개로 보강. 별도 실행이 필요하다는 모듈 SkipTest는 유지.
+- `README.md`: stdlib 단위시험과 Hermes 의존성이 있는 Python의 별도 프로세스 시험을 필수 절차로 명시. 기존 Adapter CI/실행 단계가 없음을 확인했으며 새 인프라는 추가하지 않음.
+- 실행 게이트·LinkTable·Permit·POST/ACK·기존 Guard loop 실패 시험은 변경하지 않음.
+- 검증: Agent 12 PASS, control 35 PASS, policy transport 68 PASS, ESCALATE dispatch 56 PASS. Guard loop 전체 시험은 현재와 변경 전 HEAD archive 모두 동일한 7 failure·4 skip으로 재현. 일반 Agent discovery는 모듈 1 SKIP이며 별도 Agent 실행 결과와 구분.
+
+### 2026-11-22 — guard_control TRANSFORM 수정 지시 연결
+
+- `allow_hook.py`: policy의 검증된 TRANSFORM 차단 응답을 `_revision_block`으로 공유. 기존 policy의 wire 검증은 유지.
+- `guard_control.py`: 검증·보관된 TRANSFORM을 `revision_requested`로 기록하고 같은 instruction 응답을 반환. 원본에는 Permit을 발급하지 않고 기존 NOT_EXECUTED·POST·ACK 정산을 사용. 새 Tool Call의 PRE와 허가는 별개이며 Hermes 코어·API 계약 변경 없음.
+- 기존 control·Hermes dispatch·loop 시험에서 미지원 문구 기대값을 실제 instruction 전달 검증으로 갱신. 새 `test_guard_transform_agent.py`는 실제 AIAgent 대화 루프와 합성 모델/ARSF/Handler로 수정·ALLOW/DENY·반복·중단·변조·ACK 실패·게이트를 검증.
+- 실제 LLM·AWS·실제 정책 서버 E2E는 미실행. `test_guard_loop_hermes_dispatch.py` 전체 시험의 기존 Handler 교체 기대값 및 연쇄 audit 실패(7 failure 보고, 4 skip)는 변경 전 HEAD archive에서도 동일 재현. 보안 통제·해당 시험을 완화하거나 제외하지 않음.
+
+
 ### 2026-11-12 b — 팀원 설치 안내, 설치 점검, 호출별·세션 영수증
 
 #### 이유

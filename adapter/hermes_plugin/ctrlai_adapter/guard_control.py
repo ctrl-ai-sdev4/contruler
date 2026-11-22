@@ -36,7 +36,10 @@ issues no permit and decides no execution. Exact once plus revalidated call,
 evaluation, arguments, probe, execution authority, cancellation and deadline
 issues one LinkTable permit; Hermes dispatches normally through HandlerProbe.
 Other choices and failures block; unavailable approval environments
-keep user_decision_unsupported. TRANSFORM retains its existing blocking behavior.
+keep user_decision_unsupported. TRANSFORM blocks the original call and returns the
+validated instruction through Hermes' existing blocked Tool-result contract, shared
+with policy mode. The Agent may issue a new Tool Call; it receives its own PRE,
+control result and execution permit, after the original call's settlement.
 Everything else blocks with its own
 label: FAILED, still PENDING at the deadline, an unknown or missing schema
 version, any id mismatch, contradictory pairs, unexpected keys, a malformed
@@ -63,7 +66,7 @@ read token nor the result callback token (the server refuses a shared value).
 Guard loop (2026-11-03): when a result write token is configured, the router
 also admits each call to its session's order, links it to its execution
 observation and sends ARSF's result callback (guard_loop.py). Revision requests
-to the agent remain unsupported.
+use the same NOT_EXECUTED settlement as other PRE blocks; they never resume the original call.
 
 Receipt recovery (2026-11-06, E6): when the PRE send fails in a way that
 leaves it unknown whether ARSF stored the request (the answer was lost), the
@@ -102,6 +105,8 @@ import time
 from contextvars import ContextVar
 from threading import current_thread, get_ident
 
+from .policy_transport import _validate_transform
+
 from .pre_intake import (ArsfEndpoint, IntakeConfigError, IntakeStore, IntakeTransportError,
                          OUTCOME_ACCEPTED, OUTCOME_CONTINUITY_LOST, OUTCOME_NOT_SENT, _PATH, _exchange,
                          intake_builtin_call, intake_mcp_call, receipt_retry_class, resend_pre_request)
@@ -127,16 +132,17 @@ _RECEIPT_RESENDS = 3
 _RECEIPT_RESEND_PAUSE = 0.1
 _MAX_TOKEN_LENGTH = 512
 
-#: Control outcome labels (local diagnostics, not server codes). Only these
-#: reach the Hook message; ids, arguments, tokens and bodies never do.
+#: Control outcome labels (local diagnostics, not server codes). Failure messages
+#: carry only these labels. A validated TRANSFORM also returns its instruction.
 CONTROL_ALLOW = "allow"                       # READY + ALLOW/CONTINUE + ids verified -> continue
 CONTROL_DENY = "deny"                         # READY + DENY/BLOCK (policy DENY)
 CONTROL_ESCALATE = "escalate"                 # policy stays ESCALATE, even after user approval
 CONTROL_USER_DENIED = "user_denied"
 CONTROL_APPROVAL_FAILED = "user_decision_failed"
-#: Unsupported approval environments / revision flow: accepted result, no execution.
+#: Unsupported approval environment: accepted result, no execution.
 CONTROL_USER_DECISION_UNSUPPORTED = "user_decision_unsupported"
-CONTROL_REVISION_UNSUPPORTED = "revision_unsupported"
+#: Instruction returned via Hermes' blocked Tool-result path; no execution permission.
+CONTROL_REVISION = "revision_requested"
 CONTROL_FAILED = "failed"                     # FAILED (evaluation / Decision source / Enforcement)
 CONTROL_TIMEOUT = "timeout"                   # still PENDING at the overall deadline
 CONTROL_REJECTED = "rejected"                 # non-200 answer (401/404/503/...)
@@ -182,17 +188,13 @@ def _thread_stop_requested():
 
 _MESSAGE = ("CTRL+AI guard control: Tool not executed (no validated execution permission "
             "for this call). control=%s")
-#: ESCALATE / TRANSFORM are normal results; say what was (not) done -- not that a
-#: user is being asked or that a revision was requested. PD's text is not included.
+#: Unsupported approval is a normal result with no execution or user prompt.
+#: TRANSFORM uses the shared revision response after result validation.
 _MESSAGES = {
     CONTROL_USER_DECISION_UNSUPPORTED: (
         "CTRL+AI guard control: Tool not executed (the control result requires a user "
         "decision; no approval workflow is available here, so no approval was requested "
         "and the call will not resume). control=%s"),
-    CONTROL_REVISION_UNSUPPORTED: (
-        "CTRL+AI guard control: Tool not executed (the control result requires a revised "
-        "call; this Adapter has no revision workflow yet, so no revision was requested and "
-        "the arguments were not changed). control=%s"),
     CONTROL_CONTINUITY_LOST: (
         "CTRL+AI guard control: Tool not executed (the evaluation server does not hold the "
         "session state this session is bound to -- its continuity could not be confirmed and "
@@ -249,15 +251,6 @@ def _nonempty(value):
     return type(value) is str and len(value) >= 1
 
 
-def _count(value):
-    """A JSON integer >= 0: int, or a float without fraction; never bool."""
-    if type(value) is int:
-        return value >= 0
-    if type(value) is float:
-        return math.isfinite(value) and value.is_integer() and value >= 0
-    return False
-
-
 def _message_ok(m):
     return (type(m) is dict and _nonempty(m.get("title"))
             and all(type(m.get(k)) is list and all(_nonempty(i) for i in m[k])
@@ -266,11 +259,12 @@ def _message_ok(m):
 
 
 def _transform_ok(t):
-    return (type(t) is dict and t.get("operation") == "TARGETS_REDUCE"
-            and "target" in t and (t["target"] is None or type(t["target"]) is str)
-            and _count(t.get("max"))
-            and (t.get("current") is None or _count(t["current"]))
-            and _nonempty(t.get("instruction")))
+    # Share policy's structure and UTF-8 checks, including nested extras/keys.
+    try:
+        _validate_transform(t)
+    except (ValueError, TypeError, UnicodeError, RecursionError):
+        return False
+    return True
 
 
 def _result_ok(result, record):
@@ -333,11 +327,11 @@ def _interpret(body, record):
         return CONTROL_DENY, False
     if decision == "ESCALATE":
         return CONTROL_ESCALATE, False
-    return CONTROL_REVISION_UNSUPPORTED, False
+    return CONTROL_REVISION, False
 
 
 _ACCEPTED_RESULTS = (CONTROL_ALLOW, CONTROL_DENY, CONTROL_ESCALATE, CONTROL_USER_DECISION_UNSUPPORTED,
-                     CONTROL_REVISION_UNSUPPORTED)
+                     CONTROL_REVISION)
 
 
 def _record_control(record, body, outcome, http_status=None):
@@ -658,6 +652,9 @@ def run_guard_control(*, registry_name, session_id, tool_call_id, args, settings
                 links.control_blocked(link, outcome, record, user_decision=user_decision)
             except (Exception, SystemExit):
                 pass        # still a block; the record stays undecided -> session waits
+        if outcome == CONTROL_REVISION and record is not None:
+            from .allow_hook import _revision_block
+            return _revision_block(record.control_transform)
         return _block(outcome)
 
     if cancelled():

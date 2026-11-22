@@ -35,6 +35,16 @@ def _block():
     return {"action": "block", "message": _BLOCK_MESSAGE}
 
 
+def _revision_block(transform):
+    """Return a validated revision instruction as Hermes' blocked Tool result.
+
+    Both policy and guard_control validate their own wire contracts first.
+    Hermes sends this message to the Agent; only a new call can be evaluated
+    again. This response never modifies arguments or grants execution.
+    """
+    return {"action": "block", "message": transform["instruction"]}
+
+
 def _current_classic_cli_callback():
     """Best-effort v0.22.2 internal API checks, never bootstrap CLI or stdin.
 
@@ -249,7 +259,7 @@ def _run_builtin_allow(*, tool_name, session_id, tool_call_id, args, port, resum
             raw = json.dumps(result, ensure_ascii=False, allow_nan=False,
                              separators=(",", ":")).encode("utf-8")
             snapshot = _parse_policy_response(raw, expected_ids=expected_ids)
-            return {"action": "block", "message": snapshot["transform"]["instruction"]}
+            return _revision_block(snapshot["transform"])
         if (type(result) is dict and type(result.get("decision")) is str
                 and result["decision"] == "ESCALATE"):
             if resume is None:
@@ -312,7 +322,7 @@ def run_mcp_allow(*, registry_name, session_id, tool_call_id, args, port):
             raw = json.dumps(result, ensure_ascii=False, allow_nan=False,
                              separators=(",", ":")).encode("utf-8")
             snapshot = _parse_policy_response(raw, expected_ids=expected_ids)
-            return {"action": "block", "message": snapshot["transform"]["instruction"]}
+            return _revision_block(snapshot["transform"])
         # Match the terminal boundary even when a test replaces the sender.
         _json_value(result, set())
         raw = json.dumps(result, ensure_ascii=False, allow_nan=False,

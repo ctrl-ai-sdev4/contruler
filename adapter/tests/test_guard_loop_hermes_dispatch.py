@@ -342,12 +342,15 @@ class ScriptedLoopDispatchTests(unittest.TestCase):
 
     def test_deny_escalate_transform_never_run_and_are_reported_not_executed(self):
         for i, (decision, outcome) in enumerate((('DENY', 'deny'), ('ESCALATE', 'user_decision_unsupported'),
-                                                 ('TRANSFORM', 'revision_unsupported'))):
+                                                 ('TRANSFORM', 'revision_requested'))):
             self.script(gcd.ready(decision))
             args = {'user_google_email': ME, 'message_ids': ['m1', 'm2']}
             before = json.dumps(args, sort_keys=True)
             out = json.loads(self.invoke(BATCH, args, f'b{i}'))
-            self.assertTrue(out['error'].endswith(f'control={outcome}'))
+            if decision == 'TRANSFORM':
+                self.assertEqual(gcd.TRANSFORM['instruction'], out['error'])
+            else:
+                self.assertTrue(out['error'].endswith(f'control={outcome}'))
             self.assertEqual(before, json.dumps(args, sort_keys=True))
             v = self.view(f'b{i}')
             self.assertEqual(('NOT_EXECUTED', 'ADAPTER_PRE_BLOCK', 'ACKED', outcome),
