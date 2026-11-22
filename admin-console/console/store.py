@@ -316,7 +316,7 @@ def _match(r: dict[str, Any], decision: str | None, fail_closed: bool | None, re
             and (not user_id or r.get("user_id") == user_id)
             and (execution != "unknown" or _result_unknown(r))
             and (execution != "check" or _execution_check(r) is not None)
-            # 사용자 응답 = 승인 요청에만 있음. none = 응답 기록 없음
+            # 사용자 응답 = 승인 요청에만 있음. none = 사용자 응답 기록 없음
             and (not answer or (r["decision"] == "ESCALATE" and (r.get("user_decision") or "none") == answer))
             and (has_unknown is None or review.unknown_escalated(r) == has_unknown)
             and (not q or _found(r, q))

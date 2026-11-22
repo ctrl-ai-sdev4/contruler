@@ -18,7 +18,7 @@ def test_session_step_shows_answer_like_decision_list(client, rows):
     login(client)
     cases = [(row("ESCALATE", execution="EXECUTED", user_decision="ALLOW"), ("ALLOW", "사용자 승인됨")),
              (row("ESCALATE", execution="NOT_EXECUTED", user_decision="DENY"), ("DENY", "사용자 거부됨")),
-             (row("ESCALATE", execution="NOT_EXECUTED"), ("none", "응답 기록 없음")),   # DB 모드: 봐야 할 상태
+             (row("ESCALATE", execution="NOT_EXECUTED"), ("none", "사용자 응답 기록 없음")),   # DB 모드: 봐야 할 상태
              (row("ESCALATE"), None),                                               # 파일 모드: 기록 자체가 없음
              (row("DENY", rule_id="AUTH-HB-050", execution="NOT_EXECUTED"), None)]
     rows.extend(r for r, _ in cases)

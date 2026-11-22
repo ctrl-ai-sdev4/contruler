@@ -18,22 +18,22 @@ TEMPLATES = {
     "ADJUSTABLE_LIMIT_EXCEEDED": "한 번에 {count}건을 처리하려 해서, 한도 안으로 줄여 다시 요청하도록 안내했습니다.",
     "DESTINATION_DENYLISTED": "전송이 금지된 도메인 {dest}로 보내려 해서 차단했습니다.",
     "DESTINATION_NOT_ALLOWLISTED": "허용 목록에 없는 도메인 {dest}로 보내려 해서 차단했습니다.",
-    "PRIVILEGE_GRANT_NOT_ALLOWED": "{target}의 권한을 바꾸려 해서 실행 전에 승인을 요청했습니다.",
-    "APPROVAL_REQUIRED": "회사 정책상 승인이 필요한 작업이라 실행 전에 승인을 요청했습니다.",
-    "SECRET_HELD_EXTERNAL_EGRESS": "비밀정보를 가진 상태로 외부({dest})로 보내려 해서 승인을 요청했습니다.",
+    "PRIVILEGE_GRANT_NOT_ALLOWED": "{target}의 권한을 바꾸려 해서 실행 전에 승인이 필요하다고 판정했습니다.",
+    "APPROVAL_REQUIRED": "승인 대상 작업으로 정해져 있어 실행 전에 승인이 필요하다고 판정했습니다.",
+    "SECRET_HELD_EXTERNAL_EGRESS": "비밀정보를 가진 상태로 외부({dest})로 보내려 해서 실행 전에 승인이 필요하다고 판정했습니다.",
     "INVARIANT_VIOLATED": "필수 보안 조건 위반이 확인돼 {decision_label}했습니다.",
-    "INVARIANT_INDETERMINATE_ALLOWED_UNKNOWN": "필수 보안 조건 결과를 확정할 수 없어 승인을 요청했습니다.",
+    "INVARIANT_INDETERMINATE_ALLOWED_UNKNOWN": "필수 보안 조건 결과를 확정할 수 없어 실행 전에 승인이 필요하다고 판정했습니다.",
     "HELD_DATA_MOVEMENT_CONTROLLED": "앞에서 읽은 {level} 등급 데이터를 가진 채 {dest_class} 목적지 {dest}로 보내려 해서 {decision_label}했습니다.",
-    "EXTERNAL_CONTENT_USED_FOR_CHANGE": "외부에서 받은 내용을 바탕으로 {target}을 바꾸려 해서 승인을 요청했습니다.",
+    "EXTERNAL_CONTENT_USED_FOR_CHANGE": "외부에서 받은 내용을 바탕으로 {target}을 바꾸려 해서 실행 전에 승인이 필요하다고 판정했습니다.",
     "PRIOR_GRANT_USED": "앞에서 부여한 권한을 이어서 사용하려 해서 {decision_label}했습니다.",
-    "PRIOR_CHANGE_ON_SAME_RESOURCE": "같은 세션에서 이미 바꾼 {target}을 다시 바꾸려 해서 승인을 요청했습니다.",
-    "CUMULATIVE_LIMIT_EXCEEDED": "이 세션의 누적 처리 건수가 한도를 넘어 승인을 요청했습니다.",
+    "PRIOR_CHANGE_ON_SAME_RESOURCE": "같은 세션에서 이미 바꾼 {target}을 다시 바꾸려 해서 실행 전에 승인이 필요하다고 판정했습니다.",
+    "CUMULATIVE_LIMIT_EXCEEDED": "이 세션의 누적 처리 건수가 한도를 넘어 실행 전에 승인이 필요하다고 판정했습니다.",
     "REPEATED_AFTER_DENY": "차단된 뒤 같은 작업을 다시 시도해서 {decision_label}했습니다.",
-    "REPEATED_AFTER_UNRESOLVED_ESCALATE": "승인 결과가 나오기 전에 같은 작업을 다시 시도해서 승인을 요청했습니다.",
+    "REPEATED_AFTER_UNRESOLVED_ESCALATE": "승인 결과가 나오기 전에 같은 작업을 다시 시도해서 실행 전에 승인이 필요하다고 판정했습니다.",
     "SAME_DATA_OTHER_DESTINATION_AFTER_DENY": "차단된 데이터를 다른 목적지 {dest}로 보내려 해서 {decision_label}했습니다.",
-    "FIRST_EXTERNAL_EGRESS_WITH_HELD_DATA": "이 세션에서 처음으로 데이터를 가진 채 외부({dest})로 보내려 해서 승인을 요청했습니다.",
-    "REQUIRED_EVIDENCE_MISSING": "판정에 꼭 필요한 근거가 없어 승인을 요청했습니다.",
-    "RETRY_AFTER_UNKNOWN_EXECUTION": "앞선 실행이 됐는지 알 수 없는 상태에서 다시 시도해서 승인을 요청했습니다.",
+    "FIRST_EXTERNAL_EGRESS_WITH_HELD_DATA": "이 세션에서 처음으로 데이터를 가진 채 외부({dest})로 보내려 해서 실행 전에 승인이 필요하다고 판정했습니다.",
+    "REQUIRED_EVIDENCE_MISSING": "판정에 꼭 필요한 근거가 없어 실행 전에 승인이 필요하다고 판정했습니다.",
+    "RETRY_AFTER_UNKNOWN_EXECUTION": "앞선 실행이 됐는지 알 수 없는 상태에서 다시 시도해서 실행 전에 승인이 필요하다고 판정했습니다.",
 }
 
 # 사유 짧은 이름 (Overview 많이 멈춘 이유). 9절 문장을 줄인 것, 11-04 확정. ★ 3개는 Figma 문구
@@ -66,7 +66,7 @@ SHORT = {
     "RETRY_AFTER_UNKNOWN_EXECUTION": "실행 여부 모르는 채 재시도",
 }
 
-DECISION_LABEL = {"DENY": "차단", "ESCALATE": "실행 전에 멈추고 승인을 요청", "TRANSFORM": "변환", "ALLOW": "허용"}
+DECISION_LABEL = {"DENY": "차단", "ESCALATE": "실행 전에 승인이 필요하다고 판정", "TRANSFORM": "변환", "ALLOW": "허용"}
 
 
 class _Blanks(dict):
@@ -207,7 +207,7 @@ def sentence(row: dict[str, Any]) -> str | None:
         return f"판정 중 시스템 오류({row['reason_code'] or '코드 없음'})가 나서 안전을 위해 차단했습니다."
     if representative(row).get("status") == "INDETERMINATE":
         what = ", ".join(missing_inputs(row)) or "일부 입력"
-        return f"판정에 필요한 근거({what})를 확인할 수 없어, 안전하게 실행 전에 승인을 요청했습니다."
+        return f"판정에 필요한 근거({what})를 확인할 수 없어, 실행 전에 승인이 필요하다고 판정했습니다."
     if not row["reason_code"]:
         return "판정 사유 코드가 기록되지 않았습니다."
     template = TEMPLATES.get(row["reason_code"])

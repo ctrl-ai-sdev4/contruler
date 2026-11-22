@@ -61,7 +61,7 @@
     {% endfor %}
     {#- 승인 요청의 사용자 응답 (11-16). 고르면 승인 요청만 남음 #}
     <select name="answer" class="sel" aria-label="사용자 응답" onchange="{{ apply }}"><option value="">사용자 응답 전체</option>
-      {%- for v, lab in [("ALLOW", "사용자 승인됨"), ("DENY", "사용자 거부됨"), ("none", "응답 기록 없음")] %}<option {% if filters.answer == v %}selected {% endif %}value="{{ v }}">{{ lab }}</option>{% endfor %}</select>
+      {%- for v, lab in [("ALLOW", "사용자 승인됨"), ("DENY", "사용자 거부됨"), ("none", "사용자 응답 기록 없음")] %}<option {% if filters.answer == v %}selected {% endif %}value="{{ v }}">{{ lab }}</option>{% endfor %}</select>
     <datalist id="domain-options">{% for d in page.domains %}<option value="{{ d }}"></option>{% endfor %}</datalist>
     {# 목적지 + 두 토글은 한 묶음: 줄이 넘칠 때 하나만 다음 줄로 떨어지거나 검색칸 옆에 붙지 않게 #}
     <span class="tog-grp">

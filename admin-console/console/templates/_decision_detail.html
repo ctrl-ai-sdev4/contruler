@@ -12,7 +12,7 @@
   {% if why %}<ul class="m-why">{% for s in why %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
   {#- 승인 요청의 결말: 요청 → 사용자 응답 → 실행 (실행은 DB 모드만). 응답 색 = 판정색과 같은 뜻 (승인=허용, 거부=차단) -#}
   {% if d.decision == "ESCALATE" %}{% set ua = d.get("user_decision") %}
-  <ol class="m-reply"><li class="st">승인 요청</li><li class="ans {{ ua or 'none' }}"><span>{{ {"ALLOW":"사용자 승인됨", "DENY":"사용자 거부됨"}.get(ua, "응답 기록 없음") }}</span></li>
+  <ol class="m-reply"><li class="st">승인 요청</li><li class="ans {{ ua or 'none' }}"><span>{{ {"ALLOW":"사용자 승인됨", "DENY":"사용자 거부됨"}.get(ua, "사용자 응답 기록 없음") }}</span></li>
     {%- if d.get("execution_tracked", true) %}<li class="st{{ ' unk' if d.execution not in ('EXECUTED', 'NOT_EXECUTED') }}">{{ L.EXECUTION[d.execution] }}</li>{% endif %}</ol>
   {% endif %}
 

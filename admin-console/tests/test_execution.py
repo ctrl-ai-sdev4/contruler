@@ -68,7 +68,7 @@ def test_reply_flow_shows_user_answer_with_color(client, rows):
     rows.extend([allow, deny, none])
     assert reply_flow(client, allow) == [("st", "승인 요청"), ("ans ALLOW", "사용자 승인됨"), ("st", "실행됨")]
     assert reply_flow(client, deny) == [("st", "승인 요청"), ("ans DENY", "사용자 거부됨"), ("st", "실행 안 됨")]
-    assert reply_flow(client, none)[1] == ("ans none", "응답 기록 없음")
+    assert reply_flow(client, none)[1] == ("ans none", "사용자 응답 기록 없음")
 
 
 def test_reply_flow_skips_execution_in_file_mode_and_other_decisions(client, rows):

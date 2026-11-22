@@ -93,5 +93,5 @@
 {% macro answer(r) -%}
 {%- set a = r.get("user_decision") -%}
 {%- if a in ("ALLOW", "DENY") %}<span class="ua {{ a }}">{{ {"ALLOW":"사용자 승인됨", "DENY":"사용자 거부됨"}[a] }}</span>
-{%- elif r.get("execution_tracked", true) %}<span class="ua none">응답 기록 없음</span>{% endif %}
+{%- elif r.get("execution_tracked", true) %}<span class="ua none">사용자 응답 기록 없음</span>{% endif %}
 {%- endmacro %}
