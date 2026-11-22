@@ -36,6 +36,37 @@ def action_names(value):
     return list(dict.fromkeys(n for n in names if isinstance(n,str)))
 
 
+ROW_LISTS=('target_ids','destination_domains','carried_ids','actions','action_candidates')
+RULE_LISTS=('missing_inputs','actions','forbidden_candidates')
+
+
+def row_shape(row):
+    """Read boundary for one audit row. One odd row must not take a whole screen down (2026-11-21: target_count),
+    so keep the row, blank what cannot be read and flag it. A value that was never recorded is not flagged."""
+    fixed=False
+    def texts(value):
+        nonlocal fixed
+        if value is None: return []
+        out=[v for v in value if isinstance(v,str)] if isinstance(value,(list,tuple)) else []
+        if not isinstance(value,(list,tuple)) or len(out)!=len(value): fixed=True
+        return out
+    out={'held_level':None,'held_unknown':None,'message':None,**row}
+    for key in ROW_LISTS: out[key]=texts(row.get(key))
+    rules=row.get('rule_results')
+    if not isinstance(rules,dict):
+        fixed=fixed or rules is not None; rules={}
+    kept={}
+    for rule_id,rule in rules.items():
+        if not isinstance(rule,dict):
+            fixed=True; continue
+        kept[rule_id]={**rule,**{k:texts(rule[k]) for k in RULE_LISTS if k in rule}}
+    out['rule_results']=kept
+    out['target_count']=scope_count(row.get('target_count'))
+    out['destination_classes']=dest_classes(row.get('destination_classes'),out['destination_domains'])
+    if fixed: out['shape_fixed']=True
+    return out
+
+
 def normalize(record,result,owner,context=None,active_pin=None):
     if result.get('decision') not in ('ALLOW','DENY','ESCALATE','TRANSFORM'):
         return None

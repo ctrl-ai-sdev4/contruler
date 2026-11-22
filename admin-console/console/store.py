@@ -19,7 +19,7 @@ from typing import Any
 
 from console import explain, labels, policy_check, review
 from console import database
-from console.projection import dest_classes, scope_count
+from console.projection import row_shape
 from contextvars import ContextVar
 
 _request_cache = ContextVar('console_request_rows', default=None)
@@ -77,12 +77,10 @@ def _clean(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     reason_code 'UNKNOWN' = 기록 없음 (PD 사유 코드에 'UNKNOWN' 단독은 없음)."""
     return [{**r, "held_unknown": True if r.get("held_unknown") is None else r["held_unknown"],
              "reason_code": None if r.get("reason_code") == "UNKNOWN" else r.get("reason_code"),
-             "target_count": scope_count(r.get("target_count")),
-             "destination_classes": dest_classes(r.get("destination_classes"), r.get("destination_domains")),
              # 직원·기기는 DB 기록에만 있다. 파일 모드는 None → 화면에서 숨김
              "user_id": r.get("user_id"), "device_id": r.get("device_id"),
              # 실제 실행 여부는 DB(runtime_status)에만 있다. tracked = 실행 기록을 받는 모드, None = 결과 미보고
-             "execution_tracked": "execution" in r, "execution": r.get("execution")} for r in rows]
+             "execution_tracked": "execution" in r, "execution": r.get("execution")} for r in map(row_shape, rows)]
 
 
 def unreadable_lines() -> int:
@@ -948,6 +946,7 @@ def overview(period: str = "today") -> dict[str, Any]:
         },
         "state": state,
         "unreadable": unreadable_lines(),
+        "shape_fixed": sum(bool(r.get("shape_fixed")) for r in rows),   # 일부 항목을 비우고 읽은 판정 (projection.row_shape)
         "updated_at": datetime.now(timezone.utc),   # shortcut: 화면 연 시각. htmx 60초 갱신 넣으면 그 시각
     }
 
