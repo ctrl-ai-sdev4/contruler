@@ -852,3 +852,10 @@ def test_session_link_from_decision_marks_that_call(client):
     assert len(re.findall(r'class="ss-st[^"]*\bfocus\b', calls)) == 1
     plain = client.get(f"/sessions?flag=all&selected={sid}").text.split('id="ss-calls"')[1]
     assert not re.search(r'class="ss-st[^"]*\bfocus\b', plain)
+
+
+def test_login_page_does_not_promise_ip_allowlist(client):
+    # ISSUE-03 (11-23): Console에 IP 허용 목록이 없으므로 그런 문구를 쓰지 않는다
+    page = client.get("/login").text
+    assert "허용된 IP" not in page
+    assert "로그인하지 않으면 모든 화면과 API 접근이 막힙니다." in page
