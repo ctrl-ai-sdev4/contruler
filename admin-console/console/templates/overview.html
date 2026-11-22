@@ -129,12 +129,12 @@
     <div class="ov-stack" aria-hidden="true">{% for code, _, c, _ in kinds if m[code] %}<span style="width:{{ m[code] / mtotal * 100 }}%;background:{{ c }}"></span>{% endfor %}</div>
     <div class="ov-kinds">
       {% for code, name, c, desc in kinds %}
-      <div class="ov-kind">
+      <a class="ov-kind" href="/decisions?decision=stopped&rule_id={{ code }}{{ qp }}">
         <span class="ov-kind-h"><i style="background:{{ c }}"></i><b>{{ name }}</b><span class="ui-id">{{ code }}</span></span>
         <span class="ui-num"><b>{{ m[code] }}</b><small>건 · {{ "{:.0f}".format(m[code] / mtotal * 100) }}%</small></span>
         <span class="ui-track"><span style="width:{{ m[code] / mtotal * 100 }}%;background:{{ c }}"></span></span>
         <small>{{ desc }}</small>
-      </div>
+      </a>
       {% endfor %}
     </div>
     {% if m.NONE %}<p class="ui-hint">규칙 없이 막힌 시스템 오류 <b>{{ m.NONE }}건</b> (안전 차단)</p>{% endif %}

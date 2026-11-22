@@ -18,6 +18,7 @@ OUTCOME_WORDS = (("not_run", "실행 안 됨"), ("approved_run", "승인 후 실
                  ("denied_run", "차단됐는데 실행"), ("unknown", "결과 모름"))
 LEVEL = {"PUBLIC": "공개", "INTERNAL": "사내", "CONFIDENTIAL": "기밀", "SENSITIVE": "민감",
          "RESTRICTED": "제한", "CRITICAL": "최고 기밀"}
+METHOD = {"AUTH": "단일 호출 검사", "TRJ": "세션 흐름 분석", "INV": "필수 보안 조건", "UNC": "근거 부족"}   # 규칙 종류 (개요·판정 목록)
 DEST_CLASS = {"INTERNAL": "사내", "TRUSTED_EXTERNAL": "등록된 외부", "EXTERNAL": "외부", "UNKNOWN": "모름"}
 # 실제 실행 (runtime_status.execution). None = 결과가 아직 안 옴 — 실행 결과를 확인하지 못함과 다르다
 EXECUTION = {"EXECUTED": "실행됨", "NOT_EXECUTED": "실행 안 됨", "EXECUTION_UNKNOWN": "실행 결과를 확인하지 못함", None: "결과 미보고"}

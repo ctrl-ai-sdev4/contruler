@@ -49,12 +49,13 @@
       {%- for v in page.user_ids %}<option {% if filters.user_id == v %}selected {% endif %}value="{{ v }}">{{ v }}</option>{% endfor %}</select>{% endif %}
     {#- 대표 사유 규칙 = 판정 기록의 rule_id 하나 (PD가 고른 첫 사유, 혼자 결정한 규칙이 아님). 함께 검사한 규칙의 결과(판단 보류 등)는 '규칙 검사 결과'로 거른다 (11-07 Codex 검토) #}
     {% set check_opts = [] %}{% for rid, st in page.checks %}{% set _ = check_opts.append(rid ~ ":" ~ st) %}{% endfor %}
-    {% for name, lab, options, current in [("rule_id", "대표 사유 규칙", page.rule_ids, filters.rule_id), ("check", "규칙 검사 결과", check_opts, filters.check), ("reason_code", "사유 코드", page.reason_codes, filters.reason_code), ("dest_class", "목적지 분류", page.dest_classes, filters.dest_class), ("held", "가진 데이터", HELD, filters.held)] %}
+    {% for name, lab, options, current in [("rule_id", "대표 사유 규칙", (L.METHOD | list) + page.rule_ids, filters.rule_id), ("check", "규칙 검사 결과", check_opts, filters.check), ("reason_code", "사유 코드", page.reason_codes, filters.reason_code), ("dest_class", "목적지 분류", page.dest_classes, filters.dest_class), ("held", "가진 데이터", HELD, filters.held)] %}
     <select name="{{ name }}" class="sel" aria-label="{{ lab }}" onchange="{{ apply }}">
       <option value="">{{ lab }} 전체</option>
       {% for v in options %}<option {% if current == v %}selected {% endif %}value="{{ v }}">
         {%- if name == "dest_class" %}{{ L.DEST_CLASS.get(v, v) }}
         {%- elif name == "held" %}{{ HELD_LABEL[v] }}
+        {%- elif name == "rule_id" and v in L.METHOD %}{{ v }} 전체 · {{ L.METHOD[v] }}
         {%- elif name == "check" %}{% set rid, st = v.split(":", 1) %}{{ CHECK_LABEL.get(st, st) }} · {{ rid }}{% if rid in L.RULE %} · {{ L.RULE[rid] }}{% endif %}
         {%- else %}{{ v }}{% if name == "rule_id" and v in L.RULE %} · {{ L.RULE[v] }}{% endif %}{% endif %}</option>{% endfor %}
     </select>

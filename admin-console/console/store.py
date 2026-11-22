@@ -298,6 +298,14 @@ def _rule_result_is(r: dict[str, Any], check: str) -> bool:
     return False
 
 
+METHODS = ("AUTH", "TRJ", "INV", "UNC")   # 규칙 종류 = 대표 사유 규칙 ID 앞부분
+
+
+def _method(r: dict[str, Any]) -> str:
+    """개요 '어떤 방식으로 잡았나'와 판정 목록 종류 필터가 같이 쓰는 기준. NONE = 규칙 없이 막힘(시스템 오류)."""
+    return "NONE" if r["fail_closed"] or not r["rule_id"] else r["rule_id"].split("-")[0]
+
+
 def _match(r: dict[str, Any], decision: str | None, fail_closed: bool | None, reason_code: str | None,
            rule_id: str | None, tool_name: str | None, session_id: str | None, has_unknown: bool | None,
            q: str | None = None, dest_class: str | None = None, held: str | None = None,
@@ -310,7 +318,7 @@ def _match(r: dict[str, Any], decision: str | None, fail_closed: bool | None, re
         return False
     return ((fail_closed is None or r["fail_closed"] == fail_closed)
             and (not reason_code or r["reason_code"] == reason_code)
-            and (not rule_id or r["rule_id"] == rule_id)
+            and (not rule_id or (_method(r) == rule_id if rule_id in METHODS else r["rule_id"] == rule_id))
             and (not tool_name or r["tool_name"] == tool_name)
             and (not session_id or _session_key(r) == session_id)
             and (not user_id or r.get("user_id") == user_id)
@@ -900,7 +908,7 @@ def overview(period: str = "today") -> dict[str, Any]:
     span = timedelta(days=1) if period == "today" else now - since(period, now)
     prev_from, prev_to = since(period, now) - span, now - span
     outbound = [r for r in stopped if _sensitive_out(r)]   # 보고서와 같은 기준
-    methods = Counter("NONE" if r["fail_closed"] or not r["rule_id"] else r["rule_id"].split("-")[0] for r in stopped)
+    methods = Counter(_method(r) for r in stopped)
     tools: dict[str, Counter] = defaultdict(Counter)
     for r in rows:
         tools[r["tool_name"]][r["decision"]] += 1
