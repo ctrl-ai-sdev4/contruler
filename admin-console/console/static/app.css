@@ -224,6 +224,10 @@ pre{font-family:var(--font-mono);white-space:pre-wrap;word-break:break-all;font-
 .ui-donut{position:relative}
 .ui-donut .ring circle[data-i]{transition:stroke-width .12s,opacity .12s;outline:none}
 .ui-donut .ring circle.on{stroke-width:8.5}.ui-donut .ring circle.dim{opacity:.35}
+/* 키보드 포커스 (ISSUE-09, WCAG 2.4.7): 조각을 더 두껍게 + 고리 테두리. 마우스 클릭에는 안 보임 */
+.ui-donut .ring circle[data-i]:focus-visible{stroke-width:10}
+.ui-donut .ring:has(circle:focus-visible){outline:2px solid var(--link);outline-offset:2px;border-radius:50%}
+a.ui-donut-li:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 .ui-donut-li{border-radius:var(--r-ctl)}
 .ov-held-lead{margin:0 0 14px;font-size:var(--fs-body);color:var(--ink2)}.ov-held-lead b{color:var(--ink-strong)}
 .ui-donut-note{margin:12px 0 0;padding:10px 12px;border-radius:var(--r-card);background:var(--soft);font-size:var(--fs-meta);line-height:1.55;color:var(--ink2)}.ui-donut-note b{color:var(--ink-strong)}
