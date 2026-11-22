@@ -292,7 +292,10 @@ class ScriptedArsfGuardControlDispatchTests(unittest.TestCase):
 
     def assert_handler_never_ran(self, result, outcome):
         self.assertEqual('block', self.callback_result['action'])
-        self.assertTrue(self.callback_result['message'].endswith(f'control={outcome}'), self.callback_result)
+        if outcome == 'revision_requested':
+            self.assertEqual(TRANSFORM['instruction'], self.callback_result['message'])
+        else:
+            self.assertTrue(self.callback_result['message'].endswith(f'control={outcome}'), self.callback_result)
         self.assertEqual({'error': self.callback_result['message']}, result)
         self.assertEqual(['callback_enter', 'callback_exit'], self.events)
         self.assertEqual([], self.handler_calls)
@@ -385,12 +388,12 @@ class ScriptedArsfGuardControlDispatchTests(unittest.TestCase):
         args = {'user_google_email': 'agent@example.invalid', 'message_ids': [f'm{i}' for i in range(150)]}
         before = json.dumps(args, sort_keys=True)
         posts = len(self.server.state['posts'])
-        self.assert_handler_never_ran(self.invoke(args), 'revision_unsupported')
+        self.assert_handler_never_ran(self.invoke(args), 'revision_requested')
         self.assertEqual(before, json.dumps(args, sort_keys=True))
         record = self.router.store._records[(self.session_id, self.call_id)]
         self.assertEqual(('TRANSFORM', 'REQUEST_REVISION', TRANSFORM),
                          (record.control_decision, record.control_directive, record.control_transform))
-        self.assertNotIn(TRANSFORM['instruction'], self.callback_result['message'])
+        self.assertEqual(TRANSFORM['instruction'], self.callback_result['message'])
         self.assertEqual(posts + 1, len(self.server.state['posts']))   # no new call was produced
 
     def test_pending_carrying_an_allow_never_reaches_the_handler(self):

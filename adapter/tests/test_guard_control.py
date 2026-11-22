@@ -274,6 +274,9 @@ class GuardControlTests(unittest.TestCase):
     def assert_blocked(self, result, outcome):
         self.assertEqual({"action", "message"}, set(result))
         self.assertEqual("block", result["action"])
+        if outcome == "revision_requested":
+            self.assertEqual(TRANSFORM["instruction"], result["message"])
+            return
         self.assertTrue(result["message"].startswith(PREFIX), result["message"])
         self.assertTrue(result["message"].endswith(f"control={outcome}"), result["message"])
         for secret in (TOKEN, "eval-", "session-1", "call-1", "DENY"):
@@ -389,11 +392,11 @@ class GuardControlTests(unittest.TestCase):
 
     def test_escalate_and_transform_are_accepted_as_normal_results_and_not_executed(self):
         """Normal ESCALATE / TRANSFORM: accepted and kept (directive, trace ids, message /
-        transform unchanged), but no approval / revision workflow exists -> not executed,
-        nobody is asked, the arguments are not changed, PD's text is not passed on."""
+        transform unchanged). TRANSFORM delivers the instruction through the same blocking
+        Hook contract as policy; unsupported ESCALATE still withholds approval text."""
         for decision, outcome, key, data in (
                 ("ESCALATE", "user_decision_unsupported", "control_message", MESSAGE),
-                ("TRANSFORM", "revision_unsupported", "control_transform", TRANSFORM)):
+                ("TRANSFORM", "revision_requested", "control_transform", TRANSFORM)):
             with self.subTest(decision=decision):
                 self.server.state["calls"].clear()
                 self.script(ready(decision))
@@ -404,9 +407,12 @@ class GuardControlTests(unittest.TestCase):
                 result = self.call(callback, args=args)
                 self.assert_blocked(result, outcome)
                 self.assertEqual(before, json.dumps(args, sort_keys=True))        # arguments untouched
-                for text in (MESSAGE["title"], TRANSFORM["instruction"], "waiting", "pending approval"):
-                    self.assertNotIn(text, result["message"])
-                self.assertIn("no approval" if decision == "ESCALATE" else "no revision", result["message"])
+                if decision == "TRANSFORM":
+                    self.assertEqual(TRANSFORM["instruction"], result["message"])
+                else:
+                    for text in (MESSAGE["title"], TRANSFORM["instruction"], "waiting", "pending approval"):
+                        self.assertNotIn(text, result["message"])
+                    self.assertIn("no approval", result["message"])
                 record = callback.store._records[("session-1", "call-1")]
                 self.assertEqual((decision, DIRECTIVES[decision], "dec-fixture-1", outcome),
                                  (record.control_decision, record.control_directive,
@@ -430,11 +436,24 @@ class GuardControlTests(unittest.TestCase):
                 self.server.state["calls"].clear()
                 self.script(ready(decision, **change))
                 _, callback = self.register()
-                outcome = "user_decision_unsupported" if decision == "ESCALATE" else "revision_unsupported"
+                outcome = "user_decision_unsupported" if decision == "ESCALATE" else "revision_requested"
                 self.assert_blocked(self.call(callback), outcome)
                 record = callback.store._records[("session-1", "call-1")]
                 kept = record.control_message if decision == "ESCALATE" else record.control_transform
                 self.assertEqual(next(iter(change.values())), kept)
+
+    def test_unicode_transform_instruction_is_delivered_unchanged(self):
+        for instruction in ("Reduce targets and retry.", "대상을 줄여 다시 요청하세요.",
+                            '한국어 English 😀 "quotes" \\ slash ☃'):
+            with self.subTest(instruction=instruction):
+                self.server.state["calls"].clear()
+                transform = {**TRANSFORM, "instruction": instruction}
+                self.script(ready("TRANSFORM", transform=transform))
+                _, callback = self.register()
+                self.assertEqual({"action": "block", "message": instruction}, self.call(callback))
+                record = callback.store._records[("session-1", "call-1")]
+                self.assertEqual(("revision_requested", transform),
+                                 (record.control_outcome, record.control_transform))
 
     def test_failed_keeps_the_failure_and_blocks(self):
         self.script(failed("DECISION_SERVICE_UNAVAILABLE", "decision", retryable=True))
@@ -495,7 +514,7 @@ class GuardControlTests(unittest.TestCase):
     def test_contradictory_or_partial_pairs_block(self):
         cases = [("ALLOW", "BLOCK"), ("DENY", "CONTINUE"), ("ESCALATE", "CONTINUE"), ("TRANSFORM", "CONTINUE"),
                  ("ESCALATE", "BLOCK"), ("TRANSFORM", "BLOCK"), ("ALLOW", "REQUEST_USER_DECISION"),
-                 ("DENY", "REQUEST_REVISION"), ("allow", "CONTINUE"), ("MAYBE", "CONTINUE"), ("ALLOW", "GO")]
+                 ("DENY", "REQUEST_REVISION"), ("allow", "CONTINUE"), ("MAYBE", "CONTINUE"), ("WARN", "CONTINUE"), ("ALLOW", "GO")]
         for decision, directive in cases:
             with self.subTest(pair=(decision, directive)):
                 self.server.state["calls"].clear()
@@ -561,6 +580,10 @@ class GuardControlTests(unittest.TestCase):
                  ("TRANSFORM", {"transform": {**TRANSFORM, "current": -1}}),
                  ("TRANSFORM", {"transform": {**TRANSFORM, "current": False}}),
                  ("TRANSFORM", {"transform": {**TRANSFORM, "instruction": ""}}),
+                 ("TRANSFORM", {"transform": {**TRANSFORM, "instruction": "\ud800"}}),
+                 ("TRANSFORM", {"transform": {**TRANSFORM, "instruction": "\udfff"}}),
+                 ("TRANSFORM", {"transform": {**TRANSFORM, "target": "\ud800"}}),
+                 ("TRANSFORM", {"transform": {**TRANSFORM, "note": {"extra": "\ud800"}}}),
                  ("TRANSFORM", {"transform": {**TRANSFORM, "operation": "LIMIT_REDUCE"}}),
                  ("ALLOW", {"message": MESSAGE}), ("DENY", {"transform": TRANSFORM}),
                  ("ALLOW", {"extra": 1})]

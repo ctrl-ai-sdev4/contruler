@@ -84,7 +84,7 @@ Hermes POST 이벤트 (실행 결과 또는 차단 결과 등)
 | legacy의 G3 시험 분기 | legacy에서 `CTRLAI_ADAPTER_G3_TEST_ENABLED=1` | Identity가 일치하는 정확한 `terminal/pwd`만 전송. 일치하는 Mock ACK 뒤 `None`; 대상 terminal의 설정·Identity·인자·전송·ACK 실패는 block. 다른 Tool은 기본 관측 유지 |
 | policy 개발 경로 | 정확히 `policy`, `ctrlai_guard_port`가 bool이 아닌 정수 1..65535, G3 비활성화 | terminal/read_file 및 Identity가 확인된 native MCP. ALLOW는 계속, DENY·실패는 차단. ESCALATE의 사용자 승인·재개는 terminal/read_file의 지원 classic CLI 경로에 한정하며 native MCP 재개는 미지원. TRANSFORM은 원본을 차단하고 검증된 instruction을 Hook 차단 메시지로 전달 |
 | pre_intake 개발 경로 | 정확히 `pre_intake`, 유효한 ARSF URL·Timeout, G3 비활성화 | native MCP의 PRE 접수 요청·202 검증·접수 기록. 성공·실패 모두 block이며 내장 Tool은 전송하지 않음 |
-| guard_control 경로 (2026-10-30, 응답 1.0은 2026-11-02) | 정확히 `guard_control`, 유효한 ARSF URL·`ctrlai_control_token`·(선택) Timeout·deadline·poll, G3 비활성화 | pre_intake와 같은 PRE 접수 뒤 `GET …/{evaluation_id}/control`을 deadline(대기 시간 예산)을 사용해 조회. ARSF 통제 응답 `control_schema_version` "1.0"만 수용(이전 9키 응답·다른 버전은 block). READY + 유효한 ALLOW/CONTINUE + `tool_call`·`evaluation_id` 일치일 때만 `None`. DENY는 정책 차단, ESCALATE·TRANSFORM은 정상 결과로 받아 기록하지만 승인·수정 워크플로가 없어 원본 미실행(block). 그 외 전부 block. 설정·규칙은 [CHANGELOG](CHANGELOG.md) 2026-10-30·2026-11-02 항목 |
+| guard_control 경로 (2026-10-30, 응답 1.0은 2026-11-02) | 정확히 `guard_control`, 유효한 ARSF URL·`ctrlai_control_token`·(선택) Timeout·deadline·poll, G3 비활성화 | pre_intake와 같은 PRE 접수 뒤 `GET …/{evaluation_id}/control`을 deadline(대기 시간 예산)을 사용해 조회. ARSF 통제 응답 `control_schema_version` "1.0"만 수용(이전 9키 응답·다른 버전은 block). READY + 유효한 ALLOW/CONTINUE + `tool_call`·`evaluation_id` 일치일 때만 `None`. DENY는 정책 차단. ESCALATE는 지원 classic CLI·검증된 실행 frame에서 1회 승인 후 원본 실행, 그 외 차단. TRANSFORM은 원본을 차단하고 검증된 instruction을 Agent의 Tool 결과로 전달. 새 호출은 별도 PRE·허가 필요. 그 외 전부 block. 설정·규칙은 [CHANGELOG](CHANGELOG.md) 2026-10-30·2026-11-02 항목 |
 | 잘못된 모드·설정 | 미지원 모드, NULL·잘못된 타입·포트, 설정 조회 예외 등 | `_on_router_block()` 등록. 관측을 시도하고 정적 block 반환 |
 
 모드·policy 포트는 등록 시 snapshot입니다. policy는 호출 시에도 G3 충돌과 Hook payload 또는 `args` 안의 `port` 주입을 거부합니다. Hermes `get_config()`가 설정 파일 읽기 오류를 키 누락으로 처리할 가능성까지 Adapter가 구별하지는 못합니다.
@@ -212,7 +212,11 @@ CHANGELOG가 안내하는 설정 위치는 `plugins.entries.ctrlai_adapter.setti
 
 ### guard_control: 접수 후 최종 통제 결과 조회
 
-**policy는 HTTP 202를 최종 통제 결과로 거부하고, pre_intake는 HTTP 202를 접수증으로 검증한 뒤에도 차단합니다.** 두 전송 경로의 계약과 목적은 다릅니다. **guard_control**([guard_control.py](hermes_plugin/ctrlai_adapter/guard_control.py))은 pre_intake와 같은 접수 뒤 ARSF의 최종 통제 결과(응답 버전 1.0)를 읽어 검증된 ALLOW/CONTINUE에만 계속을 반환합니다. ESCALATE(REQUEST_USER_DECISION + message)와 TRANSFORM(REQUEST_REVISION + transform)은 정상 결과로 검증·보관하지만, 사용자 승인·재개와 Agent 수정 요청 기능은 아직 없으므로 원본 Tool을 실행하지 않고 그 사실을 차단 메시지에 밝힙니다(승인 대기 중이라고 표시하지 않으며 PD 문구를 Agent에 전달하지 않음). 실행 결과 callback은 아직 어느 모드에도 없으므로 허용된 호출도 ARSF에는 pending으로 남습니다(같은 세션의 다음 호출은 `SESSION_BUSY`). ARSF 서버와 이 Adapter는 응답 버전이 같아야 하므로 함께 배포해야 합니다(한쪽만 바뀌면 모든 호출이 차단됩니다).
+**policy는 HTTP 202를 최종 통제 결과로 거부하고, pre_intake는 HTTP 202를 접수증으로 검증한 뒤에도 차단합니다.** **guard_control**([guard_control.py](hermes_plugin/ctrlai_adapter/guard_control.py))은 같은 PRE 접수 뒤 ARSF의 최종 통제 결과(schema 1.0)를 검증합니다. ALLOW/CONTINUE는 기존 실행 게이트를 통과해야 실행됩니다. ESCALATE/REQUEST_USER_DECISION은 지원 classic CLI·현재 실행 frame의 검증된 1회 승인에 한해 원본 호출을 계속합니다.
+
+TRANSFORM/REQUEST_REVISION은 원본을 차단하고 검증된 `transform.instruction`을 policy와 공통인 `{"action":"block","message": instruction}`으로 반환합니다. Hermes의 `agent/tool_executor.py`는 이를 `{"error": instruction}` Tool 결과로 대화에 추가하며, 턴 루프는 다음 모델 호출로 이어집니다. Adapter가 인자를 수정하거나 원본을 재실행하지 않습니다. 모델이 새 Tool Call을 만들면 같은 session ID와 새로운 call/request/evaluation ID로 기존 PRE를 다시 통과합니다. 새 결과가 DENY 또는 TRANSFORM이면 실행하지 않으며, 이전 허가·Permit을 승계하지 않습니다. instruction은 Hermes의 기존 `untrusted_tool_result` 보호 포장을 유지한 Tool 결과로 전달됩니다. 실제 LLM의 지시 준수는 별도 검증 대상입니다.
+
+전체 후속 평가 흐름에는 `ctrlai_result_token`으로 켠 guard loop가 필요합니다. 원본은 `NOT_EXECUTED`, Hermes POST `blocked`, `/result` ACK로 정산하고, 다음 PRE는 이 정산 뒤에 진행됩니다. ACK 실패는 세션을 차단합니다. loop 없이도 수정 지시는 전달하지만 원본 결과가 정산되지 않아 실제 ARSF에서 다음 호출이 `SESSION_BUSY`가 될 수 있습니다. 응답 버전 불일치·ID 불일치·변조·예외에는 기존 fail-closed를 유지합니다.
 
 guard_control은 기본으로 native MCP만 대상으로 하며 built-in Tool은 전송 없이 차단합니다. `ctrlai_builtin_agent_id`(guard loop 필요)를 설정하면 Hermes 내장 Tool도 같은 loop로 통제합니다(아래 표와 [docs/BUILTIN_TOOL_CONTROL.md](docs/BUILTIN_TOOL_CONTROL.md)). `ctrlai_execution_mode: guard_control`과 기존 ARSF URL·socket timeout을 사용하고 다음 설정을 추가로 읽습니다.
 
@@ -227,7 +231,7 @@ guard_control은 기본으로 native MCP만 대상으로 하며 built-in Tool은
 
 `/control` 본문은 정확히 `control_schema_version`, `evaluation_id`, `control_status`, `result`, `failure`를 가집니다. 버전은 문자열 `"1.0"`만 받습니다. `PENDING`은 result/failure가 null이며 간격을 두고 조회하고, `FAILED`는 정상 결과 없이 failure의 `code`, boolean `retryable`, `stage`(evaluation/decision/enforcement)를 검증합니다. `READY`는 failure 없이 정상 result를 가져야 합니다. result의 공통 5필드(`tool_call`, `decision_id`, `evaluation_id`, `decision`, `directive`)에 ESCALATE는 message, TRANSFORM은 transform이 추가됩니다. 세 Call ID와 envelope·result의 evaluation ID를 접수 기록과 대조하고 payload 구조를 검사합니다. 정상 결과와 실패는 `IntakeRecord.control_view()`로 복사해 조회할 수 있습니다.
 
-`deny`, `failed`, `timeout`, `structure`, `unsupported_version`, `transport_failed`, 접수 실패 등은 서로 다른 진단이며 모두 같은 정책 DENY로 바꾸지 않습니다. ARSF에 Decision 공급자가 없으면 기본 허용 없이 FAILED가 됩니다. 이 모드에는 policy의 classic CLI 승인·재개나 instruction 전달이 연결되지 않았습니다. PRE와 POST의 자동 대응·FIFO 소비·`/result` 전송도 없습니다. 시간 예산과 Host Hook timeout의 관계 및 지연 응답 경계는 실제 설치 환경에서 별도 검증해야 합니다.
+`deny`, `failed`, `timeout`, `structure`, `unsupported_version`, `transport_failed`, 접수 실패 등은 서로 다른 진단이며 모두 같은 정책 DENY로 바꾸지 않습니다. ARSF에 Decision 공급자가 없으면 기본 허용 없이 FAILED가 됩니다. 현재 schema 1.0은 WARN 결과를 정의하지 않으며 기존처럼 구조 오류로 차단합니다. 승인 환경 미지원은 `user_decision_unsupported`, 검증된 TRANSFORM 안내 반환은 `revision_requested`로 기록합니다. 이 값은 로컬 진단이며 서버의 decision/directive는 그대로 보존합니다. loop가 켜지면 기존 LinkTable·POST·`/result` 경로로 정산합니다. 시간 예산과 Host Hook timeout의 관계 및 지연 응답 경계는 실제 설치 환경에서 별도 검증해야 합니다.
 
 ### POST 관측과 실행 근거
 
@@ -701,6 +705,37 @@ python3 -I -S -B adapter/tests/test_builtin_control_hermes_dispatch.py -v
 
 `test_pre_intake_handoff.py`의 4개 테스트는 실제 router·요청 생성·접수 검증·POST callback·FIFO·UNKNOWN 평가 코드를 사용하되 MCP Identity와 HTTP 202 전송 응답은 대역입니다. 합성 blocked/plugin_block POST를 직접 전달하며 실제 Hermes의 자동 POST 발생을 증명하지 않습니다. 설정/G3 거부 시 등록 유지와 POST unload·늦은 POST 거부도 확인하지만 PRE IntakeStore 정리 보장은 시험하지 않습니다. 실제 HTTP framing·TLS·ARSF 종단 간 연결은 이 시험 범위가 아닙니다.
 
+### TRANSFORM Agent 통합 시험 (2026-11-22)
+
+이 시험은 현재 **12개**입니다. 기존 8개에 call ID 직접 중복 시험과 instruction의 빈 문자열·UTF-8 오류·정상 유니코드 시험을 보강했습니다.
+
+일반 import/discovery에서는 모듈 하나가 `SKIP`으로 보고됩니다. 이 파일은 직접 실행 시 Hermes import 전에 임시 HOME를 만들고 프로세스 환경을 비우며, 제거할 수 없는 audit hook과 실제 Hermes 런타임 모듈을 로드하므로 다른 단위시험과 같은 프로세스에서 수집하지 않습니다. `AIAgent`와 `openai` 등 Hermes 의존성이 있는 Python이 필요하며, `-S`를 붙이면 설치 의존성을 읽지 못합니다.
+
+TRANSFORM 변경을 공유할 때 다음 두 단계를 각각 실행하고 기록합니다. 저장소 루트에서 실행합니다.
+
+```bash
+# 일반 control 검증: stdlib 환경으로 실행
+python3 -I -S -B -m unittest discover -s adapter/tests -p 'test_guard_control.py' -v
+
+# 필수 별도 Agent 시험: Hermes 의존성이 설치된 Python의 절대 경로를 지정
+HERMES_PYTHON='/absolute/path/to/hermes-runtime/bin/python'
+"$HERMES_PYTHON" -I -B adapter/tests/test_guard_transform_agent.py -v
+```
+
+두 번째 단계에서 `Ran 12 tests`와 `OK`를 확인해야 합니다. discovery의 모듈 `SKIP`은 Agent 시험 통과를 대신하지 않습니다. Hermes 환경이 없는 개발자는 단위시험을 계속 실행하고 별도 Agent 시험은 `미실행: Hermes 의존성 없음`으로 보고합니다. 이 경우 전체 Agent 검증 PASS로 보고하지 않습니다.
+
+현재 저장소의 실행 스크립트와 포함된 Hermes workflow에는 Adapter 시험을 자동 실행하는 단계가 없습니다. 새 CI나 실행기를 추가하지 않았습니다. 향후 기존 검증 작업에 포함할 때는 Hermes 의존성이 준비된 작업에서 위 별도 프로세스 명령을 추가하고 종료 코드를 검사하면 됩니다. stdlib 전용 작업에 의존성 설치나 실패를 강제하지 않습니다.
+
+`AIAgent.run_conversation()`·실제 PRE/Tool 결과·Registry 게이트·POST를 사용합니다. 모델 응답, ARSF 정책/ACK, 메모리 MCP Handler는 합성 대역이며 임시 HOME와 선택적 Relay의 `NoopRelayRuntime`을 사용합니다. 외부 네트워크·Tool 실행은 시험의 audit fence가 차단합니다.
+
+- TC-023: 원본 150개 대상 미실행 → instruction이 다음 모델 요청의 Tool 결과에 포함 → 합성 모델이 50개 대상의 새 호출 반환 → 별도 PRE → ALLOW만 1회 실행·ACK.
+- TC-024: 수정 호출에 독립 DENY → 실행 0회·NOT_EXECUTED 정산.
+- TC-025: 모델 중단·동일 인자 반복 외에 두 시험을 분리합니다. Hermes가 `original`을 `original_d2`로 정규화해 Adapter에 전달하고 독립 PRE를 수행하는 경우, 그리고 Adapter에 `original`을 직접 전달하면 `loop_duplicate_call`로 거부하고 PRE·Permit·Handler 실행이 추가되지 않는 경우를 각각 검증합니다.
+- 빈 instruction·UTF-8 인코딩 불가능한 instruction은 `structure`로 차단하고 Agent에 전달하지 않습니다. 정상 한글·영문·이모지·특수문자는 원문 그대로 전달합니다. guard_control은 policy의 기존 TRANSFORM 검증 함수를 재사용하며 policy 동작은 변경하지 않습니다.
+- 변조 TRANSFORM, 결과 ACK 실패, TRANSFORM 뒤 PRE를 건너뛴 dispatch의 실행 거부도 확인.
+
+사용자 제공 TS-008·TC-023~025·UC-004 요약을 기준으로 한 코드 통합 검증입니다. 실제 LLM의 자율 수정·재요청, 실제 EV/PD/EN 정책 재평가, AWS, 별도 관리 중인 검증서 원문의 세부 대조는 미검증이며 전체 E2E PASS를 뜻하지 않습니다.
+
 ### 병합 전 독립 시험 기록 (2026-11-04)
 
 다음은 변경 전 비교 기준(Baseline)을 확보하기 위해 두 Commit을 `git archive`로 별도 임시 디렉터리에 추출하고, 각각 독립 프로세스로 시험한 결과입니다. Python 3.14.4와 Hermes `d923a5eb` 소스 사본을 사용했습니다. 바이트코드·pytest cache를 원본 저장소에 만들지 않았으며 실제 사용자 Hermes CLI·Plugin 설치·설정·Guard 서비스·MCP 서버는 실행하거나 변경하지 않았습니다. 일부 시험의 PD/EN 코드 사용은 대역 또는 합성 입력 범위이며 정규 EV→PD→EN E2E 실증이 아닙니다.
@@ -864,7 +899,7 @@ Guard API·EV 담당자와는 외부 통제 결과의 5필드/6필드 계약 외
 | policy에서 예상하지 못한 block | 모드·정수 포트·G3 충돌·인자의 port 키 거부·terminal/read_file 지원·MCP Identity·HTTP 200의 ALLOW/DENY 5필드 또는 ESCALATE/TRANSFORM 6필드·세 Call ID·추적 ID 형식 확인. 외부 3필드/4필드 결과·202·Mock ACK는 수용하지 않음 |
 | ESCALATE의 once 후에도 재개되지 않음 | 현재 classic CLI·기존 timeout=0·실행 frame·Tool override 권한·Registry wrapper·ID·Arguments·Handler·중단 상태 확인. 지원 경로 밖은 차단하며 native MCP 재개 미지원 |
 | TRANSFORM 뒤 새 Call이 없음 | 원본 차단과 instruction 전달만 Adapter 역할. Agent가 안내를 따르는지, MCP 결과의 untrusted wrapping, 새 Call·PRE 재진입 여부를 별도로 확인 |
-| guard_control에서 차단 | native MCP Identity·PRE 접수·통제 토큰·schema 1.0·Call/evaluation ID·PENDING/FAILED·최종 결과 확인. ESCALATE/TRANSFORM의 user_decision_unsupported/revision_unsupported는 승인·수정 절차 미연결을 뜻함 |
+| guard_control에서 차단 | native MCP Identity·PRE 접수·통제 토큰·schema 1.0·Call/evaluation ID·PENDING/FAILED·최종 결과 확인. ESCALATE의 user_decision_unsupported는 승인 환경 미지원을 뜻함. TRANSFORM의 revision_requested는 instruction 반환이며 원본 실행 허가가 아님 |
 | 같은 세션의 다음 요청이 SESSION_BUSY | `/result` 보고 생산자가 없어 이전 평가가 pending일 수 있음. session ID를 임의로 바꾸어 우회하지 않고 보고·세션 해소 계약 확인 |
 | guard_control(loop)에서 `loop_session_unresolved` / `RECEIPT_UNRESOLVED` | 앞 호출의 PRE 접수 응답이 유실돼 EV가 평가를 들고 있을 수 있는 상태(2026-11-06). Adapter는 같은 Hook 안(최대 3회)과 같은 세션의 다음 PRE Hook(Hook당 3회, 호출당 전체 12회)에서만 **원본 바이트를 그대로** 재전송해 같은 평가를 회수하고 NOT_EXECUTED로 정산한 뒤 다음 PRE를 보냅니다. 백그라운드 복구는 없으며, 명시 거부·ID 불일치·continuity 거부·상한 초과는 세션 차단입니다. [CHANGELOG](CHANGELOG.md) 2026-11-06 항목 참조 |
 | guard_control(loop)에서 `loop_session_order_timeout` / callback `RETRYABLE` | 앞 호출의 `/result` callback이 일시 장애(연결 거부·timeout·408/429/500/502/504·PEI_NOT_READY)로 아직 ACK되지 않은 상태(2026-11-06). 같은 바이트를 backoff(0.2초→최대 10초)에 따라 POST Hook(5초 예산)과 같은 세션의 다음 PRE Hook(남은 deadline)에서만 다시 보내며, 호출당 최대 48회·600초 수명 안에서 ACK되면 다음 PRE가 진행됩니다. 401/403·400·404·409 충돌·503(결과 endpoint 미설정)·잘못된 ACK는 즉시 영구 실패(세션 차단). 백그라운드 재전송·영속 저장은 없습니다. [CHANGELOG](CHANGELOG.md) 2026-11-06 항목 참조 |
