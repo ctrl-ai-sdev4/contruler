@@ -89,6 +89,14 @@ def normalize(record,result,owner,context=None,active_pin=None):
     level=max((x for x in levels if x in order),key=order.index,default=None)
     # A missing field is not proof of no data. Keep NULL for uncollected evidence.
     held_unknown=True if any(r.get('sensitivity_state')=='UNKNOWN' for r in rules.values() if isinstance(r,dict)) else None
+    # PD request_summary (every decision): held level, whether some read result had an unknown level, and the
+    # destination classes of the whole request. Rule results only carry these on a few MATCH branches.
+    rs=detail.get('request_summary')
+    rs=rs if isinstance(rs,dict) and isinstance(rs.get('held_unknown'),bool) else None
+    if rs:
+        held_unknown=rs['held_unknown']
+        level=rs.get('held_level') if rs.get('held_level') in order else None
+        classes=strings(rs.get('destination_classes')) or classes
     targets=observed('observed.actual_resource_identity')
     target_ids=[v.get('value') for v in targets if isinstance(v,dict) and isinstance(v.get('value'),str)] if isinstance(targets,list) else []
     action=observed('observed.actual_action')
@@ -102,8 +110,9 @@ def normalize(record,result,owner,context=None,active_pin=None):
              'carried_ids':strings(observed('provenance.CARRIES')),'held_level':level,'held_unknown':held_unknown,
              'rule_results':rules,'message':result.get('message'),'actions':actions,'action_candidates':candidates,
              'source_connection_id':(active_pin or {}).get('source_connection_id'),
-             'profile_ref':record.profile_ref,'summary_missing':['held_unknown','destination_classification_full_coverage']}
-    if level is None: summary['summary_missing'].append('held_level')
+             'profile_ref':record.profile_ref,
+             'summary_missing':[] if rs else ['held_unknown','destination_classification_full_coverage']}
+    if level is None and not rs: summary['summary_missing'].append('held_level')
     if not fields: summary['summary_missing'].append('pei')
     return {**identity,'session_id':record.session_id,'session_ref':session_ref(*identity.values(),record.session_id),
             'evaluation_id':record.evaluation_id,'call_id':record.call_id,'request_id':result.get('request_id'),
