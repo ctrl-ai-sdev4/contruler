@@ -451,6 +451,7 @@ def get_decision(decision_id: str) -> dict[str, Any] | None:
                          for i in v.get("decisive_inputs", [])],
             "missing": explain.missing_inputs(r),
             "allow_reasons": explain.allow_reasons(r),
+            "basis": explain.approval_basis(r) if r["decision"] == "ESCALATE" else [],
             "checked": _checked(r),
             "flows": _flows(r, list(_db_rows(session=_session_key(r))) if database.enabled() else [p for p in _rows() if _session_key(p) == _session_key(r)]),
             "policy_version_no": version_no(r["policy_version"])}

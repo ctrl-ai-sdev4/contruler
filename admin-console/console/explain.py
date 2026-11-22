@@ -78,6 +78,14 @@ def representative(row: dict[str, Any]) -> dict[str, Any]:
     return row["rule_results"].get(row.get("rule_id") or "", {})
 
 
+def approval_basis(row: dict[str, Any]) -> list[str]:
+    """승인 요구의 출처: CORE- = 기본 규칙, 그 밖 = 회사 정책. 걸린 규칙(MATCH·INDETERMINATE)의 requirement_ids만 본다."""
+    ids = [i for r in row["rule_results"].values() if isinstance(r, dict) and r.get("status") in ("MATCH", "INDETERMINATE")
+           for i in r.get("requirement_ids") or []]
+    return [name for name, hit in (("기본 규칙", any(i.startswith("CORE-") for i in ids)),
+                                   ("회사 정책", any(not i.startswith("CORE-") for i in ids))) if hit]
+
+
 def missing_inputs(row: dict[str, Any]) -> list[str]:
     """INDETERMINATE 규칙들이 확인하지 못한 입력의 이름 (중복 제거, 순서 유지)."""
     names = [labels.input_path(p)

@@ -375,6 +375,7 @@ label.sel input{width:110px;border:0;background:none;font:inherit;font-weight:60
 .m-id{margin-left:auto;font-family:var(--font-mono);font-size:var(--fs-meta);color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .m-say{margin:16px 0 0;font-size:var(--fs-title);font-weight:600;line-height:1.6;color:var(--ink-strong);text-wrap:pretty}
 .m-why{margin:8px 0 0;padding-left:20px;font-size:var(--fs-body);line-height:1.6;color:var(--sub)}
+.m-basis{margin:6px 0 0;font-size:var(--fs-meta);color:var(--sub)}
 /* 승인 요청 → 사용자 응답 → 실행 (11-16). 응답만 색 칩, 나머지는 글자 */
 .m-reply{display:flex;flex-wrap:wrap;align-items:center;gap:8px 0;margin:16px 0 0;padding:0;list-style:none;font-size:var(--fs-body);color:var(--ink2)}
 .m-reply li{display:flex;align-items:center}
