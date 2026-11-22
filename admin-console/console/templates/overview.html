@@ -36,7 +36,7 @@
 
 <section class="card ov-hero" aria-label="한 줄 요약">
   <div class="ov-lead-box">
-    <span class="ov-tag">{{ label }} · 판정한 도구 호출 {{ "{:,}".format(o.total) }}건</span>
+    <span class="ov-tag">{{ period_label(period) }} · 판정한 도구 호출 {{ "{:,}".format(o.total) }}건</span>
     {% if o.total %}
     {%- if o.stop_split %}{% set sp = o.stop_split %}
     <p class="ov-lead"><span class="em">{{ "{:,}".format(o.stopped) }}건</span>을 멈춰 확인했어요</p>

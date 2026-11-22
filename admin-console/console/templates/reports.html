@@ -35,7 +35,7 @@
 {#- 보고서 = 판정 기록 값으로만 만든 문장과 표 (PRODUCT.md 원칙 1). 계산은 store.report, 여기서는 문장만 -#}
 {% set d = r.doc %}
 {% set week = r.days == 7 %}{# 7일 기간만 4주 평균과 비교 #}
-{% set kind = period_label(preset or period) ~ " · 판정 기록 기준" %}
+{% set kind = period_label(period) ~ " · " ~ report_days(period)[1] ~ "일 · 판정 기록 기준" %}
 {% set df = "%m/%d" if d.start | kst("%Y") == d.last | kst("%Y") else "%Y.%m.%d" %}{#- 연도가 걸치면 연도까지 -#}
 {% set span = d.start | kst(df) ~ " – " ~ d.last | kst(df) %}
 {% set range_full = d.start | kst("%Y-%m-%d %H:%M") ~ " ~ " ~ d.end | kst("%Y-%m-%d %H:%M") ~ " (KST)" %}
@@ -304,7 +304,7 @@
       {#- 바꿀 수 없는 값이라 입력칸 모양 대신 글자 (11-08). 기간은 머리줄 7일/14일 · 날짜 칸에서 고름 #}
       <dl class="rp-kv">
         <dt>종류</dt><dd>CONTRULER 운영 보고서</dd>
-        <dt>기간</dt><dd>{{ period_label(preset or period) }}</dd>
+        <dt>기간</dt><dd>{{ period_label(period) }} · {{ report_days(period)[1] }}일</dd>
         <dt>문서 번호</dt><dd>{{ d.no }} <small>(자동)</small></dd></dl></div>
     <fieldset class="rp-opts"><legend class="rp-fk">넣을 쪽</legend>
       <label><input type="checkbox" checked disabled> 표지<small>항상</small></label>

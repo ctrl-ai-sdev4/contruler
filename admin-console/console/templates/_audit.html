@@ -70,7 +70,7 @@
     <div><div class="rp-fk">종류 · 기간</div>
       <dl class="rp-kv">
         <dt>종류</dt><dd>감사 근거 묶음</dd>
-        <dt>기간</dt><dd>{{ period_label(preset or period) }}</dd>
+        <dt>기간</dt><dd>{{ period_label(period) }} · {{ report_days(period)[1] }}일</dd>
         <dt>문서 번호</dt><dd>{{ a.no }} <small>(자동)</small></dd></dl></div>
     <div><div class="rp-fk">ZIP에 담는 파일</div>
       <ul class="rp-files">{% for f in files %}<li><span class="rp-id">{{ f.name }}</span><small>{{ n(f.count) }}건</small></li>{% endfor %}<li><span class="rp-id">SHA256SUMS.txt</span><small>확인값</small></li></ul></div>

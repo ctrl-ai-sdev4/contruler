@@ -69,7 +69,9 @@ async def _limit_upload(request: Request, call_next):
 templates = Jinja2Templates(directory=HERE / "templates")
 templates.env.globals.update(L=labels, DECISION_LABEL=labels.DECISION, OUTCOME_WORDS=labels.OUTCOME_WORDS)
 templates.env.globals['static_css_version'] = STATIC_CSS_VERSION
-PERIOD_LABEL = {"today": "오늘", "24h": "최근 24시간", "7d": "최근 7일", "14d": "최근 14일", "30d": "최근 30일"}
+# 7일·30일은 지금부터 거꾸로 센다. 보고서의 7일(오늘 포함 달력 날짜)과 숫자가 다를 수 있어 이름에 적는다 (ISSUE-06)
+PERIOD_LABEL = {"today": "오늘", "24h": "최근 24시간", "7d": "최근 7일(지금부터 7×24시간)",
+                "14d": "최근 14일(지금부터 14×24시간)", "30d": "최근 30일(지금부터 30×24시간)"}
 
 
 def period_label(period: str) -> str:

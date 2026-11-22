@@ -101,7 +101,7 @@ def panel(client) -> str:
 def test_export_facts_are_plain_text(client):
     p = panel(client)
     assert 'class="rp-fi"' not in p and 'class="v' not in p
-    assert re.search(r'<dl class="rp-kv">\s*<dt>종류</dt><dd>CONTRULER 운영 보고서</dd>\s*<dt>기간</dt><dd>최근 7일</dd>\s*<dt>문서 번호</dt><dd>RPT-[^<]+<small>\(자동\)</small></dd>', p)
+    assert re.search(r'<dl class="rp-kv">\s*<dt>종류</dt><dd>CONTRULER 운영 보고서</dd>\s*<dt>기간</dt><dd>\d\d/\d\d – \d\d/\d\d · 7일</dd>\s*<dt>문서 번호</dt><dd>RPT-[^<]+<small>\(자동\)</small></dd>', p)
 
 
 def test_other_formats_fold(client):
