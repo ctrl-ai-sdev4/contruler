@@ -306,7 +306,7 @@ def decisions(request: Request, range: str | None = None, decision: str = "", fa
     query = _query(request, period, ("cursor", "selected"))
     return render(request, "decisions.html", period=period, page=page, detail=detail, query=query,
                   patterns=store.patterns(selected, period) if detail else [], filters=filters, active="decisions",
-                  STEP=store.LIMIT, LIST_MAX=store.LIST_MAX)
+                  STEP=store.LIMIT, LIST_MAX=store.LIST_MAX, csv_max=CSV_MAX_ROWS)
 
 
 @app.get("/decisions/flow")
@@ -342,8 +342,10 @@ def decisions_csv(request: Request, range: str | None = None, decision: str = ""
         cursor = page["next_cursor"]
         if not cursor or len(out) >= CSV_MAX_ROWS:
             break
+    # 잘렸으면 파일 이름으로 알린다. CSV 안에 안내 줄을 넣으면 프로그램으로 읽을 때 깨진다 (ISSUE-05)
+    name = f"decisions-first-{CSV_MAX_ROWS}.csv" if len(out) > CSV_MAX_ROWS or cursor else "decisions.csv"
     return Response(csv_text(out[:CSV_MAX_ROWS]), media_type="text/csv; charset=utf-8",
-                    headers={"Content-Disposition": 'attachment; filename="decisions.csv"'})
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 def csv_text(rows) -> str:

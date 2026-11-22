@@ -83,7 +83,8 @@
     <div class="t-count">{{ "{:,}".format(page.total) }}건</div><div class="t-sub">
       {%- if grouped %}<span class="t-grp" title="같은 세션·도구·사유로 이어진 판정은 한 줄로 묶고 ×N으로 표시해요">
         {%- if page.loaded < page.total %}불러온 {{ "{:,}".format(page.loaded) }}건을 {% endif %}{{ "{:,}".format(lines) }}줄로 묶음</span> · {% endif -%}
-      {{ label }} · 최신순 · 줄을 누르면 판정 상세</div>
+      {{ label }} · 최신순 · 줄을 누르면 판정 상세
+      {%- if page.total > csv_max %} · <span class="t-csv">CSV는 처음 {{ "{:,}".format(csv_max) }}건까지만 받아져요. 기간이나 조건을 좁혀 주세요</span>{% endif %}</div>
     <div class="t-legend"><span class="d">차단 {{ "{:,}".format(c.DENY) }}</span><span class="e">승인 요청 {{ "{:,}".format(c.ESCALATE) }}</span></div>
   </div>
   {% if page["items"] %}
