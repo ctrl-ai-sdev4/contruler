@@ -1,20 +1,32 @@
 import copy
+import logging
 import threading
 import time
 import uuid
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from .storage import read, write, encode
 from .contracts import normalize, source_key, validate_event
+from .history import archive_completed, validate_ack
+
+logger = logging.getLogger(__name__)
 
 class Bridge:
     """Single process owner. Receipt means local persistence, not server completion."""
-    def __init__(self, directory, publisher_id, publisher_epoch, max_events=10000, max_bytes=32*1024*1024, *, identity=None):
+    def __init__(self, directory, publisher_id, publisher_epoch, max_events=10000, max_bytes=32*1024*1024, *, identity=None,
+                 archive_after_bytes=8*1024*1024, archive_after_events=1000):
         from .identity import validate_identity
         self.identity = validate_identity(identity) if identity is not None else None
         self.path = Path(directory) / "outbox.json"
         self.publisher_id, self.epoch = publisher_id, publisher_epoch
         self.max_events, self.max_bytes = max_events, max_bytes
+        if any(type(value) is not int or value <= 0 for value in
+               (max_events, max_bytes, archive_after_bytes, archive_after_events)):
+            raise ValueError("Outbox limits must be positive integers")
+        self.archive_after_bytes = min(archive_after_bytes, max_bytes)
+        self.archive_after_events = min(archive_after_events, max_events)
+        self.archive_error = None
         self.lock = threading.RLock()
         self.delivery_lock = threading.Lock()
         if self.path.exists():
@@ -33,6 +45,26 @@ class Bridge:
         if state.get("format_version") != 1:
             raise ValueError("Unknown outbox format")
         return state
+
+    def _oversized(self, state):
+        return len(state["events"]) > self.max_events or len(encode(state).encode("utf-8")) > self.max_bytes
+
+    def _maintain(self, state):
+        if (len(state["events"]) < self.archive_after_events and
+                len(encode(state).encode("utf-8")) < self.archive_after_bytes):
+            return state
+        try:
+            compacted = archive_completed(self.path, state)
+            if self._oversized(compacted):
+                # Latest ACK rows are diagnostic history, never pending work.
+                # Archive them too if needed to fit a large new snapshot.
+                compacted = archive_completed(self.path, compacted, keep_latest=False)
+            self.archive_error = None
+            return compacted
+        except (OSError, ValueError, EOFError, zlib.error) as exc:
+            self.archive_error = type(exc).__name__
+            logger.warning("Outbox ACK history archive deferred (%s)", self.archive_error)
+            return state
 
     def enqueue_snapshot(self, source, raw_metadata, *, snapshot_complete, collection_generation, trigger="SNAPSHOT_COLLECTED", collected_at=None):
         snapshot = normalize(raw_metadata, source)
@@ -64,8 +96,9 @@ class Bridge:
             validate_event(event)
             state["sources"][key] = {"sequence": event["source_sequence"], "generation": generation, "epoch": self.epoch}
             state["events"].append({"request": event, "state": "QUEUED", "attempts": 0, "next_attempt": 0, "last_error": None})
-            if len(state["events"]) > self.max_events or len(encode(state).encode("utf-8")) > self.max_bytes:
-                raise ValueError("Outbox capacity exceeded; export/archive acknowledged history explicitly")
+            state = self._maintain(state)
+            if self._oversized(state):
+                raise ValueError("Outbox capacity exceeded; preserve pending/held records and inspect delivery/archive errors")
             write(self.path, state)
             return {"event_id": event["event_id"], "source_sequence": event["source_sequence"], "delivery_state": "QUEUED"}
 
@@ -96,16 +129,7 @@ class Bridge:
         row["attempts"] += 1
         try:
             reply = publisher.send(copy.deepcopy(event))
-            if any(reply.get(k) != event[k] for k in ("event_id", "source", "source_sequence")):
-                raise ValueError("Response binding mismatch")
-            if event.get("delivery_schema_version") == "1.1":
-                from .identity import connection_id
-                if any(reply.get(k) != event[k] for k in ("identity", "publisher_id", "publisher_epoch")):
-                    raise ValueError("Owner acknowledgement mismatch")
-                if connection_id(reply.get("source_connection_id")) is None:
-                    raise ValueError("Missing source connection acknowledgement")
-            if reply.get("result") not in {"APPLIED", "NO_CHANGE"}:
-                raise ValueError("Response is not a completed acknowledgement")
+            validate_ack(event, reply)
             row.update(state="ACKNOWLEDGED", response=reply, last_error=None)
         except Exception as exc:
             self._record_failure(row, exc)
@@ -114,6 +138,15 @@ class Bridge:
             current = next(r for r in state["events"] if r["request"]["event_id"] == event["event_id"])
             current.update(row)
             write(self.path, state)
+            # Persist delivery completion before optional maintenance. A failure
+            # to archive must never turn a valid ACK back into queued work.
+            compacted = self._maintain(state)
+            if compacted is not state:
+                try:
+                    write(self.path, compacted)
+                except OSError as exc:
+                    self.archive_error = type(exc).__name__
+                    logger.warning("Outbox ACK history replacement deferred (%s)", self.archive_error)
 
     @staticmethod
     def _record_failure(row, exc):
