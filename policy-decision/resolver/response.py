@@ -176,6 +176,7 @@ def success(request, resolved: dict[str, Any]) -> dict[str, Any]:
             "escalations": resolved["escalations"],
             "problems": resolved["problems"],
             "rule_results": resolved["rule_results"],
+            "request_summary": resolved.get("request_summary"),
         },
     }
 
