@@ -43,3 +43,32 @@ def test_detail_shows_basis_for_escalate_only(client, rows):
     assert basis_line(client, core) == "근거: 기본 규칙"
     assert basis_line(client, both) == "근거: 기본 규칙 · 회사 정책"
     assert basis_line(client, none) is None
+
+
+# ISSUE-16: 대량 변경 승인(CORE-APR-BULK)은 PD scope_basis에 따라 이름을 나눔. 칸 없는 예전 기록은 넓은 쪽 문구
+OVER, UNKNOWN = "대량 변경 승인", "대상 수를 모르는 되돌릴 수 없는 변경 승인"
+
+
+def with_basis(basis, *ids):
+    rr = hb080(*ids)
+    if basis:
+        rr["AUTH-HB-080"]["scope_basis"] = {"CORE-APR-BULK": basis}
+    return {"rule_results": rr}
+
+
+def test_bulk_name_follows_scope_basis():
+    assert explain.bulk_basis(with_basis("COUNT_OVER_LIMIT", "CORE-APR-BULK")) == OVER
+    assert explain.bulk_basis(with_basis("COUNT_UNKNOWN", "CORE-APR-BULK")) == UNKNOWN
+    assert explain.bulk_basis(with_basis(None, "CORE-APR-BULK")) == UNKNOWN
+    assert explain.bulk_basis(with_basis(None, "CORE-APR-EXEC")) is None
+
+
+def test_detail_basis_line_names_bulk(client, rows):
+    login(client)
+    mail = row("ESCALATE", reason_code="APPROVAL_REQUIRED", rule_id="AUTH-HB-080",
+               rule_results=with_basis("COUNT_UNKNOWN", "CORE-APR-BULK")["rule_results"])
+    many = row("ESCALATE", reason_code="APPROVAL_REQUIRED", rule_id="AUTH-HB-080",
+               rule_results=with_basis("COUNT_OVER_LIMIT", "CORE-APR-BULK", "ENT-APR-1")["rule_results"])
+    rows.extend([mail, many])
+    assert basis_line(client, mail) == f"근거: 기본 규칙 · {UNKNOWN}"
+    assert basis_line(client, many) == f"근거: 기본 규칙 · 회사 정책 · {OVER}"

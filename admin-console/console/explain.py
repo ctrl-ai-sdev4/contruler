@@ -86,6 +86,16 @@ def approval_basis(row: dict[str, Any]) -> list[str]:
                                    ("회사 정책", any(not i.startswith("CORE-") for i in ids))) if hit]
 
 
+def bulk_basis(row: dict[str, Any]) -> str | None:
+    """CORE-APR-BULK가 어느 경로로 걸렸는지 (PD HB-080 scope_basis, ISSUE-16). 칸 없는 예전 기록은 넓은 쪽 문구."""
+    r = row["rule_results"].get("AUTH-HB-080") or {}
+    if r.get("status") not in ("MATCH", "INDETERMINATE") or "CORE-APR-BULK" not in (r.get("requirement_ids") or []):
+        return None
+    if (r.get("scope_basis") or {}).get("CORE-APR-BULK") == "COUNT_OVER_LIMIT":
+        return "대량 변경 승인"
+    return "대상 수를 모르는 되돌릴 수 없는 변경 승인"
+
+
 def missing_inputs(row: dict[str, Any]) -> list[str]:
     """INDETERMINATE 규칙들이 확인하지 못한 입력의 이름 (중복 제거, 순서 유지)."""
     names = [labels.input_path(p)
