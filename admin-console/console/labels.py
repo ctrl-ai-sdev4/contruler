@@ -65,9 +65,9 @@ SETTING_RULES = {
     "high_impact_definition": ("UNC-ES-010",),
 }
 
-# 회사가 정해야 생기는 금지선 (고객 설명 자료 4장 ① 금지선). Core에는 차단 값이 없다 (Policy '지금 적용 중' 카드)
-BLOCK_SETTINGS = ("tool_policy", "operation_policy", "resource_policy", "limits",
-                  "destination_policy", "privilege_policy", "secret_policy")
+# 회사가 정해야 생기는 금지선 = 걸리면 차단(DENY)인 규칙의 설정 (PD policy/rules/auth/hb_010~050 첫 줄 '후보: DENY').
+# 권한 변경(HB-060)·비밀정보(HB-090)는 승인 요청이라 넣지 않는다. Core에는 차단 값이 없다 (Policy '지금 적용 중' 카드)
+BLOCK_SETTINGS = ("tool_policy", "operation_policy", "resource_policy", "limits", "destination_policy")
 
 # 규칙 ID → 이름 (Decisions 일치한 규칙·규칙 필터). 무엇을 막는지만 말하고 판단 조건은 쓰지 않는다
 RULE = {

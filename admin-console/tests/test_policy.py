@@ -247,6 +247,8 @@ def test_protection_summary_without_company_settings(rows, policy):
     assert s["company_count"] == 0 and s["blocks_set"] == []
     assert 0 < s["core_rules"] == s["running"] < s["total"] == len(labels.RULE)
     assert [k for k, _ in s["blocks"]] == list(labels.BLOCK_SETTINGS)
+    # 11-25 PD 규칙 확인: 권한 변경(HB-060)·비밀정보(HB-090)는 걸려도 승인 요청이라 금지선이 아니다
+    assert "privilege_policy" not in labels.BLOCK_SETTINGS and "secret_policy" not in labels.BLOCK_SETTINGS
 
 
 def test_protection_summary_counts_company_block_lines(rows, policy):
