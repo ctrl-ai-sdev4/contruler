@@ -47,21 +47,26 @@
 
       <section class="pn-step" id="q3">
         <h3>행동·자원</h3><p class="pc-s">도구 이름이 아니라 실제로 하려는 행동을 봐요. 빈 줄은 저장하지 않아요.</p>
-        <input type="hidden" name="op_n" value="{{ v.op_rules | length + 1 }}">
-        <div class="table-wrap"><table class="pc-tb pn-ops">
-          <thead><tr><th class="w-tools">도구</th><th class="w-mode">방식</th><th>행동</th></tr></thead>
-          <tbody>
-          {% for row in v.op_rules + [{"tools": [], "mode": "allow", "actions": F.READ_ONLY}] %}{% set i = loop.index0 %}
-          <tr>
-            <td><input type="text" name="op_tools_{{ i }}" value="{{ row.tools | join(', ') }}" placeholder="gmail/*" aria-label="{{ i + 1 }}번 줄 도구"></td>
-            <td><select name="op_mode_{{ i }}" aria-label="{{ i + 1 }}번 줄 방식">
+        {#- 줄 하나 = 도구 묶음 하나. 줄 추가는 <template>을 복사 (__i__ → 다음 번호), 지운 번호는 서버가 건너뛴다 -#}
+        {% macro op_row(i, row) %}<tr>
+            <td><input type="text" name="op_tools_{{ i }}" value="{{ row.tools | join(', ') }}" placeholder="gmail/*" aria-label="행동 제한 도구"></td>
+            <td><select name="op_mode_{{ i }}" aria-label="행동 제한 방식">
               <option value="allow"{{ " selected" if row.mode == "allow" }}>이 행동만 허용</option>
               <option value="deny"{{ " selected" if row.mode == "deny" }}>이 행동 금지</option></select></td>
-            <td class="pn-acts">{% for a in F.ACTIONS %}{{ check("op_act_%d" % i, a, a in row.actions, L.ACTION[a]) }}{% endfor %}</td>
-          </tr>
-          {% endfor %}
+            <td><div class="pn-acts">{% for a in F.ACTIONS %}{{ check("op_act_%s" % i, a, a in row.actions, L.ACTION[a]) }}{% endfor %}</div></td>
+            <td><button type="button" class="btn icon pn-del" data-op-del aria-label="이 줄 삭제"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></td>
+          </tr>{% endmacro %}
+        {% set blank = {"tools": [], "mode": "allow", "actions": F.READ_ONLY} %}
+        {% set rows = v.op_rules + [blank] %}
+        <input type="hidden" name="op_n" value="{{ rows | length }}" id="pn-op-n">
+        <div class="table-wrap"><table class="pc-tb pn-ops">
+          <thead><tr><th class="w-tools">도구</th><th class="w-mode">방식</th><th>행동</th><th class="w-del" aria-label="삭제"></th></tr></thead>
+          <tbody id="pn-op-rows">
+          {% for row in rows %}{{ op_row(loop.index0, row) }}{% endfor %}
           </tbody>
         </table></div>
+        <template id="pn-op-row">{{ op_row("__i__", blank) }}</template>
+        <div><button type="button" class="btn" data-op-add>+ 줄 추가</button></div>
         <div class="pn-grid">
           <label for="res">접근 금지 자원</label>{{ lines("res", v.res, "drive://HR/*", "자원 ID 패턴, 여러 개 넣을 수 있어요. * 는 / 를 넘어서도 맞아요. 맞는 자원에 접근하면 차단돼요.") }}
         </div>
@@ -100,7 +105,7 @@
               <option value="">없음</option>
               {% for lv in F.LEVELS %}<option value="{{ lv }}"{{ " selected" if v.move[d].deny == lv }}>{{ L.LEVEL[lv] }} 이상</option>{% endfor %}
             </select></td>
-            <td class="pc-mut">{{ "%s 이상 승인 요청" % L.LEVEL[core_esc] if core_esc else "—" }}</td>
+            <td><span class="pn-base">{{ "%s 이상 승인 요청" % L.LEVEL[core_esc] if core_esc else "—" }}</span></td>
           </tr>
           {% endfor %}
           </tbody>
@@ -206,6 +211,16 @@
     inp.addEventListener("paste", function (e) { var t = (e.clipboardData || window.clipboardData).getData("text"); if (/[\n,]/.test(t)) { e.preventDefault(); add(t); } });
     box.addEventListener("click", function (e) { if (e.target === box) inp.focus(); });
     box.appendChild(inp); ta.hidden = true; ta.parentNode.insertBefore(box, ta); draw();
+  });
+  // 행동 제한 줄 추가·삭제
+  var opN = document.getElementById("pn-op-n"), opRows = document.getElementById("pn-op-rows"), opTpl = document.getElementById("pn-op-row");
+  function bindDel(tr) { tr.querySelector("[data-op-del]").addEventListener("click", function () { tr.remove(); opRows.closest("form").dispatchEvent(new Event("input")); }); }
+  [].forEach.call(opRows.children, bindDel);
+  document.querySelector("[data-op-add]").addEventListener("click", function () {
+    var n = Number(opN.value), wrap = document.createElement("tbody");
+    wrap.innerHTML = opTpl.innerHTML.replace(/__i__/g, n);
+    var tr = wrap.firstElementChild; opRows.appendChild(tr); bindDel(tr); opN.value = n + 1;
+    tr.querySelector("input").focus();
   });
   // 아래 '회사 설정 N / 9 켜짐': 입력할 때마다
   var form = document.getElementById("pn-form"), fields = {{ prot | map(attribute=1) | list | tojson }};

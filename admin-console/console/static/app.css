@@ -934,7 +934,9 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 .pn-row{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}
 .pn-ck{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-body);color:var(--ink2);white-space:nowrap;cursor:pointer}
 .pn-acts{display:flex;flex-wrap:wrap;gap:6px 14px;padding-top:6px}
-.v3 .pc-tb.pn-ops{min-width:760px}.pn-ops .w-tools{width:170px}.pn-ops .w-mode{width:140px}
+.v3 .pc-tb.pn-ops{min-width:800px}.pn-ops .w-tools{width:180px}.pn-ops .w-mode{width:158px}.pn-ops .w-del{width:52px}
+.pn-del{width:32px;height:32px;min-height:32px;padding:0}.pn-del svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.pn-base{font-size:var(--fs-meta);color:var(--sub)}
 .v3 .pc-tb.pn-move{min-width:560px}
 .v3 .pn-ops td,.v3 .pn-move td{vertical-align:middle}
 .v3 .pn-ops tbody tr:hover td,.v3 .pn-move tbody tr:hover td{background:none}

@@ -237,3 +237,26 @@ def test_approval_items_explain_when_they_ask():
     assert set(names) == set(policy_form.core_approvals())
     assert all(help_ for _, help_ in names.values())
     assert names["CORE-APR-BULK"][0] == "대량 변경 (100건 초과)"   # 건수는 Core 값에서
+
+
+def test_parse_skips_deleted_operation_rows():
+    # 11-25: 줄 추가·삭제는 브라우저에서. 지운 줄 번호는 비어서 오므로 건너뛴다
+    v = policy_form.parse(form(op_n="4", op_tools_0="a/*", op_mode_0="allow", op_act_0=["READ"],
+                               op_tools_3="b/*", op_mode_3="deny", op_act_3=["DELETE"]))
+    assert [r["tools"] for r in v["op_rules"]] == [["a/*"], ["b/*"]]
+
+
+def test_operation_rows_can_be_added(client):
+    login(client)
+    m = _modal(client.get("/policy").text)
+    tpl = m.split('<template id="pn-op-row">')[1].split("</template>")[0]
+    assert 'name="op_tools___i__"' in tpl and 'name="op_act___i__"' in tpl
+    assert 'data-op-add' in m and 'data-op-del' in m
+
+
+def test_movement_table_cells_stay_table_cells(client):
+    login(client)
+    table = _modal(client.get("/policy").text).split('class="pc-tb pn-move"')[1].split("</table>")[0]
+    assert '<td class="pc-mut">' not in table   # .pc-mut는 display:block이라 칸이 어긋남
+    ops = _modal(client.get("/policy").text).split('class="pc-tb pn-ops"')[1].split("</table>")[0]
+    assert '<td class="pn-acts">' not in ops   # .pn-acts는 display:flex — 칸 안 div에만
