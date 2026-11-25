@@ -139,11 +139,12 @@
           <span class="ss-no {{ t.decision }}">{{ t.trajectory_index | call_no }}</span>
           <span class="ss-time">{{ t.decided_at | kst("%H:%M") }}</span>
           <div>
-            <div class="ss-tool">{{ t.tool_name }}</div>
+            {#- 줄 전체가 판정 상세 링크 (11-25, 허용 포함). 글씨는 그대로, 넓이는 CSS ::after -#}
+            <div class="ss-tool"><a class="ss-row" href="/decisions/{{ t.decision_id | urlencode }}" aria-label="{{ t.tool_name }} 판정 상세">{{ t.tool_name }}</a></div>
             <div class="ss-what"><span>{% if not t.target_ids %}—{% elif t.target_ids | length <= 3 %}{{ t.target_ids | join(", ") }}{% else %}{{ t.target_count or t.target_ids | length }}건{% endif %}</span>
               {%- if t.destination_domains %}<span>→ {{ t.destination_domains | join(", ") }}</span>{{ dclass(t.destination_classes) }}{% endif %}</div>
             {% if t.decision != "ALLOW" %}<div class="ss-why"><span class="ss-rule">{% if t.rule_id or t.reason_code %}{{ t.rule_id or t.reason_code }} · {% endif %}{{ t.reason_name }}</span>
-              <a class="ss-go" href="/decisions/{{ t.decision_id | urlencode }}">판정 상세 →</a></div>{% endif %}
+              <span class="ss-go">판정 상세 →</span></div>{% endif %}
           </div>
           <span class="ss-held">{{ lv(t.held_level, t.held_unknown) }}</span>
           <span class="ss-dec"><span class="badge b-{{ t.decision }}">{{ DECISION_LABEL[t.decision] }}</span>{% if t.decision == "ESCALATE" %}{{ ui.answer(t) }}{% endif %}

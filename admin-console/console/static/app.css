@@ -493,8 +493,8 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 .ss-flr .ar{align-self:center;text-align:center;font-size:var(--fs-title);color:var(--sub)}
 /* 호출 순서 */
 .ss-tl{list-style:none;margin:0;padding:0}
-.ss-st{display:grid;grid-template-columns:32px 84px minmax(0,1fr) 110px 120px;gap:16px;align-items:start;padding:16px 0;border-top:1px solid var(--line2)}
-.ss-th{padding:0 0 8px;border-top:0;font-size:var(--fs-meta);color:var(--sub)}.ss-th span:last-child{text-align:right}   /* 호출 순서 열 이름 (11-16) */
+.ss-st{display:grid;grid-template-columns:32px 84px minmax(0,1fr) 110px 140px;gap:16px;align-items:start;padding:16px 0;border-top:1px solid var(--line2)}
+.ss-th{padding:0 0 8px;border-top:0;font-size:var(--fs-meta);color:var(--sub)}.ss-th span:last-child{text-align:center}   /* 호출 순서 열 이름 (11-16), 판정은 배지와 같은 가운데 (11-25) */
 .ss-st:first-child{border-top:0;padding-top:4px}
 /* 판정에서 넘어온 호출(focus): 목록에서 고른 세션과 같은 표시. 판정 배지 색은 그대로 (11-09) */
 .ss-st.focus{margin:0 -14px;padding-left:14px;padding-right:14px;border-radius:var(--r-card);border-top-color:transparent;background:var(--info-bg);box-shadow:inset 3px 0 0 var(--sel-ring)}
@@ -507,8 +507,14 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 .ss-what{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:3px;font-size:var(--fs-body);color:var(--ink2);overflow-wrap:anywhere}
 .ss-why{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
 .ss-rule{font-size:var(--fs-body);font-weight:600;color:var(--ink)}
-.ss-go{font-size:var(--fs-body);font-weight:600;text-decoration:none;white-space:nowrap}
-.ss-held{padding-top:3px}.ss-dec{display:grid;justify-items:center;justify-self:end;padding-top:2px;text-align:center}   /* 배지 아래 글씨는 배지 가운데에 맞춤 (11-16) */
+.ss-go{font-size:var(--fs-body);font-weight:600;color:var(--blue);white-space:nowrap}   /* 링크는 줄 전체(.ss-row)로 옮김, 글씨만 남김 (11-25) */
+/* 판정 있는 줄 전체가 판정 상세 링크 (11-25). 정상 모습 그대로, hover는 도구 이름 색만, 키보드는 줄 테두리 (ISSUE-09 방식) */
+.ss-tl>.ss-st{position:relative}
+a.ss-row{color:inherit;text-decoration:none}
+a.ss-row::after{content:"";position:absolute;inset:0;border-radius:var(--r-card)}
+.ss-st:has(a.ss-row:hover) a.ss-row,.ss-st:has(a.ss-row:hover) .ss-go{color:var(--link)}
+a.ss-row:focus-visible{outline:0}a.ss-row:focus-visible::after{outline:2px solid var(--link);outline-offset:2px}
+.ss-held{padding-top:3px}.ss-dec{display:grid;justify-items:center;padding-top:2px;text-align:center}   /* 배지 아래 글씨는 배지 가운데에 맞춤 (11-16). 칸 전체를 써서 모든 줄 배지가 같은 세로선 (11-25) */
 .ss-note{margin:0;font-size:var(--fs-meta);color:var(--sub)}
 @media (max-width:1100px){.ss{grid-template-columns:1fr}.ss-flh{display:none}.ss-flr{grid-template-columns:1fr}.ss-flr .ar{transform:rotate(90deg)}.ss-st{grid-template-columns:32px minmax(0,1fr) auto}.ss-time,.ss-held,.ss-th{display:none}}
 /* ---------- Policy (pc-*, 11-06 목업 APolicy "지금 Console 구성 그대로, 모양만 정돈"). 카드는 v3 틀, 글자는 목업 그대로 ---------- */

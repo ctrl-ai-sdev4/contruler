@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 
 from factory import deny, escalate, row
 
 from console import store
+from test_app import client, login  # noqa: F401  (client는 fixture)
 
 
 def session(*tools, sid="s"):
@@ -104,3 +106,27 @@ def test_sessions_carry_day_of_end_and_day_counts(rows):
     today = store.since("today").astimezone(store.KST).date()
     assert [s["day"] for s in page["items"]][:2] == [today, today]
     assert page["day_counts"] == {today: 2, today - timedelta(days=3): 1}
+
+
+# ---- 11-25: 호출 순서에서 판정 있는 모든 줄(허용 포함)은 줄 전체가 판정 상세 링크
+def _call_rows(page):
+    ol = re.search(r'<ol class="ss-tl">([\s\S]*?)</ol>', page).group(1)
+    return re.findall(r"<li[\s\S]*?</li>", ol)
+
+
+def test_every_decided_call_row_links_to_its_detail_once(client, rows, monkeypatch):
+    login(client)
+    a = row("ALLOW", tool_name="read_drive_file")
+    b = deny(session_id=a["session_id"], trajectory_index=2, decided_at=a["decided_at"] + timedelta(minutes=2))
+    rows.extend([a, b])
+    gap = {"call_id": "c-x", "tool_name": "search_gmail_messages", "execution": "NOT_EXECUTED",
+           "received_at": a["decided_at"] + timedelta(minutes=1)}
+    monkeypatch.setattr(store, "_undecided_calls", lambda sid: [gap] if sid == a["session_id"] else [])
+    allow, undecided, stop = _call_rows(client.get(f"/sessions?flag=all&selected={a['session_id']}").text)
+    for li, d in ((allow, a), (stop, b)):
+        links = re.findall(r'<a [^>]*href="([^"]+)"', li)
+        assert links == [f"/decisions/{d['decision_id']}"]                       # 줄 링크 하나 (Tab 한 번)
+        assert re.search(r'<a class="ss-row"[^>]*aria-label="[^"]+ 판정 상세"', li)
+    assert "판정 상세" not in re.sub(r"<[^>]+>", " ", allow)                       # 허용 줄에 새 글씨 없음
+    assert "판정 상세 →" in re.sub(r"<[^>]+>", " ", stop)                          # 멈춘 줄 글씨는 그대로
+    assert "<a " not in undecided                                                 # 판정 없는 줄은 링크 없음
