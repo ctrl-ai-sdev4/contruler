@@ -11,7 +11,7 @@
 {% block content %}
 {% set v = values %}
 {#- 여러 값 칸: 한 줄에 하나(쉼표도 됨). 아래 한 줄 = 적으면 무슨 일이 생기는지 (11-25 피드백) -#}
-{% macro lines(name, items, ph="", help="") %}<div class="pn-col"><textarea id="{{ name }}" name="{{ name }}" rows="3" placeholder="{{ ph }}" aria-describedby="{{ name }}-help">{{ items | join("\n") }}</textarea>
+{% macro lines(name, items, ph="", help="") %}<div class="pn-col"><textarea id="{{ name }}" name="{{ name }}" rows="3" placeholder="{{ ph }}" aria-describedby="{{ name }}-help" class="pn-lines">{{ items | join("\n") }}</textarea>
 <p class="pn-help" id="{{ name }}-help">{{ help }}{{ caller() if caller }}</p></div>{% endmacro %}
 {% macro check(name, value, on, text) %}<label class="pn-ck"><input type="checkbox" name="{{ name }}" value="{{ value }}"{{ " checked" if on }}> {{ text }}</label>{% endmacro %}
 
@@ -50,16 +50,16 @@
       <section class="pn-step" id="q1">
         <h3>우리 회사 범위</h3><p class="pc-s">사내 도메인을 비우면 모든 목적지를 '모름'으로 분류해요.</p>
         <div class="pn-grid">
-          <label for="org">사내 도메인</label>{{ lines("org", v.org, "example-corp.com\nexample-corp.co.kr", "한 줄에 하나씩 (하위 도메인 포함). 여기로 보내면 사내 전송으로 분류돼요 (기본 정책은 사내 전송에 반출 기준 없음).") }}
-          <label for="trusted">등록된 외부<small>신뢰 협력사</small></label>{% call lines("trusted", v.trusted, "partner.com\nvendor.co.kr", "한 줄에 하나씩 (하위 도메인 포함). 기본 정책에선 외부와 같은 기준이라, 다르게 하려면 ") %}<a href="#q5" data-jump="5">5 데이터 반출에서 '등록된 외부' 줄을 정하세요 →</a>{% endcall %}
-          <label for="deny_dest">금지 목적지</label>{{ lines("deny_dest", v.deny_dest, "competitor.com", "한 줄에 하나씩 (하위 도메인 포함). 여기로 보내는 호출은 내용과 관계없이 차단돼요.") }}
+          <label for="org">사내 도메인</label>{{ lines("org", v.org, "example-corp.com\nexample-corp.co.kr", "여러 개 넣을 수 있어요 (하위 도메인 포함). 여기로 보내면 사내 전송으로 분류돼요 (기본 정책은 사내 전송에 반출 기준 없음).") }}
+          <label for="trusted">등록된 외부<small>신뢰 협력사</small></label>{% call lines("trusted", v.trusted, "partner.com\nvendor.co.kr", "여러 개 넣을 수 있어요 (하위 도메인 포함). 기본 정책에선 외부와 같은 기준이라, 다르게 하려면 ") %}<a href="#q5" data-jump="5">5 데이터 반출에서 '등록된 외부' 줄을 정하세요 →</a>{% endcall %}
+          <label for="deny_dest">금지 목적지</label>{{ lines("deny_dest", v.deny_dest, "competitor.com", "여러 개 넣을 수 있어요 (하위 도메인 포함). 여기로 보내는 호출은 내용과 관계없이 차단돼요.") }}
         </div>
       </section>
 
       <section class="pn-step" id="q2">
         <h3>도구</h3><p class="pc-s">도구 이름으로 막아요. <code>서버/*</code>는 서버 전체.</p>
         <div class="pn-grid">
-          <label for="tool_deny">금지 도구</label>{{ lines("tool_deny", v.tool_deny, "shell_server/*", "한 줄에 하나씩. 서버/도구 이름 또는 서버/* (서버 전체). 호출하는 순간 차단돼요.") }}
+          <label for="tool_deny">금지 도구</label>{{ lines("tool_deny", v.tool_deny, "shell_server/*", "여러 개 넣을 수 있어요. 서버/도구 이름 또는 서버/* (서버 전체). 호출하는 순간 차단돼요.") }}
           <label for="tool_allow">허용 도구</label>
           <div class="pn-col">{{ lines("tool_allow", v.tool_allow, "gmail/*\ndrive/*", "아래를 켜야 효과가 있어요. 켜면 목록에 없는 도구는 전부 차단돼서, 새 도구가 생길 때마다 여기에 추가해야 해요.") }}{{ check("tool_enforced", "1", v.tool_enforced, "허용 도구 밖은 전부 차단") }}</div>
         </div>
@@ -83,7 +83,7 @@
           </tbody>
         </table></div>
         <div class="pn-grid">
-          <label for="res">접근 금지 자원</label>{{ lines("res", v.res, "drive://HR/*", "자원 ID 패턴 한 줄에 하나씩. * 는 / 를 넘어서도 맞아요. 맞는 자원에 접근하면 차단돼요.") }}
+          <label for="res">접근 금지 자원</label>{{ lines("res", v.res, "drive://HR/*", "자원 ID 패턴, 여러 개 넣을 수 있어요. * 는 / 를 넘어서도 맞아요. 맞는 자원에 접근하면 차단돼요.") }}
         </div>
       </section>
 
@@ -199,6 +199,37 @@
       document.querySelectorAll("[data-mode]").forEach(function (x) { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", String(x === b)); });
       document.querySelectorAll("[data-panel]").forEach(function (p) { p.hidden = p.dataset.panel !== b.dataset.mode; });
     });
+  });
+  // 칩 입력 (11-25 목업): 여러 줄 칸(서버로 보내는 값)은 숨기고 칩 상자로 고친다. Enter·쉼표로 추가, ×·Backspace로 삭제
+  document.querySelectorAll("textarea.pn-lines").forEach(function (ta) {
+    var box = document.createElement("div"), inp = document.createElement("input");
+    box.className = "pn-tags"; inp.type = "text"; inp.id = ta.id + "-chip"; inp.setAttribute("aria-describedby", ta.getAttribute("aria-describedby"));
+    inp.placeholder = (ta.placeholder.split("\n")[0] || "") + " 입력 후 Enter";
+    var label = document.querySelector('label[for="' + ta.id + '"]'); if (label) label.htmlFor = inp.id;
+    function items() { return ta.value.split(/[\n,]/).map(function (x) { return x.trim(); }).filter(Boolean); }
+    function sync(list) { ta.value = list.join("\n"); draw(); ta.form.dispatchEvent(new Event("input")); }
+    function add(text) {
+      var list = items();
+      text.split(/[\n,]/).forEach(function (x) { x = x.trim(); if (x && list.indexOf(x) < 0) list.push(x); });
+      inp.value = ""; sync(list);
+    }
+    function draw() {
+      box.querySelectorAll(".pn-tag").forEach(function (t) { t.remove(); });
+      items().forEach(function (x, i) {
+        var t = document.createElement("span"), b = document.createElement("button");
+        t.className = "pn-tag"; t.textContent = x; b.type = "button"; b.textContent = "×"; b.setAttribute("aria-label", x + " 삭제");
+        b.onclick = function () { var l = items(); l.splice(i, 1); sync(l); inp.focus(); };
+        t.appendChild(b); box.insertBefore(t, inp);
+      });
+    }
+    inp.addEventListener("keydown", function (e) {
+      if ((e.key === "Enter" || e.key === ",") && !e.isComposing) { e.preventDefault(); add(inp.value); }
+      else if (e.key === "Backspace" && !inp.value) { var l = items(); l.pop(); sync(l); }
+    });
+    inp.addEventListener("blur", function () { if (inp.value.trim()) add(inp.value); });
+    inp.addEventListener("paste", function (e) { var t = (e.clipboardData || window.clipboardData).getData("text"); if (/[\n,]/.test(t)) { e.preventDefault(); add(t); } });
+    box.addEventListener("click", function (e) { if (e.target === box) inp.focus(); });
+    box.appendChild(inp); ta.hidden = true; ta.parentNode.insertBefore(box, ta); draw();
   });
   // 오른쪽 '이 초안의 회사 설정': 입력할 때마다 켜짐·꺼짐
   var form = document.getElementById("pn-form");

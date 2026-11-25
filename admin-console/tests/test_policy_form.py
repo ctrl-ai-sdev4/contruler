@@ -218,5 +218,5 @@ def test_new_policy_form_explains_format_and_effect(client):
     login(client)
     page = re.sub(r"\s+", " ", client.get("/policy/new").text)
     help_ = page.split('id="trusted-help">')[1].split("</p>")[0]
-    assert "한 줄에 하나씩" in help_ and 'data-jump="5"' in help_
+    assert "여러 개 넣을 수 있어요" in help_ and 'data-jump="5"' in help_
     assert 'aria-describedby="org-help"' in page and "아래를 켜야 효과가 있어요" in page
