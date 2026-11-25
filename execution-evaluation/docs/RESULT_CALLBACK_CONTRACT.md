@@ -80,11 +80,23 @@ Content-Type: application/json
      디코드한 객체의 키가 정확히 `{"result"}`이고 값이 텍스트(또는 3의 thread 형식)일 때만 그 텍스트로
      읽는다. 다른 키가 붙은 문자열(`structuredContent`, `_meta` 등)은 이전처럼 원문 그대로 읽는다.
      이전에는 이 문자열을 원문으로 읽어 JSON 이스케이프가 식별자에 붙었다(`message-A\n`).
+  6. (2026-11-22 추가, 통합 시험 TC45 TC-047) Hermes 0.22.2의 JSON 문자열
+     `{"result": <텍스트>, "structuredContent": …, "_meta": …}` — `_render_call_tool_result`는 텍스트 블록이
+     structuredContent JSON 자체가 아니면 structuredContent를 함께 남기고(#115430), `_meta`(예약 키 제외)를
+     붙인다. 처리 규칙(`profiler/result.py` `_hermes_wrapper`):
+     - 키는 `result`·`structuredContent`·`_meta`의 부분집합이고 `result`가 텍스트/thread 형식/`{"result": 텍스트}`일 때만.
+     - `structuredContent`가 같은 텍스트(문자열 또는 `{"result": 텍스트}`)면 한 번만 읽는다(중복 집계 없음).
+     - 인식하지 못한 형태의 `structuredContent`는 읽지 않고 `result` 텍스트만 읽는다.
+     - 텍스트가 서로 **다르면 충돌**: 어느 쪽도 고르지 않고 식별자를 읽지 않는다(하한값, `read.result_form`에
+       `conflict` 기록). 데이터 형태(민감도)는 두 텍스트 모두에서 읽는다.
+     - `_meta`는 본문이 아니므로 읽지 않는다.
+     - JSON 디코드로 인코딩된 줄바꿈은 실제 줄바꿈이 되고, 본문 속 문자 그대로의 `\n`은 바꾸지 않는다.
+  7. (2026-11-22) MCP 콘텐츠 블록 목록에 비텍스트 블록이 섞인 경우: 텍스트 블록만 읽고 비텍스트 블록은
+     읽지 않되 `returned_anything`은 참으로 둔다(이전에는 목록 전체를 `str()`로 평탄화).
 - 식별자는 `Message ID:`·`Thread ID:` 같은 **라벨 텍스트**에서만 학습한다. 맨 JSON
   `{"id": "…"}`는 식별자로 읽지 않는다.
 - **현재 지원 형식이 아닌 것**(보내면 이전처럼 평탄화되어 식별자가 깨질 수 있음): 전체
-  `CallToolResult` 객체(`content`+`structuredContent`+`isError`), 텍스트·이미지 혼합 블록,
-  추가 키가 붙은 객체, Hermes의 multimodal dict 결과. 이 형식을 보낼 계획이면 실제 사례를
+  `CallToolResult` 객체(`content`+`structuredContent`+`isError`), 위 6의 키 외 추가 키가 붙은 객체, Hermes의 multimodal dict 결과. 이 형식을 보낼 계획이면 실제 사례를
   먼저 공유해 별도 검증해야 한다.
 - `NOT_EXECUTED`/`EXECUTION_UNKNOWN`이면 `null`을 권장한다. 결과 객체가 붙어도 ARSF는
   읽지 않는다(중복 판정 지문에만 포함).

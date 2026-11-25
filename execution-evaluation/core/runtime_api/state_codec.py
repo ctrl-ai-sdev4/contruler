@@ -20,6 +20,8 @@ from runtime.state import RuntimeState, CallRecord, HeldIdentity
 from runtime.supplied import SuppliedCatalogue
 from runtime.trace import RuntimeEvent
 
+from .gc_pause import gc_paused
+
 VERSION = 2
 
 
@@ -120,13 +122,21 @@ SESSION_FIELDS = ('note', 'state', 'last_step', 'last_tool', 'last_identity',
 
 
 def dump_evaluator(evaluator):
-    return {'version': VERSION,
-            'evaluator': _attrs(evaluator, EVALUATOR_FIELDS, ('gateway', 'session')),
-            'gateway': _attrs(evaluator.gateway, GATEWAY_FIELDS, ('config',)),
-            'session': _attrs(evaluator.session, SESSION_FIELDS, ('gateway',))}
+    # Bulk walk of ~9 MB of state: see gc_pause (output is unchanged).
+    with gc_paused():
+        return {'version': VERSION,
+                'evaluator': _attrs(evaluator, EVALUATOR_FIELDS, ('gateway', 'session')),
+                'gateway': _attrs(evaluator.gateway, GATEWAY_FIELDS, ('config',)),
+                'session': _attrs(evaluator.session, SESSION_FIELDS, ('gateway',))}
 
 
 def load_evaluator(data):
+    # Bulk construction of the restored objects: see gc_pause.
+    with gc_paused():
+        return _load_evaluator(data)
+
+
+def _load_evaluator(data):
     if data.get('version') != VERSION:
         raise SnapshotError('Unsupported state snapshot version')
     evaluator, gateway, session = Evaluator.__new__(Evaluator), Gateway.__new__(Gateway), Session.__new__(Session)

@@ -722,7 +722,7 @@ class RuntimeState:
 
 from profiler.runtime import (  # noqa: E402  -- kept beside the code that needs it
     declared_destination_parameters, declared_participant_parameters,
-    destination_arguments, destination_hosts,
+    destination_arguments, destination_reading,
     destination_targets, supplied)
 
 from evidence.field import (ASSERTED, BELOW_THRESHOLD, EVIDENCE_STATES,  # noqa: E402
@@ -750,11 +750,19 @@ def observed_namespace(observation: dict, *, arguments: dict, tool: dict, config
         else:
             fields[slot] = missing(
                 read or f"the arguments of this call said nothing about {slot}")
-    hosts, shaped = destination_hosts(tool, arguments, config, suppression)
+    reading = destination_reading(tool, arguments, config, suppression)
+    hosts = sorted(reading["hosts"]) if reading else []
     if hosts:
+        # 2026-11-22. A reading that also met a value it could not read keeps the
+        # domains it did read (a prohibited one must not be lost) and says so:
+        # the D1 contract has no "incomplete" state for this field, so the
+        # qualification travels in `read` and in destination_targets NO_EVIDENCE.
+        partial = sorted(reading["unread"])
         fields["destination"] = Field(
             value=hosts, state=OBSERVED, source=data_source,
-            read="the domains named by this call's destination arguments")
+            read=("the domains named by this call's destination arguments"
+                  + (f"; partial: {partial} also carried a value that is not an address "
+                     "and was not read, so this list may be incomplete" if partial else "")))
     else:
         # The reason used to say "identifier" whenever the tool DECLARED a
         # destination, including when the call supplied none. It now says which.

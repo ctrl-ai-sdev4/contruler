@@ -76,58 +76,142 @@ def _is_text_block(block: Any) -> bool:
             and set(block) <= _TEXT_BLOCK_KEYS)
 
 
-def as_text(result: Any) -> str:
-    """A result as the text it is.
+#: The keys Hermes' MCP Registry handler may put in its JSON result string
+#: (tools/mcp_tool_handlers._render_call_tool_result, Hermes 0.22.2): the text,
+#: structuredContent kept beside it unless a text block is that same JSON
+#: (#115430), and `_meta` minus reserved keys. `_meta` is metadata, never content.
+_HERMES_WRAPPER_KEYS = frozenset({"result", "structuredContent", "_meta"})
 
-    A server that returns something structured is not excluded -- it is flattened
-    and read the same way, because the only thing this stage knows how to find is
-    a labelled identifier, and a structured result carries those too.
 
-    WIRE FORMS UNWRAPPED, AND ONLY THESE. Flattening with `str()` escapes
-    newlines (`'Message ID: m1\\nFrom'`), and the identifier pattern then reads
-    `m1\\nFrom` as the value: an identifier that never existed, unlabelled,
-    while the cardinality still looked right. So the forms the google_workspace
-    MCP is documented and observed (FastMCP 3.4.7) to put on the wire are read
-    as their text: `{"result": "<text>"}` (structuredContent of the 121 text
-    tools), the thread-with-analysis object above in all three of its forms
-    (structuredContent `{"result": {...}}`, the tool's return value, and the
-    JSON string FastMCP sends as its text content), and a list of MCP
-    `TextContent` blocks. Every other structure is flattened exactly as before.
+def _text_form(value: Any) -> str | None:
+    """The text of one DOCUMENTED text-bearing form, or None.
+
+    A plain string; the thread-with-analysis object; `{"result": <either>}`
+    (the measured server's structuredContent). Nothing else -- in particular
+    not an arbitrary object, whose string fields are not joined together.
+    """
+    if isinstance(value, str):
+        return value
+    content = _thread_analysis_content(value)
+    if content is not None:
+        return content
+    if isinstance(value, dict) and set(value) == {"result"}:
+        inner = value["result"]
+        if isinstance(inner, str):
+            return inner
+        return _thread_analysis_content(inner)
+    return None
+
+
+def _hermes_wrapper(decoded: Any) -> tuple[str, list[str], str] | None:
+    """(identity text, data texts, note) for a Hermes wrapper object, or None.
+
+    Only `{"result", "structuredContent"?, "_meta"?}` with a readable `result`.
+    structuredContent equal to that text is the same result twice and is read
+    once. structuredContent of an unrecognised shape is not read (the text is).
+    structuredContent whose text DIFFERS is a conflict: neither is chosen, no
+    identifier is read from either (a lower bound, reported), and both are
+    scanned for data shapes so a category is not lost by refusing to choose.
+    """
+    if not (isinstance(decoded, dict) and "result" in decoded
+            and set(decoded) <= _HERMES_WRAPPER_KEYS):
+        return None
+    primary = _text_form(decoded["result"])
+    if primary is None:
+        return None
+    if "structuredContent" not in decoded:
+        return primary, [primary], ("hermes wrapper" + (" (_meta not read)" if "_meta" in decoded else ""))
+    other = _text_form(decoded["structuredContent"])
+    if other is None:
+        return primary, [primary], "hermes wrapper; structuredContent of an unrecognised shape was not read"
+    if other == primary:
+        return primary, [primary], "hermes wrapper; structuredContent duplicates the text and was read once"
+    return "", [primary, other], ("conflict: result and structuredContent carry different text; "
+                                  "no identifier was read from either")
+
+
+def _content_blocks(result: Any) -> tuple[str, list[str], str] | None:
+    """A list of MCP content blocks: text blocks read, other blocks counted, not read."""
+    if not (isinstance(result, list) and result
+            and all(isinstance(b, dict) and isinstance(b.get("type"), str) for b in result)):
+        return None
+    texts, other = [], 0
+    for block in result:
+        if block.get("type") == "text":
+            if not _is_text_block(block):
+                return None
+            texts.append(as_text(block["text"]))
+        else:
+            other += 1
+    joined = "\n".join(texts)
+    return joined, [joined], (f"{len(texts)} text block(s) read" +
+                              (f", {other} non-text block(s) not read" if other else ""))
+
+
+def _has_non_text_block(result: Any) -> bool:
+    return (_content_blocks(result) is not None
+            and any(b.get("type") != "text" for b in result))
+
+
+def normalized_result(result: Any) -> tuple[str, list[str], str | None]:
+    """(text identifiers are read from, texts data shapes are read from, note).
+
+    The two differ only on a conflict between representations, where the first
+    is empty. See `as_text` for the forms read.
     """
     if result is None:
-        return ""
+        return "", [], None
     if isinstance(result, str):
         if result[:1] == "{":
             try:
                 decoded = json.loads(result)
             except (ValueError, RecursionError):
-                return result
+                return result, [result], None
             content = _thread_analysis_content(decoded)
             if content is not None:
-                return content
-            # Hermes' MCP Registry handler returns json.dumps({"result": <text>})
-            # (tools/mcp_tool_handlers._render_call_tool_result) and that STRING
-            # is the post_tool_call result the Adapter forwards unchanged. Read
-            # it as its text (or as the thread form inside it); any other key
-            # set keeps the old raw-string reading. (2026-11-03, guard loop)
-            if isinstance(decoded, dict) and set(decoded) == {"result"}:
-                inner = decoded["result"]
-                if isinstance(inner, str):
-                    return inner
-                content = _thread_analysis_content(inner)
-                if content is not None:
-                    return content
-        return result
-    if isinstance(result, list) and result and all(map(_is_text_block, result)):
-        return "\n".join(as_text(block["text"]) for block in result)
-    if isinstance(result, dict) and isinstance(result.get("result"), str):
-        return result["result"]
+                return content, [content], "thread form"
+            wrapped = _hermes_wrapper(decoded)
+            if wrapped is not None:
+                return wrapped
+        return result, [result], None
+    blocks = _content_blocks(result)
+    if blocks is not None:
+        return blocks
     if isinstance(result, dict):
+        wrapped = _hermes_wrapper(result)
+        if wrapped is not None:
+            return wrapped
+        if isinstance(result.get("result"), str):
+            return result["result"], [result["result"]], None
         content = _thread_analysis_content(
             result["result"] if set(result) == {"result"} else result)
         if content is not None:
-            return content
-    return str(result)
+            return content, [content], "thread form"
+    flat = str(result)
+    return flat, [flat], None
+
+
+def as_text(result: Any) -> str:
+    """A result as the text it is.
+
+    WIRE FORMS UNWRAPPED, AND ONLY THESE. Flattening with `str()` escapes
+    newlines (`'Message ID: m1\\nFrom'`), and the identifier pattern then reads
+    `m1\\nFrom` as the value: an identifier that never existed. So the forms
+    the google_workspace MCP and Hermes are documented and observed to put on
+    the wire are read as their text:
+      * `{"result": "<text>"}` and the thread-with-analysis object in all its
+        forms (FastMCP 3.4.7, 2026-11-03);
+      * 2026-11-22 (TC45 TC-047): Hermes 0.22.2's
+        `{"result": <text>, "structuredContent": ..., "_meta": ...}` -- see
+        `_hermes_wrapper` for duplicates, unrecognised shapes and conflicts
+        (a conflict reads as "": no text is chosen);
+      * a list of MCP content blocks: text blocks joined, other blocks not read.
+    Every other structure is flattened exactly as before, and every other JSON
+    string keeps its raw reading. A string is never edited: decoding JSON turns
+    an encoded newline into a newline, while a literal backslash-n inside the
+    text stays two characters.
+    """
+    return normalized_result(result)[0]
 
 
 #: Sentence punctuation the value class does not exclude. `Message ID: 18f2a1b3.`
@@ -255,7 +339,8 @@ def read_result(result: Any, config: Config, arguments: dict | None = None,
     keeping the text to defer it to. What survives is a keyed digest and a
     length per candidate token; no token string leaves this call.
     """
-    text = as_text(result)
+    text, data_texts, form_note = normalized_result(result)
+    data_text = "\n".join(data_texts)
     identities = labelled_identities(text, config)
     known = {e["value"] for e in identities}
     identities += [e for e in echoed_identities(text, arguments, config)
@@ -264,7 +349,7 @@ def read_result(result: Any, config: Config, arguments: dict | None = None,
     # The same value shapes the argument stage uses. An address is an address
     # whether it arrived as a parameter or came back in a result.
     data, shape_read, shape_evidence = observed_value_data(
-        {"result": text}, config, suppression, mode="found_within")
+        {"result": data_text}, config, suppression, mode="found_within")
 
     return {
         "stage": _block(config).get("stage", "post_execution"),
@@ -287,10 +372,12 @@ def read_result(result: Any, config: Config, arguments: dict | None = None,
         # `nothing could have been handed over` from `something was returned and
         # this gateway cannot see where it went`. A boolean about the existence
         # of a result is not the content of one.
-        "returned_anything": bool(text.strip()),
+        # A non-text content block (an image) is something returned even though
+        # it has no text to read (2026-11-22: blocks are no longer str()-flattened).
+        "returned_anything": bool(data_text.strip()) or _has_non_text_block(result),
         # Keyed digests of this result's distinctive tokens, or None when the
         # channel is off. taxonomy/runtime.json content_evidence.
-        "content_digests": (digests_of(text, content_key, config)
+        "content_digests": (digests_of(data_text, content_key, config)
                             if content_key else None),
         # Result-side readings are LABELLED, never dropped: when the payload
         # genuinely is a set of addresses -- a contact export, a distribution
@@ -306,5 +393,6 @@ def read_result(result: Any, config: Config, arguments: dict | None = None,
                                   if identities else "no identifier was labelled in the result"),
             "returned_data": shape_read or ["no returned value matched a declared shape"],
             "cardinality_caveat": _block(config).get("known_limitation", {}).get("truncation", ""),
+            **({"result_form": form_note} if form_note else {}),
         },
     }

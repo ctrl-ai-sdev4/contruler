@@ -58,7 +58,8 @@ from .app import ENV_CONTROL_TOKEN, ENV_PEI_TOKEN, ENV_RESULT_TOKEN, create_app
 from .control import control_from_environment
 from .engine import content_evidence_from_environment, engine_from_environment
 from .settings import ConfigError, RuntimeSettings, resolve
-from .catalogue_supply import build_supplier, supply_mode_from_environment
+from .catalogue_supply import (build_supplier, reuse_margin_from_environment,
+                               supply_mode_from_environment)
 from .supply import ProfileSupplier
 
 logger = logging.getLogger("arsf.runtime_api")
@@ -94,8 +95,9 @@ def _parser() -> argparse.ArgumentParser:
 def _build(settings: RuntimeSettings, environ: Mapping[str, str]):
     """Everything that can fail on configuration, before any socket."""
     try:
-        # Supply limits (ARSF_SUPPLY_MAX_JOBS, ARSF_CATALOGUE_TTL_SECONDS)
-        # still come from the environment; URL and timeout from `settings`.
+        # Supply limits (ARSF_SUPPLY_MAX_JOBS, ARSF_CATALOGUE_TTL_SECONDS,
+        # ARSF_CATALOGUE_REUSE_MARGIN_SECONDS) still come from the
+        # environment; URL and timeout from `settings`.
         base = ProfileSupplier.from_environment(environ)
         # ARSF_PROFILE_SUPPLY_MODE: catalogue-1.1 (default since 2026-10-30)
         # or resolve-1.0 (explicit legacy). Never a silent fallback between
@@ -104,7 +106,8 @@ def _build(settings: RuntimeSettings, environ: Mapping[str, str]):
                                   settings.profile_server_url,
                                   timeout=settings.profile_timeout_seconds,
                                   max_concurrent_jobs=base.max_concurrent_jobs,
-                                  catalogue_ttl=base.catalogue_ttl)
+                                  catalogue_ttl=base.catalogue_ttl,
+                                  reuse_margin=reuse_margin_from_environment(environ))
         engine = engine_from_environment(environ)
         # ARSF_DECISION_SOURCE: unconfigured (default) | pd-inprocess. A PD
         # that cannot be loaded at all is a configuration error here; a PD

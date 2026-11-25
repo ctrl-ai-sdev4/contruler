@@ -4,17 +4,21 @@ from datetime import datetime, timezone
 import uuid
 
 from .owner_identity import FIELDS, session_key, validate_identity
-from .state_codec import encode, decode, VERSION
+from .gc_pause import gc_paused
+from .state_codec import encode, decode, VERSION, SnapshotError
 from .store import (EvaluationStore, EvaluationRecord, IdempotencyConflict, StoreFull,
                     UnknownEvaluation, IllegalTransition, LEGAL_TRANSITIONS, canonical_body_hash, canonical_body)
 
 
 def record_dump(record):
-    return encode({f.name: getattr(record, f.name) for f in fields(record)})
+    # A PROFILE_READY/EVALUATING record holds the whole SuppliedCatalogue: see gc_pause.
+    with gc_paused():
+        return encode({f.name: getattr(record, f.name) for f in fields(record)})
 
 
 def record_load(payload):
-    return EvaluationRecord(**decode(payload))
+    with gc_paused():
+        return EvaluationRecord(**decode(payload))
 
 
 def owner_key(record):
@@ -56,7 +60,9 @@ class PostgresEvaluationStore(EvaluationStore):
             request_bytes = len(canonical_body(request))
             if count >= self.max_evaluations or used + request_bytes > self.max_request_bytes:
                 raise StoreFull('Runtime receipt capacity reached; no record is evicted')
-            session = self.db.row('runtime_sessions', key, key_column='session_key', conn=conn)
+            # Existence only: never transfer the session snapshot payload here.
+            session = self.db.row('runtime_sessions', key, key_column='session_key', conn=conn,
+                                  columns=('session_key',))
             missing_continuation = (session is None and request.get('context', {}).get('continuity', {}).get('session_start') is not True)
             lifecycle = 'CLOSED' if missing_continuation else 'INITIALIZING'
             conn.execute(f'INSERT INTO {self.db.table("runtime_sessions")} '
@@ -85,15 +91,42 @@ class PostgresEvaluationStore(EvaluationStore):
             return record, True
 
     def get(self, evaluation_id):
+        # Inside a session-lock scope, a record of THAT session already read or
+        # written by this scope is returned as is (RuntimeDB.record_cache).
+        records, key = self.db.record_cache()
+        if records is not None:
+            cached = records.get(evaluation_id)
+            if cached is not None:
+                return cached
         row = self.db.row('runtime_evaluations', evaluation_id)
         if row is None:
             raise UnknownEvaluation(evaluation_id)
-        return record_load(row['payload'])
+        record = record_load(row['payload'])
+        if records is not None and owner_key(record) == key:
+            records[evaluation_id] = record
+        return record
+
+    def _owner_key_of(self, evaluation_id):
+        """The owner (session lock) key of an evaluation, read from its
+        `session_key` column (written by receive() from the same validated
+        identity as owner_key(record)). Avoids loading and decoding the record
+        payload -- which carries the whole SuppliedCatalogue while
+        PROFILE_READY/EVALUATING -- only to learn which lock to take."""
+        row = self.db.row('runtime_evaluations', evaluation_id, columns=('session_key',))
+        if row is None:
+            raise UnknownEvaluation(evaluation_id)
+        return row['session_key']
+
+    def _locked_get(self, evaluation_id, key):
+        record = self.get(evaluation_id)
+        if owner_key(record) != key:
+            raise SnapshotError('Evaluation owner key differs from its record')
+        return record
 
     def _transition(self, evaluation_id, new_status, **changes):
-        record = self.get(evaluation_id)
-        with self.db.atomic(owner_key(record)) as conn:
-            record = self.get(evaluation_id)
+        key = self._owner_key_of(evaluation_id)
+        with self.db.atomic(key) as conn:
+            record = self._locked_get(evaluation_id, key)
             if new_status not in LEGAL_TRANSITIONS[record.status]:
                 raise IllegalTransition(f'{record.status} -> {new_status}')
             updated = replace(record, status=new_status, **changes)
@@ -101,9 +134,21 @@ class PostgresEvaluationStore(EvaluationStore):
             return updated
 
     def write(self, record, conn):
+        records, key = self.db.record_cache()
+        if records is not None:
+            # Popped first: if the UPDATE fails, nothing stale stays behind.
+            previous = records.pop(record.evaluation_id, None)
         conn.execute(f'UPDATE {self.db.table("runtime_evaluations")} '
                      'SET status=%s,payload=%s,updated_at=clock_timestamp() WHERE evaluation_id=%s',
                      (record.status, self.db.json(record_dump(record)), record.evaluation_id))
+        # Kept only when the new version was derived from the cached one and
+        # holds no catalogue object of its own: a record that receives the
+        # supplier's (process-wide, shared) catalogue is read back from the
+        # database, so evaluation keeps working on its own decoded copy as
+        # before.
+        if (records is not None and previous is not None and owner_key(record) == key
+                and (record.catalogue is None or record.catalogue is previous.catalogue)):
+            records[record.evaluation_id] = record
 
     def load_active_pin(self, evaluation_id):
         row = self.db.row('runtime_evaluations', evaluation_id)

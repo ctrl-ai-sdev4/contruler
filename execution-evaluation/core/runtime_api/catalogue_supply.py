@@ -35,6 +35,23 @@ CATALOGUE (immutable per catalogue_id) is cached for ARSF_CATALOGUE_TTL_SECONDS
 (same knob as 1.0; 0 disables), never past the earliest profile expires_at.
 These are usage-lifetime policies, unchanged by the trust model.
 
+REUSE MARGIN (2026-11-23). A record carries the lifetime of the catalogue it
+was supplied with (`supply_valid_until`), and the engine refuses it at
+evaluation time once that instant has passed (PROFILE_EXPIRED). Evaluation
+happens after supply (queue, session lock, a few seconds under load), so a
+cache entry is REUSED only while at least ARSF_CATALOGUE_REUSE_MARGIN_SECONDS
+(default 30; 0 = reuse to the last instant, the old behaviour; never more than
+half the TTL) of its lifetime remain. Otherwise the catalogue is fetched from
+the server again -- once per request, never in a loop -- and the answer is
+used exactly as served: its lifetime starts when that fetch was issued and is
+still capped by the profiles' own expires_at, so a re-fetch never extends a
+server-side expiry. An answer that is itself close to that expiry is used once
+and re-used (without another fetch) for one margin period; the evaluation-time
+check is unchanged and still refuses whatever has expired by then. Concurrent
+re-fetches of one cache key in THIS process are serialised (the first fetches,
+the others wait at most the Profile Server timeout and re-check the cache);
+nothing coordinates separate processes.
+
 `built_in` is opt-in through ARSF_BUILTIN_AGENT_ID. Both origins keep the
 request owner, source connection and accepted catalogue isolated.
 """
@@ -96,6 +113,32 @@ DEFAULT_SUPPLY_MODE = SUPPLY_MODE_CATALOGUE_11
 #: 2026-11-11 (overlay E3): the Hermes built-in source (SPS HERMES_BUILTIN agent_id) this EV serves.
 ENV_BUILTIN_AGENT_ID = "ARSF_BUILTIN_AGENT_ID"
 
+#: 2026-11-23: minimum usable lifetime a CACHED catalogue must still have to be
+#: handed to a new evaluation (see REUSE MARGIN above). 30 s is about 4.5 times
+#: the longest supply -> evaluation-check interval measured under sustained
+#: overload (6.6 s; sequential use: 2.1 s) and three times the Adapter's
+#: default control deadline (10 s), after which a waiting PRE is abandoned anyway.
+#: With the default TTL (300 s) it costs at most one extra catalogue fetch per
+#: cache key every 270 s instead of 300 s.
+ENV_REUSE_MARGIN = "ARSF_CATALOGUE_REUSE_MARGIN_SECONDS"
+DEFAULT_CATALOGUE_REUSE_MARGIN_SECONDS = 30.0
+
+
+def reuse_margin_from_environment(environ: Mapping[str, str] | None = None) -> float:
+    """ARSF_CATALOGUE_REUSE_MARGIN_SECONDS; unset/empty = the default. The error
+    names the variable, never the value."""
+    env = os.environ if environ is None else environ
+    raw = (env.get(ENV_REUSE_MARGIN) or "").strip()
+    if not raw:
+        return DEFAULT_CATALOGUE_REUSE_MARGIN_SECONDS
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError(f"{ENV_REUSE_MARGIN} must be a number") from None
+    if not (math.isfinite(value) and value >= 0):
+        raise ValueError(f"{ENV_REUSE_MARGIN} must be a finite number of seconds >= 0")
+    return value
+
 
 def supply_mode_from_environment(environ: Mapping[str, str] | None = None) -> str:
     """ARSF_PROFILE_SUPPLY_MODE; unset/empty = catalogue-1.1 (DEFAULT_SUPPLY_MODE).
@@ -111,11 +154,12 @@ def supply_mode_from_environment(environ: Mapping[str, str] | None = None) -> st
 
 
 def build_supplier(mode: str, base_url: str | None, *, timeout: float,
-                   max_concurrent_jobs: int, catalogue_ttl: float):
+                   max_concurrent_jobs: int, catalogue_ttl: float,
+                   reuse_margin: float = DEFAULT_CATALOGUE_REUSE_MARGIN_SECONDS):
     if mode == SUPPLY_MODE_CATALOGUE_11:
         return CatalogueSupplier(base_url, timeout=timeout,
                                  max_concurrent_jobs=max_concurrent_jobs,
-                                 catalogue_ttl=catalogue_ttl)
+                                 catalogue_ttl=catalogue_ttl, reuse_margin=reuse_margin)
     if mode == SUPPLY_MODE_RESOLVE_10:
         # Logged here, not only in supplier_from_environment, so that the
         # CLI (`runtime_api.__main__`, which builds the supplier itself) and
@@ -138,7 +182,8 @@ def supplier_from_environment(environ: Mapping[str, str] | None = None):
     base = ProfileSupplier.from_environment(env)
     return build_supplier(mode, base.base_url, timeout=base.timeout,
                           max_concurrent_jobs=base.max_concurrent_jobs,
-                          catalogue_ttl=base.catalogue_ttl)
+                          catalogue_ttl=base.catalogue_ttl,
+                          reuse_margin=reuse_margin_from_environment(env))
 
 
 def _utc_now() -> str:
@@ -156,7 +201,8 @@ class CatalogueSupplier:
                  synchronous: bool = False,
                  max_concurrent_jobs: int = DEFAULT_MAX_CONCURRENT_JOBS,
                  catalogue_ttl: float = DEFAULT_CATALOGUE_TTL_SECONDS,
-                 clock=None, builtin_agent_id: str | None = None) -> None:
+                 clock=None, builtin_agent_id: str | None = None,
+                 reuse_margin: float = DEFAULT_CATALOGUE_REUSE_MARGIN_SECONDS) -> None:
         self.base_url = base_url or None
         #: 2026-11-11 (overlay E3): the ONE Hermes built-in source this EV
         #: serves (SPS HERMES_BUILTIN agent_id), a deployment fact. Unset ->
@@ -171,6 +217,10 @@ class CatalogueSupplier:
             raise ValueError("max_concurrent_jobs must be at least 1")
         if not (math.isfinite(catalogue_ttl) and catalogue_ttl >= 0):
             raise ValueError("catalogue_ttl must be a finite number of seconds >= 0")
+        if not (isinstance(reuse_margin, (int, float)) and math.isfinite(reuse_margin)
+                and reuse_margin >= 0):
+            raise ValueError("reuse_margin must be a finite number of seconds >= 0")
+        self.reuse_margin = float(reuse_margin)
         self.timeout = float(timeout)
         self.max_concurrent_jobs = int(max_concurrent_jobs)
         self.catalogue_ttl = float(catalogue_ttl)
@@ -179,9 +229,15 @@ class CatalogueSupplier:
         self._jobs_lock = threading.Lock()
         self._active_jobs = 0
         self._cache_lock = threading.Lock()
-        #: (base_url, "MCP", server_id, catalogue_id) ->
-        #:   {"catalogue": AcceptedCatalogue, "valid_until": float}
+        #: (base_url, origin, server_id-or-(owner, server_id), catalogue_id) ->
+        #:   {"catalogue": AcceptedCatalogue, "valid_until": float, "fetched_at": float}
         self._catalogue_cache: dict[tuple, dict] = {}
+        #: key -> [threading.Lock, users]: serialises re-fetches of one key in
+        #: this process (2026-11-23); entries live only while someone uses them.
+        self._fetch_gates: dict[tuple, list] = {}
+        #: Process-local counters (tests and diagnostics only; not an API).
+        self.supply_stats = {"reused": 0, "fetched_missing": 0, "fetched_short": 0,
+                             "fetched_short_answer": 0, "gate_waits": 0, "gate_timeouts": 0}
         self.on_profile_ready = None
 
     @classmethod
@@ -189,7 +245,8 @@ class CatalogueSupplier:
         base = ProfileSupplier.from_environment(environ)
         return cls(base.base_url, timeout=base.timeout,
                    max_concurrent_jobs=base.max_concurrent_jobs,
-                   catalogue_ttl=base.catalogue_ttl)
+                   catalogue_ttl=base.catalogue_ttl,
+                   reuse_margin=reuse_margin_from_environment(environ))
 
     @property
     def configured(self) -> bool:
@@ -241,12 +298,12 @@ class CatalogueSupplier:
     def _key(self, server_id: str, catalogue_id: str, origin: str = TOOL_ORIGIN_MCP) -> tuple:
         return (self.base_url, origin, server_id, catalogue_id)
 
-    def _cached(self, server_id: str, active: Mapping, origin: str = TOOL_ORIGIN_MCP) -> AcceptedCatalogue | None:
-        """The accepted catalogue for ACTIVE's catalogue_id, when still valid.
-        Same id now answered with a different snapshot, source, schema version
-        or counts (CATALOGUE_BINDING_KEYS) is a server contract violation,
-        raised -- not a cache miss quietly refetched. (Catalogue-pin policy,
-        kept; it compares identifiers, it recomputes nothing.)"""
+    def _entry(self, server_id: str, active: Mapping, origin: str = TOOL_ORIGIN_MCP) -> dict | None:
+        """The cache entry for ACTIVE's catalogue_id, while not expired (a
+        shallow copy). Same id now answered with a different snapshot, source,
+        schema version or counts (CATALOGUE_BINDING_KEYS) is a server contract
+        violation, raised -- not a cache miss quietly refetched. (Catalogue-pin
+        policy, kept; it compares identifiers, it recomputes nothing.)"""
         key = self._key(server_id, active["catalogue_id"], origin)
         with self._cache_lock:
             entry = self._catalogue_cache.get(key)
@@ -255,34 +312,136 @@ class CatalogueSupplier:
             if entry["valid_until"] <= self._clock():
                 del self._catalogue_cache[key]
                 return None
-            catalogue = entry["catalogue"]
-        binding = catalogue.binding()
+            entry = dict(entry)
+        binding = entry["catalogue"].binding()
         if any(binding[k] != active[k] for k in binding):
             with self._cache_lock:
                 self._catalogue_cache.pop(key, None)
             raise CatalogueMismatch("one catalogue_id is now served with a "
                                     "different catalogue-level binding")
-        return catalogue
+        return entry
 
-    def _valid_until(self, catalogue: AcceptedCatalogue) -> float:
-        now = self._clock()
+    def _cached(self, server_id: str, active: Mapping, origin: str = TOOL_ORIGIN_MCP) -> AcceptedCatalogue | None:
+        """The accepted catalogue for ACTIVE's catalogue_id, when still valid
+        (no reuse margin applied; see `_reusable`)."""
+        entry = self._entry(server_id, active, origin)
+        return entry["catalogue"] if entry is not None else None
+
+    def _margin(self) -> float:
+        """The effective reuse margin: never more than half the TTL, so that a
+        freshly fetched entry is always reusable for at least half its TTL
+        (a margin >= TTL would silently turn the cache off)."""
+        if self.catalogue_ttl <= 0:
+            return 0.0
+        return min(self.reuse_margin, self.catalogue_ttl / 2.0)
+
+    def _reusable(self, entry: Mapping, now: float) -> bool:
+        """May this (unexpired) entry be handed to a NEW evaluation now?
+        Yes while at least the margin of its lifetime remains, or -- when it
+        is shorter because the SERVER's expires_at is near -- if it was itself
+        fetched less than one margin ago (fetching again cannot make it
+        fresher; this bounds re-fetches to one per key per margin)."""
+        margin = self._margin()
+        remaining = entry["valid_until"] - now
+        if remaining <= 0:
+            return False
+        return remaining >= margin or (now - entry["fetched_at"]) < margin
+
+    def _valid_until(self, catalogue: AcceptedCatalogue, issued: float | None = None) -> float:
+        """Usable lifetime of a FRESHLY fetched catalogue: TTL counted from
+        `issued` (when the fetch was sent; conservative), capped by the
+        earliest profile expires_at the server stated."""
+        start = self._clock() if issued is None else issued
         ttl = self.catalogue_ttl if self.catalogue_ttl > 0 else DEFAULT_CATALOGUE_TTL_SECONDS
-        until = now + ttl
+        until = start + ttl
         if catalogue.earliest_expiry is not None:
             until = min(until, catalogue.earliest_expiry)
         return until
 
     def _store(self, server_id: str, catalogue: AcceptedCatalogue, until: float,
                origin: str = TOOL_ORIGIN_MCP) -> None:
-        if self.catalogue_ttl <= 0 or until <= self._clock():
+        now = self._clock()
+        if self.catalogue_ttl <= 0 or until <= now:
             return
         key = self._key(server_id, catalogue.catalogue_id, origin)
         with self._cache_lock:
+            current = self._catalogue_cache.get(key)
+            if current is not None and current["valid_until"] >= until:
+                # A fetch that was SENT earlier but finished later never
+                # replaces a longer-lived entry (until counts from sending).
+                return
             if len(self._catalogue_cache) >= MAX_CACHED_CATALOGUES and key not in self._catalogue_cache:
                 oldest = min(self._catalogue_cache,
                              key=lambda k: self._catalogue_cache[k]["valid_until"])
                 del self._catalogue_cache[oldest]
-            self._catalogue_cache[key] = {"catalogue": catalogue, "valid_until": until}
+            self._catalogue_cache[key] = {"catalogue": catalogue, "valid_until": until,
+                                          "fetched_at": now}
+
+    def _count(self, name: str) -> None:
+        with self._cache_lock:
+            self.supply_stats[name] += 1
+
+    def _gate_enter(self, key):
+        with self._cache_lock:
+            gate = self._fetch_gates.get(key)
+            if gate is None:
+                gate = self._fetch_gates[key] = [threading.Lock(), 0]
+            gate[1] += 1
+        # Bounded: at most one Profile Server timeout. After that this request
+        # fetches on its own instead of waiting longer.
+        acquired = gate[0].acquire(timeout=self.timeout)
+        return gate, acquired
+
+    def _gate_exit(self, key, gate, acquired) -> None:
+        if acquired:
+            gate[0].release()
+        with self._cache_lock:
+            gate[1] -= 1
+            if gate[1] == 0 and self._fetch_gates.get(key) is gate:
+                del self._fetch_gates[key]
+
+    def _catalogue_for(self, cache_server, active, server_id, origin, options):
+        """(catalogue, valid_until, how) for this record; how is "cache",
+        "fetch" (nothing cached) or "refresh" (cached, but too close to the end
+        of its lifetime). At most ONE fetch per call; the answer is used as
+        served (see REUSE MARGIN)."""
+        key = self._key(cache_server, active["catalogue_id"], origin)
+        entry = self._entry(cache_server, active, origin)
+        if entry is not None and self._reusable(entry, self._clock()):
+            self._count("reused")
+            return entry["catalogue"], entry["valid_until"], "cache"
+        short = entry is not None
+        asked = time.monotonic()        # elapsed waiting only (not a lifetime)
+        gate, acquired = self._gate_enter(key)
+        try:
+            waited = time.monotonic() - asked
+            if not acquired:
+                self._count("gate_timeouts")
+                logger.warning("P1 (1.1) supply: waited %.0f ms for a concurrent catalogue fetch; "
+                               "fetching independently", waited * 1000)
+            elif waited > 0.05:
+                self._count("gate_waits")
+                logger.info("P1 (1.1) supply: waited %.0f ms for a concurrent catalogue fetch",
+                            waited * 1000)
+            # Another request may have fetched it while this one waited.
+            entry = self._entry(cache_server, active, origin)
+            if entry is not None and self._reusable(entry, self._clock()):
+                self._count("reused")
+                return entry["catalogue"], entry["valid_until"], "cache"
+            # P8 for the catalogue_id ACTIVE named -- the pin. Whatever
+            # ACTIVE becomes meanwhile, this record uses this id only.
+            issued = self._clock()
+            catalogue = fetch_accepted_catalogue(self.base_url, active,
+                                                 mcp_server_id=server_id,
+                                                 timeout=self.timeout, tool_origin=origin, **options)
+            until = self._valid_until(catalogue, issued)
+            self._count("fetched_short" if short else "fetched_missing")
+            if until - self._clock() < self._margin():
+                self._count("fetched_short_answer")
+            self._store(cache_server, catalogue, until, origin)
+            return catalogue, until, ("refresh" if short else "fetch")
+        finally:
+            self._gate_exit(key, gate, acquired)
 
     # --------------------------------------------------------------- job
 
@@ -309,18 +468,9 @@ class CatalogueSupplier:
                 save_pin = getattr(store, 'save_active_pin', None)
                 if callable(save_pin):
                     active = save_pin(evaluation_id, active)
-            catalogue = self._cached(cache_server, active, origin)
-            if catalogue is not None:
-                reused = True
-                until = self._catalogue_cache_until(cache_server, catalogue, origin)
-            else:
-                # P8 for the catalogue_id ACTIVE named -- the pin. Whatever
-                # ACTIVE becomes meanwhile, this record uses this id only.
-                catalogue = fetch_accepted_catalogue(self.base_url, active,
-                                                     mcp_server_id=server_id,
-                                                     timeout=self.timeout, tool_origin=origin, **options)
-                until = self._valid_until(catalogue)
-                self._store(cache_server, catalogue, until, origin)
+            catalogue, until, how = self._catalogue_for(cache_server, active, server_id,
+                                                        origin, options)
+            reused = how == "cache"
         except ProfileSupplyError as exc:
             defer = getattr(store, 'defer_metadata', None)
             if isinstance(exc, CataloguePending) and callable(defer):
@@ -375,7 +525,8 @@ class CatalogueSupplier:
                          "RESOLVING_PROFILE concurrently", evaluation_id)
             return
         logger.info("P1 (1.1) supply: evaluation %s (PROFILE_READY, %d profiles%s)",
-                    evaluation_id, len(catalogue.entries), ", cache" if reused else "")
+                    evaluation_id, len(catalogue.entries),
+                    {"cache": ", cache", "refresh": ", refreshed before the reuse limit"}.get(how, ""))
         if self.on_profile_ready is None:
             return
         try:
@@ -389,12 +540,6 @@ class CatalogueSupplier:
                 raise
             logger.error("P2 hand-off failed unexpectedly: evaluation %s", evaluation_id)
             self._fail(store, evaluation_id, "EVALUATION_ERROR")
-
-    def _catalogue_cache_until(self, server_id: str, catalogue: AcceptedCatalogue,
-                               origin: str = TOOL_ORIGIN_MCP) -> float:
-        with self._cache_lock:
-            entry = self._catalogue_cache.get(self._key(server_id, catalogue.catalogue_id, origin))
-        return entry["valid_until"] if entry else self._valid_until(catalogue)
 
     @staticmethod
     def _fail(store, evaluation_id, code, *, retryable=False) -> None:

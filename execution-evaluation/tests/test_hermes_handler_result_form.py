@@ -43,8 +43,10 @@ def test_the_thread_form_inside_the_hermes_string_is_read_as_content():
 
 
 @pytest.mark.parametrize("raw", [
-    json.dumps({"result": "Message ID: m1", "_meta": {"x": 1}}),       # extra keys: unchanged
-    json.dumps({"result": "Message ID: m1", "structuredContent": {}}),
+    # 2026-11-22: {"result", "_meta"} and {"result", "structuredContent"} are no
+    # longer here. Hermes 0.22.2 emits exactly those key sets (TC45 TC-047), and
+    # reading them raw was the defect: see test_result_hermes_structured_wrapper.
+    json.dumps({"result": "Message ID: m1", "other": {"x": 1}}),       # unknown key: unchanged
     json.dumps({"error": "Message ID: m1"}),
     json.dumps({"result": 5}),
     json.dumps({"result": ["Message ID: m1"]}),
@@ -53,6 +55,16 @@ def test_the_thread_form_inside_the_hermes_string_is_read_as_content():
 ])
 def test_every_other_string_keeps_the_raw_reading(raw):
     assert reader.as_text(raw) == raw
+
+
+@pytest.mark.parametrize("raw", [
+    json.dumps({"result": "Message ID: m1", "_meta": {"x": 1}}),
+    json.dumps({"result": "Message ID: m1", "structuredContent": {}}),
+])
+def test_the_hermes_0_22_wrapper_keys_read_as_the_text(raw):
+    """CHANGED 2026-11-22 (was: kept raw). `_meta` is not content and an
+    unrecognised structuredContent shape is not read; the text is."""
+    assert reader.as_text(raw) == "Message ID: m1"
 
 
 def test_over_the_api_the_hermes_form_feeds_carries(server):

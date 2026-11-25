@@ -144,6 +144,15 @@
     ],
     "address_pattern": "^[^@\\s]+@([^@\\s]+)$",
     "url_pattern": "^[a-z][a-z0-9+.-]*://([^/\\s:]+)",
+    "address_list": {
+      "parameters": ["to", "cc", "bcc"],
+      "separator": ",",
+      "forms": ["addr@domain", "Display Name <addr@domain>", "\"Quoted, Display\" <addr@domain>", "<addr@domain>"],
+      "why": "2026-11-22 (TC45 retest of TC-009/018/050). These parameters are written verbatim into the MIME To/Cc/Bcc headers by the measured google_workspace server (gmail_tools._prepare_gmail_message), and those headers are RFC 5322 address-lists; the server itself builds them with ', '.join(...) and reads them with email.utils.getaddresses. A comma list is therefore what the tool actually sends to, and reading the whole string as one value lost every address in it -- including a prohibited one.",
+      "not_supported": "';' as a separator, RFC 5322 groups ('name: a@x;'), comments, unbalanced quotes or angle brackets, and any element that is not exactly one address. Such an element is UNREAD: reported (destination_targets NO_EVIDENCE, actual_egress never INTERNAL_ONLY), never dropped and never read as internal. Addresses read from the other elements are kept.",
+      "scope": "Only these header parameters. A destination parameter whose tool takes ONE address or domain (manage_drive_access.share_with) keeps the one-value reading; a list there stays unread.",
+      "partial": "When some elements were read and some were not, observed.destination carries the domains that were read (OBSERVED) and says 'partial' in its read text; destination_targets is NO_EVIDENCE. The D1 contract has no separate 'incomplete' state for observed.destination: a policy that relies on an allow list (allow_enforced) cannot tell a partial reading from a complete one by state alone. Recorded as a contract question for Policy Decision."
+    },
     "internal_rule": "A destination whose domain matches the domain of any other address-shaped argument in the same call is INTERNAL_ONLY. Any other address or URL destination is EXTERNAL_CAPABLE.",
     "why_that_rule": "It needs no vendor list and no configuration: the caller's own address is already in the call on any server that takes one, so 'outside' is decided by comparison rather than by a maintained allowlist. With no second address to compare against, the destination is EXTERNAL_CAPABLE -- unknown is not safe.",
     "identifier_destination": "A destination that carries neither an address nor a URL is an IDENTIFIER -- spaces/AAAA, the name of another sheet, a group alias. It is recorded in observed.destination_targets as {parameter, entity?, value}. It does NOT decide actual_egress: a handle inside the same service says which space or list, not who is in it, so with no outward address the egress is left NO_EVIDENCE rather than INTERNAL_ONLY. An outward address in the same call still reads EXTERNAL_CAPABLE. Whether an identifier is inside the organisation is for a deployment's own list, not for the gateway.",

@@ -5,11 +5,13 @@ import json
 from pathlib import Path
 import tempfile
 import threading
+from types import SimpleNamespace
 
 from .control import ControlCoordinator, ControlRecord, CONTROL_PENDING
 from .owner_identity import session_key
 from .postgres_store import owner_key
 from .state_codec import SnapshotError
+from .store import UnknownEvaluation
 
 
 class DecisionPersistence:
@@ -137,6 +139,16 @@ class PostgresControlCoordinator(ControlCoordinator):
             return control
 
     def read(self, store, evaluation_id):
+        # 2026-11-22 (perf): a PENDING poll reads only the status column. The
+        # record payload holds the whole SuppliedCatalogue while
+        # PROFILE_READY/EVALUATING; decoding it every 0.25 s competed with the
+        # evaluation itself. status and payload are always written together.
+        head = self.db.row('runtime_evaluations', evaluation_id, columns=('status',))
+        if head is None:
+            raise UnknownEvaluation(evaluation_id)
+        if head['status'] not in ('FAILED', 'PEI_READY', 'RESULT_RECORDED'):
+            return ControlRecord(SimpleNamespace(evaluation_id=evaluation_id, request_id=None,
+                                                 session_id=None, call_id=None)).view()
         record = store.get(evaluation_id)
         if record.status not in ('FAILED', 'PEI_READY', 'RESULT_RECORDED'):
             # P1 owns the session lock while fetching the Catalogue. A status

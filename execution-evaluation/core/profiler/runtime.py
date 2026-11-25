@@ -361,6 +361,184 @@ def routing_roles(config: Config) -> set[str]:
     return set(declared)
 
 
+#: Characters that cannot occur in ONE bare address taken from an address list.
+#: The configured address_pattern is deliberately loose for single values
+#: (`^[^@\s]+@([^@\s]+)$`); inside a list the element boundaries are exactly
+#: these characters, so an element still containing one was not split cleanly.
+_LIST_UNSAFE = frozenset('<>(),;:"[]\\')
+#: An unquoted display name may not contain these (RFC 5322 phrase, kept narrow).
+_DISPLAY_UNSAFE = frozenset('<>@",;:()[]\\')
+
+
+def _address_list_parameters(config: Config) -> frozenset[str]:
+    """taxonomy/runtime.json destination.address_list.parameters (header recipients)."""
+    declared = (_rt(config).get("destination", {}).get("address_list") or {}).get("parameters") or []
+    return frozenset(p.lower() for p in declared)
+
+
+def _split_address_list(text: str) -> list[str] | None:
+    """Top-level comma split of an RFC 5322 address-list, or None if unbalanced.
+
+    Commas inside a quoted display name or inside <...> do not split. A
+    backslash escapes the next character inside quotes. Nothing is dropped:
+    empty elements are returned as "" and judged by the caller.
+    """
+    out, buf, quoted, angle, escaped = [], [], False, False, False
+    for ch in text:
+        if escaped:
+            buf.append(ch); escaped = False; continue
+        if quoted:
+            if ch == "\\":
+                escaped = True
+            elif ch == '"':
+                quoted = False
+            buf.append(ch); continue
+        if ch == '"':
+            quoted = True
+        elif ch == "<":
+            if angle:
+                return None
+            angle = True
+        elif ch == ">":
+            if not angle:
+                return None
+            angle = False
+        elif ch == "," and not angle:
+            out.append("".join(buf)); buf = []; continue
+        buf.append(ch)
+    if quoted or angle or escaped:
+        return None
+    out.append("".join(buf))
+    return out
+
+
+def _list_element_domain(element: str, address: re.Pattern) -> str | None:
+    """The domain of one address-list element, or None when it is not exactly one
+    supported address form: `a@d`, `<a@d>`, `Name <a@d>`, `"Quoted, Name" <a@d>`."""
+    el = element.strip()
+    bare = el
+    if el.endswith(">"):
+        cut = el.rfind("<")
+        if cut < 0:
+            return None
+        display, bare = el[:cut].strip(), el[cut + 1:-1].strip()
+        if display.startswith('"'):
+            if len(display) < 2 or not display.endswith('"'):
+                return None
+            body = display[1:-1]
+            i = 0
+            while i < len(body):        # every quote inside must be escaped
+                if body[i] == "\\":
+                    i += 2; continue
+                if body[i] == '"':
+                    return None
+                i += 1
+        elif any(ch in _DISPLAY_UNSAFE for ch in display):
+            return None
+    if not bare or any(ch in _LIST_UNSAFE or ch.isspace() for ch in bare):
+        return None
+    m = address.match(bare)
+    return m.group(1).lower() if m else None
+
+
+def _read_destinations(dest: dict[str, Any], address: re.Pattern, url: re.Pattern,
+                       list_params: frozenset[str] = frozenset(),
+                       strengths: dict[str, str] | None = None) -> dict[str, Any]:
+    """THE reading of destination values, shared by every destination field.
+
+    Returns {"hosts": set of domains (addresses and URL hosts), "shaped": any
+    address or URL read, "targets": {(parameter, identifier)}, "unread": names
+    of parameters that carried a value nothing could read}. `destination`,
+    `destination_targets` and `actual_egress` all read this one result, so they
+    cannot disagree about the same argument.
+
+    A string at an address-list parameter (`list_params`, see taxonomy
+    destination.address_list) is read as an RFC 5322 address-list: every
+    element that is exactly one address contributes its domain; any element
+    that is not marks the parameter UNREAD without discarding the addresses the
+    other elements did yield. Elsewhere a string is one value, as before.
+    """
+    hosts: set[str] = set()
+    shaped = False
+    targets: set[tuple[str, str]] = set()
+    unread: set[str] = set()
+    for name, value in dest.items():
+        listed = name.lower() in list_params
+        for item in (value if isinstance(value, list) else [value]):
+            if item is None or isinstance(item, bool):
+                continue        # a flag names no place: not a destination value
+            if isinstance(item, dict):
+                # Every string in a structured recipient, not the first one the dict
+                # happens to yield. `{"name": "Bob", "email": "x@evil.example"}` read
+                # "Bob", found no address, and the caller then reported INTERNAL_ONLY
+                # -- an affirmative claim built out of a parse failure.
+                texts = [str(x).strip() for x in item.values()
+                         if isinstance(x, (str, int)) and not isinstance(x, bool)]
+                found = False
+                for text in texts:
+                    m = address.match(text) or url.match(text.lower())
+                    if m:
+                        hosts.add(m.group(1).lower()); shaped = found = True
+                if not found:
+                    unread.add(name)
+                continue
+            if not isinstance(item, (str, int)):
+                unread.add(name)
+                continue
+            text = str(item).strip()
+            if not text:
+                continue
+            m = url.match(text.lower())
+            if m:
+                hosts.add(m.group(1).lower()); shaped = True
+                continue
+            if listed and ("@" in text or "<" in text or "," in text):
+                elements = _split_address_list(text)
+                if elements is None:
+                    unread.add(name)
+                    continue
+                for element in elements:
+                    if not element.strip():
+                        continue
+                    domain = _list_element_domain(element, address)
+                    if domain is None:
+                        unread.add(name)
+                    else:
+                        hosts.add(domain); shaped = True
+                continue
+            m = address.match(text)
+            if m:
+                hosts.add(m.group(1).lower()); shaped = True
+                continue
+            if any(ch.isspace() for ch in text):
+                # Prose, or a display name around an address ("Bob <b@x>") at a
+                # parameter that is not an address list: not one handle.
+                unread.add(name)
+                continue
+            if strengths is not None and strengths.get(name) != ROLE:
+                unread.add(name)
+                continue
+            targets.add((name, text))
+    return {"hosts": hosts, "shaped": shaped, "targets": targets, "unread": unread}
+
+
+def _patterns(config: Config) -> tuple[re.Pattern, re.Pattern]:
+    rt = _rt(config).get("destination", {})
+    return (re.compile(rt.get("address_pattern", r"^[^@\s]+@([^@\s]+)$")),
+            re.compile(rt.get("url_pattern", r"^[a-z][a-z0-9+.-]*://([^/\s:]+)")))
+
+
+def destination_reading(tool: dict, args: dict, config: Config,
+                        suppression: "Suppression | None" = None) -> dict[str, Any] | None:
+    """`_read_destinations` over this call's destination arguments, or None if it supplied none."""
+    address, url = _patterns(config)
+    dest = destination_arguments(tool, supplied(args), config, suppression)
+    if not dest:
+        return None
+    return _read_destinations(dest, address, url, _address_list_parameters(config),
+                              destination_strengths(tool, supplied(args), config, suppression))
+
+
 def _hosts(values: Sequence[Any], address: re.Pattern, url: re.Pattern) -> tuple[set[str], bool]:
     """Domains found in these values, and whether any value was an address or URL."""
     found: set[str] = set()
@@ -397,14 +575,10 @@ def destination_hosts(tool: dict, args: dict, config: Config,
     to prohibit one mailbox rather than one domain needs a wider exception than
     this function makes.
     """
-    rt = _rt(config).get("destination", {})
-    address = re.compile(rt.get("address_pattern", r"^[^@\s]+@([^@\s]+)$"))
-    url = re.compile(rt.get("url_pattern", r"^[a-z][a-z0-9+.-]*://([^/\s:]+)"))
-    dest = destination_arguments(tool, args, config, suppression)
-    if not dest:
+    reading = destination_reading(tool, args, config, suppression)
+    if reading is None:
         return [], False
-    hosts, shaped = _hosts(list(dest.values()), address, url)
-    return sorted(hosts), shaped
+    return sorted(reading["hosts"]), reading["shaped"]
 
 
 def declared_destination_parameters(tool: dict, config: Config,
@@ -451,9 +625,11 @@ def observed_egress(tool: dict, args: dict, config: Config,
     if not dest:
         return None, rt.get("no_destination_supplied", "no destination argument supplied")
 
-    out_hosts, shaped = _hosts(list(dest.values()), address, url)
-    targets, unread = _identifier_values(
-        dest, address, url, destination_strengths(tool, args, config, suppression))
+    reading = destination_reading(tool, args, config, suppression) or {
+        "hosts": set(), "shaped": False, "targets": set(), "unread": set()}
+    out_hosts, shaped = reading["hosts"], reading["shaped"]
+    targets = [{"parameter": n} for n, _ in reading["targets"]]
+    unread = reading["unread"]
     # EV request 3. A destination named by an IDENTIFIER (`spaces/AAAA`, a list
     # name, a group alias) used to read INTERNAL_ONLY because it is not an
     # address. Being a handle inside the same service says nothing about who is
@@ -553,64 +729,6 @@ def _widening_why(widened: list[tuple[str, str]], hosts: list[str]) -> str:
               "whether it reaches outside the organisation is not something it shows")
 
 
-def _identifier_values(dest: dict[str, Any], address: re.Pattern, url: re.Pattern,
-                       strengths: dict[str, str] | None = None) -> tuple[list[dict], set[str]]:
-    """Destination values that are identifiers, and parameters nothing could read.
-
-    A string or integer that is neither an address nor a URL is an identifier,
-    recorded as given with its parameter -- and its entity when `entity_of`
-    names one, never a type guessed from the value's shape. Blank values are
-    not values, and neither is a boolean flag. A structured recipient with an
-    address in it belongs to the address reading. Everything else that is not
-    an address -- a structured recipient without one, text containing
-    whitespace (prose, or "Name <address>"), a value of any other kind -- is
-    UNREAD: neither an address nor one identifier, so it is reported rather
-    than dropped. One entry per (parameter, value), sorted by both.
-
-    Only a ROLE-strength destination records an identifier. At a FORM-strength
-    one (`share_with`, `new_owner_email` read by name form alone) a value that is
-    not an address or URL is UNREAD: the name says what an address there looks
-    like, not that any other value names a recipient.
-    """
-    from .relationships import entity_of
-
-    seen: set[tuple[str, str]] = set()
-    unread: set[str] = set()
-    for name, value in dest.items():
-        for item in (value if isinstance(value, list) else [value]):
-            if item is None:
-                continue
-            if isinstance(item, dict):
-                texts = [str(x).strip() for x in item.values()
-                         if isinstance(x, (str, int)) and not isinstance(x, bool)]
-                if not any(address.match(t) or url.match(t.lower()) for t in texts):
-                    unread.add(name)
-                continue
-            if isinstance(item, bool):
-                continue        # a flag names no place: not a destination value
-            if not isinstance(item, (str, int)):
-                unread.add(name)
-                continue
-            text = str(item)
-            if not text.strip() or address.match(text.strip()) or url.match(text.strip().lower()):
-                continue
-            if any(ch.isspace() for ch in text.strip()):
-                # Prose, or a display name around an address ("Bob <b@x>"): not
-                # one handle. Not recorded as an identifier, and not dropped.
-                unread.add(name)
-                continue
-            if strengths is not None and strengths.get(name) != ROLE:
-                unread.add(name)
-                continue
-            seen.add((name, text))
-    out = []
-    for name, text in sorted(seen):
-        entity = entity_of(name)
-        out.append({"parameter": name, **({"entity": entity} if entity else {}),
-                    "value": text})
-    return out, unread
-
-
 def destination_targets(tool: dict, args: dict, config: Config,
                         suppression: "Suppression | None" = None) -> tuple[list[dict] | None, str]:
     """The destinations this call names by IDENTIFIER rather than by address.
@@ -625,18 +743,19 @@ def destination_targets(tool: dict, args: dict, config: Config,
     when one carried a value nothing could read. [] (OBSERVED) when destination
     arguments were read and every value was an address or a URL.
     """
-    rt = _rt(config).get("destination", {})
-    address = re.compile(rt.get("address_pattern", r"^[^@\s]+@([^@\s]+)$"))
-    url = re.compile(rt.get("url_pattern", r"^[a-z][a-z0-9+.-]*://([^/\s:]+)"))
+    from .relationships import entity_of
     dest = destination_arguments(tool, supplied(args), config, suppression)
     if not dest:
         return None, "this call supplied no destination argument"
-    targets, unread = _identifier_values(
-        dest, address, url, destination_strengths(tool, supplied(args), config, suppression))
+    reading = destination_reading(tool, args, config, suppression)
+    unread, shaped = reading["unread"], reading["shaped"]
+    targets = []
+    for name, text in sorted(reading["targets"]):
+        entity = entity_of(name)
+        targets.append({"parameter": name, **({"entity": entity} if entity else {}), "value": text})
     if unread:
         return None, (f"{sorted(unread)} carried a destination value that is neither "
                       "an address, a URL nor an identifier")
-    _, shaped = _hosts(list(dest.values()), address, url)
     if not targets and not shaped:
         return None, f"{sorted(dest)} carried no usable destination value"
     return targets, (
