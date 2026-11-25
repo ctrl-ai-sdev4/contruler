@@ -64,3 +64,20 @@ def test_session_steps_have_column_names(client, rows):
     page = client.get(f"/sessions?flag=all&selected={r['session_id']}").text
     th = re.search(r'<div class="ss-st ss-th"[^>]*>([\s\S]*?)</div>', page)
     assert th and re.findall(r"<span[^>]*>([^<]*)</span>", th.group(1)) == ["", "시각", "호출", "가진 데이터", "판정"]
+
+
+def test_policy_history_folds_after_three(client, rows, policy):
+    # 11-25 목업: 적용 기록은 최근 3개만, 나머지는 접어서 화면이 계속 길어지지 않게
+    from factory import apply, version
+    login(client)
+    policy([version(n, f"ent-{n}") for n in (1, 2, 3)], [apply(n, n, n) for n in (1, 2, 3)])   # 기록 6개
+    hist = client.get("/policy").text.split('aria-label="적용 기록"')[1]
+    shown, folded = hist.split('<details class="pc-more">')
+    assert shown.count("<li") == 3 and "이전 기록 3개 더 보기" in folded and folded.count("<li") == 3
+
+
+def test_policy_history_not_folded_when_short(client, rows, policy):
+    from factory import apply, version
+    login(client)
+    policy([version(1, "ent-1")], [apply(1, 1, 1)])
+    assert 'class="pc-more"' not in client.get("/policy").text

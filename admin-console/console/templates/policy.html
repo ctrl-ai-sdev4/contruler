@@ -154,14 +154,22 @@ document.querySelectorAll("tr[data-href]").forEach(tr => tr.addEventListener("cl
 
   <aside class="card pc-hist" aria-label="적용 기록">
     <h2>적용 기록</h2>
-    <ol class="pc-tl">
-      {% for h in history %}
+    {#- 11-25: 최근 3개만 보이고 나머지는 접음 (기록이 쌓여도 카드가 길어지지 않게) -#}
+    {% macro hist_items(items) %}{% for h in items %}
       <li class="{{ 'up' if h.kind == 'upload' }}">
         <b>{{ h.label }} {% if h.kind == "upload" %}초안 등록{% else %}적용{% if h.from_label %} ({{ h.from_label }} → {{ h.label }}){% else %} (최초){% endif %}{% endif %}</b>
         <small>{{ h.at | kst("%m/%d %H:%M") }}{% if h.kind == "upload" %} · 검증 통과{% if h.warnings %} · 경고 {{ h.warnings }}{% endif %}{% endif %}{% if h.note %} · "{{ h.note }}"{% endif %}</small>
-      </li>
-      {% else %}<li class="empty">기록이 없어요.</li>{% endfor %}
+      </li>{% endfor %}{% endmacro %}
+    <ol class="pc-tl">
+      {{ hist_items(history[:3]) }}
+      {% if not history %}<li class="empty">기록이 없어요.</li>{% endif %}
     </ol>
+    {% if history | length > 3 %}
+    <details class="pc-more">
+      <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><span class="cl">이전 기록 {{ history | length - 3 }}개 더 보기</span><span class="op">이전 기록 접기</span></summary>
+      <ol class="pc-tl">{{ hist_items(history[3:]) }}</ol>
+    </details>
+    {% endif %}
   </aside>
 </div>
 {% endblock %}
