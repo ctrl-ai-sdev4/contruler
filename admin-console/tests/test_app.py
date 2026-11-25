@@ -219,7 +219,7 @@ def test_policy_page_shows_active_version_and_history(client):
     page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/policy").text))
     assert "지금 적용 중" in page and "demo-1" in page and "버전 기록" in page and "적용 기록" in page
     # 11-07 Codex 검토: 최근 판정 한 건의 관측이라 '판정 중'으로 넓히지 않는다
-    assert "최근 판정 기준 적용 버전 demo-1" in page and "판정 기준" in page and "판정 중" not in page
+    assert "최근 판정이 demo-1로 평가됨" in page and "판정 중" not in page
 
 
 def test_policy_warns_unset_settings_in_default_view(client):
@@ -743,7 +743,7 @@ def test_policy_version_rows_select_and_active_card(client):
     page = client.get("/policy?v=1").text
     assert page.count('class="sel"') == 1 and 'data-href="/policy?v=1#settings"' in page
     active = _text(page, 'aria-label="지금 적용 중"', "</section>")
-    assert "demo-1" in active and "최근 판정 기준 적용 버전 demo-1" in active and "차단률" in active
+    assert "demo-1" in active and "최근 판정이 demo-1로 평가됨" in active and "차단률" in active
 
 
 def test_sessions_header_matches_apply_mockup(client):

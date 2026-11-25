@@ -16,7 +16,7 @@
 {% set n = "{:,}".format %}
 {% set S = {"spike": ("급증", "k-deny", "최근 24시간 일치가 평소보다 크게 늘었거나 새로 나타남"),
             "indet": ("판단 보류 많음", "k-esc", "검사한 판정 중 판단 보류가 5건 · 5% 이상"),
-            "off": ("동작 안 함", "k-esc", "정책에 설정이 없어 검사하지 않는 규칙"),
+            "off": ("동작 안 함", "k-sub", "정책에 설정이 없어 검사하지 않는 규칙"),
             "none": (days ~ "일간 일치 없음", "k-sub", "모두 통과했거나 대상 호출이 없음"),
             "quiet": ("정상", "k-allow", "평소 범위 · 추가 조치 없음")} %}
 {% set dl = "/decisions?range=" ~ period ~ "&decision=" %}
@@ -34,7 +34,7 @@
   {% if not health.history %}<p class="pr-note">비교 기준 기록이 없어 급증 여부는 판단하지 않았어요. 하루가 지나면 최근 24시간과 직전 6일을 비교해요.</p>{% endif %}
 </section>
 
-<section class="card table-card pr-table">
+<section class="card table-card pc-table pr-table">
   <div class="pc-h"><div><h2>규칙별 검사 결과</h2>
     <p class="pc-s">{% if state %}{{ S[state][0] }} 규칙만 · {{ rules | length }}개 · <a href="/policy/rules?range={{ period }}">전체 보기</a>{% else %}신호가 있는 규칙이 위로 · 막대 = 지금부터 24시간씩 7구간의 일치{% endif %}</p></div></div>
   {% if rules %}

@@ -43,6 +43,6 @@ def test_sessions_subtitle_counts(client):
     assert h1 == "Sessions" and "세션" in sub and "확인 필요" in sub
 
 
-def test_policy_page_says_rule_core_not_changed_here(client):
+def test_policy_page_says_core_not_changed_here(client):
     login(client)
-    assert "Rule·Core는 이 화면에서 변경하지 않아요" in client.get("/policy").text
+    assert "기본 정책은 이 화면에서 바꾸지 않아요" in client.get("/policy").text

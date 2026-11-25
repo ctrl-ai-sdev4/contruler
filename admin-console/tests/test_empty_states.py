@@ -48,13 +48,15 @@ def test_policy_history_takes_full_width_without_settings(client, rows, policy):
     assert '<div class="pc-bottom solo">' in client.get("/policy").text
 
 
-def test_db_apply_notice_sits_in_card_footer(client, rows, policy, monkeypatch):
+def test_db_footer_speaks_plainly(client, rows, policy, monkeypatch):
+    # 11-25 리뷰: 'PD context'·'Task' 같은 개발자 말 대신 한 문장. 적용 꺼짐 안내는 단계 띠 4칸에 한 번만
     from console import app as app_module
     login(client)
     policy([], [])
     monkeypatch.setattr(app_module, "database", SimpleNamespace(enabled=lambda: True, company=lambda: "t"))
     page = client.get("/policy").text
-    assert re.search(r'<p class="pc-foot">적용 기능은 Contruler의 DB 정책 연결을 확인한 뒤 활성화합니다', page)
+    assert '<p class="pc-foot">적용하면 그 뒤에 시작하는 판정부터 새 정책을 써요' in page
+    assert "PD context" not in page and "Task" not in page and page.count("적용 기능이 꺼져 있어요") == 1
 
 
 def test_session_steps_have_column_names(client, rows):
@@ -125,6 +127,19 @@ def test_version_rows_open_comparison_against_active(client, rows, policy):
     assert "적용하면 지금(ent-1)과 달라지는 설정 1개" in cmp and "도구 허용·금지" in cmp and "새로 설정" in cmp
     assert 'id="cmp-1"' not in page   # 적용 중 줄은 비교할 게 없음
     assert 'aria-controls="cmp-2"' in page and ">지금과 비교</button>" in page   # 파일 모드: 적용 버튼 없음
+
+
+def test_comparison_warns_when_draft_removes_protection(client, rows, policy):
+    # 11-25 리뷰: 설정을 지워 규칙이 멈추는 변경은 일반 '변경'과 다르게 + 적용 전 한 줄 경고
+    from factory import apply, version
+    login(client)
+    tool = {"status": "AVAILABLE", "source": "enterprise", "value": {"deny": ["x/*"]}}
+    policy([version(1, "ent-1", tool_policy=tool), version(2, "ent-2")], [apply(1, 1, 1)])
+    page = client.get("/policy").text
+    cmp = page.split('<tr class="pc-cmp" id="cmp-2" hidden>')[1].split("</tr>")[0]
+    assert "보호 해제" in cmp and "적용하면 보호가 빠지는 설정 1개: 도구 허용·금지" in cmp
+    row = client.get("/policy?v=2").text.split('id="set-tool_policy"')[1].split("</tr>")[0]
+    assert 'pc-pill off">보호 해제' in row and "설정 없음" in row
 
 
 def test_apply_form_moves_into_version_row(client, rows, policy, monkeypatch):
@@ -242,9 +257,10 @@ def test_step_band_apply_cell_matches_apply_mode(client, rows, policy, monkeypat
     assert 'href="#ver-2">버전 줄에서 적용 →' in _band(client.get("/policy").text)
 
 
-def test_step_band_offers_json_template_and_empty_text_names_real_button(client, rows, policy):
+def test_step_band_cells_have_at_most_one_link_and_empty_text_names_real_button(client, rows, policy):
+    # 11-25 리뷰: 링크가 칸마다 다르게 쌓여 줄이 어긋남. 칸당 0~1개 (JSON 양식은 모달 JSON 탭에)
     login(client)
     policy([], [])
     page = client.get("/policy").text
-    assert 'href="/policy/template.json"' in _band(page)
+    assert all(cell.count("<a ") <= 1 for cell in _band(page).split("<li")[1:])
     assert "새 초안 올리기" not in page and '"새 초안 만들기"로 시작하세요' in page

@@ -25,32 +25,34 @@
 {% set ST = {"active": ("적용 중", "active"), "previous": ("이전", "prev"), "draft": ("초안", "draft")} %}
 {% if error %}<p class="error" role="alert">적용하지 않았어요: {{ error }}</p>{% endif %}
 {#- 11-25: 정책을 바꾸는 순서 + 지금 어디까지 왔는지. 검토 중 초안이 있으면 4 적용이 강조 (노란 초안 띠를 합침) -#}
+{#- 11-25 리뷰: 칸마다 제목 · 설명 한 줄 · 링크 0~1개(칸 바닥). 초안이 있으면 1~3은 끝난 단계 -#}
+{% set ok = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' | safe if draft else "" %}
 <ol class="card pn-flow" aria-label="정책을 설정하는 순서">
-  <li{{ ' class="cur"' | safe if not draft }}><b>1 작성</b><span>질문에 답하거나 JSON 올리기</span><a class="ui-more" href="/policy?new=1" data-open-draft>새 초안 만들기 →</a><a class="ui-more" href="/policy/template.json">JSON 양식 받기 ↓</a></li>
-  <li><b>2 검증</b><span>저장할 때 엔진이 검사 · 통과해야 저장</span></li>
-  <li><b>3 버전</b><span>{% if draft %}초안 {{ draft.label }} 보관 중{% else %}ent-{{ nd.next_no }}로 보관 · 기존 버전은 그대로{% endif %}</span></li>
-  <li{{ ' class="cur"' | safe if draft }}><b>4 적용</b>{% if draft %}<span>{{ draft.label }} 적용 대기 · {{ draft.note or "메모 없음" }}</span>
-    {%- endif %}
+  <li class="{{ 'done' if draft else 'cur' }}"><b>{{ ok }}1 작성</b><span>질문에 답하거나 JSON 올리기</span><a class="ui-more" href="/policy?new=1" data-open-draft>새 초안 만들기 →</a></li>
+  <li{{ ' class="done"' | safe if draft }}><b>{{ ok }}2 검증</b><span>저장할 때 엔진이 검사 · 통과해야 저장</span></li>
+  <li{{ ' class="done"' | safe if draft }}><b>{{ ok }}3 버전</b><span>{% if draft %}초안 {{ draft.label }} 보관 중{% else %}ent-{{ nd.next_no }}로 보관 · 기존 버전은 그대로{% endif %}</span></li>
+  <li{{ ' class="cur"' | safe if draft }}><b>4 적용</b>
     {#- 적용 버튼은 DB 모드 + CONSOLE_POLICY_APPLY_ENABLED=1에서만 (버전 줄 펼침) -#}
-    {%- if apply_enabled %}{% if draft %}<a class="ui-more" href="#ver-{{ draft.version_no }}">버전 줄에서 적용 →</a>{% else %}<span>버전 줄에서 이유를 적고 적용</span>{% endif %}
-    {%- elif db_mode %}<span>적용 기능이 꺼져 있어요 · Contruler DB 정책 연결 확인 후 켜져요</span>
-    {%- else %}<span>적용은 배포 때 반영돼요</span>{% endif %}</li>
+    {%- set wait = draft.label ~ " 적용 대기 · " if draft else "" %}
+    {%- if apply_enabled %}<span>{{ wait }}버전 줄에서 이유를 적고 적용</span>{% if draft %}<a class="ui-more" href="#ver-{{ draft.version_no }}">버전 줄에서 적용 →</a>{% endif %}
+    {%- elif db_mode %}<span>{{ wait }}적용 기능이 꺼져 있어요 · DB 정책 연결 확인 후 켜져요</span>
+    {%- else %}<span>{{ wait }}적용은 배포 때 반영돼요</span>{% endif %}</li>
   <li><b>5 판정</b>{% if active_v %}<span>{{ active_v.label }} · {{ "{:,}".format(active_v.stats.total) }}건</span><a class="ui-more" href="/decisions?range=30d&amp;decision=&amp;policy_version={{ active_v.policy_version | urlencode }}">판정 보기 →</a>
     {%- else %}<span>적용된 버전 없음</span>{% endif %}</li>
 </ol>
 <section class="card pc-act" aria-label="지금 적용 중">
   <div>
-    <div class="pc-k">{{ 'DB 목표 정책' if db_mode else '지금 적용 중' }}</div>
+    <div class="pc-k">지금 적용 중</div>
     {% if st.active_version %}
     <div class="pc-v"><b class="pc-n">{{ st.active_label }}</b><span class="pc-d">{{ st.applied_at | kst("%m/%d %H:%M") }}부터</span></div>
     {% if st.verification_status == 'WAITING' %}<div class="pc-eng off">새 정책 판정 대기 · 적용 이후 새 정책으로 평가한 기록을 기다리고 있어요{% if st.last_decided_at %}<br>마지막 기록: {{ st.latest_decision_version }} · {{ st.last_decided_at | kst("%m/%d %H:%M") }} (현재 적용 확인 대상 아님){% endif %}</div>
     {% elif st.verification_status == 'UNVERIFIED' %}<div class="pc-eng off">적용 확인 정보 부족 · 적용 후 판정은 있지만 현재 적용 ID를 확인할 수 없어요. 새 평가 기록을 확인해 주세요.</div>
     {#- 최근 판정 한 건의 버전이라 '판정 중'으로 넓히지 않는다 (11-07 Codex 검토) #}
-    {% elif st.verification_status == 'MATCH' %}<div class="pc-eng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>최근 판정 기준 적용 버전 {{ st.active_label }} · {{ st.observed_at | kst("%m/%d %H:%M") }} 판정 기준</div>
+    {% elif st.verification_status == 'MATCH' %}<div class="pc-eng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>최근 판정이 {{ st.active_label }}로 평가됨 · {{ st.observed_at | kst("%m/%d %H:%M") }}</div>
     {% else %}<div class="pc-eng warn">! 현재 적용 확인 대상 판정에서 다른 버전 사용: {{ st.observed_version }} ({{ st.observed_at | kst("%m/%d %H:%M") }})</div>{% endif %}
     {% else %}<div class="pc-none-v">적용된 버전 없음</div>{% endif %}
     <p class="pc-base">{{ "기본 정책만 · 회사 설정 0개" if not guard.company_count else "기본 정책 + 회사 설정 %d개" % guard.company_count }}</p>
-    <p class="pc-base">연결하면 기본 정책이 바로 적용돼요. 회사 정책은 자동으로 만들어지지 않고, 직접 만들어 그 위에 더해요.</p>
+    {% if not st.active_version %}<p class="pc-base">연결하면 기본 정책이 바로 적용돼요. 회사 정책은 자동으로 만들어지지 않고, 직접 만들어 그 위에 더해요.</p>{% endif %}
   </div>
   {% if active_v %}
   <dl class="pc-stats">
@@ -61,12 +63,13 @@
   {% endif %}
   {#- 11-25: 정책이 없어도 어떻게 동작하는지 = 판정 3가지가 어디서 나오는지. 숫자는 store.protection_summary -#}
   <div class="pc-out">
-    <div><span class="badge b-ALLOW">허용</span><b>그대로 실행</b><span>아래 둘에 걸리지 않는 호출</span></div>
+    <div><span class="badge b-ALLOW">허용</span><b>그대로 실행</b><span>아래 둘에 걸리지 않는 호출</span>
+      <a class="ui-more" href="/decisions?range=30d&amp;decision=ALLOW">허용된 판정 보기 →</a></div>
     <div><span class="badge b-ESCALATE">승인 요청</span><b>설정 없이 동작하는 기본 보호 {{ guard.core_rules }}개</b>
-      <span>지금 동작 중 {{ guard.running }} / {{ guard.total }} · 회사 설정으로 더 켤 수 있어요</span>
+      <span>승인 요청 규칙 {{ guard.total }}개 중 {{ guard.running }}개 동작 중 · 나머지는 회사 설정으로 켜요</span>
       <a class="ui-more" href="/policy/rules">규칙 상태 보기 →</a></div>
     <div><span class="badge b-DENY">차단</span><b>회사가 정한 금지선 {{ guard.blocks_set | length }} / {{ guard.blocks | length }}</b>
-      <span>{% if guard.blocks_set %}{% for k in guard.blocks_set %}{{ L.SETTING.get(k, k) }}{{ " · " if not loop.last }}{% endfor %}{% else %}금지 도구·목적지·처리 한도 같은 차단선은 회사가 정해야 생겨요{% endif %}</span>
+      <span>{% if guard.blocks_set %}금지선 설정 {{ guard.blocks | length }}가지 중: {% for k in guard.blocks_set %}{{ L.SETTING.get(k, k) }}{{ " · " if not loop.last }}{% endfor %}{% else %}금지선 설정 {{ guard.blocks | length }}가지(도구·행동·자원·한도·목적지)는 회사가 정해야 생겨요{% endif %}</span>
       <a class="ui-more" href="/policy?all=1#settings">설정 항목 보기 →</a></div>
   </div>
   {#- 결과 합치기: PD resolver/resolve.py 처리 순서 (DENY → 평가 오류 DENY → TRANSFORM → ESCALATE·INDETERMINATE → ALLOW) -#}
@@ -82,7 +85,7 @@
     {#- 11-25: 적용 중 → 초안(최근 등록부터) → 이전(최근 적용부터). 이전은 2개만 보이고 나머지는 접음 -#}
     {% macro vrow(v) %}{% set href = "/policy?v=%d#settings" % v.version_no %}
     <tr id="ver-{{ v.version_no }}"{% if settings and settings.version_no == v.version_no %} class="sel"{% endif %} data-href="{{ href }}">
-      <td><a class="rowlink pc-vn" href="{{ href }}">{{ v.label }}</a><span class="pc-hash" title="{{ v.sha256 }}">{{ v.sha256[:24] }}…</span></td>
+      <td><a class="rowlink pc-vn" href="{{ href }}" title="{{ v.sha256 }}">{{ v.label }}</a></td>
       <td><span class="pc-pill {{ ST[v.status][1] }}">{{ ST[v.status][0] }}</span></td>
       <td>{% if v.applied_from %}{{ v.applied_from | kst("%m/%d %H:%M") }} ~ {{ v.applied_until | kst("%m/%d %H:%M") if v.applied_until else "지금" }}{% else %}<span class="pc-mut">미적용</span>{% endif %}</td>
       <td>{% if v.stats.total %}{{ "{:,}".format(v.stats.total) }}건<span class="pc-mut">차단 {{ v.stats.deny_rate | pct }} · 승인 {{ v.stats.escalate_rate | pct }}</span>{% else %}—{% endif %}</td>
@@ -94,8 +97,11 @@
     <tr class="pc-cmp" id="cmp-{{ v.version_no }}" hidden><td colspan="6">
       <p class="pc-dp">{% if active_v %}적용하면 지금({{ active_v.label }})과 달라지는 설정{% else %}Core만 있을 때와 다른 설정{% endif %} {{ c.changed_count }}개</p>
       {% if c.rows %}<ul class="pc-cmp-list">{% for r in c.rows %}
-        <li><b>{{ L.SETTING.get(r.key, r.key) }}</b><span>{% if r.before is none %}새로 설정{% elif r.value is none %}설정 해제{% elif r.changed_parts %}바뀐 항목: {{ r.changed_parts | join(" · ") }}{% else %}값 전체 변경{% endif %}</span></li>
+        <li><b>{{ L.SETTING.get(r.key, r.key) }}</b><span>{% if r.before is none %}새로 설정{% elif r.value is none %}<span class="pc-pill off">보호 해제</span> 이 설정을 쓰는 규칙이 멈춰요{% elif r.changed_parts %}바뀐 항목: {{ r.changed_parts | join(" · ") }}{% else %}값 전체 변경{% endif %}</span></li>
       {% endfor %}</ul>{% endif %}
+      {#- 11-25 리뷰: 적용 전에 꼭 알아야 할 것 = 덜 막히게 되는 설정 -#}
+      {% set weak = c.rows | selectattr("value", "none") | rejectattr("before", "none") | list %}
+      {% if weak %}<p class="pc-weak">적용하면 보호가 빠지는 설정 {{ weak | length }}개: {% for r in weak %}{{ L.SETTING.get(r.key, r.key) }}{{ " · " if not loop.last }}{% endfor %}</p>{% endif %}
       <a class="ui-more" href="/policy?v={{ v.version_no }}&amp;all=1#settings">전체 설정 보기 →</a>
       <a class="ui-more pn-from" href="/policy?new=1&amp;from={{ v.version_no }}">이 버전에서 새 초안 →</a>
       {% if apply_enabled %}
@@ -124,8 +130,7 @@
     data-more="이전 버전 {{ olds | length - 2 }}개 더 보기" data-less="이전 버전 접기">{{ "이전 버전 접기" if open_old else "이전 버전 %d개 더 보기" % (olds | length - 2) }}</button></div>
   {% endif %}
   {% else %}<div class="empty">올린 버전이 없어요. 오른쪽 위 "새 초안 만들기"로 시작하세요.</div>{% endif %}
-  <p class="pc-foot">{{ '적용 후 새로 생성하는 PD context부터 반영합니다. 기존 평가·재시도는 저장한 정책을 유지합니다. 최근 판정 버전은 모든 Task의 반영 완료를 보장하지 않습니다.' if db_mode else '이 화면에서는 초안 등록과 검증까지 해요. 적용은 배포 때 반영됩니다.' }} Rule·Core는 이 화면에서 변경하지 않아요.</p>
-  {% if not apply_enabled and db_mode %}<p class="pc-foot">적용 기능은 Contruler의 DB 정책 연결을 확인한 뒤 활성화합니다. 초안 저장은 가능합니다.</p>{% endif %}
+  <p class="pc-foot">{{ '적용하면 그 뒤에 시작하는 판정부터 새 정책을 써요. 이미 진행 중인 평가는 원래 정책으로 끝나요.' if db_mode else '이 화면에서는 초안 등록과 검증까지 해요. 적용은 배포 때 반영돼요.' }} 기본 정책은 이 화면에서 바꾸지 않아요.</p>
 </section>
 <script>
 // 줄 아무 곳이나 눌러도 그 버전 설정 (링크·키보드는 칸 안 링크로 그대로)
@@ -175,7 +180,7 @@ document.querySelectorAll(".pc-cmp-btn").forEach(b => b.addEventListener("click"
       {% for r in settings.rows %}
       {% if loop.first or loop.previtem.group != r.group %}<tr class="pc-gh"><td colspan="4">{{ GROUPS[r.group] }}</td></tr>{% endif %}
       <tr id="set-{{ r.key }}">
-        <td><div class="pc-sn"><b>{{ L.SETTING.get(r.key, r.key) }}</b>{% if r.changed %}<span class="pc-pill chg">변경</span>{% endif %}</div><span class="pc-mut">{{ r.key }}</span></td>
+        <td><div class="pc-sn"><b>{{ L.SETTING.get(r.key, r.key) }}</b>{% if r.changed and r.value is none and r.before is not none %}<span class="pc-pill off">보호 해제</span>{% elif r.changed %}<span class="pc-pill chg">변경</span>{% endif %}</div><span class="pc-mut">{{ r.key }}</span></td>
         <td>{% if r.changed %}
           {% set prev = versions | selectattr("version_no", "equalto", settings.previous) | first %}
           <div class="pc-diff">
@@ -183,7 +188,7 @@ document.querySelectorAll(".pc-cmp-btn").forEach(b => b.addEventListener("click"
             {%- elif r.changed_parts %}<p class="pc-dp">바뀐 항목: <b>{{ r.changed_parts | join(" · ") }}</b></p>
             {%- elif r.changed_parts is none %}<p class="pc-dp">값 전체 변경</p>{% endif %}
             <div class="pc-dv"><span class="pc-dl">이전 · {{ prev.label if prev else "Core 기본값" }}</span>{{ jt(r.before, r.key) }}</div>
-            <div class="pc-dv"><span class="pc-dl">새 값 · {{ cur.label }}</span>{{ jt(r.value, r.key) }}</div>
+            <div class="pc-dv"><span class="pc-dl">새 값 · {{ cur.label }}</span>{% if r.value is none %}<span class="pc-none">설정 없음 · 이 설정을 쓰는 규칙이 멈춰요</span>{% else %}{{ jt(r.value, r.key) }}{% endif %}</div>
           </div>
           {% else %}{{ jt(r.value, r.key) }}{% endif %}</td>
         <td>{{ r.source }}</td>
