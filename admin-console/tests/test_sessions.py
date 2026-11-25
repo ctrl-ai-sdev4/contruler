@@ -127,6 +127,7 @@ def test_every_decided_call_row_links_to_its_detail_once(client, rows, monkeypat
         links = re.findall(r'<a [^>]*href="([^"]+)"', li)
         assert links == [f"/decisions/{d['decision_id']}"]                       # 줄 링크 하나 (Tab 한 번)
         assert re.search(r'<a class="ss-row"[^>]*aria-label="[^"]+ 판정 상세"', li)
-    assert "판정 상세" not in re.sub(r"<[^>]+>", " ", allow)                       # 허용 줄에 새 글씨 없음
+    assert "판정 상세 →" in re.sub(r"<[^>]+>", " ", allow)                         # 허용 줄도 같은 글씨 (11-25 예외: 누를 수 있다는 표시)
+    assert "ss-rule" not in allow                                                 # 허용 줄은 규칙·사유 없이 글씨만
     assert "판정 상세 →" in re.sub(r"<[^>]+>", " ", stop)                          # 멈춘 줄 글씨는 그대로
     assert "<a " not in undecided                                                 # 판정 없는 줄은 링크 없음
