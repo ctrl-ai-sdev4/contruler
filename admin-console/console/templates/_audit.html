@@ -8,7 +8,8 @@
 {% set what = {"decisions.jsonl": ("판정 원본", "허용 포함 전부 · 규칙별 결과(rule_results) · 근거 상태 · 정책 버전 포함"),
                "policy_versions.json": ("정책 버전과 적용 기간", a.versions | map(attribute="label") | join(" · ")),
                "rules.json": ("규칙 목록", "규칙 ID와 이름"),
-               "stopped.csv": ("멈춘 판정 목록", "Decisions CSV와 같은 칸 · 차단 + 승인 요청")} %}
+               "stopped.csv": ("멈춘 판정 목록", "Decisions CSV와 같은 칸 · 차단 + 승인 요청"),
+               "allowed.csv": ("허용 · 변환 판정 목록", "Decisions CSV와 같은 칸 · 허용 + 변환")} %}
 <div class="rp">
   <div class="rp-pages" aria-label="미리보기">
     <div class="rp-l">1쪽 · 표지</div>

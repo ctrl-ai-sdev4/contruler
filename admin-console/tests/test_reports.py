@@ -497,7 +497,7 @@ def test_audit_zip_files_and_checksums_match_page(client):
     end = int(datetime.now(timezone.utc).timestamp())   # fixture 행은 1분 전까지라 모두 들어감
     raw, z = _zip(client, f"range=14d&end={end}")
     names = z.namelist()
-    assert names == ["decisions.jsonl", "policy_versions.json", "rules.json", "stopped.csv", "SHA256SUMS.txt"]
+    assert names == ["decisions.jsonl", "policy_versions.json", "rules.json", "stopped.csv", "allowed.csv", "SHA256SUMS.txt"]
     sums = dict(line.split("  ")[::-1] for line in z.read("SHA256SUMS.txt").decode().splitlines())
     for name in names[:-1]:
         assert sums[name] == hashlib.sha256(z.read(name)).hexdigest()   # shasum -c 로 바로 확인
@@ -522,6 +522,15 @@ def test_audit_stopped_csv_guards_formula(client, rows):
     rows += [deny(tool_name="=HYPERLINK(1)", decided_at=datetime.now(timezone.utc) - timedelta(hours=1))]
     _, z = _zip(client, f"range=7d&end={int(datetime.now(timezone.utc).timestamp())}")
     assert "'=HYPERLINK(1)" in z.read("stopped.csv").decode("utf-8-sig")
+
+
+def test_audit_allowed_csv_has_allow_and_transform(client, rows):
+    login(client)
+    t = datetime.now(timezone.utc) - timedelta(hours=1)
+    rows[:] = [row(decided_at=t), row("TRANSFORM", decided_at=t), deny(decided_at=t), escalate(decided_at=t)]
+    _, z = _zip(client, f"range=7d&end={int(datetime.now(timezone.utc).timestamp())}")
+    seen ={line.split(",")[1] for line in z.read("allowed.csv").decode("utf-8-sig").splitlines()[1:]}
+    assert seen == {"ALLOW", "TRANSFORM"}   # 멈춘 판정은 stopped.csv, 나머지는 allowed.csv
 
 
 def _chart(page: str) -> str:

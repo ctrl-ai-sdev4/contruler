@@ -466,7 +466,8 @@ def audit_files(b: dict) -> list[tuple[str, int, bytes]]:
              "".join(json.dumps(json_safe(r), ensure_ascii=False, sort_keys=True) + "\n" for r in b["rows"]).encode()),
             ("policy_versions.json", len(b["versions"]), dump(b["versions"])),
             ("rules.json", len(b["rules"]), dump(b["rules"])),
-            ("stopped.csv", len(b["stopped"]), csv_text(b["stopped"]).encode())]
+            ("stopped.csv", len(b["stopped"]), csv_text(b["stopped"]).encode()),
+            ("allowed.csv", len(b["allowed"]), csv_text(b["allowed"]).encode())]
 
 
 @app.get("/reports/audit.zip")

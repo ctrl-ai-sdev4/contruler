@@ -1386,4 +1386,5 @@ def audit_bundle(period: str, end: datetime) -> dict[str, Any]:
                                                    and (v["applied_until"] is None or v["applied_until"] > start))]
     return {"no": f"AUD-{end.astimezone(KST):%Y%m%d}", "start": start, "end": end, "rows": rows,
             "stopped": [with_explanation(r) for r in rows if r["decision"] in STOPPED],
+            "allowed": [with_explanation(r) for r in rows if r["decision"] not in STOPPED],   # ALLOW · TRANSFORM
             "versions": versions, "rules": [{"rule_id": k, "name": n} for k, n in labels.RULE.items()]}
