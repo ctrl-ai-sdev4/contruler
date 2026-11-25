@@ -411,7 +411,7 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 .rk-bar span{flex:1 1 0;background:var(--pass)}.rk-bar .hit{background:var(--c-deny)}.rk-bar .ind{background:var(--c-esc)}
 .rk-row{display:grid;grid-template-columns:120px minmax(0,1fr) auto;gap:16px;align-items:center;padding:16px 0;border-bottom:1px solid var(--line2)}
 .rk-id{font-family:var(--font-mono);font-size:var(--fs-meta);color:var(--ink)}
-.rk-n{display:block;font-size:var(--fs-title);font-weight:500;color:var(--ink)}
+.rk-n{display:block;font-size:var(--fs-title);font-weight:500;color:var(--ink)}a.rk-n{justify-self:start;text-decoration:underline;text-decoration-color:var(--line3);text-underline-offset:4px}a.rk-n:hover{color:var(--link);text-decoration:underline}
 .rk-why{display:block;margin-top:4px;font-size:var(--fs-meta);color:var(--sub);overflow-wrap:anywhere}
 /* 사유 코드는 문장에서 떼어 보조색 고정폭 한 줄 (넘치면 말줄임, 전체는 title) */
 .rk-code{display:block;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-size:var(--fs-cap);color:var(--sub)}
@@ -904,3 +904,6 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 .pr-more .ui-more{display:inline-block;margin:4px 14px 0 0}
 .pc-set tr[id]{scroll-margin-top:calc(var(--hd-h) + 16px)}
 .v3 .pc-set tbody tr:target td{background:var(--info-bg)}
+/* 판정 상세 규칙 이름 → 규칙 상태의 그 줄 (11-25) */
+.pr-table tr[id]{scroll-margin-top:calc(var(--hd-h) + 16px)}
+.v3 .pr-table tbody tr:target td{background:var(--info-bg)}

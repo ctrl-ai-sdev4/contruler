@@ -43,7 +43,7 @@
     <tbody>
     {% for r in rules %}
     {% set top = (r.bars | max) or 1 %}
-    <tr>
+    <tr id="rule-{{ r.rule_id }}">
       <td><b>{{ L.RULE.get(r.rule_id, r.rule_id) }}</b><span class="pc-mut">{{ r.rule_id }}</span></td>
       <td class="r">{{ n(r.checked) }}</td><td class="r">{% if r.match %}<a class="pr-n" href="{{ dl ~ '&check=' ~ ((r.rule_id ~ ':MATCH') | urlencode) }}" title="이 규칙에 일치한 판정 보기"><b>{{ n(r.match) }}</b></a>{% else %}<b>{{ n(r.match) }}</b>{% endif %}</td>
       <td class="r">{{ n(r.indeterminate) }}{% if r.indeterminate %}<span class="pc-mut">{{ "%.1f" | format(r.share * 100) }}%</span>{% endif %}</td>

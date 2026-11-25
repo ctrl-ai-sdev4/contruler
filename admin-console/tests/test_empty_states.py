@@ -188,3 +188,15 @@ def test_indeterminate_short_reason_names_missing_input(client, rows):
     rows += [row(rule_results={"TRJ-020": miss}) for _ in range(6)]
     summaries = [re.sub(r"<[^>]+>", " ", s) for s, _ in _rule_rows(client.get("/policy/rules").text)]
     assert any("목적지 값이 자주 빠짐" in s for s in summaries)
+
+
+def test_decision_rule_names_link_to_rule_status(client):
+    # 11-25: 판정 상세의 규칙 이름 → 규칙 상태의 그 줄 (뜻·조정하는 설정을 거기서). 설명 문구는 아직 안 넣음
+    login(client)
+    page = client.get("/decisions?range=30d&decision=DENY").text
+    sel = re.search(r'selected=([^"&]+)"', page).group(1)
+    detail = client.get("/decisions?range=30d&decision=DENY&selected=" + sel).text
+    links = re.findall(r'<a class="rk-n" href="/policy/rules#rule-([A-Z0-9-]+)">', detail)
+    assert links
+    rules = client.get("/policy/rules").text
+    assert all(f'<tr id="rule-{rid}">' in rules for rid in links)

@@ -54,7 +54,7 @@
     </div>
     {% for r in d.rules %}{% set st = (d.rule_results.get(r.rule_id) or {}).get("status") %}
     <div class="rk-row"><span class="rk-id">{{ r.rule_id }}</span>
-      <span><span class="rk-n">{{ L.RULE.get(r.rule_id, "") }}</span><span class="rk-why">{{ "대표 사유" if r.representative else "함께 판단 보류" if st == "INDETERMINATE" else "함께 일치" }}</span>{% if r.reason_code %}<code class="rk-code" title="{{ r.reason_code }}">{{ r.reason_code }}</code>{% endif %}</span>
+      <span><a class="rk-n" href="/policy/rules#rule-{{ r.rule_id }}">{{ L.RULE.get(r.rule_id, "") }}</a><span class="rk-why">{{ "대표 사유" if r.representative else "함께 판단 보류" if st == "INDETERMINATE" else "함께 일치" }}</span>{% if r.reason_code %}<code class="rk-code" title="{{ r.reason_code }}">{{ r.reason_code }}</code>{% endif %}</span>
       <span class="rk-res {{ 'ind' if st == 'INDETERMINATE' }}">{{ "판단 보류" if st == "INDETERMINATE" else "일치" }}</span></div>
     {% endfor %}
     <details class="ids"><summary>규칙 {{ ck.total }}개 모두 보기</summary>
