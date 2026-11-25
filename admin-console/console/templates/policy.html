@@ -29,8 +29,12 @@
   <li{{ ' class="cur"' | safe if not draft }}><b>1 작성</b><span>질문에 답하거나 JSON 올리기</span><a class="ui-more" href="/policy?new=1" data-open-draft>새 초안 만들기 →</a></li>
   <li><b>2 검증</b><span>저장할 때 엔진이 검사 · 통과해야 저장</span></li>
   <li><b>3 버전</b><span>{% if draft %}초안 {{ draft.label }} 보관 중{% else %}ent-{{ nd.next_no }}로 보관 · 기존 버전은 그대로{% endif %}</span></li>
-  <li{{ ' class="cur"' | safe if draft }}><b>4 적용</b>{% if draft %}<span>{{ draft.label }} 적용 대기 · {{ draft.note or "메모 없음" }}</span><a class="ui-more" href="#ver-{{ draft.version_no }}">버전 줄에서 적용 →</a>
-    {%- else %}<span>버전 줄에서 이유를 적고 적용</span>{% endif %}</li>
+  <li{{ ' class="cur"' | safe if draft }}><b>4 적용</b>{% if draft %}<span>{{ draft.label }} 적용 대기 · {{ draft.note or "메모 없음" }}</span>
+    {%- endif %}
+    {#- 적용 버튼은 DB 모드 + CONSOLE_POLICY_APPLY_ENABLED=1에서만 (버전 줄 펼침) -#}
+    {%- if apply_enabled %}{% if draft %}<a class="ui-more" href="#ver-{{ draft.version_no }}">버전 줄에서 적용 →</a>{% else %}<span>버전 줄에서 이유를 적고 적용</span>{% endif %}
+    {%- elif db_mode %}<span>적용 기능이 꺼져 있어요 · Contruler DB 정책 연결 확인 후 켜져요</span>
+    {%- else %}<span>적용은 배포 때 반영돼요</span>{% endif %}</li>
   <li><b>5 판정</b>{% if active_v %}<span>{{ active_v.label }} · {{ "{:,}".format(active_v.stats.total) }}건</span><a class="ui-more" href="/decisions?range=30d&amp;decision=&amp;policy_version={{ active_v.policy_version | urlencode }}">판정 보기 →</a>
     {%- else %}<span>적용된 버전 없음</span>{% endif %}</li>
 </ol>

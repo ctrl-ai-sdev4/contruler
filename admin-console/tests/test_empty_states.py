@@ -222,5 +222,19 @@ def test_step_band_points_to_apply_when_draft_waits(client, rows, policy):
     page = client.get("/policy").text
     band = _band(page)
     assert band.split('<li class="cur">')[1].startswith("<b>4 적용</b>") and "ent-2 적용 대기" in band
-    assert 'href="#ver-2"' in band and '<tr id="ver-2"' in page
+    assert '<tr id="ver-2"' in page   # 적용 링크는 적용 가능 모드에서만 (test_step_band_apply_cell_matches_apply_mode)
     assert 'class="pc-draft"' not in page   # 노란 초안 띠는 단계 띠로 합침
+
+
+def test_step_band_apply_cell_matches_apply_mode(client, rows, policy, monkeypatch):
+    # 적용 버튼은 DB 모드 + CONSOLE_POLICY_APPLY_ENABLED=1에서만. 그 밖에는 '버전 줄에서 적용'이라고 안내하지 않는다
+    from factory import apply, version
+    from console import app as app_module
+    login(client)
+    policy([version(1, "ent-1"), version(2, "ent-2")], [apply(1, 1, 1)])
+    band = _band(client.get("/policy").text)
+    assert "버전 줄에서 적용" not in band and "적용은 배포 때 반영" in band
+    monkeypatch.setattr(app_module, "database", SimpleNamespace(enabled=lambda: True, company=lambda: "t"))
+    assert "적용 기능이 꺼져 있어요" in _band(client.get("/policy").text)
+    monkeypatch.setenv("CONSOLE_POLICY_APPLY_ENABLED", "1")
+    assert 'href="#ver-2">버전 줄에서 적용 →' in _band(client.get("/policy").text)
