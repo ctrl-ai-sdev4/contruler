@@ -467,9 +467,11 @@ def _flows(r: dict[str, Any], session: list[dict[str, Any]]) -> list[dict[str, A
 
 
 def _rules(r: dict[str, Any]) -> list[dict[str, Any]]:
-    """일치한 규칙: 대표 사유 규칙(INDETERMINATE여도) 맨 앞, 나머지는 MATCH만 규칙 ID 순."""
+    """기본 목록: 대표 사유 규칙(INDETERMINATE여도) 맨 앞, 나머지는 일치 → 판단 보류 순, 같은 칸 안은 규칙 ID 순.
+    판단 보류는 승인 요청의 원인이라 대표가 아니어도 전부 보인다 (11-25)."""
     rep = r["rule_id"]
-    others = sorted(k for k, v in r["rule_results"].items() if v.get("status") == "MATCH" and k != rep)
+    others = sorted((k for k, v in r["rule_results"].items() if v.get("status") in _CHECK_ORDER and k != rep),
+                    key=lambda k: (_CHECK_ORDER[r["rule_results"][k]["status"]], k))
     head = [{"rule_id": rep, "reason_code": r["reason_code"], "representative": True}] if rep else []
     return head + [{"rule_id": k, "reason_code": r["rule_results"][k].get("reason_code"), "representative": False}
                    for k in others]
@@ -505,7 +507,10 @@ def _checked(r: dict[str, Any]) -> dict[str, Any]:
     bar = sorted(((k, v.get("status")) for k, v in r["rule_results"].items()),
                  key=lambda x: (_CHECK_ORDER.get(x[1], 2), x[0] != r["rule_id"], x[0]))
     n = Counter(_CHECK_ORDER.get(s, 2) for _, s in bar)
-    return {"total": len(bar), "match": n[0], "indeterminate": n[1], "pass": n[2], "bar": bar}
+    rows = [{"rule_id": k, "status": s, "reason_code": r["rule_results"][k].get("reason_code"),
+             "missing": list(dict.fromkeys(labels.input_path(p) for p in r["rule_results"][k].get("missing_inputs") or []))}
+            for k, s in bar]   # '규칙 모두 보기' 줄: 막대와 같은 순서, 빠진 근거는 사람이 읽는 이름 (중복 제거)
+    return {"total": len(bar), "match": n[0], "indeterminate": n[1], "pass": n[2], "bar": bar, "rows": rows}
 
 
 def patterns(decision_id: str, period: str) -> list[dict[str, Any]]:

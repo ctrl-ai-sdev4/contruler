@@ -141,7 +141,9 @@ def test_detail_panel_sections(client):
     assert "세션 흐름 보기" in panel and "자세히" in panel
     more = panel.split("판단 근거 · 원본")[1]   # 근거·승인 요청 문구·원본은 접힌 칸 안 (아래 '자세히'가 연다)
     assert "판단 근거" in more and d["message"]["title"] in more and "원본" in more
-    assert "행동" not in panel.split("판단 근거 · 원본")[0]
+    above = panel.split("판단 근거 · 원본")[0]
+    above = above.split("모두 보기")[0] + above.split("같은 패턴", 1)[1]   # 11-25 접힌 '규칙 모두 보기'엔 규칙 이름(행동 유형 제한)이 있음
+    assert "행동" not in above
 
 
 def test_tool_filter_is_autocomplete_input_and_table_link(client):

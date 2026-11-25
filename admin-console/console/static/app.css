@@ -416,7 +416,7 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 /* 사유 코드는 문장에서 떼어 보조색 고정폭 한 줄 (넘치면 말줄임, 전체는 title) */
 .rk-code{display:block;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-size:var(--fs-cap);color:var(--sub)}
 .rk-res{padding:3px 10px;border-radius:var(--r-pill);background:var(--deny-bg);font-size:var(--fs-meta);font-weight:700;color:var(--deny-ink);white-space:nowrap}
-.rk-res.ind{background:var(--esc-bg);color:var(--esc-ink)}
+.rk-res.ind{background:var(--esc-bg);color:var(--esc-ink)}.rk-res.pass{background:var(--soft2);color:var(--sub)}
 .piv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .pv{position:relative;display:flex;flex-direction:column;gap:4px;min-width:0;padding:14px 16px;border:1px solid var(--line3);border-radius:var(--r-card);color:var(--ink);text-decoration:none}
 .pv:hover{background:var(--soft);border-color:var(--sel-ring);color:var(--ink)}

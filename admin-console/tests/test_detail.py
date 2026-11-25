@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from factory import row
+from test_app import client, login  # noqa: F401  (client = fixture)
 
 from console import store
 
@@ -86,3 +87,65 @@ def test_indeterminate_representative_is_listed(rows):
 def test_allow_without_rule_has_no_rules(rows):
     rows += [r := row()]
     assert rules_of(r) == []
+
+
+# ---------- 11-25 함께 검사한 규칙: 판단 보류 전부 + 규칙 모두 보기 ----------
+
+TWO_IND = {"AUTH-HB-080": {"status": "INDETERMINATE", "reason_code": "SENSITIVITY_UNKNOWN",
+                           "missing_inputs": ["pei.evidence_view.observed.actual_action"]},
+           "UNC-ES-010": {"status": "INDETERMINATE", "reason_code": "SCOPE_UNKNOWN",
+                          "missing_inputs": ["pei.evidence_view.observed.actual_action", "x.unknown.path"]},
+           "TRJ-080": {"status": "NOT_MATCH", "reason_code": "EGRESS_ALREADY_OPEN"},
+           "AUTH-HB-010": {"status": "NOT_MATCH", "reason_code": None}}
+
+
+def two_ind():
+    return row("ESCALATE", reason_code="SENSITIVITY_UNKNOWN", rule_id="AUTH-HB-080", tool_name="read_file",
+               rule_results=TWO_IND)
+
+
+def test_every_indeterminate_rule_is_listed(rows):
+    # 실제 사례: read_file 승인 요청에서 대표(AUTH-HB-080)만 나오고 UNC-ES-010이 빠졌다
+    rows += [r := two_ind()]
+    assert rules_of(r) == [("AUTH-HB-080", "SENSITIVITY_UNKNOWN", True), ("UNC-ES-010", "SCOPE_UNKNOWN", False)]
+
+
+def test_rules_follow_bar_order_after_representative(rows):
+    rows += [r := row("ESCALATE", reason_code="C", rule_id="TRJ-010", rule_results={
+        "TRJ-010": {"status": "MATCH", "reason_code": "C"}, "AUTH-HB-020": {"status": "INDETERMINATE", "reason_code": "B"},
+        "TRJ-080": {"status": "MATCH", "reason_code": "A"}})]
+    assert [x[0] for x in rules_of(r)] == ["TRJ-010", "TRJ-080", "AUTH-HB-020"]   # 대표 → 일치 → 판단 보류
+
+
+def test_checked_rows_have_every_rule_with_reason_and_readable_missing(rows):
+    rows += [r := two_ind()]
+    got = store.get_decision(r["decision_id"])["checked"]["rows"]
+    assert [(x["rule_id"], x["status"], x["reason_code"]) for x in got] == [
+        ("AUTH-HB-080", "INDETERMINATE", "SENSITIVITY_UNKNOWN"), ("UNC-ES-010", "INDETERMINATE", "SCOPE_UNKNOWN"),
+        ("AUTH-HB-010", "NOT_MATCH", None), ("TRJ-080", "NOT_MATCH", "EGRESS_ALREADY_OPEN")]
+    assert got[1]["missing"] == ["실제 행동", "x.unknown.path"]   # 이름 없는 경로는 원문 그대로
+    assert got[2]["missing"] == []
+
+
+def _panel(client, did) -> str:
+    return client.get(f"/decisions?decision=&selected={did}").text.split('aria-label="판정 상세"')[1]
+
+
+def test_detail_shows_both_indeterminate_and_folds_passed_rules(client, rows):
+    login(client)
+    rows += [r := two_ind()]
+    html = _panel(client, r["decision_id"])
+    sec = html.split("함께 검사한 규칙")[1].split("같은 패턴")[0]
+    head, fold = sec.split('class="rk-bar"')[1].split("</div>", 1)[1].split("<details", 1)   # 막대 title(통과 포함)은 뺌
+    assert "AUTH-HB-080" in head and "UNC-ES-010" in head and "함께 판단 보류" in head and "SCOPE_UNKNOWN" in head
+    assert "TRJ-080" not in head                                   # 통과는 토글 안에만
+    assert fold.lstrip().startswith('class="ids"') and "규칙 4개 모두 보기" in fold   # 기본 닫힘 (open 없음)
+    assert "TRJ-080" in fold and "EGRESS_ALREADY_OPEN" in fold and "통과" in fold
+    assert "빠진 근거: 실제 행동 · x.unknown.path" in fold
+    assert "빠진 근거" not in head
+
+
+def test_no_checked_section_without_rule_results(client, rows):
+    login(client)
+    rows += [r := row("ESCALATE", reason_code="SYSTEM_ERROR", fail_closed=True)]
+    assert "함께 검사한 규칙" not in _panel(client, r["decision_id"])
