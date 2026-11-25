@@ -65,6 +65,12 @@ SETTING_RULES = {
     "high_impact_definition": ("UNC-ES-010",),
 }
 
+# 회사가 정해야 생기는 금지선 = 걸리면 차단(DENY)인 규칙의 설정 (PD policy/rules/auth/hb_010~050 첫 줄 '후보: DENY').
+# 권한 변경(HB-060)·비밀정보(HB-090)는 승인 요청이라 넣지 않는다. Core에는 차단 값이 없다 (Policy '지금 적용 중' 카드)
+BLOCK_SETTINGS = ("tool_policy", "operation_policy", "resource_policy", "limits", "destination_policy")
+# 그 규칙들. '승인 요청' 칸(기본 보호)에서는 뺀다 — 금지 자원·목적지는 Core에 설정은 있지만 목록이 비어 아무것도 안 잡는다
+BLOCK_RULES = ("AUTH-HB-010", "AUTH-HB-020", "AUTH-HB-030", "AUTH-HB-040", "AUTH-HB-050")
+
 # 규칙 ID → 이름 (Decisions 일치한 규칙·규칙 필터). 무엇을 막는지만 말하고 판단 조건은 쓰지 않는다
 RULE = {
     "AUTH-HB-010": "허용 도구 제한",
@@ -87,6 +93,9 @@ RULE = {
     "UNC-ES-010": "고영향 작업의 근거 부족",
     "UNC-ES-020": "실행 결과 모르는 채 재시도",
 }
+
+# 규칙 ID → 그 규칙을 조정하는 설정 키 (규칙 상태 '조정하는 설정 보기'). SETTING_RULES를 뒤집은 것
+RULE_SETTINGS = {rid: tuple(k for k, rs in SETTING_RULES.items() if rid in rs) for rid in RULE}
 
 # 확인하지 못한 입력 경로(앞부분 일치) → 이름. 구체적인 경로를 먼저 둔다.
 INPUT_PATHS = [

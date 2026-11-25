@@ -219,7 +219,7 @@ def test_policy_page_shows_active_version_and_history(client):
     page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/policy").text))
     assert "지금 적용 중" in page and "demo-1" in page and "버전 기록" in page and "적용 기록" in page
     # 11-07 Codex 검토: 최근 판정 한 건의 관측이라 '판정 중'으로 넓히지 않는다
-    assert "최근 판정 기준 적용 버전 demo-1" in page and "판정 기준" in page and "판정 중" not in page
+    assert "최근 판정이 demo-1로 평가됨" in page and "판정 중" not in page
 
 
 def test_policy_warns_unset_settings_in_default_view(client):
@@ -255,7 +255,7 @@ def test_upload_valid_draft_is_saved_and_shown(client, tmp_path):
     saved = json.loads((tmp_path / "policy_versions.json").read_text())
     assert [v["config"]["policy"]["enterprise_version"] for v in saved] == ["sample-0.1.0", "demo-1", "ent-3"]
     page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/policy?v=3").text))
-    assert "검토 중 초안 ent-3" in page
+    assert "ent-3 적용 대기" in page   # 11-25: 노란 초안 띠 → 단계 띠 4 적용
 
 
 def test_upload_invalid_shows_error_and_saves_nothing(client, tmp_path):
@@ -263,6 +263,7 @@ def test_upload_invalid_shows_error_and_saves_nothing(client, tmp_path):
     before = (tmp_path / "policy_versions.json").read_text()
     r = upload(client, b'{"policy": {"tool_policy": {}, "tool_policy": {}}}', csrf_of(client.get("/policy").text))
     assert r.status_code == 400 and "중복 JSON 키" in r.text
+    assert 'data-open="1"' in r.text and 'data-mode="json" aria-pressed="true"' in r.text   # 모달의 JSON 탭에서 오류
     assert (tmp_path / "policy_versions.json").read_text() == before
 
 
@@ -715,11 +716,12 @@ def test_policy_rules_tab_states_and_next_steps(client, rows):
     assert "주로 빠진 입력: 기록 없음" in flat   # 이 행들엔 missing_inputs가 없음 (리뷰 R-3)
     assert "비교 기준 기록이 없어" in flat   # 전부 오늘 기록이라 급증은 판단하지 않음
     assert "동작 안 함" in flat and "정책에 privilege_policy 설정이 없어 검사하지 않음" in flat
-    assert 'href="/policy?all=1#settings"' in page
+    assert 'href="/policy?all=1#set-privilege_policy"' in page   # 11-25: 조정하는 설정 줄로 바로
     assert "동작 안 함 규칙만" in re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/policy/rules?f=off").text))
     assert "MATCH" not in flat and "INDETERMINATE" not in flat   # 내부 용어는 화면에 안 씀
     only = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/policy/rules?f=indet").text))
-    assert "외부 내용으로 실행·변경" in only and "허용 도구 제한" not in only
+    table = only.split("규칙별 검사 결과")[1]   # 11-25: 위 카드에는 상태별 규칙 이름이 나와서 표만 본다
+    assert "외부 내용으로 실행·변경" in table and "허용 도구 제한" not in table
     assert client.get("/policy/rules?range=30d").status_code == 200
     assert 'href="/policy/rules"' in client.get("/policy").text
 
@@ -741,7 +743,7 @@ def test_policy_version_rows_select_and_active_card(client):
     page = client.get("/policy?v=1").text
     assert page.count('class="sel"') == 1 and 'data-href="/policy?v=1#settings"' in page
     active = _text(page, 'aria-label="지금 적용 중"', "</section>")
-    assert "demo-1" in active and "최근 판정 기준 적용 버전 demo-1" in active and "차단률" in active
+    assert "demo-1" in active and "최근 판정이 demo-1로 평가됨" in active and "차단률" in active
 
 
 def test_sessions_header_matches_apply_mockup(client):

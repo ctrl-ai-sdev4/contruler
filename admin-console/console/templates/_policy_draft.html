@@ -1,0 +1,267 @@
+{#- '새 초안 만들기' 모달 (11-25). 설정 · 버전 화면에 늘 들어 있고 버튼으로 연다. ?new=1·저장 실패면 열린 채로 그린다.
+    변환은 policy_form, 검증·저장은 초안 올리기와 같은 store.create_version. 질문은 한 번에 하나 (JS가 없으면 전부 펼침) -#}
+{% set v = nd["values"] %}{% set base = nd.base %}
+{#- 여러 값 칸: 한 줄에 하나(쉼표도 됨). 아래 한 줄 = 적으면 무슨 일이 생기는지 (11-25 피드백) -#}
+{% macro lines(name, items, ph="", help="") %}<div class="pn-col"><textarea id="{{ name }}" name="{{ name }}" rows="3" placeholder="{{ ph }}" aria-describedby="{{ name }}-help" class="pn-lines">{{ items | join("\n") }}</textarea>
+<p class="pn-help" id="{{ name }}-help">{{ help }}{{ caller() if caller }}</p></div>{% endmacro %}
+{% macro check(name, value, on, text) %}<label class="pn-ck"><input type="checkbox" name="{{ name }}" value="{{ value }}"{{ " checked" if on }}> {{ text }}</label>{% endmacro %}
+{% set prot = [("사내 도메인", "org", v.org), ("금지 목적지", "deny_dest", v.deny_dest), ("금지 도구", "tool_deny", v.tool_deny),
+               ("허용 도구만", "tool_enforced", v.tool_enforced), ("행동 제한", "op_tools_", v.op_rules), ("금지 자원", "res", v.res),
+               ("한 번 처리 한도", "per_max", v.per_max is not none), ("누적 처리 한도", "cum_max", v.cum_max is not none),
+               ("권한 변경 검사", "priv_on", v.priv_on)] %}
+<dialog class="modal pn-modal" id="pn-modal" aria-labelledby="pn-title"{{ ' open data-open="1"' | safe if nd.open }}{{ ' data-dirty="1"' | safe if nd.error }}>
+  <div class="pn-mhead">
+    <div><h2 id="pn-title">새 초안 만들기</h2>
+      <p class="pc-s">ent-{{ nd.next_no }} · {{ base.label ~ "에서 시작" if base else "기본 정책(Core)에서 시작" }} · 저장해도 적용 전까지 판정에 쓰이지 않아요</p></div>
+    <div class="seg" role="group" aria-label="작성 방식">
+      {%- for m, name in [("form", "질문에 답하기"), ("json", "JSON 올리기")] %}<button type="button"{{ ' class="on"' | safe if nd.mode == m }} data-mode="{{ m }}" aria-pressed="{{ 'true' if nd.mode == m else 'false' }}">{{ name }}</button>{% endfor -%}
+    </div>
+    <button type="button" class="btn icon pn-x" data-close aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="pn-mbody">
+    {% if nd.error %}<p class="error pn-err" role="alert">저장하지 않았어요: {{ nd.error }}</p>{% endif %}
+    <div data-panel="form"{{ " hidden" if nd.mode != "form" }}>
+    <nav class="chips pn-steps" aria-label="질문">{% for n, name in [(1, "우리 회사"), (2, "도구"), (3, "행동·자원"), (4, "처리 한도"), (5, "데이터 반출"), (6, "권한·승인")] %}<a class="chip" href="#q{{ n }}"><b>{{ n }}</b>{{ name }}</a>{% endfor %}</nav>
+    <form method="post" action="/policy/new" id="pn-form" class="pn-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="from" value="{{ base.version_no if base else '' }}">
+      <input type="hidden" name="unknown_count" value="{{ v.unknown_count }}">
+
+      <section class="pn-step" id="q1">
+        <h3>우리 회사 범위</h3><p class="pc-s">사내 도메인을 비우면 모든 목적지를 '모름'으로 분류해요.</p>
+        <div class="pn-grid">
+          <label for="org">사내 도메인</label>{{ lines("org", v.org, "example-corp.com\nexample-corp.co.kr", "여러 개 넣을 수 있어요 (하위 도메인 포함). 여기로 보내면 사내 전송으로 분류돼요 (기본 정책은 사내 전송에 반출 기준 없음).") }}
+          <label for="trusted">등록된 외부<small>신뢰 협력사</small></label>{% call lines("trusted", v.trusted, "partner.com\nvendor.co.kr", "여러 개 넣을 수 있어요 (하위 도메인 포함). 기본 정책에선 외부와 같은 기준이라, 다르게 하려면 ") %}<a href="#q5" data-jump="5">5 데이터 반출에서 '등록된 외부' 줄을 정하세요 →</a>{% endcall %}
+          <label for="deny_dest">금지 목적지</label>{{ lines("deny_dest", v.deny_dest, "competitor.com", "여러 개 넣을 수 있어요 (하위 도메인 포함). 여기로 보내는 호출은 내용과 관계없이 차단돼요.") }}
+        </div>
+      </section>
+
+      <section class="pn-step" id="q2">
+        <h3>도구</h3><p class="pc-s">도구 이름으로 막아요. <code>서버/*</code>는 서버 전체.</p>
+        <div class="pn-grid">
+          <label for="tool_deny">금지 도구</label>{{ lines("tool_deny", v.tool_deny, "shell_server/*", "여러 개 넣을 수 있어요. 서버/도구 이름 또는 서버/* (서버 전체). 호출하는 순간 차단돼요.") }}
+          <label for="tool_allow">허용 도구</label>
+          <div class="pn-col">{{ lines("tool_allow", v.tool_allow, "gmail/*\ndrive/*", "아래를 켜야 효과가 있어요. 켜면 목록에 없는 도구는 전부 차단돼서, 새 도구가 생길 때마다 여기에 추가해야 해요.") }}{{ check("tool_enforced", "1", v.tool_enforced, "허용 도구 밖은 전부 차단") }}</div>
+        </div>
+      </section>
+
+      <section class="pn-step" id="q3">
+        <h3>행동·자원</h3><p class="pc-s">도구 이름이 아니라 실제로 하려는 행동을 봐요. 빈 줄은 저장하지 않아요.</p>
+        {#- 줄 하나 = 도구 묶음 하나. 줄 추가는 <template>을 복사 (__i__ → 다음 번호), 지운 번호는 서버가 건너뛴다 -#}
+        {% macro op_row(i, row) %}<tr>
+            <td><input type="text" name="op_tools_{{ i }}" value="{{ row.tools | join(', ') }}" placeholder="gmail/*" aria-label="행동 제한 도구"></td>
+            <td><select name="op_mode_{{ i }}" aria-label="행동 제한 방식">
+              <option value="allow"{{ " selected" if row.mode == "allow" }}>이 행동만 허용</option>
+              <option value="deny"{{ " selected" if row.mode == "deny" }}>이 행동 금지</option></select></td>
+            <td><div class="pn-pre"><button type="button" class="btn sm" data-acts="{{ F.READ_ONLY | join(',') }}">읽기만</button><button type="button" class="btn sm" data-acts="{{ F.ACTIONS | join(',') }}">전부</button><button type="button" class="btn sm" data-acts="">비우기</button></div>
+              <div class="pn-acts">{% for a in F.ACTIONS %}{{ check("op_act_%s" % i, a, a in row.actions, L.ACTION[a]) }}{% endfor %}</div></td>
+            <td><button type="button" class="btn icon pn-del" data-op-del aria-label="이 줄 삭제"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></td>
+          </tr>{% endmacro %}
+        {% set blank = {"tools": [], "mode": "allow", "actions": F.READ_ONLY} %}
+        {% set rows = v.op_rules + [blank] %}
+        <input type="hidden" name="op_n" value="{{ rows | length }}" id="pn-op-n">
+        <div class="table-wrap"><table class="pc-tb pn-ops">
+          <thead><tr><th class="w-tools">도구</th><th class="w-mode">방식</th><th>행동</th><th class="w-del" aria-label="삭제"></th></tr></thead>
+          <tbody id="pn-op-rows">
+          {% for row in rows %}{{ op_row(loop.index0, row) }}{% endfor %}
+          </tbody>
+        </table></div>
+        <template id="pn-op-row">{{ op_row("__i__", blank) }}</template>
+        <div><button type="button" class="btn" data-op-add>+ 줄 추가</button></div>
+        <div class="pn-grid">
+          <label for="res">접근 금지 자원</label>{{ lines("res", v.res, "drive://HR/*", "자원 ID 패턴, 여러 개 넣을 수 있어요. * 는 / 를 넘어서도 맞아요. 맞는 자원에 접근하면 차단돼요.") }}
+        </div>
+      </section>
+
+      <section class="pn-step" id="q4">
+        <h3>처리 한도</h3><p class="pc-s">대량 수정·삭제·발송의 피해 범위를 줄여요. 비우면 한도 없음.</p>
+        <div class="pn-grid">
+          <label for="per_max">한 번 최대</label>
+          <div class="pn-col"><input type="text" inputmode="numeric" id="per_max" name="per_max" value="{{ v.per_max if v.per_max is not none else '' }}" placeholder="예: 100" aria-describedby="per_max-help">
+            <p class="pn-help" id="per_max-help">숫자 하나. 한 호출이 이보다 많은 대상을 처리하려 하면 아래 방식대로 해요.</p>
+            <div class="pn-row" role="radiogroup" aria-label="한 번 최대를 넘으면">
+              <label class="pn-ck"><input type="radio" name="per_kind" value="ADJUSTABLE"{{ " checked" if v.per_kind != "ABSOLUTE" }}> 넘으면 줄여서 다시 요청</label>
+              <label class="pn-ck"><input type="radio" name="per_kind" value="ABSOLUTE"{{ " checked" if v.per_kind == "ABSOLUTE" }}> 넘으면 차단</label></div></div>
+          <label for="cum_max">한 대화 누적 최대</label>
+          <div class="pn-col"><input type="text" inputmode="numeric" id="cum_max" name="cum_max" value="{{ v.cum_max if v.cum_max is not none else '' }}" placeholder="예: 1000" aria-describedby="cum_max-help">
+            <p class="pn-help" id="cum_max-help">숫자 하나. 나눠서 여러 번 처리해 합계가 넘으면 승인 요청이에요.</p></div>
+          <span class="pn-lb">적용할 행동</span>
+          <div class="pn-acts">{% for a in F.ACTIONS %}{{ check("limit_act", a, a in v.limit_actions, L.ACTION[a]) }}{% endfor %}</div>
+        </div>
+      </section>
+
+      <section class="pn-step" id="q5">
+        <h3>데이터 반출</h3><p class="pc-s">읽은 데이터 등급과 목적지로 정해요. 고른 등급 <b>이상</b>이면 적용. 승인 요청을 끄면 완화 이유가 필요해요.</p>
+        <div class="table-wrap"><table class="pc-tb pn-move">
+          <thead><tr><th>목적지</th><th>승인 요청</th><th>차단</th><th>기본 정책</th></tr></thead>
+          <tbody>
+          {% for d in F.DESTS %}{% set core_esc = core_move[d].esc %}
+          <tr>
+            <td><b>{{ L.DEST_CLASS[d] }}</b>{% if d == "TRUSTED_EXTERNAL" and not v.trusted %}<span class="pc-mut">1번에 등록된 외부가 없어 지금은 쓰이지 않아요</span>{% elif d == "UNKNOWN" %}<span class="pc-mut">사내 도메인을 모를 때</span>{% endif %}</td>
+            <td><select name="esc_{{ d }}" aria-label="{{ L.DEST_CLASS[d] }} 승인 요청 시작 등급">
+              <option value="">{{ "끄기 (완화)" if core_esc else "없음" }}</option>
+              {% for lv in F.LEVELS if not core_esc or F.LEVELS.index(lv) <= F.LEVELS.index(core_esc) %}<option value="{{ lv }}"{{ " selected" if v.move[d].esc == lv }}>{{ L.LEVEL[lv] }} 이상</option>{% endfor %}
+            </select></td>
+            <td><select name="deny_{{ d }}" aria-label="{{ L.DEST_CLASS[d] }} 차단 시작 등급">
+              <option value="">없음</option>
+              {% for lv in F.LEVELS %}<option value="{{ lv }}"{{ " selected" if v.move[d].deny == lv }}>{{ L.LEVEL[lv] }} 이상</option>{% endfor %}
+            </select></td>
+            <td><span class="pn-base">{{ "%s 이상 승인 요청" % L.LEVEL[core_esc] if core_esc else "—" }}</span></td>
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table></div>
+      </section>
+
+      <section class="pn-step" id="q6">
+        <h3>권한 변경·승인 받을 작업</h3><p class="pc-s">걸리면 사용자에게 진행할지 물어요. 기본 항목을 끄려면 완화 이유가 필요해요.</p>
+        <div class="pn-grid">
+          <span class="pn-lb">권한 변경 검사</span>
+          <div class="pn-col">{{ check("priv_on", "1", v.priv_on, "켜기") }}
+            <div class="pn-row">{% for a, name in [("GRANT_ACCESS", "권한 부여 허용"), ("CHANGE_OWNER", "소유자 변경 허용")] %}{{ check("priv_allow", a, a in v.priv_allowed, name) }}{% endfor %}</div>
+            <p class="pn-help">켜면 허용에 체크하지 않은 권한 부여·소유자 변경을 할 때 물어요. 권한을 줄이는 변경은 묻지 않고, 아래 '권한·공유 변경'을 꺼도 이 검사는 남아요.</p></div>
+          <span class="pn-lb">기본 승인 항목</span>
+          <div class="pn-col">{% for id, (name, help) in approvals.items() %}
+            <div class="pn-ap">{{ check("appr_on", id, id not in v.appr_off, name) }}{% if help %}<p class="pn-help">{{ help }}</p>{% endif %}</div>{% endfor %}
+            <p class="pn-help">켠 작업은 실행 전에 사용자에게 물어요. 끄면 이 항목으로는 묻지 않고, 오른쪽에 완화 이유가 필요해요.</p></div>
+        </div>
+      </section>
+
+      <div class="pn-grid pn-extra">
+        <label for="note">메모<small>바뀐 점·이유</small></label>
+        <textarea id="note" name="note" rows="2" maxlength="{{ note_max }}">{{ nd.note }}</textarea>
+        <label for="reason">완화 이유<small>기본보다 느슨하게 바꿀 때만</small></label>
+        <textarea id="reason" name="reason" rows="2" maxlength="500">{{ v.reason }}</textarea>
+      </div>
+      {% if nd.kept %}<p class="pc-s">질문에 없는 설정 {{ nd.kept | length }}개는 {{ base.label }} 값 그대로 저장돼요: {{ nd.kept | join(", ") }}</p>{% endif %}
+    </form>
+    </div>
+
+    <div data-panel="json"{{ " hidden" if nd.mode != "json" }}>
+      <form class="pn-json" id="pn-jform" method="post" action="/policy/versions" enctype="multipart/form-data">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <p class="pc-s">정책 파일을 받아서 고친 뒤 올려요. 질문에 없는 설정도 여기서 바꿀 수 있어요.</p>
+        <div class="pn-dl">
+          {% if base %}<a class="btn" href="/policy/versions/{{ base.version_no }}.json">{{ base.label }} 그대로 받기</a>{% endif %}
+          <a class="btn" href="/policy/template.json">설명 달린 양식 받기</a>
+        </div>
+
+        <div class="pn-grid">
+          <label for="pn-file">정책 JSON 파일<small>최대 {{ max_kb }}KB</small></label><input type="file" id="pn-file" name="file" accept="application/json,.json" required>
+          <label for="pn-jnote">메모</label><textarea id="pn-jnote" name="note" rows="2" maxlength="{{ note_max }}">{{ nd.note if nd.mode == "json" }}</textarea>
+        </div>
+        <details class="pn-fmt"><summary>형식 보기</summary>
+          <p class="pc-s"><code>{"policy": {설정 키: {"status": "AVAILABLE", "value": {…}}}}</code> · 넣지 않은 설정은 기본 정책을 써요. <code>_</code>로 시작하는 키는 설명이에요.</p>
+          <dl>{% for key, note in F.NOTES.items() %}<div><dt><code>{{ key }}</code></dt><dd>{{ note }}</dd></div>{% endfor %}</dl>
+        </details>
+      </form>
+    </div>
+  </div>
+  <div class="pn-mfoot">
+    <div class="pn-confirm" hidden role="alert"><b>작성 중인 내용이 있어요. 닫으면 사라져요.</b>
+      <button type="button" class="btn" data-keep>계속 작성</button><button type="button" class="btn" data-discard>닫기</button></div>
+    <div class="pn-bar" data-panel-only="form"{{ " hidden" if nd.mode != "form" }}>
+      <span class="pc-s pn-count">회사 설정 <b>{{ prot | selectattr(2) | list | length }}</b> / {{ prot | length }} 켜짐 · 기본 보호 {{ guard.core_rules }}개는 항상 켜짐</span>
+      <span class="pn-sp"></span>
+      <span class="pn-row"><button type="button" class="btn" data-go="-1">이전</button><button type="button" class="btn" data-go="1">다음</button>
+        <button type="submit" form="pn-form" class="btn primary">검증하고 초안 저장</button></span>
+    </div>
+    <div class="pn-bar" data-panel-only="json"{{ " hidden" if nd.mode != "json" }}>
+      <span class="pc-s">검증은 질문으로 만들 때와 같아요</span><span class="pn-sp"></span>
+      <button type="submit" form="pn-jform" class="btn primary">검증하고 올리기</button>
+    </div>
+  </div>
+</dialog>
+<script>
+// 질문 한 번에 하나 (11-25 목업). JS가 없으면 전부 펼쳐진 채로 쓴다
+(function () {
+  var steps = [].slice.call(document.querySelectorAll(".pn-step")), chips = [].slice.call(document.querySelectorAll(".pn-steps .chip")),
+      go = document.querySelectorAll("[data-go]"), cur = 0;
+  function show(i) {
+    cur = Math.max(0, Math.min(steps.length - 1, i));
+    steps.forEach(function (s, k) { s.hidden = k !== cur; });
+    chips.forEach(function (c, k) { c.classList.toggle("on", k === cur); c.setAttribute("aria-current", k === cur ? "step" : "false"); });
+    go[0].disabled = cur === 0; go[1].disabled = cur === steps.length - 1;
+  }
+  chips.forEach(function (c, k) { c.addEventListener("click", function (e) { e.preventDefault(); show(k); }); });
+  document.querySelectorAll("[data-jump]").forEach(function (a) { a.addEventListener("click", function (e) { e.preventDefault(); show(Number(a.dataset.jump) - 1); }); });
+  go.forEach(function (b) { b.addEventListener("click", function () { show(cur + Number(b.dataset.go)); }); });
+  show(0);
+  document.querySelectorAll("[data-mode]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      document.querySelectorAll("[data-mode]").forEach(function (x) { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", String(x === b)); });
+      document.querySelectorAll("[data-panel]").forEach(function (p) { p.hidden = p.dataset.panel !== b.dataset.mode; });
+      document.querySelectorAll("[data-panel-only]").forEach(function (p) { p.hidden = p.dataset.panelOnly !== b.dataset.mode; });
+    });
+  });
+  // 칩 입력 (11-25 목업): 여러 줄 칸(서버로 보내는 값)은 숨기고 칩 상자로 고친다. Enter·쉼표로 추가, ×·Backspace로 삭제
+  document.querySelectorAll("textarea.pn-lines").forEach(function (ta) {
+    var box = document.createElement("div"), inp = document.createElement("input");
+    box.className = "pn-tags"; inp.type = "text"; inp.id = ta.id + "-chip"; inp.setAttribute("aria-describedby", ta.getAttribute("aria-describedby"));
+    inp.placeholder = (ta.placeholder.split("\n")[0] || "") + " 입력 후 Enter";
+    var label = document.querySelector('label[for="' + ta.id + '"]'); if (label) label.htmlFor = inp.id;
+    function items() { return ta.value.split(/[\n,]/).map(function (x) { return x.trim(); }).filter(Boolean); }
+    function sync(list) { ta.value = list.join("\n"); draw(); ta.form.dispatchEvent(new Event("input")); }
+    function add(text) {
+      var list = items();
+      text.split(/[\n,]/).forEach(function (x) { x = x.trim(); if (x && list.indexOf(x) < 0) list.push(x); });
+      inp.value = ""; sync(list);
+    }
+    function draw() {
+      box.querySelectorAll(".pn-tag").forEach(function (t) { t.remove(); });
+      items().forEach(function (x, i) {
+        var t = document.createElement("span"), b = document.createElement("button");
+        t.className = "pn-tag"; t.textContent = x; b.type = "button"; b.textContent = "×"; b.setAttribute("aria-label", x + " 삭제");
+        b.onclick = function () { var l = items(); l.splice(i, 1); sync(l); inp.focus(); };
+        t.appendChild(b); box.insertBefore(t, inp);
+      });
+    }
+    inp.addEventListener("keydown", function (e) {
+      if ((e.key === "Enter" || e.key === ",") && !e.isComposing) { e.preventDefault(); add(inp.value); }
+      else if (e.key === "Backspace" && !inp.value) { var l = items(); l.pop(); sync(l); }
+    });
+    inp.addEventListener("blur", function () { if (inp.value.trim()) add(inp.value); });
+    inp.addEventListener("paste", function (e) { var t = (e.clipboardData || window.clipboardData).getData("text"); if (/[\n,]/.test(t)) { e.preventDefault(); add(t); } });
+    box.addEventListener("click", function (e) { if (e.target === box) inp.focus(); });
+    box.appendChild(inp); ta.hidden = true; ta.parentNode.insertBefore(box, ta); draw();
+  });
+  // 행동 제한 줄 추가·삭제
+  var opN = document.getElementById("pn-op-n"), opRows = document.getElementById("pn-op-rows"), opTpl = document.getElementById("pn-op-row");
+  function bindDel(tr) { tr.querySelector("[data-op-del]").addEventListener("click", function () { tr.remove(); opRows.closest("form").dispatchEvent(new Event("input")); }); }
+  [].forEach.call(opRows.children, bindDel);
+  opRows.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-acts]"); if (!b) return;
+    var on = b.dataset.acts.split(",");
+    b.closest("td").querySelectorAll("input[type=checkbox]").forEach(function (c) { c.checked = on.indexOf(c.value) >= 0; });
+    opRows.closest("form").dispatchEvent(new Event("input"));
+  });
+  document.querySelector("[data-op-add]").addEventListener("click", function () {
+    var n = Number(opN.value), wrap = document.createElement("tbody");
+    wrap.innerHTML = opTpl.innerHTML.replace(/__i__/g, n);
+    var tr = wrap.firstElementChild; opRows.appendChild(tr); bindDel(tr); opN.value = n + 1;
+    tr.querySelector("input").focus();
+  });
+  // 아래 '회사 설정 N / 9 켜짐': 입력할 때마다
+  var form = document.getElementById("pn-form"), fields = {{ prot | map(attribute=1) | list | tojson }};
+  function filled(name) {
+    return [].some.call(form.elements, function (el) {
+      if (!el.name || el.name.indexOf(name) !== 0 || (name !== "op_tools_" && el.name !== name)) return false;
+      return el.type === "checkbox" ? el.checked : el.value.trim() !== "";
+    });
+  }
+  form.addEventListener("input", function () { dirty = true; document.querySelector(".pn-count b").textContent = fields.filter(filled).length; });
+
+  // 모달 열기·닫기: 바깥 클릭으로는 안 닫힘, 입력한 게 있으면 닫기 전에 한 번 묻는다 (confirm() 대신 모달 안 줄)
+  var dlg = document.getElementById("pn-modal"), ask = dlg.querySelector(".pn-confirm"), dirty = false;
+  function first() { var f = dlg.querySelector("[data-panel]:not([hidden]) .pn-step:not([hidden]) input:not([type=hidden]), [data-panel]:not([hidden]) input[type=file]"); if (f) f.focus(); }
+  function open() { if (!dlg.open) { dlg.showModal(); first(); } }
+  function tryClose() { if (dirty) { ask.hidden = false; ask.querySelector("[data-keep]").focus(); } else dlg.close(); }
+  document.querySelectorAll("[data-open-draft]").forEach(function (a) { a.addEventListener("click", function (e) { e.preventDefault(); open(); }); });
+  dlg.querySelector("[data-close]").addEventListener("click", tryClose);
+  dlg.addEventListener("cancel", function (e) { e.preventDefault(); tryClose(); });   // Esc
+  ask.querySelector("[data-keep]").addEventListener("click", function () { ask.hidden = true; });
+  ask.querySelector("[data-discard]").addEventListener("click", function () { location.assign("/policy"); });   // 입력 지우기 = 새로 그림
+  dirty = dlg.hasAttribute("data-dirty");   // 저장 실패로 다시 열린 경우만 입력이 남아 있음
+  if (dlg.hasAttribute("data-open")) { dlg.close(); dlg.showModal(); first(); }   // ?new=1·저장 실패: 연 채로
+})();
+</script>

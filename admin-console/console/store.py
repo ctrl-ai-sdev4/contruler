@@ -793,8 +793,10 @@ def list_versions() -> list[dict[str, Any]]:
         total = by_version[pv]
         changed = _changed_keys(v["config"]["policy"], prev["config"]["policy"] if prev else {})
         out.append({**v, "label": v["config"]["policy"].get("enterprise_version"), "policy_version": pv,
-                    "created_at": _parse(v["created_at"]), "changed_count": len(changed),
+                    "created_at": _parse(v["created_at"]), "changed_count": len(changed), "changed_keys": sorted(changed),
                     "status": "active" if no == active_no else ("previous" if no in windows else "draft"),
+                    # 지난 기준 초안: 지금 적용 중인 버전이 적용되기 전에 만든 초안 (옛 기준 위에서 고친 것)
+                    "stale": no not in windows and bool(applies) and _parse(v["created_at"]) < applies[-1]["applied_at"],
                     "applied_from": windows.get(no, (None, None))[0], "applied_until": windows.get(no, (None, None))[1],
                     "stats": {"total": total,
                               "deny_rate": stopped["DENY"][pv] / total if total else None,
@@ -829,13 +831,17 @@ def _changed_parts(before: Any, after: Any) -> list[str] | None:
     return sorted(k for k in before.keys() | after.keys() if not k.startswith("_") and before.get(k) != after.get(k))
 
 
-def version_settings(version_no: int, show_all: bool = False) -> dict[str, Any] | None:
-    """버전의 설정 항목. 기본은 직전 버전(첫 버전은 Core만) 대비 바뀐 것만."""
+def version_settings(version_no: int, show_all: bool = False, against: int | None = None) -> dict[str, Any] | None:
+    """버전의 설정 항목. 기본은 직전 버전(첫 버전은 Core만) 대비 바뀐 것만.
+    against = 비교할 버전 번호 (버전 표 펼침은 적용 중 버전, 0 = Core만 있을 때)."""
     versions = sorted(_read("policy_versions.json"), key=lambda v: v["version_no"])
     me = next((v for v in versions if v["version_no"] == version_no), None)
     if me is None:
         return None
-    prev = max((v for v in versions if v["version_no"] < version_no), key=lambda v: v["version_no"], default=None)
+    if against is None:
+        prev = max((v for v in versions if v["version_no"] < version_no), key=lambda v: v["version_no"], default=None)
+    else:
+        prev = next((v for v in versions if v["version_no"] == against), None)
     mine, before = me["config"]["policy"], (prev["config"]["policy"] if prev else {})
     core = policy_check.core()["policy"]
     merged = policy_check.effective(me["config"])
@@ -1027,8 +1033,7 @@ def rule_health(period: str, now: datetime | None = None) -> dict[str, Any]:
         last24, avg6 = bars[-1], sum(bars[:-1]) / 6
         new = history and avg6 == 0 and last24 > 0
         spike = history and (new or (last24 >= SPIKE_RATIO * avg6 and last24 - avg6 >= SPIKE_MIN_RISE))
-        unset = [k for k, rs in labels.SETTING_RULES.items()
-                 if rid in rs and (effective.get(k) or {}).get("status") == "NOT_CONFIGURED"]
+        unset = _unset_settings(rid, effective)
         state = ("spike" if spike else "indet" if rid in heavy else "quiet" if match or ind
                  else "off" if unset else "none")
         out.append({"rule_id": rid, "checked": checked, "match": match, "indeterminate": ind,
@@ -1058,10 +1063,36 @@ def _registry(effective: dict[str, Any]) -> dict[str, str]:
     return out
 
 
-def _active_effective() -> dict[str, Any]:
+def _active_config() -> dict[str, Any]:
+    """적용 중 버전의 회사 설정 그대로 (없으면 빈 설정 = Core만)."""
     state = policy_state()
     active = next((v for v in _read("policy_versions.json") if v["version_no"] == state["active_no"]), None)
-    return policy_check.effective(active["config"] if active else {"policy": {}})
+    return active["config"] if active else {"policy": {}}
+
+
+def _active_effective() -> dict[str, Any]:
+    return policy_check.effective(_active_config())
+
+
+def _unset_settings(rid: str, effective: dict[str, Any]) -> list[str]:
+    """이 규칙에 필요한데 설정 안 된 키. 하나라도 있으면 규칙이 검사하지 않는다 (규칙 상태 '동작 안 함')."""
+    return [k for k, rs in labels.SETTING_RULES.items()
+            if rid in rs and (effective.get(k) or {}).get("status") == "NOT_CONFIGURED"]
+
+
+def protection_summary() -> dict[str, Any]:
+    """Policy '지금 적용 중' 카드 3칸 (11-25): 승인 요청 칸 = 금지선 밖 규칙 중 Core만으로 도는 수 · 지금 도는 수,
+    차단 칸 = 회사가 정한 금지선."""
+    mine = _active_config()["policy"]
+    core, now = policy_check.effective({"policy": {}}), _active_effective()
+    company = [k for k in _setting_keys() if k in mine]
+    guards = [rid for rid in labels.RULE if rid not in labels.BLOCK_RULES]   # 승인 요청 칸 = 금지선 밖 규칙
+    return {"total": len(guards),
+            "core_rules": sum(not _unset_settings(rid, core) for rid in guards),
+            "running": sum(not _unset_settings(rid, now) for rid in guards),
+            "company_count": len(company),
+            "blocks": [(k, k in company) for k in labels.BLOCK_SETTINGS],
+            "blocks_set": [k for k in labels.BLOCK_SETTINGS if k in company]}
 
 
 def _decision_counts(rs) -> dict[str, int]:

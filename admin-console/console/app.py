@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -27,7 +27,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from console import auth, explain, labels, policy_check, review, store
+from console import auth, explain, labels, policy_check, policy_form, review, store
 from console import database
 
 HERE = Path(__file__).resolve().parent
@@ -534,27 +534,119 @@ def check_csrf(request: Request, token: str) -> None:
         raise HTTPException(403, "요청을 확인할 수 없습니다. 화면을 새로고침한 뒤 다시 시도하세요.")
 
 
-def _policy_page(request: Request, v: int | None, all: str | None, status_code: int = 200, error: str | None = None):
+def _draft_form(versions: list[dict], base_no: int | None, values: dict | None = None, error: str | None = None,
+                note: str = "", mode: str = "form", open_: bool = False) -> dict:
+    """'새 초안 만들기' 모달 상태 (11-25). base_no = 시작 버전 (없으면 Core만). open_ = 열린 채로 그림 (?new=1, 저장 실패)."""
+    base = next((x for x in versions if x["version_no"] == base_no), None)
+    if base_no is not None and base is None:
+        raise HTTPException(404, "정책 버전을 찾을 수 없습니다")
+    config = base["config"] if base else {"policy": {}}
+    return {"base": base, "values": values or policy_form.from_config(config), "kept": policy_form.kept(config),
+            "next_no": max((x["version_no"] for x in versions), default=0) + 1,
+            "error": error, "note": note, "mode": mode, "open": open_}
+
+
+VERSIONS_PAGE = 20
+
+
+def _version_table(versions: list[dict], vers: str | None, page: int) -> dict:
+    """버전 표 (11-25). 기본 = 적용 중 1 + 지난 기준이 아닌 초안 3 + 최근 적용된 이전 2.
+    vers = all|draft|previous면 그 목록을 최근 번호부터 20개씩."""
+    drafts = [x for x in versions if x["status"] == "draft"]
+    olds = sorted((x for x in versions if x["status"] == "previous"), key=lambda x: x["applied_from"], reverse=True)
+    if vers is None:
+        fresh = [x for x in drafts if not x["stale"]]
+        groups = [("", [x for x in versions if x["status"] == "active"]),
+                  (f"초안 {len(fresh)}", fresh[:3]), (f"이전 {len(olds)}", olds[:2])]
+        return {"groups": [g for g in groups if g[1]], "page": 1, "pages": 1,
+                "more": len(versions) > sum(len(g) for _, g in groups)}
+    pick = {"all": versions, "draft": drafts, "previous": olds}.get(vers)
+    if pick is None:
+        raise HTTPException(404, "버전 목록 조건을 찾을 수 없습니다")
+    pages = max(1, -(-len(pick) // VERSIONS_PAGE))
+    page = min(max(page, 1), pages)
+    return {"groups": [("", pick[(page - 1) * VERSIONS_PAGE:page * VERSIONS_PAGE])], "page": page, "pages": pages, "more": False,
+            "counts": {"all": len(versions), "draft": len(drafts), "previous": len(olds)}}
+
+
+def _policy_page(request: Request, v: int | None, all: str | None, status_code: int = 200, error: str | None = None,
+                 new: dict | None = None, vers: str | None = None, page: int = 1):
+    """new = _draft_form 인자 (모달을 연 채로 그릴 때). error = 적용·되돌리기 오류 (화면 위에 표시)."""
     state = store.policy_state()
     versions = store.list_versions()
-    draft = next((x for x in versions if x["status"] == "draft"), None)
+    table = _version_table(versions, vers, page)
+    draft = next((x for x in versions if x["status"] == "draft" and not x["stale"]), None)
     selected = v or (draft or {}).get("version_no") or state["active_no"]
     show_all = all == "1"   # 11-07 기본은 바뀐 것만 (Codex 검토: 바뀐 설정만 펼침), 전체 = all=1
     settings = store.version_settings(selected, show_all=show_all) if selected else None
     if v is not None and settings is None:
         raise HTTPException(404, "정책 버전을 찾을 수 없습니다")
+    # 버전 표 펼침 (11-25): 적용 중이 아닌 버전마다 '적용하면 지금과 달라지는 설정'
+    compare = {x["version_no"]: store.version_settings(x["version_no"], against=state["active_no"] or 0)
+               for _, rows in table["groups"] for x in rows if x["status"] != "active"}   # 보이는 줄만
+    nd = _draft_form(versions, **({"base_no": state["active_no"]} | (new or {})))
+    guard = store.protection_summary()
     return render(request, "policy.html", status_code=status_code, active="policy", state=state, versions=versions,
-                  draft=draft, settings=settings, history=store.policy_history(), show_all=show_all,
-                  GROUPS=store.SETTING_GROUPS,
+                  draft=draft, settings=settings, compare=compare, table=table, vers=vers, guard=guard, history=store.policy_history(), show_all=show_all,
+                  GROUPS=store.SETTING_GROUPS, nd=nd, F=policy_form, approvals=policy_form.approval_names(),
+                  core_move=policy_form.core_thresholds(),
                   apply_enabled=database.enabled() and os.environ.get('CONSOLE_POLICY_APPLY_ENABLED')=='1',
                   query=dict(request.query_params), csrf=csrf_token(request), error=error,
                   max_kb=policy_check.MAX_BYTES // 1024, note_max=store.NOTE_MAX)
 
 
 @app.get("/policy")
-def policy(request: Request, v: int | None = None, all: str | None = None):
+def policy(request: Request, v: int | None = None, all: str | None = None, new: str | None = None,
+           from_: int | None = Query(None, alias="from"), vers: str | None = None, page: int = 1):
     require_login(request)
-    return _policy_page(request, v, all)
+    opened = {"base_no": from_, "open_": True} if new == "1" and from_ is not None else {"open_": True} if new == "1" else None
+    return _policy_page(request, v, all, new=opened, vers=vers, page=page)
+
+
+def _json_download(body: dict, filename: str) -> Response:
+    return Response(json.dumps(body, ensure_ascii=False, indent=2), media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@app.get("/policy/template.json")
+def policy_template(request: Request):
+    """설명 달린 정책 양식 (11-25, 모달 JSON 탭)."""
+    require_login(request)
+    return _json_download(policy_form.template(), "policy-template.json")
+
+
+@app.get("/policy/versions/{version_no}.json")
+def policy_version_json(request: Request, version_no: int):
+    """버전 설정 그대로 받기 (11-25): 받아서 고치고 다시 올린다."""
+    require_login(request)
+    v = next((x for x in store.list_versions() if x["version_no"] == version_no), None)
+    if v is None:
+        raise HTTPException(404, "정책 버전을 찾을 수 없습니다")
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", v["label"] or f"ent-{version_no}")   # 헤더에 들어가는 파일 이름
+    return _json_download(v["config"], f"{name}.json")
+
+
+@app.get("/policy/new")
+def new_policy(from_: int | None = Query(None, alias="from")):
+    """예전 '질문으로 만들기' 화면 주소 → 설정 · 버전 위의 모달 (11-25)."""
+    return RedirectResponse("/policy?new=1" + (f"&from={from_}" if from_ is not None else ""), status_code=303)
+
+
+@app.post("/policy/new")
+async def create_policy_from_form(request: Request):
+    user = require_login(request)
+    form = await request.form()
+    check_csrf(request, form.get("csrf") or "")
+    base_no = int(form["from"]) if (form.get("from") or "").isdigit() else None
+    values, note = policy_form.parse(form), (form.get("note") or "").strip()
+    base = next((v for v in store.list_versions() if v["version_no"] == base_no), None)
+    try:
+        config = policy_form.to_config(values, base["config"] if base else {"policy": {}})
+        v = store.create_version(json.dumps(config, ensure_ascii=False).encode(), note=note, by=user)
+    except (policy_form.FormError, policy_check.PolicyError) as exc:
+        return _policy_page(request, None, None, status_code=400,
+                            new={"base_no": base_no if base else None, "values": values, "error": str(exc), "note": note, "open_": True})
+    return RedirectResponse(f"/policy?v={v['version_no']}", status_code=303)
 
 
 @app.get("/policy/rules")
@@ -586,7 +678,8 @@ def create_policy_version(request: Request, file: UploadFile = File(...), note: 
     try:
         v = store.create_version(raw, note=note.strip(), by=user)
     except policy_check.PolicyError as exc:
-        return _policy_page(request, None, None, status_code=400, error=str(exc))
+        return _policy_page(request, None, None, status_code=400,
+                            new={"error": str(exc), "note": note.strip(), "mode": "json", "open_": True})
     return RedirectResponse(f"/policy?v={v['version_no']}", status_code=303)
 
 

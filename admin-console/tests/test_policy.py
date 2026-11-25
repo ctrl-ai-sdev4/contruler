@@ -219,3 +219,60 @@ def test_setting_summary_keys_skip_memo_keys(rows, policy):
     every = {r["key"]: r for r in store.version_settings(1, show_all=True)["rows"]}
     assert every["external_content_controls"]["keys"] == ["sources"]   # _comment 빠짐
     assert every["secret_policy"]["keys"] is None and every["required_evidence"]["keys"] is None   # 값 없음 · 목록
+
+
+def test_version_list_names_changed_settings(rows, policy):
+    p1 = demo_policy()
+    dest = {**p1["destination_policy"], "value": {**p1["destination_policy"]["value"], "deny": ["rival.test"]}}
+    policy([version(1, "ent-1", **p1), version(2, "ent-2", **demo_policy(destination_policy=dest))], [])
+    # 11-25: 버전 표 메모 줄에 '바뀐 설정 N' 대신 이름 (직전 버전 대비, changed_count와 같은 기준)
+    assert store.list_versions()[0]["changed_keys"] == ["destination_policy"]
+
+
+def test_version_settings_can_compare_against_given_version(rows, policy):
+    p1 = demo_policy()
+    dest = {**p1["destination_policy"], "value": {**p1["destination_policy"]["value"], "deny": ["rival.test"]}}
+    policy([version(1, "ent-1", **p1), version(2, "ent-2", **p1), version(3, "ent-3", **demo_policy(destination_policy=dest))], [])
+    # 11-25: 버전 표 펼침 = '적용하면 지금과 달라지는 것' → 직전 버전이 아니라 적용 중 버전과 비교
+    assert store.version_settings(3)["previous"] == 2
+    got = store.version_settings(3, against=1)
+    assert got["previous"] == 1 and [r["key"] for r in got["rows"]] == ["destination_policy"]
+    assert store.version_settings(3, against=0)["previous"] is None   # 0 = Core만 있을 때
+
+
+def test_protection_summary_without_company_settings(rows, policy):
+    # 11-25: 정책이 없어도 기본 정책(Core)만으로 동작하는 보호가 있다 → 지금 적용 중 카드의 3칸
+    policy([], [])
+    s = store.protection_summary()
+    assert s["company_count"] == 0 and s["blocks_set"] == []
+    # 승인 요청 칸 = 차단 규칙(금지선) 5개를 뺀 나머지. Core만으로 11개가 돈다 (금지 자원·목적지는 목록이 비어 차단 칸 몫)
+    assert s["total"] == len(labels.RULE) - len(labels.BLOCK_RULES) == 14
+    assert s["core_rules"] == s["running"] == 11
+    assert [k for k, _ in s["blocks"]] == list(labels.BLOCK_SETTINGS)
+    # 11-25 PD 규칙 확인: 권한 변경(HB-060)·비밀정보(HB-090)는 걸려도 승인 요청이라 금지선이 아니다
+    assert "privilege_policy" not in labels.BLOCK_SETTINGS and "secret_policy" not in labels.BLOCK_SETTINGS
+
+
+def test_protection_summary_counts_company_block_lines(rows, policy):
+    from factory import apply
+    tool = {"status": "AVAILABLE", "source": "enterprise", "value": {"deny": ["x/*"]}}
+    policy([version(1, "ent-1", tool_policy=tool)], [apply(1, 1, 1)])
+    s = store.protection_summary()
+    # 도구 설정은 금지선(차단 칸)이라 승인 요청 칸 숫자는 그대로
+    assert s["company_count"] == 1 and s["blocks_set"] == ["tool_policy"]
+    assert s["running"] == s["core_rules"]
+
+
+def test_protection_summary_counts_approval_rules_turned_on(rows, policy):
+    from factory import apply
+    priv = {"status": "AVAILABLE", "source": "enterprise", "value": {"allowed_access_changes": []}}
+    policy([version(1, "ent-1", privilege_policy=priv)], [apply(1, 1, 1)])
+    s = store.protection_summary()   # 권한 확대 통제(HB-060, 승인 요청)가 켜진다
+    assert s["running"] == s["core_rules"] + 1 and s["blocks_set"] == []
+
+
+def test_block_rules_are_the_deny_rules_of_block_settings():
+    # PD policy/rules/auth/hb_010~050 첫 줄 '후보: DENY'. 금지선 설정 5개와 짝
+    # (목적지 설정은 비밀정보 HB-090도 쓰므로 '설정에 붙은 규칙 전부'가 아니라 짝만 본다)
+    assert all(any(r in labels.SETTING_RULES[k] for k in labels.BLOCK_SETTINGS) for r in labels.BLOCK_RULES)
+    assert all(any(r in labels.BLOCK_RULES for r in labels.SETTING_RULES[k]) for k in labels.BLOCK_SETTINGS)
