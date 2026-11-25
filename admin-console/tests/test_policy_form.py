@@ -220,3 +220,10 @@ def test_new_policy_form_explains_format_and_effect(client):
     help_ = page.split('id="trusted-help">')[1].split("</p>")[0]
     assert "여러 개 넣을 수 있어요" in help_ and 'data-jump="5"' in help_
     assert 'aria-describedby="org-help"' in page and "아래를 켜야 효과가 있어요" in page
+
+
+def test_approval_items_explain_when_they_ask():
+    names = policy_form.approval_names()
+    assert set(names) == set(policy_form.core_approvals())
+    assert all(help_ for _, help_ in names.values())
+    assert names["CORE-APR-BULK"][0] == "대량 변경 (100건 초과)"   # 건수는 Core 값에서

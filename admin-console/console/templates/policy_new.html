@@ -131,10 +131,13 @@
         <h3>권한 변경·승인 받을 작업</h3><p class="pc-s">걸리면 사용자에게 진행할지 물어요. 기본 항목을 끄려면 완화 이유가 필요해요.</p>
         <div class="pn-grid">
           <span class="pn-lb">권한 변경 검사</span>
-          <div class="pn-col">{{ check("priv_on", "1", v.priv_on, "켜기 · 허용하지 않은 권한 변경을 물어요") }}
-            <div class="pn-row">{% for a, name in [("GRANT_ACCESS", "권한 부여 허용"), ("CHANGE_OWNER", "소유자 변경 허용")] %}{{ check("priv_allow", a, a in v.priv_allowed, name) }}{% endfor %}</div></div>
+          <div class="pn-col">{{ check("priv_on", "1", v.priv_on, "켜기") }}
+            <div class="pn-row">{% for a, name in [("GRANT_ACCESS", "권한 부여 허용"), ("CHANGE_OWNER", "소유자 변경 허용")] %}{{ check("priv_allow", a, a in v.priv_allowed, name) }}{% endfor %}</div>
+            <p class="pn-help">켜면 허용에 체크하지 않은 권한 부여·소유자 변경을 할 때 물어요. 권한을 줄이는 변경은 묻지 않고, 아래 '권한·공유 변경'을 꺼도 이 검사는 남아요.</p></div>
           <span class="pn-lb">기본 승인 항목</span>
-          <div class="pn-col">{% for id, name in approvals.items() %}{{ check("appr_on", id, id not in v.appr_off, name) }}{% endfor %}</div>
+          <div class="pn-col">{% for id, (name, help) in approvals.items() %}
+            <div class="pn-ap">{{ check("appr_on", id, id not in v.appr_off, name) }}{% if help %}<p class="pn-help">{{ help }}</p>{% endif %}</div>{% endfor %}
+            <p class="pn-help">켠 작업은 실행 전에 사용자에게 물어요. 끄면 이 항목으로는 묻지 않고, 오른쪽에 완화 이유가 필요해요.</p></div>
         </div>
       </section>
 

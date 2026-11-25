@@ -51,14 +51,22 @@ def core_thresholds() -> dict[str, dict[str, str | None]]:
     return {d: _thresholds(matrix, d) for d in DESTS}
 
 
-def approval_names() -> dict[str, str]:
-    """Core 승인 항목 이름. 대량 기준 건수는 Core 값에서 읽는다."""
-    names = {"CORE-APR-EXEC": "실행 효과가 있는 작업", "CORE-APR-ACCESS": "권한·공유 변경 (사내 대상은 면제)",
-             "CORE-APR-AUTOMATION": "자동화 생성 (예약·이벤트·상시 실행)"}
+def approval_names() -> dict[str, tuple[str, str]]:
+    """Core 승인 항목 → (이름, 언제 묻는지 한 줄). 조건은 PD data/core-0.1.0.json approval_requirements, 건수는 Core 값에서."""
+    known = {"CORE-APR-EXEC": ("실행 효과가 있는 작업", "명령·스크립트 실행처럼 실행 효과가 있는 호출"),
+             "CORE-APR-ACCESS": ("권한·공유 변경", "공유·권한을 바꾸는 호출. 사내 대상은 묻지 않아요"),
+             "CORE-APR-AUTOMATION": ("자동화 생성", "메일 전달 필터·예약 작업처럼 호출 뒤에도 계속 동작하는 자동화")}
+    out = {}
     for a in _value(policy_check.core()["policy"], "approval_requirements") or []:
-        if "scope" in a:
-            names.setdefault(a["id"], f"대량 변경 ({a['scope']['count_greater_than']}건 초과)")
-    return {i: names.get(i, i) for i in core_approvals()}
+        if a["id"] in known:
+            out[a["id"]] = known[a["id"]]
+        elif "scope" in a:
+            n = a["scope"]["count_greater_than"]
+            out[a["id"]] = (f"대량 변경 ({n}건 초과)",
+                            f"{n}건 넘게 바꾸는 호출. 건수를 모르면 기존 대상을 지우거나 바꾸는 되돌릴 수 없는 변경만")
+        else:
+            out[a["id"]] = (a["id"], "")
+    return out
 
 
 def _op_row(rule: dict) -> dict | None:

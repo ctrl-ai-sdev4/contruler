@@ -936,7 +936,8 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 .pn-tag{display:inline-flex;align-items:center;gap:2px;padding:0 2px 0 8px;line-height:26px;border:1px solid var(--line3);border-radius:var(--r-mark);background:var(--soft);font-size:var(--fs-body);color:var(--ink)}
 .pn-tag button{border:0;background:none;padding:0 6px;font:inherit;line-height:1;color:var(--sub);cursor:pointer}.pn-tag button:hover{color:var(--deny-ink)}
 .pn-form .pn-tags input[type=text]{flex:1;min-width:160px;border:0;outline:0;padding:4px 2px;border-radius:0;background:transparent;font:inherit;font-size:var(--fs-body);color:var(--ink)}
-.pn-help{margin:-2px 0 0;font-size:var(--fs-meta);line-height:1.5;color:var(--sub)}.pn-help a{color:var(--link);text-decoration:none;font-weight:600}
+.pn-help{margin:-2px 0 0;font-size:var(--fs-meta);line-height:1.5;color:var(--sub)}.pn-ap{display:flex;flex-direction:column;gap:2px}.pn-ap .pn-help{margin:0 0 0 24px}
+.pn-help a{color:var(--link);text-decoration:none;font-weight:600}
 .pn-row{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}
 .pn-ck{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-body);color:var(--ink2);white-space:nowrap;cursor:pointer}
 .pn-acts{display:flex;flex-wrap:wrap;gap:6px 14px;padding-top:6px}
