@@ -238,3 +238,22 @@ def test_version_settings_can_compare_against_given_version(rows, policy):
     got = store.version_settings(3, against=1)
     assert got["previous"] == 1 and [r["key"] for r in got["rows"]] == ["destination_policy"]
     assert store.version_settings(3, against=0)["previous"] is None   # 0 = Core만 있을 때
+
+
+def test_protection_summary_without_company_settings(rows, policy):
+    # 11-25: 정책이 없어도 기본 정책(Core)만으로 동작하는 보호가 있다 → 지금 적용 중 카드의 3칸
+    policy([], [])
+    s = store.protection_summary()
+    assert s["company_count"] == 0 and s["blocks_set"] == []
+    assert 0 < s["core_rules"] == s["running"] < s["total"] == len(labels.RULE)
+    assert [k for k, _ in s["blocks"]] == list(labels.BLOCK_SETTINGS)
+
+
+def test_protection_summary_counts_company_block_lines(rows, policy):
+    from factory import apply
+    tool = {"status": "AVAILABLE", "source": "enterprise", "value": {"deny": ["x/*"]}}
+    policy([version(1, "ent-1", tool_policy=tool)], [apply(1, 1, 1)])
+    s = store.protection_summary()
+    # 도구 설정 하나로 '설정 없어 안 돌던' 도구 제한 규칙이 돈다. 기본 보호 수는 Core 기준이라 그대로
+    assert s["company_count"] == 1 and s["blocks_set"] == ["tool_policy"]
+    assert s["running"] == s["core_rules"] + 1

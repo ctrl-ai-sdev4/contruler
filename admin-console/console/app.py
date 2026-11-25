@@ -547,7 +547,7 @@ def _policy_page(request: Request, v: int | None, all: str | None, status_code: 
     compare = {x["version_no"]: store.version_settings(x["version_no"], against=state["active_no"] or 0)
                for x in versions if x["status"] != "active"}
     return render(request, "policy.html", status_code=status_code, active="policy", state=state, versions=versions,
-                  draft=draft, settings=settings, compare=compare, history=store.policy_history(), show_all=show_all,
+                  draft=draft, settings=settings, compare=compare, guard=store.protection_summary(), history=store.policy_history(), show_all=show_all,
                   GROUPS=store.SETTING_GROUPS,
                   apply_enabled=database.enabled() and os.environ.get('CONSOLE_POLICY_APPLY_ENABLED')=='1',
                   query=dict(request.query_params), csrf=csrf_token(request), error=error,

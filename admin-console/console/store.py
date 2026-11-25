@@ -1031,8 +1031,7 @@ def rule_health(period: str, now: datetime | None = None) -> dict[str, Any]:
         last24, avg6 = bars[-1], sum(bars[:-1]) / 6
         new = history and avg6 == 0 and last24 > 0
         spike = history and (new or (last24 >= SPIKE_RATIO * avg6 and last24 - avg6 >= SPIKE_MIN_RISE))
-        unset = [k for k, rs in labels.SETTING_RULES.items()
-                 if rid in rs and (effective.get(k) or {}).get("status") == "NOT_CONFIGURED"]
+        unset = _unset_settings(rid, effective)
         state = ("spike" if spike else "indet" if rid in heavy else "quiet" if match or ind
                  else "off" if unset else "none")
         out.append({"rule_id": rid, "checked": checked, "match": match, "indeterminate": ind,
@@ -1062,10 +1061,34 @@ def _registry(effective: dict[str, Any]) -> dict[str, str]:
     return out
 
 
-def _active_effective() -> dict[str, Any]:
+def _active_config() -> dict[str, Any]:
+    """적용 중 버전의 회사 설정 그대로 (없으면 빈 설정 = Core만)."""
     state = policy_state()
     active = next((v for v in _read("policy_versions.json") if v["version_no"] == state["active_no"]), None)
-    return policy_check.effective(active["config"] if active else {"policy": {}})
+    return active["config"] if active else {"policy": {}}
+
+
+def _active_effective() -> dict[str, Any]:
+    return policy_check.effective(_active_config())
+
+
+def _unset_settings(rid: str, effective: dict[str, Any]) -> list[str]:
+    """이 규칙에 필요한데 설정 안 된 키. 하나라도 있으면 규칙이 검사하지 않는다 (규칙 상태 '동작 안 함')."""
+    return [k for k, rs in labels.SETTING_RULES.items()
+            if rid in rs and (effective.get(k) or {}).get("status") == "NOT_CONFIGURED"]
+
+
+def protection_summary() -> dict[str, Any]:
+    """Policy '지금 적용 중' 카드 3칸 (11-25): 회사 설정이 없어도 도는 기본 보호 수, 지금 도는 규칙 수, 회사가 정한 금지선."""
+    mine = _active_config()["policy"]
+    core, now = policy_check.effective({"policy": {}}), _active_effective()
+    company = [k for k in _setting_keys() if k in mine]
+    return {"total": len(labels.RULE),
+            "core_rules": sum(not _unset_settings(rid, core) for rid in labels.RULE),
+            "running": sum(not _unset_settings(rid, now) for rid in labels.RULE),
+            "company_count": len(company),
+            "blocks": [(k, k in company) for k in labels.BLOCK_SETTINGS],
+            "blocks_set": [k for k in labels.BLOCK_SETTINGS if k in company]}
 
 
 def _decision_counts(rs) -> dict[str, int]:

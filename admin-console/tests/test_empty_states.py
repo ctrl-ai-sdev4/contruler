@@ -139,3 +139,12 @@ def test_apply_form_moves_into_version_row(client, rows, policy, monkeypatch):
     draft = page.split('id="cmp-3"')[1].split("</tr>")[0]
     assert '<input type="hidden" name="version_no" value="3">' in draft and 'name="expected_apply_id" value="8"' in draft
     assert "ent-2 → ent-3로 적용" in draft and ">적용</button>" in page and ">되돌리기</button>" in page
+
+
+def test_active_card_explains_three_outcomes_without_policy(client, rows, policy):
+    login(client)
+    policy([], [])
+    card = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/policy").text.split('aria-label="지금 적용 중"')[1].split("</section>")[0]))
+    assert "기본 정책만 · 회사 설정 0개" in card
+    assert "허용" in card and "승인 요청" in card and "차단" in card
+    assert "설정 없이 동작하는 기본 보호" in card and "회사가 정한 금지선 0 / 7" in card

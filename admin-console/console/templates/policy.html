@@ -45,6 +45,7 @@
     {% elif st.verification_status == 'MATCH' %}<div class="pc-eng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>최근 판정 기준 적용 버전 {{ st.active_label }} · {{ st.observed_at | kst("%m/%d %H:%M") }} 판정 기준</div>
     {% else %}<div class="pc-eng warn">! 현재 적용 확인 대상 판정에서 다른 버전 사용: {{ st.observed_version }} ({{ st.observed_at | kst("%m/%d %H:%M") }})</div>{% endif %}
     {% else %}<div class="pc-none-v">적용된 버전 없음</div>{% endif %}
+    <p class="pc-base">{{ "기본 정책만 · 회사 설정 0개" if not guard.company_count else "기본 정책 + 회사 설정 %d개" % guard.company_count }}</p>
   </div>
   {% if active_v %}
   <dl class="pc-stats">
@@ -53,6 +54,16 @@
     <div><dt>승인 요청률</dt><dd>{{ active_v.stats.escalate_rate | pct }}</dd></div>
   </dl>
   {% endif %}
+  {#- 11-25: 정책이 없어도 어떻게 동작하는지 = 판정 3가지가 어디서 나오는지. 숫자는 store.protection_summary -#}
+  <div class="pc-out">
+    <div><span class="badge b-ALLOW">허용</span><b>그대로 실행</b><span>아래 둘에 걸리지 않는 호출</span></div>
+    <div><span class="badge b-ESCALATE">승인 요청</span><b>설정 없이 동작하는 기본 보호 {{ guard.core_rules }}개</b>
+      <span>지금 동작 중인 보호 {{ guard.running }} / {{ guard.total }}</span>
+      <a class="ui-more" href="/policy/rules">규칙 상태 보기 →</a></div>
+    <div><span class="badge b-DENY">차단</span><b>회사가 정한 금지선 {{ guard.blocks_set | length }} / {{ guard.blocks | length }}</b>
+      <span>{% if guard.blocks_set %}{% for k in guard.blocks_set %}{{ L.SETTING.get(k, k) }}{{ " · " if not loop.last }}{% endfor %}{% else %}금지 도구·목적지·처리 한도 같은 차단선은 회사가 정해야 생겨요{% endif %}</span>
+      <a class="ui-more" href="/policy?all=1#settings">설정 항목 보기 →</a></div>
+  </div>
 </section>
 
 {% if draft %}
