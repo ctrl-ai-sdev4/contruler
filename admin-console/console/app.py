@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -27,7 +27,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from console import auth, explain, labels, policy_check, review, store
+from console import auth, explain, labels, policy_check, policy_form, review, store
 from console import database
 
 HERE = Path(__file__).resolve().parent
@@ -558,6 +558,41 @@ def _policy_page(request: Request, v: int | None, all: str | None, status_code: 
 def policy(request: Request, v: int | None = None, all: str | None = None):
     require_login(request)
     return _policy_page(request, v, all)
+
+
+def _new_policy_page(request: Request, base_no: int | None, values: dict | None = None,
+                     status_code: int = 200, error: str | None = None, note: str = ""):
+    """Policy '질문으로 만들기' (11-25). base_no = 시작 버전 (없으면 Core만)."""
+    base = next((v for v in store.list_versions() if v["version_no"] == base_no), None)
+    if base_no is not None and base is None:
+        raise HTTPException(404, "정책 버전을 찾을 수 없습니다")
+    config = base["config"] if base else {"policy": {}}
+    return render(request, "policy_new.html", status_code=status_code, active="policy", base=base,
+                  values=values or policy_form.from_config(config), kept=policy_form.kept(config),
+                  approvals=policy_form.approval_names(), core_move=policy_form.core_thresholds(), F=policy_form, csrf=csrf_token(request),
+                  error=error, note=note, note_max=store.NOTE_MAX)
+
+
+@app.get("/policy/new")
+def new_policy(request: Request, from_: int | None = Query(None, alias="from")):
+    require_login(request)
+    return _new_policy_page(request, from_ if from_ is not None else store.policy_state()["active_no"])
+
+
+@app.post("/policy/new")
+async def create_policy_from_form(request: Request):
+    user = require_login(request)
+    form = await request.form()
+    check_csrf(request, form.get("csrf") or "")
+    base_no = int(form["from"]) if (form.get("from") or "").isdigit() else None
+    values, note = policy_form.parse(form), (form.get("note") or "").strip()
+    base = next((v for v in store.list_versions() if v["version_no"] == base_no), None)
+    try:
+        config = policy_form.to_config(values, base["config"] if base else {"policy": {}})
+        v = store.create_version(json.dumps(config, ensure_ascii=False).encode(), note=note, by=user)
+    except (policy_form.FormError, policy_check.PolicyError) as exc:
+        return _new_policy_page(request, base_no, values, status_code=400, error=str(exc), note=note)
+    return RedirectResponse(f"/policy?v={v['version_no']}", status_code=303)
 
 
 @app.get("/policy/rules")

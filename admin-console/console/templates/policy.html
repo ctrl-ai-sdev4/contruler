@@ -5,6 +5,7 @@
 {% block header %}
 <div class="right">
   {% with view="settings" %}{% include "_pol_tabs.html" %}{% endwith %}
+  <a class="btn" href="/policy/new">질문으로 만들기</a>
   <details class="upload"{% if error %} open{% endif %}>
     <summary class="btn primary">새 초안 올리기</summary>
     <form class="upload-form card" method="post" action="/policy/versions" enctype="multipart/form-data">
@@ -100,6 +101,7 @@
         <li><b>{{ L.SETTING.get(r.key, r.key) }}</b><span>{% if r.before is none %}새로 설정{% elif r.value is none %}설정 해제{% elif r.changed_parts %}바뀐 항목: {{ r.changed_parts | join(" · ") }}{% else %}값 전체 변경{% endif %}</span></li>
       {% endfor %}</ul>{% endif %}
       <a class="ui-more" href="/policy?v={{ v.version_no }}&amp;all=1#settings">전체 설정 보기 →</a>
+      <a class="ui-more pn-from" href="/policy/new?from={{ v.version_no }}">이 버전에서 새 초안 →</a>
       {% if apply_enabled %}
       <form method="post" action="/policy/apply" class="policy-apply-form">
         <input type="hidden" name="csrf" value="{{ csrf }}">

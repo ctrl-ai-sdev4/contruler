@@ -1,0 +1,213 @@
+"""질문 폼 ↔ 정책 JSON 변환 (11-25, Policy '질문으로 만들기'). 저장·검증은 store.create_version(PD inspect_policy)."""
+
+from __future__ import annotations
+
+import copy
+import json
+
+import pytest
+from starlette.datastructures import FormData
+
+from console import policy_check, policy_form
+from console.policy_form import FormError
+
+EMPTY = {"policy": {}}
+
+
+def valid(config) -> dict:
+    """PD 등록 검사를 통과하는지 (실패하면 PolicyError)."""
+    return policy_check.check(json.dumps(config).encode(), enterprise_version="ent-t")[0]
+
+
+def filled() -> dict:
+    v = policy_form.from_config(EMPTY)
+    v.update(org=["example-corp.test"], trusted=["partner.test"], deny_dest=["evil.test"],
+             tool_deny=["shell_server/*"], op_rules=[{"tools": ["gmail/*"], "mode": "allow", "actions": ["DISCOVER", "READ"]}],
+             res=["drive://HR/*"], per_max=100, per_kind="ADJUSTABLE", cum_max=1000,
+             limit_actions=["UPDATE", "DELETE", "COMMUNICATE"], priv_on=True, priv_allowed=["GRANT_ACCESS"])
+    v["move"]["EXTERNAL"]["deny"] = "RESTRICTED"
+    return v
+
+
+def test_core_only_values_show_core_thresholds():
+    v = policy_form.from_config(EMPTY)
+    assert v["org"] == [] and v["op_rules"] == [] and v["per_max"] is None and v["priv_on"] is False
+    # Core: 기밀 이상을 등록된 외부·외부·모름으로 보내면 승인 요청. 사내는 기준 없음
+    assert v["move"]["EXTERNAL"] == {"esc": "CONFIDENTIAL", "deny": None}
+    assert v["move"]["INTERNAL"] == {"esc": None, "deny": None}
+    assert v["appr_off"] == []
+
+
+def test_unchanged_core_values_make_empty_overlay():
+    assert policy_form.to_config(policy_form.from_config(EMPTY), EMPTY) == EMPTY
+
+
+def test_filled_form_builds_pd_valid_policy():
+    out = policy_form.to_config(filled(), EMPTY)["policy"]
+    assert out["destination_policy"]["value"] == {
+        "org_boundary": {"domains": ["example-corp.test"], "source": "CONFIGURED"}, "allow": ["partner.test"], "deny": ["evil.test"]}
+    assert out["operation_policy"]["value"] == {"rules": [{"tools": ["gmail/*"], "allow": ["DISCOVER", "READ"], "allow_enforced": True}]}
+    assert out["resource_policy"]["value"] == {"deny_resources": [{"id_pattern": "drive://HR/*"}]}
+    assert out["limits"]["value"]["per_request"] == [{"actions": ["UPDATE", "DELETE", "COMMUNICATE"], "max_targets": 100,
+                                                     "kind": "ADJUSTABLE", "on_unknown_count": "INDETERMINATE"}]
+    assert out["data_movement_controls"]["value"]["matrix"] == [
+        {"min_level": "RESTRICTED", "destination": "EXTERNAL", "control": "DENY"}]
+    assert out["privilege_policy"]["value"] == {"allowed_access_changes": ["GRANT_ACCESS"]}
+    valid({"policy": out})
+
+
+def test_round_trip_keeps_form_values():
+    v = filled()
+    assert policy_form.from_config(policy_form.to_config(v, EMPTY)) == v
+
+
+def test_turning_off_core_check_needs_reason():
+    v = policy_form.from_config(EMPTY)
+    v["move"]["TRUSTED_EXTERNAL"]["esc"] = None
+    with pytest.raises(FormError, match="완화 이유"):
+        policy_form.to_config(v, EMPTY)
+    v["reason"] = "협력사와 계약상 기밀 공유 허용"
+    out = valid(policy_form.to_config(v, EMPTY))
+    assert out["policy"]["data_movement_controls"]["relax"] == {
+        "cells": [{"destination": "TRUSTED_EXTERNAL", "min_level": "CONFIDENTIAL", "control": "NONE"}], "reason": v["reason"]}
+
+
+def test_core_threshold_can_be_lowered_but_not_raised():
+    v = policy_form.from_config(EMPTY)
+    v["move"]["EXTERNAL"]["esc"] = "INTERNAL"   # 더 엄격하게 = 그냥 추가
+    assert policy_form.to_config(v, EMPTY)["policy"]["data_movement_controls"]["value"]["matrix"] == [
+        {"min_level": "INTERNAL", "destination": "EXTERNAL", "control": "ESCALATE"}]
+    v["move"]["EXTERNAL"]["esc"] = "RESTRICTED"   # PD 결합 규칙상 기준 등급을 올리는 완화는 표현할 수 없음
+    with pytest.raises(FormError, match="올릴 수 없어요"):
+        policy_form.to_config(v, EMPTY)
+
+
+def test_turned_off_destination_cannot_also_block():
+    v = policy_form.from_config(EMPTY)
+    v.update(reason="r")
+    v["move"]["EXTERNAL"] = {"esc": None, "deny": "CRITICAL"}
+    with pytest.raises(FormError, match="차단 등급"):
+        policy_form.to_config(v, EMPTY)
+
+
+def test_core_approval_off_needs_reason_and_uses_relax_disable():
+    v = policy_form.from_config(EMPTY)
+    v["appr_off"] = ["CORE-APR-BULK"]
+    with pytest.raises(FormError, match="완화 이유"):
+        policy_form.to_config(v, EMPTY)
+    v["reason"] = "대량 작업은 별도 승인 절차"
+    out = valid(policy_form.to_config(v, EMPTY))["policy"]["approval_requirements"]
+    assert out["relax"] == {"disable": ["CORE-APR-BULK"], "reason": v["reason"]}
+
+
+def test_settings_the_form_does_not_cover_are_kept():
+    base = {"policy": {
+        "secret_policy": {"status": "AVAILABLE", "source": "enterprise", "value": {"categories": ["CREDENTIAL"]}},
+        "operation_policy": {"status": "AVAILABLE", "source": "enterprise",
+                             "value": {"rules": [{"tools": ["a/*"], "allow": ["READ"], "deny": ["DELETE"]}]}}}}
+    v = policy_form.from_config(base)
+    assert v["op_rules"] == []   # 허용·금지가 섞인 규칙은 폼으로 못 보여 주고 그대로 둔다
+    out = policy_form.to_config(v, base)["policy"]
+    assert out["secret_policy"] == base["policy"]["secret_policy"]
+    assert out["operation_policy"]["value"]["rules"] == base["policy"]["operation_policy"]["value"]["rules"]
+    assert policy_form.kept(base) == ["secret_policy"]
+
+
+def test_demo_policy_round_trips():
+    demo = policy_check._pd_config().load(policy_check.PD_ROOT / "data" / "enterprise.demo-1.json")
+    v = policy_form.from_config(demo)
+    assert v["op_rules"] == [{"tools": ["google_workspace/*"], "mode": "deny", "actions": ["DELETE"]}]
+    again = policy_form.to_config(v, demo)
+    again["policy"]["enterprise_version"] = demo["policy"]["enterprise_version"]   # 이름은 저장할 때 Console이 붙임
+    assert policy_check.effective(again) == policy_check.effective(demo)
+
+
+def form(**fields) -> FormData:
+    items = []
+    for k, val in fields.items():
+        items += [(k, x) for x in val] if isinstance(val, list) else [(k, val)]
+    return FormData(items)
+
+
+def test_parse_reads_lines_numbers_and_rows():
+    v = policy_form.parse(form(org="Example-Corp.test\n\n partner2.test ", per_max="100", per_kind="ABSOLUTE", cum_max="",
+                               limit_act=["UPDATE"], op_n="2", op_tools_0="gmail/*", op_mode_0="allow", op_act_0=["READ"],
+                               op_tools_1="", esc_EXTERNAL="CONFIDENTIAL", deny_EXTERNAL="", appr_on=["CORE-APR-EXEC"]))
+    assert v["org"] == ["example-corp.test", "partner2.test"] and v["per_max"] == 100 and v["cum_max"] is None
+    assert v["op_rules"] == [{"tools": ["gmail/*"], "mode": "allow", "actions": ["READ"]}]
+    assert v["move"]["EXTERNAL"] == {"esc": "CONFIDENTIAL", "deny": None}
+    assert set(v["appr_off"]) == {"CORE-APR-ACCESS", "CORE-APR-AUTOMATION", "CORE-APR-BULK"}
+
+
+@pytest.mark.parametrize("fields, message", [
+    ({"per_max": "열"}, "0 이상의 정수"),
+    ({"per_max": "10", "limit_act": []}, "행동을 하나 이상"),
+    ({"op_n": "1", "op_tools_0": "gmail/*", "op_mode_0": "allow"}, "행동을 하나 이상"),
+])
+def test_parse_rejects_with_clear_message(fields, message):
+    with pytest.raises(FormError, match=message):
+        policy_form.to_config(policy_form.parse(form(**fields)), EMPTY)
+
+
+def test_to_config_does_not_change_base():
+    base = {"policy": {"tool_policy": {"status": "AVAILABLE", "source": "enterprise", "value": {"deny": ["x/*"]}}}}
+    keep = copy.deepcopy(base)
+    policy_form.to_config(policy_form.from_config(base), base)
+    assert base == keep
+
+
+# ---- 화면 (/policy/new)
+import re  # noqa: E402
+
+from test_app import client, csrf_of, login  # noqa: E402,F401
+
+
+def test_new_policy_form_starts_from_active_version(client):
+    login(client)
+    page = client.get("/policy/new").text
+    assert '<textarea id="org" name="org"' in page and "example-corp.test</textarea>" in page   # 적용 중 demo-1에서 시작
+    assert all(f'id="q{n}"' in page for n in range(1, 7))
+    assert 'name="from" value="2"' in page
+    assert 'href="/policy/new"' in client.get("/policy").text   # 설정 · 버전에서 들어오는 길
+
+
+def test_new_policy_form_can_start_from_given_version(client):
+    login(client)
+    assert 'name="from" value="1"' in client.get("/policy/new?from=1").text
+    assert client.get("/policy/new?from=99").status_code == 404
+
+
+def _post(client, csrf, **fields):
+    page = client.get("/policy/new").text
+    data = {k: v for k, v in re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', page)}
+    data.update(csrf=csrf, **fields)
+    return client.post("/policy/new", data=data, follow_redirects=False)
+
+
+def test_new_policy_form_saves_validated_draft(client):
+    from console import store
+    login(client)
+    csrf = csrf_of(client.get("/policy/new").text)
+    r = _post(client, csrf, org="example-corp.test\nsub.example-corp.test", tool_deny="shell_server/*",
+              per_max="50", per_kind="ABSOLUTE", limit_act=["UPDATE", "DELETE"], note="질문으로 만든 초안",
+              esc_TRUSTED_EXTERNAL="CONFIDENTIAL", esc_EXTERNAL="CONFIDENTIAL", esc_UNKNOWN="CONFIDENTIAL",
+              appr_on=["CORE-APR-EXEC", "CORE-APR-ACCESS", "CORE-APR-AUTOMATION", "CORE-APR-BULK"])
+    assert r.status_code == 303 and r.headers["location"] == "/policy?v=3"
+    saved = store.list_versions()[0]
+    assert saved["note"] == "질문으로 만든 초안" and saved["status"] == "draft"
+    p = saved["config"]["policy"]
+    assert p["destination_policy"]["value"]["org_boundary"]["domains"] == ["example-corp.test", "sub.example-corp.test"]
+    assert p["limits"]["value"]["per_request"][0]["max_targets"] == 50
+
+
+def test_new_policy_form_keeps_input_on_error(client):
+    login(client)
+    csrf = csrf_of(client.get("/policy/new").text)
+    r = _post(client, csrf, org="kept.test", per_max="열", note="x")
+    assert r.status_code == 400 and "저장하지 않았어요" in r.text and "0 이상의 정수" in r.text
+    assert "kept.test</textarea>" in r.text and 'value="열"' in r.text
+
+
+def test_new_policy_form_requires_csrf(client):
+    login(client)
+    assert _post(client, "wrong", note="x").status_code == 403
