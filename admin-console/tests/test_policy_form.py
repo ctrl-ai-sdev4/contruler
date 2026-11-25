@@ -211,3 +211,12 @@ def test_new_policy_form_keeps_input_on_error(client):
 def test_new_policy_form_requires_csrf(client):
     login(client)
     assert _post(client, "wrong", note="x").status_code == 403
+
+
+def test_new_policy_form_explains_format_and_effect(client):
+    # 11-25 피드백: 여러 개를 어떻게 적는지, 적으면 무슨 일인지, 다음에 뭘 하는지
+    login(client)
+    page = re.sub(r"\s+", " ", client.get("/policy/new").text)
+    help_ = page.split('id="trusted-help">')[1].split("</p>")[0]
+    assert "한 줄에 하나씩" in help_ and 'data-jump="5"' in help_
+    assert 'aria-describedby="org-help"' in page and "아래를 켜야 효과가 있어요" in page

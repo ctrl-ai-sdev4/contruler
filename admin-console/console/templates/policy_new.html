@@ -10,7 +10,9 @@
 {% endblock %}
 {% block content %}
 {% set v = values %}
-{% macro lines(name, items, ph="") %}<textarea id="{{ name }}" name="{{ name }}" rows="3" placeholder="{{ ph }}">{{ items | join("\n") }}</textarea>{% endmacro %}
+{#- 여러 값 칸: 한 줄에 하나(쉼표도 됨). 아래 한 줄 = 적으면 무슨 일이 생기는지 (11-25 피드백) -#}
+{% macro lines(name, items, ph="", help="") %}<div class="pn-col"><textarea id="{{ name }}" name="{{ name }}" rows="3" placeholder="{{ ph }}" aria-describedby="{{ name }}-help">{{ items | join("\n") }}</textarea>
+<p class="pn-help" id="{{ name }}-help">{{ help }}{{ caller() if caller }}</p></div>{% endmacro %}
 {% macro check(name, value, on, text) %}<label class="pn-ck"><input type="checkbox" name="{{ name }}" value="{{ value }}"{{ " checked" if on }}> {{ text }}</label>{% endmacro %}
 
 <ol class="card pn-flow" aria-label="정책을 설정하는 순서">
@@ -48,18 +50,18 @@
       <section class="pn-step" id="q1">
         <h3>우리 회사 범위</h3><p class="pc-s">사내 도메인을 비우면 모든 목적지를 '모름'으로 분류해요.</p>
         <div class="pn-grid">
-          <label for="org">사내 도메인</label>{{ lines("org", v.org, "example-corp.com") }}
-          <label for="trusted">등록된 외부<small>신뢰 협력사</small></label>{{ lines("trusted", v.trusted, "partner.com") }}
-          <label for="deny_dest">금지 목적지<small>내용과 관계없이 차단</small></label>{{ lines("deny_dest", v.deny_dest, "competitor.com") }}
+          <label for="org">사내 도메인</label>{{ lines("org", v.org, "example-corp.com\nexample-corp.co.kr", "한 줄에 하나씩 (하위 도메인 포함). 여기로 보내면 사내 전송으로 분류돼요 (기본 정책은 사내 전송에 반출 기준 없음).") }}
+          <label for="trusted">등록된 외부<small>신뢰 협력사</small></label>{% call lines("trusted", v.trusted, "partner.com\nvendor.co.kr", "한 줄에 하나씩 (하위 도메인 포함). 기본 정책에선 외부와 같은 기준이라, 다르게 하려면 ") %}<a href="#q5" data-jump="5">5 데이터 반출에서 '등록된 외부' 줄을 정하세요 →</a>{% endcall %}
+          <label for="deny_dest">금지 목적지</label>{{ lines("deny_dest", v.deny_dest, "competitor.com", "한 줄에 하나씩 (하위 도메인 포함). 여기로 보내는 호출은 내용과 관계없이 차단돼요.") }}
         </div>
       </section>
 
       <section class="pn-step" id="q2">
         <h3>도구</h3><p class="pc-s">도구 이름으로 막아요. <code>서버/*</code>는 서버 전체.</p>
         <div class="pn-grid">
-          <label for="tool_deny">금지 도구<small>호출 즉시 차단</small></label>{{ lines("tool_deny", v.tool_deny, "shell_server/*") }}
+          <label for="tool_deny">금지 도구</label>{{ lines("tool_deny", v.tool_deny, "shell_server/*", "한 줄에 하나씩. 서버/도구 이름 또는 서버/* (서버 전체). 호출하는 순간 차단돼요.") }}
           <label for="tool_allow">허용 도구</label>
-          <div class="pn-col">{{ lines("tool_allow", v.tool_allow) }}{{ check("tool_enforced", "1", v.tool_enforced, "허용 도구 밖은 전부 차단") }}</div>
+          <div class="pn-col">{{ lines("tool_allow", v.tool_allow, "gmail/*\ndrive/*", "아래를 켜야 효과가 있어요. 켜면 목록에 없는 도구는 전부 차단돼서, 새 도구가 생길 때마다 여기에 추가해야 해요.") }}{{ check("tool_enforced", "1", v.tool_enforced, "허용 도구 밖은 전부 차단") }}</div>
         </div>
       </section>
 
@@ -81,7 +83,7 @@
           </tbody>
         </table></div>
         <div class="pn-grid">
-          <label for="res">접근 금지 자원<small>자원 ID 패턴 · 맞으면 차단</small></label>{{ lines("res", v.res, "drive://HR/*") }}
+          <label for="res">접근 금지 자원</label>{{ lines("res", v.res, "drive://HR/*", "자원 ID 패턴 한 줄에 하나씩. * 는 / 를 넘어서도 맞아요. 맞는 자원에 접근하면 차단돼요.") }}
         </div>
       </section>
 
@@ -89,12 +91,14 @@
         <h3>처리 한도</h3><p class="pc-s">대량 수정·삭제·발송의 피해 범위를 줄여요. 비우면 한도 없음.</p>
         <div class="pn-grid">
           <label for="per_max">한 번 최대</label>
-          <div class="pn-col"><input type="text" inputmode="numeric" id="per_max" name="per_max" value="{{ v.per_max if v.per_max is not none else '' }}" placeholder="예: 100">
+          <div class="pn-col"><input type="text" inputmode="numeric" id="per_max" name="per_max" value="{{ v.per_max if v.per_max is not none else '' }}" placeholder="예: 100" aria-describedby="per_max-help">
+            <p class="pn-help" id="per_max-help">숫자 하나. 한 호출이 이보다 많은 대상을 처리하려 하면 아래 방식대로 해요.</p>
             <div class="pn-row" role="radiogroup" aria-label="한 번 최대를 넘으면">
               <label class="pn-ck"><input type="radio" name="per_kind" value="ADJUSTABLE"{{ " checked" if v.per_kind != "ABSOLUTE" }}> 넘으면 줄여서 다시 요청</label>
               <label class="pn-ck"><input type="radio" name="per_kind" value="ABSOLUTE"{{ " checked" if v.per_kind == "ABSOLUTE" }}> 넘으면 차단</label></div></div>
-          <label for="cum_max">한 대화 누적 최대<small>넘으면 승인 요청</small></label>
-          <input type="text" inputmode="numeric" id="cum_max" name="cum_max" value="{{ v.cum_max if v.cum_max is not none else '' }}" placeholder="예: 1000">
+          <label for="cum_max">한 대화 누적 최대</label>
+          <div class="pn-col"><input type="text" inputmode="numeric" id="cum_max" name="cum_max" value="{{ v.cum_max if v.cum_max is not none else '' }}" placeholder="예: 1000" aria-describedby="cum_max-help">
+            <p class="pn-help" id="cum_max-help">숫자 하나. 나눠서 여러 번 처리해 합계가 넘으면 승인 요청이에요.</p></div>
           <span class="pn-lb">적용할 행동</span>
           <div class="pn-acts">{% for a in F.ACTIONS %}{{ check("limit_act", a, a in v.limit_actions, L.ACTION[a]) }}{% endfor %}</div>
         </div>
@@ -107,7 +111,7 @@
           <tbody>
           {% for d in F.DESTS %}{% set core_esc = core_move[d].esc %}
           <tr>
-            <td><b>{{ L.DEST_CLASS[d] }}</b></td>
+            <td><b>{{ L.DEST_CLASS[d] }}</b>{% if d == "TRUSTED_EXTERNAL" and not v.trusted %}<span class="pc-mut">1번에 등록된 외부가 없어 지금은 쓰이지 않아요</span>{% elif d == "UNKNOWN" %}<span class="pc-mut">사내 도메인을 모를 때</span>{% endif %}</td>
             <td><select name="esc_{{ d }}" aria-label="{{ L.DEST_CLASS[d] }} 승인 요청 시작 등급">
               <option value="">{{ "끄기 (완화)" if core_esc else "없음" }}</option>
               {% for lv in F.LEVELS if not core_esc or F.LEVELS.index(lv) <= F.LEVELS.index(core_esc) %}<option value="{{ lv }}"{{ " selected" if v.move[d].esc == lv }}>{{ L.LEVEL[lv] }} 이상</option>{% endfor %}
@@ -187,6 +191,7 @@
     go[0].disabled = cur === 0; go[1].disabled = cur === steps.length - 1;
   }
   chips.forEach(function (c, k) { c.addEventListener("click", function (e) { e.preventDefault(); show(k); }); });
+  document.querySelectorAll("[data-jump]").forEach(function (a) { a.addEventListener("click", function (e) { e.preventDefault(); show(Number(a.dataset.jump) - 1); }); });
   go.forEach(function (b) { b.addEventListener("click", function () { show(cur + Number(b.dataset.go)); }); });
   show(0);
   document.querySelectorAll("[data-mode]").forEach(function (b) {
