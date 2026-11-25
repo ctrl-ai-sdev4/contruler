@@ -534,7 +534,21 @@ def check_csrf(request: Request, token: str) -> None:
         raise HTTPException(403, "요청을 확인할 수 없습니다. 화면을 새로고침한 뒤 다시 시도하세요.")
 
 
-def _policy_page(request: Request, v: int | None, all: str | None, status_code: int = 200, error: str | None = None):
+def _draft_form(versions: list[dict], base_no: int | None, values: dict | None = None, error: str | None = None,
+                note: str = "", mode: str = "form", open_: bool = False) -> dict:
+    """'새 초안 만들기' 모달 상태 (11-25). base_no = 시작 버전 (없으면 Core만). open_ = 열린 채로 그림 (?new=1, 저장 실패)."""
+    base = next((x for x in versions if x["version_no"] == base_no), None)
+    if base_no is not None and base is None:
+        raise HTTPException(404, "정책 버전을 찾을 수 없습니다")
+    config = base["config"] if base else {"policy": {}}
+    return {"base": base, "values": values or policy_form.from_config(config), "kept": policy_form.kept(config),
+            "next_no": max((x["version_no"] for x in versions), default=0) + 1,
+            "error": error, "note": note, "mode": mode, "open": open_}
+
+
+def _policy_page(request: Request, v: int | None, all: str | None, status_code: int = 200, error: str | None = None,
+                 new: dict | None = None):
+    """new = _draft_form 인자 (모달을 연 채로 그릴 때). error = 적용·되돌리기 오류 (화면 위에 표시)."""
     state = store.policy_state()
     versions = store.list_versions()
     draft = next((x for x in versions if x["status"] == "draft"), None)
@@ -546,40 +560,29 @@ def _policy_page(request: Request, v: int | None, all: str | None, status_code: 
     # 버전 표 펼침 (11-25): 적용 중이 아닌 버전마다 '적용하면 지금과 달라지는 설정'
     compare = {x["version_no"]: store.version_settings(x["version_no"], against=state["active_no"] or 0)
                for x in versions if x["status"] != "active"}
+    nd = _draft_form(versions, **({"base_no": state["active_no"]} | (new or {})))
+    guard = store.protection_summary()
     return render(request, "policy.html", status_code=status_code, active="policy", state=state, versions=versions,
-                  draft=draft, settings=settings, compare=compare, guard=store.protection_summary(), history=store.policy_history(), show_all=show_all,
-                  GROUPS=store.SETTING_GROUPS,
+                  draft=draft, settings=settings, compare=compare, guard=guard, history=store.policy_history(), show_all=show_all,
+                  GROUPS=store.SETTING_GROUPS, nd=nd, F=policy_form, approvals=policy_form.approval_names(),
+                  core_move=policy_form.core_thresholds(),
                   apply_enabled=database.enabled() and os.environ.get('CONSOLE_POLICY_APPLY_ENABLED')=='1',
                   query=dict(request.query_params), csrf=csrf_token(request), error=error,
                   max_kb=policy_check.MAX_BYTES // 1024, note_max=store.NOTE_MAX)
 
 
 @app.get("/policy")
-def policy(request: Request, v: int | None = None, all: str | None = None):
+def policy(request: Request, v: int | None = None, all: str | None = None, new: str | None = None,
+           from_: int | None = Query(None, alias="from")):
     require_login(request)
-    return _policy_page(request, v, all)
-
-
-def _new_policy_page(request: Request, base_no: int | None, values: dict | None = None,
-                     status_code: int = 200, error: str | None = None, note: str = ""):
-    """Policy '질문으로 만들기' (11-25). base_no = 시작 버전 (없으면 Core만)."""
-    versions = store.list_versions()
-    base = next((v for v in versions if v["version_no"] == base_no), None)
-    if base_no is not None and base is None:
-        raise HTTPException(404, "정책 버전을 찾을 수 없습니다")
-    config = base["config"] if base else {"policy": {}}
-    return render(request, "policy_new.html", status_code=status_code, active="policy", base=base,
-                  next_no=max((x["version_no"] for x in versions), default=0) + 1,
-                  core_rules=store.protection_summary()["core_rules"], max_kb=policy_check.MAX_BYTES // 1024,
-                  values=values or policy_form.from_config(config), kept=policy_form.kept(config),
-                  approvals=policy_form.approval_names(), core_move=policy_form.core_thresholds(), F=policy_form, csrf=csrf_token(request),
-                  error=error, note=note, note_max=store.NOTE_MAX)
+    opened = {"base_no": from_, "open_": True} if new == "1" and from_ is not None else {"open_": True} if new == "1" else None
+    return _policy_page(request, v, all, new=opened)
 
 
 @app.get("/policy/new")
-def new_policy(request: Request, from_: int | None = Query(None, alias="from")):
-    require_login(request)
-    return _new_policy_page(request, from_ if from_ is not None else store.policy_state()["active_no"])
+def new_policy(from_: int | None = Query(None, alias="from")):
+    """예전 '질문으로 만들기' 화면 주소 → 설정 · 버전 위의 모달 (11-25)."""
+    return RedirectResponse("/policy?new=1" + (f"&from={from_}" if from_ is not None else ""), status_code=303)
 
 
 @app.post("/policy/new")
@@ -594,7 +597,8 @@ async def create_policy_from_form(request: Request):
         config = policy_form.to_config(values, base["config"] if base else {"policy": {}})
         v = store.create_version(json.dumps(config, ensure_ascii=False).encode(), note=note, by=user)
     except (policy_form.FormError, policy_check.PolicyError) as exc:
-        return _new_policy_page(request, base_no, values, status_code=400, error=str(exc), note=note)
+        return _policy_page(request, None, None, status_code=400,
+                            new={"base_no": base_no if base else None, "values": values, "error": str(exc), "note": note, "open_": True})
     return RedirectResponse(f"/policy?v={v['version_no']}", status_code=303)
 
 
@@ -627,7 +631,8 @@ def create_policy_version(request: Request, file: UploadFile = File(...), note: 
     try:
         v = store.create_version(raw, note=note.strip(), by=user)
     except policy_check.PolicyError as exc:
-        return _policy_page(request, None, None, status_code=400, error=str(exc))
+        return _policy_page(request, None, None, status_code=400,
+                            new={"error": str(exc), "note": note.strip(), "mode": "json", "open_": True})
     return RedirectResponse(f"/policy?v={v['version_no']}", status_code=303)
 
 

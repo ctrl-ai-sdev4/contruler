@@ -200,3 +200,27 @@ def test_decision_rule_names_link_to_rule_status(client):
     assert links
     rules = client.get("/policy/rules").text
     assert all(f'<tr id="rule-{rid}">' in rules for rid in links)
+
+
+def _band(page):
+    return page.split('aria-label="정책을 설정하는 순서"')[1].split("</ol>")[0]
+
+
+def test_step_band_starts_at_writing_without_draft(client, rows, policy):
+    from factory import apply, version
+    login(client)
+    policy([version(1, "ent-1")], [apply(1, 1, 1)])
+    band = _band(client.get("/policy").text)
+    assert band.split('<li class="cur">')[1].startswith("<b>1 작성</b>")
+    assert 'href="/policy?new=1" data-open-draft' in band and "ent-2로 보관" in band
+
+
+def test_step_band_points_to_apply_when_draft_waits(client, rows, policy):
+    from factory import apply, version
+    login(client)
+    policy([version(1, "ent-1"), version(2, "ent-2")], [apply(1, 1, 1)])
+    page = client.get("/policy").text
+    band = _band(page)
+    assert band.split('<li class="cur">')[1].startswith("<b>4 적용</b>") and "ent-2 적용 대기" in band
+    assert 'href="#ver-2"' in band and '<tr id="ver-2"' in page
+    assert 'class="pc-draft"' not in page   # 노란 초안 띠는 단계 띠로 합침

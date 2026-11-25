@@ -5,19 +5,7 @@
 {% block header %}
 <div class="right">
   {% with view="settings" %}{% include "_pol_tabs.html" %}{% endwith %}
-  <a class="btn" href="/policy/new">질문으로 만들기</a>
-  <details class="upload"{% if error %} open{% endif %}>
-    <summary class="btn primary">새 초안 올리기</summary>
-    <form class="upload-form card" method="post" action="/policy/versions" enctype="multipart/form-data">
-      <input type="hidden" name="csrf" value="{{ csrf }}">
-      <label>정책 JSON 파일 <small class="muted">최대 {{ max_kb }}KB · 버전명(ent-N)은 자동으로 붙어요</small>
-        <input type="file" name="file" accept="application/json,.json" required></label>
-      <label>메모 <small class="muted">바뀐 점·이유 ({{ note_max }}자까지)</small>
-        <textarea name="note" maxlength="{{ note_max }}" rows="3"></textarea></label>
-      {% if error %}<p class="error" role="alert">저장하지 않았어요: {{ error }}</p>{% endif %}
-      <button class="btn primary" type="submit">검증하고 올리기</button>
-    </form>
-  </details>
+  <a class="btn primary" href="/policy?new=1" data-open-draft>새 초안 만들기</a>
 </div>
 {% endblock %}
 {% block content %}
@@ -35,6 +23,17 @@
 {%- endmacro %}
 {% set active_v = versions | selectattr("status", "equalto", "active") | first %}
 {% set ST = {"active": ("적용 중", "active"), "previous": ("이전", "prev"), "draft": ("초안", "draft")} %}
+{% if error %}<p class="error" role="alert">적용하지 않았어요: {{ error }}</p>{% endif %}
+{#- 11-25: 정책을 바꾸는 순서 + 지금 어디까지 왔는지. 검토 중 초안이 있으면 4 적용이 강조 (노란 초안 띠를 합침) -#}
+<ol class="card pn-flow" aria-label="정책을 설정하는 순서">
+  <li{{ ' class="cur"' | safe if not draft }}><b>1 작성</b><span>질문에 답하거나 JSON 올리기</span><a class="ui-more" href="/policy?new=1" data-open-draft>새 초안 만들기 →</a></li>
+  <li><b>2 검증</b><span>저장할 때 엔진이 검사 · 통과해야 저장</span></li>
+  <li><b>3 버전</b><span>{% if draft %}초안 {{ draft.label }} 보관 중{% else %}ent-{{ nd.next_no }}로 보관 · 기존 버전은 그대로{% endif %}</span></li>
+  <li{{ ' class="cur"' | safe if draft }}><b>4 적용</b>{% if draft %}<span>{{ draft.label }} 적용 대기 · {{ draft.note or "메모 없음" }}</span><a class="ui-more" href="#ver-{{ draft.version_no }}">버전 줄에서 적용 →</a>
+    {%- else %}<span>버전 줄에서 이유를 적고 적용</span>{% endif %}</li>
+  <li><b>5 판정</b>{% if active_v %}<span>{{ active_v.label }} · {{ "{:,}".format(active_v.stats.total) }}건</span><a class="ui-more" href="/decisions?range=30d&amp;decision=&amp;policy_version={{ active_v.policy_version | urlencode }}">판정 보기 →</a>
+    {%- else %}<span>적용된 버전 없음</span>{% endif %}</li>
+</ol>
 <section class="card pc-act" aria-label="지금 적용 중">
   <div>
     <div class="pc-k">{{ 'DB 목표 정책' if db_mode else '지금 적용 중' }}</div>
@@ -67,16 +66,6 @@
   </div>
 </section>
 
-{% if draft %}
-<section class="pc-draft">
-  <div>
-    <div class="pc-dt"><b>검토 중 초안 {{ draft.label }}</b>
-      {% if draft.validation.warnings %}<span class="pc-pill warn">검증 경고 {{ draft.validation.warnings | length }}</span>{% else %}<span class="pc-pill ok">검증 통과</span>{% endif %}</div>
-    <div class="pc-ds">{{ draft.note or "메모 없음" }} · 바뀐 설정 {{ draft.changed_count }}개 · {{ '적용 버튼으로 선택하기 전에는 판정에 사용되지 않아요' if db_mode else '적용은 다음 배포 때 반영돼요' }}</div>
-  </div>
-  <a class="btn" href="/policy?v={{ draft.version_no }}#settings">바뀐 설정 보기</a>
-</section>
-{% endif %}
 
 <section class="card table-card pc-table">
   <div class="pc-h"><div><h2>버전 기록</h2><p class="pc-s">등록된 버전은 수정·삭제 없이 모두 보관해요</p></div></div>
@@ -85,7 +74,7 @@
     <thead><tr><th class="w-ver">버전</th><th class="w-st">상태</th><th class="w-per">적용 기간</th><th class="w-n">판정 건수</th><th>바뀐 점 · 메모</th><th class="w-act" aria-label="비교·적용"></th></tr></thead>
     {#- 11-25: 적용 중 → 초안(최근 등록부터) → 이전(최근 적용부터). 이전은 2개만 보이고 나머지는 접음 -#}
     {% macro vrow(v) %}{% set href = "/policy?v=%d#settings" % v.version_no %}
-    <tr{% if settings and settings.version_no == v.version_no %} class="sel"{% endif %} data-href="{{ href }}">
+    <tr id="ver-{{ v.version_no }}"{% if settings and settings.version_no == v.version_no %} class="sel"{% endif %} data-href="{{ href }}">
       <td><a class="rowlink pc-vn" href="{{ href }}">{{ v.label }}</a><span class="pc-hash" title="{{ v.sha256 }}">{{ v.sha256[:24] }}…</span></td>
       <td><span class="pc-pill {{ ST[v.status][1] }}">{{ ST[v.status][0] }}</span></td>
       <td>{% if v.applied_from %}{{ v.applied_from | kst("%m/%d %H:%M") }} ~ {{ v.applied_until | kst("%m/%d %H:%M") if v.applied_until else "지금" }}{% else %}<span class="pc-mut">미적용</span>{% endif %}</td>
@@ -101,7 +90,7 @@
         <li><b>{{ L.SETTING.get(r.key, r.key) }}</b><span>{% if r.before is none %}새로 설정{% elif r.value is none %}설정 해제{% elif r.changed_parts %}바뀐 항목: {{ r.changed_parts | join(" · ") }}{% else %}값 전체 변경{% endif %}</span></li>
       {% endfor %}</ul>{% endif %}
       <a class="ui-more" href="/policy?v={{ v.version_no }}&amp;all=1#settings">전체 설정 보기 →</a>
-      <a class="ui-more pn-from" href="/policy/new?from={{ v.version_no }}">이 버전에서 새 초안 →</a>
+      <a class="ui-more pn-from" href="/policy?new=1&amp;from={{ v.version_no }}">이 버전에서 새 초안 →</a>
       {% if apply_enabled %}
       <form method="post" action="/policy/apply" class="policy-apply-form">
         <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -221,4 +210,5 @@ document.querySelectorAll(".pc-cmp-btn").forEach(b => b.addEventListener("click"
     {% endif %}
   </aside>
 </div>
+{% include "_policy_draft.html" %}
 {% endblock %}

@@ -255,7 +255,7 @@ def test_upload_valid_draft_is_saved_and_shown(client, tmp_path):
     saved = json.loads((tmp_path / "policy_versions.json").read_text())
     assert [v["config"]["policy"]["enterprise_version"] for v in saved] == ["sample-0.1.0", "demo-1", "ent-3"]
     page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/policy?v=3").text))
-    assert "검토 중 초안 ent-3" in page
+    assert "ent-3 적용 대기" in page   # 11-25: 노란 초안 띠 → 단계 띠 4 적용
 
 
 def test_upload_invalid_shows_error_and_saves_nothing(client, tmp_path):
@@ -263,6 +263,7 @@ def test_upload_invalid_shows_error_and_saves_nothing(client, tmp_path):
     before = (tmp_path / "policy_versions.json").read_text()
     r = upload(client, b'{"policy": {"tool_policy": {}, "tool_policy": {}}}', csrf_of(client.get("/policy").text))
     assert r.status_code == 400 and "중복 JSON 키" in r.text
+    assert 'data-open="1"' in r.text and 'data-mode="json" aria-pressed="true"' in r.text   # 모달의 JSON 탭에서 오류
     assert (tmp_path / "policy_versions.json").read_text() == before
 
 

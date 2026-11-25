@@ -156,29 +156,38 @@ def test_to_config_does_not_change_base():
     assert base == keep
 
 
-# ---- 화면 (/policy/new)
+# ---- 화면: 설정 · 버전 위의 '새 초안 만들기' 모달 (11-25)
 import re  # noqa: E402
 
 from test_app import client, csrf_of, login  # noqa: E402,F401
 
 
-def test_new_policy_form_starts_from_active_version(client):
-    login(client)
-    page = client.get("/policy/new").text
-    assert '<textarea id="org" name="org"' in page and "example-corp.test</textarea>" in page   # 적용 중 demo-1에서 시작
-    assert all(f'id="q{n}"' in page for n in range(1, 7))
-    assert 'name="from" value="2"' in page
-    assert 'href="/policy/new"' in client.get("/policy").text   # 설정 · 버전에서 들어오는 길
+def _modal(page: str) -> str:
+    return page.split('<dialog class="modal pn-modal"')[1].split("</dialog>")[0]
 
 
-def test_new_policy_form_can_start_from_given_version(client):
+def test_policy_page_has_closed_draft_modal_and_one_entry(client):
     login(client)
-    assert 'name="from" value="1"' in client.get("/policy/new?from=1").text
-    assert client.get("/policy/new?from=99").status_code == 404
+    page = client.get("/policy").text
+    head = '<dialog class="modal pn-modal"' + page.split('<dialog class="modal pn-modal"')[1].split(">")[0]
+    assert " open" not in head and 'data-open="1"' not in head   # 눌러야 열린다
+    assert 'href="/policy?new=1" data-open-draft' in page          # 머리줄 버튼 (JS가 없으면 이 주소로 열림)
+    assert 'class="upload"' not in page and "질문으로 만들기</a>" not in page   # 입구는 하나
+    assert '<textarea id="org" name="org"' in _modal(page) and "example-corp.test</textarea>" in _modal(page)
+    assert all(f'id="q{n}"' in _modal(page) for n in range(1, 7))
+
+
+def test_new_query_opens_modal_from_given_version(client):
+    login(client)
+    m = client.get("/policy?new=1&from=1").text
+    assert 'data-open="1"' in m and 'name="from" value="1"' in _modal(m)
+    assert client.get("/policy?new=1&from=99").status_code == 404
+    r = client.get("/policy/new?from=1", follow_redirects=False)   # 예전 주소
+    assert (r.status_code, r.headers["location"]) == (303, "/policy?new=1&from=1")
 
 
 def _post(client, csrf, **fields):
-    page = client.get("/policy/new").text
+    page = _modal(client.get("/policy").text)
     data = {k: v for k, v in re.findall(r'<input type="hidden" name="([^"]+)" value="([^"]*)"', page)}
     data.update(csrf=csrf, **fields)
     return client.post("/policy/new", data=data, follow_redirects=False)
@@ -187,7 +196,7 @@ def _post(client, csrf, **fields):
 def test_new_policy_form_saves_validated_draft(client):
     from console import store
     login(client)
-    csrf = csrf_of(client.get("/policy/new").text)
+    csrf = csrf_of(client.get("/policy").text)
     r = _post(client, csrf, org="example-corp.test\nsub.example-corp.test", tool_deny="shell_server/*",
               per_max="50", per_kind="ABSOLUTE", limit_act=["UPDATE", "DELETE"], note="질문으로 만든 초안",
               esc_TRUSTED_EXTERNAL="CONFIDENTIAL", esc_EXTERNAL="CONFIDENTIAL", esc_UNKNOWN="CONFIDENTIAL",
@@ -202,10 +211,11 @@ def test_new_policy_form_saves_validated_draft(client):
 
 def test_new_policy_form_keeps_input_on_error(client):
     login(client)
-    csrf = csrf_of(client.get("/policy/new").text)
+    csrf = csrf_of(client.get("/policy").text)
     r = _post(client, csrf, org="kept.test", per_max="열", note="x")
-    assert r.status_code == 400 and "저장하지 않았어요" in r.text and "0 이상의 정수" in r.text
-    assert "kept.test</textarea>" in r.text and 'value="열"' in r.text
+    assert r.status_code == 400 and 'data-open="1"' in r.text   # 모달을 연 채로 다시 그림
+    m = _modal(r.text)
+    assert "저장하지 않았어요" in m and "0 이상의 정수" in m and "kept.test</textarea>" in m and 'value="열"' in m
 
 
 def test_new_policy_form_requires_csrf(client):
@@ -216,7 +226,7 @@ def test_new_policy_form_requires_csrf(client):
 def test_new_policy_form_explains_format_and_effect(client):
     # 11-25 피드백: 여러 개를 어떻게 적는지, 적으면 무슨 일인지, 다음에 뭘 하는지
     login(client)
-    page = re.sub(r"\s+", " ", client.get("/policy/new").text)
+    page = re.sub(r"\s+", " ", _modal(client.get("/policy").text))
     help_ = page.split('id="trusted-help">')[1].split("</p>")[0]
     assert "여러 개 넣을 수 있어요" in help_ and 'data-jump="5"' in help_
     assert 'aria-describedby="org-help"' in page and "아래를 켜야 효과가 있어요" in page
