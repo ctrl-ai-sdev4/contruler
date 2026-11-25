@@ -194,7 +194,7 @@
   document.querySelectorAll("textarea.pn-lines").forEach(function (ta) {
     var box = document.createElement("div"), inp = document.createElement("input");
     box.className = "pn-tags"; inp.type = "text"; inp.id = ta.id + "-chip"; inp.setAttribute("aria-describedby", ta.getAttribute("aria-describedby"));
-    inp.placeholder = (ta.placeholder.split("\n")[0] || "") + " 입력 후 Enter";
+    inp.placeholder = "입력 후 Enter";
     var label = document.querySelector('label[for="' + ta.id + '"]'); if (label) label.htmlFor = inp.id;
     function items() { return ta.value.split(/[\n,]/).map(function (x) { return x.trim(); }).filter(Boolean); }
     function sync(list) { ta.value = list.join("\n"); draw(); ta.form.dispatchEvent(new Event("input")); }
