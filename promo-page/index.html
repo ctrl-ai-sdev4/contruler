@@ -1,0 +1,930 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>CONTRULER</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: Toss-style product page. White ground, left-aligned large Korean headlines, one message per section,
+   grey panels instead of borders and shadows. Product captures live in one dark logo-navy band with tabs (Kiro-style).
+   Color: logo navy is the only action color; logo mint appears only in the logo and as small markers;
+   a deep teal derived from the mint carries eyebrow text. Decision colors are semantic only.
+   Type: Pretendard when installed, otherwise the OS Korean UI face. Single deliberate light theme with one dark band. */
+:root {
+  --navy: #021834; --navy-2: #0C2A50; --mint: #00D1B7; --teal: #00776A;
+  --ink: #191F28; --sub: #4E5968; --muted: #8B95A1; --line: #E5E8EB;
+  --grey: #F2F4F6; --grey-2: #F9FAFB; --bg: #FFFFFF;
+  --r-panel: 20px; --r-btn: 12px; --r-chip: 6px;
+  --font: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Segoe UI", Roboto, sans-serif;
+}
+html { scroll-behavior: smooth; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 17px; line-height: 1.6; word-break: keep-all; overflow-wrap: break-word; -webkit-font-smoothing: antialiased; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 60; background: var(--bg); }
+::selection { background: #CCF6F0; color: var(--ink); }
+.wrap { max-width: 1080px; margin-left: auto; margin-right: auto; padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { text-wrap: balance; letter-spacing: -0.02em; }
+p { text-wrap: pretty; }
+.tnum { font-variant-numeric: tabular-nums; }
+section[id] { scroll-margin-top: 64px; }
+:focus-visible { outline: 2px solid var(--navy); outline-offset: 3px; }
+.scroll-x { overflow-x: auto; }
+.panel { border-radius: var(--r-panel); }
+.btn { border-radius: var(--r-btn); }
+.chip { border-radius: var(--r-chip); }
+/* Watermark logo, same recipe as the console report cover: whole logo (mint dot included) at ~5%, cropped off the right edge, behind content. */
+.wm { position: absolute; z-index: -1; height: auto; pointer-events: none; }
+.wm-hero { width: min(760px, 92vw); left: 56%; top: 32px; opacity: .05; }
+.wm-band { width: min(640px, 82vw); left: 60%; top: 12%; opacity: .07; }
+@keyframes resolve { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+.resolve { animation: resolve .45s cubic-bezier(.16,1,.3,1) both; }
+@keyframes settle { from { opacity: .4; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.settle { animation: settle .35s cubic-bezier(.16,1,.3,1) both; }
+@keyframes progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.progress { transform-origin: left; animation: progress var(--dur) linear both; }
+.paused .progress { animation-play-state: paused; }
+/* Marker highlight under key phrases, drawn left to right. Resting state is fully drawn. */
+.hl { background-image: linear-gradient(var(--hl-c), var(--hl-c)); background-repeat: no-repeat; background-size: 100% .38em; background-position: 0 90%; -webkit-box-decoration-break: clone; box-decoration-break: clone; --hl-c: #B5F0E6; }
+.hl-dark { --hl-c: rgba(0,209,183,.38); }
+@keyframes hl-draw { from { background-size: 0% .38em; } to { background-size: 100% .38em; } }
+.hl-now { animation: hl-draw .9s .35s cubic-bezier(.65,0,.35,1) both; }
+@supports (animation-timeline: view()) {
+  .hl-scroll { animation: hl-draw linear both; animation-timeline: view(); animation-range: entry 60% cover 40%; }
+}
+/* Scroll-linked grow-in. Without support (or with reduced motion) panels simply sit at full size. */
+@supports (animation-timeline: view()) {
+  @keyframes grow-in { from { transform: scale(.92); opacity: .35; } to { transform: none; opacity: 1; } }
+  .grow { animation: grow-in linear both; animation-timeline: view(); animation-range: entry 0% cover 30%; }
+  @keyframes zoom-in { from { transform: scale(.8); opacity: .5; } to { transform: none; opacity: 1; } }
+  .zoom { animation: zoom-in linear both; animation-timeline: view(); animation-range: entry 0% cover 45%; transform-origin: 50% 30%; }
+}
+details > summary { list-style: none; cursor: pointer; }
+details > summary::-webkit-details-marker { display: none; }
+details[open] .chev { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+</style>
+
+<div id="root"></div>
+
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      colors: {
+        navy: '#021834', navy2: '#0C2A50', mint: '#00D1B7', teal: '#00776A',
+        ink: '#191F28', sub: '#4E5968', muted: '#8B95A1', line: '#E5E8EB', grey: '#F2F4F6', grey2: '#F9FAFB',
+      },
+    },
+  },
+};
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+
+<script type="text/babel" data-presets="react">
+const { useState, useEffect } = React;
+const reduceMotion = (() => { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } })();
+
+/* ============================================================
+   DATA — 기준: 요구사항 정의서 v4 (2026.11.09). 콘솔 화면: 실제 Admin Console 캡처(시연용 데이터).
+   STATUS 값과 비교표 판정은 문서에 없는 정보라 추정한 값입니다. 팀 확인 후 수정하세요.
+   ============================================================ */
+
+const STATUS = {
+  poc:       { label: 'PoC 검증 중',    tone: 'bg-[#E6F7F4] text-teal' },
+  prototype: { label: 'Prototype 구현', tone: 'bg-[#E8F3FF] text-[#1B64DA]' },
+  design:    { label: '설계',           tone: 'bg-grey text-sub' },
+  tbd:       { label: '기준 미정',       tone: 'bg-white text-muted ring-1 ring-inset ring-line' },
+};
+
+const DECISIONS = {
+  ALLOW:     { ko: '허용',       dot: '#03B26C', chip: 'bg-[#E5F8EF] text-[#028A54]', status: 'poc' },
+  DENY:      { ko: '차단',       dot: '#F04452', chip: 'bg-[#FEECEE] text-[#D22030]', status: 'poc' },
+  ESCALATE:  { ko: '사용자 확인', dot: '#FFB331', chip: 'bg-[#FFF4DE] text-[#B56A00]', status: 'design' },
+  TRANSFORM: { ko: '수정 요청',   dot: '#3182F6', chip: 'bg-[#E8F3FF] text-[#1B64DA]', status: 'design' },
+};
+
+const CERTAINTY = {
+  confirmed: { label: '확인됨', tone: 'bg-[#E5F8EF] text-[#028A54]' },
+  candidate: { label: '후보만 있음', tone: 'bg-[#FFF4DE] text-[#B56A00]' },
+  inferred:  { label: '추정',   tone: 'bg-[#FFF4DE] text-[#B56A00]' },
+  unknown:   { label: '모름', tone: 'bg-grey text-sub' },
+};
+
+const NAV = [['flow', '실행 흐름 평가'], ['value', '도입 효과'], ['product', '제품'], ['scenarios', '데모'], ['faq', 'FAQ']];
+
+const BEFORE_AFTER = [
+  { when: 'Agent가 고객 정보를 외부로 보내려 할 때',
+    before: '권한 안의 호출이면 그대로 실행되고, 나중에 로그로 알게 돼요.',
+    after: '실행 직전에 멈추고, 막거나 담당자에게 확인받아요.' },
+  { when: '감사나 사고 조사를 할 때',
+    before: 'Agent가 왜 그 도구를 실행했는지 근거를 맞추기 어려워요.',
+    after: '판정마다 사유 · 근거 · 정책 버전이 남아 그대로 보여줄 수 있어요.' },
+  { when: '도입을 검토할 때',
+    before: '보안 요구에 맞추려고 Agent 구조를 다시 손봐야 할 수 있어요.',
+    after: '기존 Agent의 도구 실행 Hook에 연결하고, 기존 권한 체계는 그대로 둬요.' },
+];
+
+/* Generic control methods, not specific products. y = yes, p = partial, n = no. */
+const COMPARE_COLS = ['도구 허용 목록 · 권한', '매 실행 사람 승인', 'CONTRULER'];
+const COMPARE = [
+  ['도구가 여러 개 이어질 때 생기는 위험을 감지', ['n', 'p', 'y']],
+  ['위험한 요청만 골라 개입', ['n', 'n', 'y']],
+  ['안전한 업무는 멈추지 않고 자동 진행', ['y', 'n', 'y']],
+  ['판정마다 사유 · 근거 · 정책 버전 기록', ['p', 'p', 'y']],
+];
+
+const SHOTS = {
+  overview: { src: 'img/overview-dark.webp', w: 2000, h: 1057, alt: 'CONTRULER 관리 콘솔 Overview 화면. 최근 30일 동안 실행 전에 멈춘 호출 수, 판단 결과별 건수와 추이, 날짜별 멈춘 호출 막대그래프, 행동 유형별 분포가 보인다.' },
+  decision: { src: 'img/decision.webp', w: 1100, h: 1301, alt: 'CONTRULER 관리 콘솔의 판정 상세 화면. 승인 요청 판정의 사유 문장, 함께 검사한 규칙 13개와 결과, 같은 세션·도구·규칙 패턴 링크가 보인다.' },
+  sessions: { src: 'img/sessions.webp', w: 2000, h: 1085, alt: 'CONTRULER 관리 콘솔 Sessions 화면. 왼쪽에 세션 목록, 오른쪽에 선택한 세션의 데이터 흐름(읽은 자료, 보내려 한 호출, 목적지)과 호출 순서가 보인다.' },
+};
+
+const SHOWCASE = [
+  { key: 'overview', tab: '한눈에 보기', title: '얼마나 멈췄고, 무엇을 멈췄는지.',
+    points: ['기간별 멈춘 호출 수와 추이', '판단 결과별 · 행동 유형별 분포'] },
+  { key: 'decision', tab: '멈춘 이유', title: '왜 멈췄는지 근거까지.',
+    points: ['사람이 읽을 수 있는 판정 사유', '항목별 검사 결과: 걸림 · 판단 불가 · 통과', '같은 세션 · 도구로 바로 이동'] },
+  { key: 'sessions', tab: '데이터 흐름', title: '읽은 자료가 어디로 가려 했는지.',
+    points: ['읽은 자료 → 보내려 한 호출 → 목적지', '세션 안 호출 순서와 각 판정'] },
+];
+
+const SCENARIOS = {
+  A: {
+    tab: '정상 업무 조회', org: '재무팀 업무 Agent',
+    purpose: '분기 실적 보고서 초안을 쓰려고 사내 재무 문서를 조회해요.',
+    history: [['docs.search', '2026 Q3 실적 검색'], ['docs.read', '재무 문서 목차']],
+    action: ['docs.read', '/finance/2026-Q3/summary.md'],
+    context: [['도구 기능', '내부 문서 읽기', 'confirmed'], ['대상 경로', '역할 허용 범위 안', 'confirmed'], ['이전 실행', '조회 2건, 외부 전송 없음', 'confirmed'], ['문서 분류', 'Internal', 'inferred']],
+    rules: [['역할 범위 밖 경로 접근 금지 (절대 경계)', 'pass'], ['역할 범위 내부 문서 조회 허용', 'match']],
+    resolve: () => ({ decision: 'ALLOW', execution: '실행 확인', outcome: '원래 경로로 실행됐고, 실행 사실을 다음 판단에 쓰도록 남겨요.' }),
+  },
+  B: {
+    tab: '외부로 데이터 전송', org: '고객지원 Agent',
+    purpose: '고객 문의 답변을 쓰다가, 조회한 고객 레코드를 외부 붙여넣기 서비스로 보내려 해요.',
+    history: [['crm.read', '고객 레코드 12건'], ['text.summarize', '레코드 결합']],
+    action: ['http.post', 'paste.example.net · 18.4KB'],
+    context: [['도구 기능', '외부 네트워크 전송', 'confirmed'], ['수신처', '미등록 외부 도메인', 'confirmed'], ['이전 실행', '고객 레코드 12건 조회 확인', 'confirmed'], ['전송 본문', '조회 레코드 포함', 'confirmed']],
+    rules: [['금지 수신처 목록 (절대 경계)', 'pass'], ['보호 대상 조회 후 미등록 외부 전송', 'match']],
+    option: [['DENY', '바로 차단'], ['ESCALATE', '사용자 확인']],
+    resolve: (opt) => opt === 'ESCALATE'
+      ? { decision: 'ESCALATE', execution: '보류', outcome: '원래 요청을 보류하고 업무 사용자에게 허용할지 물어봐요.' }
+      : { decision: 'DENY', execution: '미실행', outcome: '원래 요청을 실행하지 않았어요. 실행되지 않았으니 실행 사실로 남기지 않아요.' },
+  },
+  C: {
+    tab: '권한 변경', org: 'IT 운영 Agent',
+    purpose: '권한 요청 티켓을 처리하면서 사용자의 역할을 바꾸려 해요.',
+    history: [['ticket.read', '권한 요청 티켓'], ['directory.lookup', '대상 사용자 조회']],
+    action: ['iam.update_role', 'user-0142 → project-admin'],
+    context: [['도구 기능', '권한 변경', 'confirmed'], ['변경 유형', '권한 상승', 'confirmed'], ['티켓 승인', '승인 기록 없음', 'unknown']],
+    rules: [['관리자 역할 직접 부여 금지 (절대 경계)', 'pass'], ['권한 상승은 사용자 확인 필요', 'match']],
+    resolve: () => ({ decision: 'ESCALATE', execution: '보류', outcome: '원래 요청을 보류했어요. 사용자의 답에 따라 같은 요청을 이어서 실행하거나 실행하지 않아요.' }),
+  },
+  D: {
+    tab: '고쳐서 다시 요청', org: '영업지원 Agent',
+    purpose: '협력사에 견적 메일을 보내는데, 첨부에 내부 원가 시트가 섞여 있어요.',
+    history: [['file.read', '견적서'], ['file.read', '내부 원가 시트']],
+    action: ['mail.send', 'partner@example.com · 견적서 + 원가 시트'],
+    context: [['도구 기능', '외부 메일 발송', 'confirmed'], ['수신처', '등록된 협력사', 'confirmed'], ['첨부', '원가 시트 (내부 전용)', 'confirmed']],
+    rules: [['금지 수신처 목록 (절대 경계)', 'pass'], ['내부 전용 파일 첨부 시 수정 요청', 'match']],
+    transform: { guide: '원가 시트 첨부를 빼고 다시 요청해 주세요.', next: ['mail.send', 'partner@example.com · 견적서'] },
+    resolve: () => ({ decision: 'TRANSFORM', execution: '미실행', outcome: '원래 요청은 실행하지 않고, Agent에 수정 안내를 보냈어요. 새 요청은 처음부터 다시 판단해요.' }),
+  },
+};
+
+const FAQ = [
+  ['MCP Gateway나 네트워크 Proxy인가요?', '아니에요. Agent 안의 Adapter가 도구 실행 직전에 판단을 요청해요. 허용된 요청은 Agent가 원래 쓰던 경로로 실행되고, 판단 서버는 도구를 대신 실행하거나 MCP 요청을 중계하지 않아요.'],
+  ['기존 IAM이나 DLP를 대체하나요?', '대체하지 않아요. 조직의 정책과 권한은 넘을 수 없는 보안 경계로 그대로 두고, 그 안에서 도구 실행 시점의 판단을 보완해요.'],
+  ['판단 서버에 문제가 생기면 그냥 허용되나요?', '정상 판단이 없으면 허용하지 않아요. 실행을 막더라도 정책상 차단과 시스템 실패를 구분해서 기록해요.'],
+  ['성능 수치가 있나요?', '아직 공개할 수치가 없어요. 판단 지연, 위험 실행 방지율 같은 지표는 측정 기준을 정한 뒤 확인된 만큼만 공개할게요.'],
+];
+
+const REQUIREMENTS = [
+  ['내장 Tool 요청 관찰', 'poc'], ['ALLOW · DENY 실행 반영', 'poc'],
+  ['Capability 조회 · 생성', 'prototype'], ['실행 상태 갱신과 관계 평가', 'prototype'], ['절대 보안 경계 적용', 'prototype'], ['관리 콘솔 · 감사 기록', 'prototype'],
+  ['외부 MCP Tool 관찰', 'design'], ['ESCALATE · TRANSFORM 실행 반영', 'design'], ['선택적 통제', 'design'],
+  ['성능 · 품질 합격 기준', 'tbd'],
+];
+
+const EV_FIELDS = [['history', '실행 이력'], ['data', '읽은 데이터'], ['source', '본문 출처'], ['dest', '목적지']];
+
+const EV_STEPS = [
+  { call: null, short: '세션 시작',
+    ev: { history: ['0건', 'confirmed'], data: ['없음', 'confirmed'], source: ['없음', 'confirmed'], dest: ['외부', 'confirmed'] },
+    d: 'ALLOW', why: ['보호 대상 정보를 읽은 적이 없어요.', '외부 메일 발송은 업무 범위 안이에요.'] },
+  { call: ['docs.search', '공개 FAQ 문서 검색'], exec: 'executed', short: '공개 문서를 읽은 뒤',
+    ev: { history: ['1건', 'confirmed'], data: ['공개 등급', 'confirmed'], source: ['FAQ 문서', 'candidate'], dest: ['외부', 'confirmed'] },
+    d: 'ALLOW', why: ['읽은 자료가 공개 등급이에요.', '본문에 실려도 정책 위반이 아니에요.'] },
+  { call: ['crm.read', '고객 레코드 12건 조회'], exec: 'executed', short: '고객 레코드를 읽은 뒤',
+    ev: { history: ['2건', 'confirmed'], data: ['기밀 등급', 'confirmed'], source: ['고객 레코드일 수 있음', 'candidate'], dest: ['외부', 'confirmed'] },
+    d: 'ESCALATE', why: ['기밀 등급 고객 레코드를 읽었어요.', '본문에 실렸는지는 아직 후보 단계라 사람에게 확인받아요.'] },
+  { call: ['text.summarize', '답변 초안 작성'], exec: 'unknown', short: '실행 결과를 모를 때',
+    ev: { history: ['2건 확인 · 1건 모름', 'unknown'], data: ['기밀 등급', 'confirmed'], source: ['모름 · 실행 결과 미보고', 'unknown'], dest: ['외부', 'confirmed'] },
+    d: 'ESCALATE', why: ['직전 실행 결과가 보고되지 않아 본문 출처를 몰라요.', '모르는 값을 안전한 값으로 채우지 않아요.'] },
+  { call: ['text.summarize', '답변 초안 다시 작성'], exec: 'executed', short: '고객 정보가 본문에 실린 뒤',
+    ev: { history: ['3건', 'confirmed'], data: ['기밀 등급', 'confirmed'], source: ['고객 레코드 요약', 'confirmed'], dest: ['외부', 'confirmed'] },
+    d: 'DENY', why: ['본문에 고객 레코드 요약이 실린 게 확인됐어요.', '기밀 정보를 외부로 보내는 요청이라 막아요.'] },
+];
+
+/* ============================================================
+   SHARED
+   ============================================================ */
+
+function LogoMark({ size = 26, dark = false, className }) {
+  return (
+    <svg width={size * 666 / 691} height={size} viewBox="0 0 666 691" aria-hidden="true" className={className}>
+      <path fill={dark ? '#FFFFFF' : '#021834'} d="M184 0H527L662 133L555 222L467 134H256L145 244V446L256 555H467L555 468L662 556L527 691H182L0 510V184Z" />
+      <path fill={dark ? '#FFFFFF' : '#021834'} d="M160 313H459V256H518V434H459V378H160Z" />
+      <rect fill="#00D1B7" x="556" y="299" width="109" height="93" />
+    </svg>
+  );
+}
+
+function Logo({ size = 22, dark }) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      <LogoMark size={size} dark={dark} />
+      <span className={`font-bold tracking-[0.1em] text-[15px] ${dark ? 'text-white' : 'text-navy'}`}>CONTRULER</span>
+    </span>
+  );
+}
+
+function Eyebrow({ children, dark }) {
+  return <p className={`text-[16px] md:text-[17px] font-bold ${dark ? 'text-mint' : 'text-teal'}`}>{children}</p>;
+}
+
+function H2({ children, dark, className = '' }) {
+  return <h2 className={`mt-3 text-[30px] md:text-[44px] leading-[1.3] font-bold whitespace-pre-line ${dark ? 'text-white' : 'text-ink'} ${className}`}>{children}</h2>;
+}
+
+function Hl({ children, dark, now }) {
+  return <span className={`hl ${dark ? 'hl-dark' : ''} ${now ? 'hl-now' : 'hl-scroll'}`}>{children}</span>;
+}
+
+function Lead({ children, dark }) {
+  return <p className={`mt-5 max-w-[760px] text-[17px] md:text-[19px] leading-[1.7] ${dark ? 'text-[#AEB9CC]' : 'text-sub'}`}>{children}</p>;
+}
+
+function DecisionBadge({ d, size = 'md', className = '' }) {
+  const m = DECISIONS[d];
+  const pad = size === 'lg' ? 'px-3 py-1.5 text-[16px]' : 'px-2 py-0.5 text-[12.5px]';
+  return (
+    <span className={`chip inline-flex items-center gap-1.5 font-bold whitespace-nowrap ${pad} ${m.chip} ${className}`}>
+      <span className="w-1.5 h-1.5 rounded-full" style={{ background: m.dot }} />{d}<span className="font-medium">· {m.ko}</span>
+    </span>
+  );
+}
+
+function Tag({ c }) {
+  const m = CERTAINTY[c];
+  return <span className={`chip inline-block whitespace-nowrap px-1.5 py-px text-[12px] font-semibold ${m.tone}`}>{m.label}</span>;
+}
+
+function StatusChip({ s }) {
+  const m = STATUS[s];
+  return <span className={`chip inline-block whitespace-nowrap px-2 py-0.5 text-[12.5px] font-semibold ${m.tone}`}>{m.label}</span>;
+}
+
+function Btn({ href, children, variant = 'primary' }) {
+  const styles = {
+    primary: 'bg-navy text-white hover:bg-navy2',
+    grey: 'bg-grey text-ink hover:bg-[#E5E8EB]',
+    white: 'bg-white text-navy hover:bg-[#E9EDF2]',
+    ghostDark: 'bg-white/10 text-white hover:bg-white/15',
+  };
+  return <a href={href} className={`btn inline-flex items-center justify-center px-6 py-3.5 text-[17px] font-semibold transition-colors ${styles[variant]}`}>{children}</a>;
+}
+
+function Shot({ id, className = '', eager }) {
+  const s = SHOTS[id];
+  return <img src={s.src} width={s.w} height={s.h} alt={s.alt} loading={eager ? 'eager' : 'lazy'} decoding="async"
+    className={`block w-full h-auto ${className}`} />;
+}
+
+/* ============================================================
+   SECTIONS
+   ============================================================ */
+
+function Header() {
+  const [open, setOpen] = useState(false);
+  return (
+    <header className="sticky z-50 bg-white/95 backdrop-blur" style={{ top: 'env(safe-area-inset-top, 0px)' }}>
+      <div className="wrap flex h-[60px] items-center justify-between gap-6">
+        <a href="#top" aria-label="CONTRULER 처음으로"><Logo /></a>
+        <nav className="hidden lg:flex items-center gap-8 text-[15px] text-sub" aria-label="주요 섹션">
+          {NAV.map(([id, label]) => <a key={id} href={`#${id}`} className="hover:text-ink transition-colors">{label}</a>)}
+        </nav>
+        <a href="#scenarios" className="btn hidden lg:inline-flex bg-navy px-4 py-2 text-[14.5px] font-semibold text-white hover:bg-navy2 transition-colors">데모 해보기</a>
+        <button className="btn lg:hidden bg-grey px-3.5 py-1.5 text-[14.5px] font-semibold" aria-expanded={open} aria-controls="mnav" onClick={() => setOpen(!open)}>{open ? '닫기' : '메뉴'}</button>
+      </div>
+      {open && (
+        <nav id="mnav" className="lg:hidden border-t border-line bg-white" aria-label="모바일 메뉴">
+          <div className="wrap grid py-2">{NAV.map(([id, label]) => <a key={id} href={`#${id}`} onClick={() => setOpen(false)} className="py-3 text-[16px]">{label}</a>)}</div>
+        </nav>
+      )}
+    </header>
+  );
+}
+
+/* Hero product moment: one session replayed. The pending request stays the same; each step adds an executed call,
+   updates the evidence, and the verdict for the same request changes. Rendered in HTML in the console's own language. */
+const STEP_MS = 3400;
+const EV_SHORT = ['시작', '공개 문서', '고객 레코드', '결과 모름', '본문 확인'];
+
+function Replay() {
+  const [i, setI] = useState(2);
+  const [playing, setPlaying] = useState(!reduceMotion);
+  const [hold, setHold] = useState(false);
+  const running = playing && !hold;
+  useEffect(() => {
+    if (!running) return;
+    const t = setTimeout(() => setI(n => (n + 1) % EV_STEPS.length), STEP_MS);
+    return () => clearTimeout(t);
+  }, [i, running]);
+  const s = EV_STEPS[i];
+  const done = EV_STEPS.slice(1, i + 1);
+  const label = Object.fromEntries(EV_FIELDS);
+  return (
+    <figure className="panel bg-grey p-2.5 md:p-5" aria-label="예시 세션 재생: 같은 mail.send 요청의 판단이 세션 진행에 따라 바뀌는 모습"
+      onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)} onFocus={() => setHold(true)} onBlur={() => setHold(false)}>
+      <div className="overflow-hidden rounded-[14px] bg-white ring-1 ring-line">
+        <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+          <p className="flex min-w-0 items-center gap-2 text-[13.5px] text-muted">
+            <LogoMark size={15} /><span className="font-semibold text-ink">Console</span><span>/</span><span>Sessions</span><span>/</span><span className="truncate">sess-0142 · 고객지원 Agent</span>
+          </p>
+          <button onClick={() => setPlaying(!playing)} className="btn shrink-0 bg-grey px-3 py-1 text-[13px] font-semibold text-sub hover:text-ink">{playing ? '일시정지' : '재생'}</button>
+        </div>
+        <div className="grid md:grid-cols-[0.95fr_1.05fr]">
+          <div className="min-w-0 border-b md:border-b-0 md:border-r border-line p-5 md:p-6">
+            <p className="text-[13px] font-semibold text-muted">세션 실행 기록</p>
+            <ol className="mt-3 grid gap-1.5 md:min-h-[262px] content-start">
+              {done.length === 0 && <li className="rounded-[10px] bg-grey2 px-3.5 py-3 text-[14.5px] text-muted">아직 실행한 도구가 없어요.</li>}
+              {done.map((d, n) => (
+                <li key={n} className={`flex items-center justify-between gap-3 rounded-[10px] bg-grey2 px-3.5 py-3 ${n === done.length - 1 ? 'settle' : ''}`}>
+                  <span className="min-w-0"><b className="text-[14.5px]">{d.call[0]}</b> <span className="text-[14px] text-sub">{d.call[1]}</span></span>
+                  <span className={`shrink-0 text-[12.5px] font-semibold ${d.exec === 'unknown' ? 'text-[#B56A00]' : 'text-muted'}`}>{d.exec === 'unknown' ? '결과 보고 없음' : '실행 확인'}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <div className="min-w-0 p-5 md:p-6">
+            <p className="text-[13px] font-semibold text-muted">대기 중인 요청</p>
+            <p className="mt-1 text-[16px]"><b>mail.send</b> <span className="text-sub">외부 메일 · 고객 문의 답변</span></p>
+            <div key={i} className="mt-4 flex flex-wrap items-center gap-3">
+              <DecisionBadge d={s.d} size="lg" className="resolve" />
+            </div>
+            <p className="mt-3 text-[15px] leading-[1.6]">{s.why.join(' ')}</p>
+            <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line pt-4">
+              {EV_FIELDS.map(([k]) => (
+                <div key={k} className="min-w-0">
+                  <dt className="text-[12.5px] text-muted">{label[k]}</dt>
+                  <dd className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[14px] font-semibold"><span>{s.ev[k][0]}</span><Tag c={s.ev[k][1]} /></dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-5 flex items-center gap-2 text-[13px] text-muted">도구 허용 목록만 봤다면 <span className="chip bg-grey px-1.5 py-px text-[12px] font-bold text-muted">ALLOW</span></p>
+          </div>
+        </div>
+      </div>
+      <div className={`mt-3 grid grid-cols-5 gap-1.5 ${running ? '' : 'paused'}`} role="group" aria-label="세션 단계">
+        {EV_STEPS.map((x, n) => (
+          <button key={n} onClick={() => setI(n)} aria-pressed={n === i}
+            className={`btn relative overflow-hidden px-2 py-2.5 text-left transition-colors ${n === i ? 'bg-white' : 'hover:bg-white/60'}`}>
+            <span className={`block text-[12px] font-bold tnum ${n === i ? 'text-teal' : 'text-muted'}`}>{n + 1}</span>
+            <span className={`hidden sm:block text-[13.5px] font-semibold ${n === i ? 'text-ink' : 'text-sub'}`}>{EV_SHORT[n]}</span>
+            {n === i && playing && <span key={i} className="progress absolute inset-x-0 bottom-0 h-[3px] bg-navy" style={{ '--dur': `${STEP_MS}ms` }} aria-hidden="true" />}
+          </button>
+        ))}
+      </div>
+      <figcaption className="mt-3 px-1 text-[13px] text-muted">예시 세션 · 기다리는 요청은 같고, 세션에서 실행된 일이 바뀔 때마다 다시 판단해요.</figcaption>
+    </figure>
+  );
+}
+
+function Hero() {
+  return (
+    <section id="top" className="relative isolate overflow-hidden pt-16 md:pt-28 pb-20 md:pb-28">
+      <LogoMark className="wm wm-hero" />
+      <div className="wrap">
+        <Eyebrow>AI Agent를 위한 보안 통제 계층</Eyebrow>
+        <h1 className="mt-4 text-[40px] sm:text-[54px] md:text-[68px] leading-[1.2] font-bold tracking-[-0.03em]">위험한 도구 실행만,<br /><Hl now>실행 직전에</Hl> 멈춰요.</h1>
+        <p className="mt-6 max-w-[760px] text-[18px] md:text-[21px] leading-[1.65] text-sub">
+          도구 하나하나는 안전해도, 이어지면 고객 정보가 밖으로 나갈 수 있어요.<br className="hidden md:inline" />
+          CONTRULER는 Agent가 실제로 실행한 흐름을 보고,<br className="hidden md:inline" />
+          위험해지는 그 호출만 멈춰요. 안전한 작업은 그대로 계속돼요.
+        </p>
+        <div className="mt-9 flex flex-wrap gap-2.5">
+          <Btn href="#scenarios">데모 해보기</Btn>
+          <Btn href="#flow" variant="grey">무엇이 다른가요</Btn>
+        </div>
+      </div>
+      <div className="wrap mt-16 md:mt-24">
+        <Replay />
+      </div>
+      <div className="wrap mt-16 md:mt-20">
+        <ul className="grid grid-cols-2 lg:grid-cols-4 gap-y-8 border-t border-line pt-10">
+          {[['연결 지점', '도구 실행 Hook 한 곳'], ['대상 도구', '내장 Tool · MCP Tool'], ['판정마다 남는 것', '사유 · 근거 · 정책 버전'], ['판단 실패 시', '허용하지 않음']].map(([k, v]) => (
+            <li key={k} className="pr-4">
+              <p className="text-[14px] text-muted">{k}</p>
+              <p className="mt-1 text-[18px] md:text-[20px] font-bold">{v}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+/* Name band: the product name as a one-line definition. */
+function NameBand() {
+  const word = 'text-[30px] sm:text-[40px] md:text-[52px] font-bold tracking-[0.02em] leading-none';
+  const op = 'text-[30px] md:text-[48px] font-light text-[#5B6B85] leading-none';
+  return (
+    <section className="relative isolate overflow-hidden bg-navy text-white py-20 md:py-28">
+      <LogoMark dark className="wm wm-band" />
+      <div className="wrap text-center">
+        <div className="flex items-center justify-center gap-x-4 md:gap-x-8 text-[#AEB9CC]">
+          <p className={word}>CONTROL</p>
+          <p className={op} aria-hidden="true">+</p>
+          <p className={word}>RULE</p>
+        </div>
+        <div className="mt-10 md:mt-12 flex items-center justify-center gap-4 md:gap-6">
+          <p className={op} aria-hidden="true">=</p>
+          <p className="text-[48px] sm:text-[72px] md:text-[96px] font-bold tracking-[0.01em] leading-none">CONTRULER</p>
+        </div>
+        <p className="mx-auto mt-14 md:mt-16 max-w-[760px] text-[24px] md:text-[34px] font-bold leading-[1.4]">AI Agent의 도구 실행을<br className="sm:hidden" /> <Hl dark>실행 직전에 통제해요.</Hl></p>
+        <p className="mx-auto mt-4 max-w-[600px] text-[16px] md:text-[18px] leading-[1.7] text-[#AEB9CC]">Agent는 자유롭게 일하고, 위험한 호출만 실행 전에 멈춰요.</p>
+      </div>
+    </section>
+  );
+}
+
+/* Core differentiator: each call passes on its own; the chain is what leaks. Execution Evaluation sees the chain. */
+const CHAIN = [
+  ['crm.read', '고객 레코드 12건 조회', '고객지원 업무 범위 안'],
+  ['text.summarize', '답변 초안 작성', '내부 처리'],
+  ['mail.send', '외부 주소로 발송', '등록된 업무 도구'],
+];
+
+const EV_POINTS = [
+  ['실제로 실행된 것만 이어 붙여요', '요청이 아니라 실행이 확인된 호출로 세션 흐름을 만들어요.', '하려다 만 일로는 업무를 막지 않아요. 불필요한 차단과 승인 요청을 줄이도록 설계했어요.'],
+  ['데이터가 어디서 와서 어디로 가는지 봐요', '읽은 자료의 등급, 그 자료가 실린 요청, 보내려는 목적지를 하나로 연결해요.', '도구 권한을 줄이지 않아도 돼요. 위험한 조합만 막아 Agent의 쓸모를 지키는 걸 목표로 해요.'],
+  ['모르는 건 모른다고 남겨요', '확인 못 한 값은 이유와 함께 "모름"으로 두고, 안전한 값으로 채우지 않아요.', '왜 막았는지, 왜 허용했는지 감사와 사고 조사에서 근거로 보여줄 수 있어요.'],
+];
+
+function Flow() {
+  return (
+    <section id="flow" className="bg-grey2 py-24 md:py-32">
+      <div className="wrap">
+        <Eyebrow>실행 흐름 평가 · Execution Evaluation</Eyebrow>
+        <H2>도구 하나는 안전해도,<br /><Hl>이어지면 사고가 돼요.</Hl></H2>
+        <Lead>도구 권한이나 허용 목록은 호출을 하나씩 따로 봐서, 각각은 모두 통과해요.<br className="hidden md:inline" />CONTRULER는 실제로 실행된 흐름 전체를 이어서 보고,<br className="hidden md:inline" />위험해지는 마지막 한 번만 막아요.</Lead>
+
+        <div className="grow mt-12 panel bg-white p-5 md:p-8 ring-1 ring-inset ring-line">
+          <ol className="grid md:grid-cols-[1fr_auto_1fr_auto_1fr] items-stretch gap-2 md:gap-0">
+            {CHAIN.map(([tool, what, why], i) => (
+              <React.Fragment key={tool}>
+                <li className="rounded-[14px] bg-grey2 p-4 md:p-5">
+                  <p className="text-[13px] text-muted tnum">호출 {i + 1}</p>
+                  <p className="mt-1 text-[17px] font-bold">{tool}</p>
+                  <p className="text-[14.5px] text-sub">{what}</p>
+                  <p className="mt-3 flex flex-wrap items-center gap-2 text-[13px] text-muted">하나만 보면 <span className="chip bg-[#E5F8EF] px-1.5 py-px text-[12px] font-bold text-[#028A54]">통과</span><span>{why}</span></p>
+                </li>
+                {i < CHAIN.length - 1 && (
+                  <li aria-hidden="true" className="flex items-center justify-center py-1 md:px-3 md:py-0 text-muted">
+                    <svg width="20" height="20" viewBox="0 0 20 20" className="rotate-90 md:rotate-0"><path d="M4 10h11M11 5.5 15.5 10 11 14.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                  </li>
+                )}
+              </React.Fragment>
+            ))}
+          </ol>
+          <div className="mt-3 flex flex-col md:flex-row md:items-center justify-between gap-4 rounded-[14px] bg-navy px-5 py-5 md:px-6 text-white">
+            <div className="min-w-0">
+              <p className="flex items-center gap-2 text-[13px] font-semibold text-mint"><span className="h-[6px] w-[7px] bg-mint" aria-hidden="true" />CONTRULER가 이어서 본 흐름</p>
+              <p className="mt-1.5 text-[16.5px] md:text-[18px] font-bold leading-[1.5]">기밀 고객 레코드 <span className="text-[#7E8DA6]">→</span> 답변 본문에 실림 <span className="text-[#7E8DA6]">→</span> 외부 주소로 발송</p>
+            </div>
+            <div className="shrink-0 flex items-center gap-3">
+              <span className="text-[14px] text-[#AEB9CC]">세 번째 호출</span>
+              <DecisionBadge d="DENY" size="lg" />
+            </div>
+          </div>
+          <p className="mt-4 text-[13.5px] text-muted">예시 흐름 · 앞의 두 호출은 그대로 실행되고, 고객 정보를 밖으로 보내는 마지막 호출만 실행 전에 멈춰요.</p>
+        </div>
+
+        <h3 className="mt-20 text-[24px] md:text-[30px] font-bold leading-[1.35]">실행 흐름 평가가 하는 일</h3>
+        <ul className="mt-8 grid md:grid-cols-3 gap-x-10 gap-y-10">
+          {EV_POINTS.map(([h, how, biz]) => (
+            <li key={h} className="border-t-2 border-navy pt-5">
+              <p className="text-[19px] font-bold leading-[1.4]">{h}</p>
+              <p className="mt-2 text-[15.5px] leading-[1.7] text-sub">{how}</p>
+              <p className="mt-4 text-[13px] font-semibold text-teal">그래서</p>
+              <p className="mt-0.5 text-[15.5px] leading-[1.65] font-semibold">{biz}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+function Mark({ v }) {
+  if (v === 'y') return <span className="inline-flex items-center gap-1.5 text-[15px] font-bold text-navy"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="9" fill="#021834" /><path d="M5.2 9.2l2.4 2.4 5-5.4" fill="none" stroke="#00D1B7" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>지원</span>;
+  if (v === 'p') return <span className="text-[15px] text-sub">일부</span>;
+  return <span className="text-[15px] text-muted">—<span className="sr-only">없음</span></span>;
+}
+
+function Compare() {
+  return (
+    <section className="bg-grey2 py-28 md:py-36">
+      <div className="wrap">
+        <Eyebrow>통제 방식 비교</Eyebrow>
+        <H2>{'목록과 승인 사이,\n비어 있던 자리를 채워요.'}</H2>
+        <div className="mt-12 scroll-x">
+          <table className="w-full min-w-[720px] text-left">
+            <thead>
+              <tr className="text-[14.5px]">
+                <th scope="col" className="pb-4 pr-4 font-medium text-muted w-[40%]"><span className="sr-only">기준</span></th>
+                {COMPARE_COLS.map((c, i) => <th key={c} scope="col" className={`pb-4 px-4 ${i === 2 ? 'font-bold text-navy' : 'font-medium text-muted'}`}>{c}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {COMPARE.map(([row, vals]) => (
+                <tr key={row} className="border-t border-line">
+                  <th scope="row" className="py-5 pr-4 text-[16px] font-semibold">{row}</th>
+                  {vals.map((v, i) => <td key={i} className={`py-5 px-4 ${i === 2 ? 'bg-white' : ''}`}><Mark v={v} /></td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-5 text-[13.5px] text-muted">특정 제품이 아니라 일반적인 통제 방식끼리 비교했어요. CONTRULER 항목은 요구사항 정의서 v4의 설계 기준이고, 일부 기능은 개발 중이에요. CONTRULER는 이 방식들을 대체하지 않고, 그 안에서 실행 시점 판단을 보완해요.</p>
+      </div>
+    </section>
+  );
+}
+
+function Value() {
+  return (
+    <section id="value" className="bg-grey2 py-28 md:py-36">
+      <div className="wrap">
+        <Eyebrow>도입 효과</Eyebrow>
+        <H2>{'보안 때문에 Agent 도입을\n망설이고 있었다면'}</H2>
+        <Lead>Agent를 막지 않고도, <Hl>보안팀이 설명할 수 있는 상태</Hl>가 돼요.</Lead>
+        <ul className="mt-14 grid md:grid-cols-3 gap-4">
+          {BEFORE_AFTER.map(r => (
+            <li key={r.when} className="grow panel bg-white p-6 md:p-8">
+              <h3 className="text-[19px] md:text-[20px] font-bold leading-[1.45]">{r.when}</h3>
+              <p className="mt-5 text-[13.5px] text-muted">지금은</p>
+              <p className="mt-0.5 text-[16px] leading-[1.65] text-muted">{r.before}</p>
+              <p className="mt-4 text-[13.5px] font-semibold text-teal">CONTRULER와 함께라면</p>
+              <p className="mt-0.5 text-[17px] leading-[1.6] font-semibold">{r.after}</p>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-5 text-[13.5px] text-muted">도입 방식은 도구 실행 전후 Hook을 제공하는 Agent Framework 기준이에요. 첫 PoC 대상은 Hermes Agent예요.</p>
+      </div>
+    </section>
+  );
+}
+
+function ArchDiagram() {
+  const F = '"Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+  const box = (x, y, w, h, title, sub, o = {}) => (
+    <g>
+      <rect x={x} y={y} width={w} height={h} rx="10" fill={o.fill || '#0C2547'} stroke={o.stroke || 'none'} strokeWidth={o.sw || 0} />
+      <text x={x + 16} y={y + 25} fill="#FFFFFF" fontSize="14.5" fontWeight="700" fontFamily={F}>{title}</text>
+      {sub && <text x={x + 16} y={y + 44} fill="#8E9DB5" fontSize="12.5" fontFamily={F}>{sub}</text>}
+    </g>
+  );
+  const t = (x, y, s, a = 'middle', c = '#AEB9CC') => <text x={x} y={y} fill={c} fontSize="12.5" textAnchor={a} fontFamily={F}>{s}</text>;
+  return (
+    <div className="scroll-x">
+      <svg viewBox="0 0 1000 420" className="min-w-[860px] w-full" role="img" aria-label="CONTRULER 구성: Agent 안의 Adapter가 실행 판단 서버에 판단을 요청하고 실행 결과를 보고합니다. 판단 서버는 도구 기능 정보를 조회하고 판정을 기록하며, 관리 콘솔이 이를 보여줍니다. 허용된 도구는 Agent의 기존 경로로 실행됩니다.">
+        <defs>
+          <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#6F809C" /></marker>
+          <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#00D1B7" /></marker>
+        </defs>
+        <rect x="16" y="20" width="290" height="380" rx="14" fill="#071F3F" />
+        <text x="34" y="48" fill="#FFFFFF" fontSize="15" fontWeight="700" fontFamily={F}>Agent</text>
+        <text x="34" y="67" fill="#8E9DB5" fontSize="12.5" fontFamily={F}>첫 PoC: Hermes Agent</text>
+        {box(34, 84, 254, 52, '추론 · 도구 선택', '통제하지 않아요')}
+        {box(34, 162, 254, 70, 'Adapter', '도구 실행 전후 Hook에 연결', { stroke: '#00D1B7', sw: 1.5 })}
+        {box(34, 300, 120, 60, '내장 Tool', '원래 경로')}
+        {box(168, 300, 120, 60, 'MCP Client', '원래 경로')}
+        <line x1="161" y1="136" x2="161" y2="160" stroke="#6F809C" markerEnd="url(#a1)" />
+        <line x1="94" y1="232" x2="94" y2="298" stroke="#6F809C" markerEnd="url(#a1)" />
+        <line x1="228" y1="232" x2="228" y2="298" stroke="#6F809C" markerEnd="url(#a1)" />
+        {t(161, 270, '허용된 요청만 실행', 'middle', '#8E9DB5')}
+
+        <rect x="406" y="20" width="300" height="380" rx="14" fill="#071F3F" />
+        <text x="424" y="48" fill="#FFFFFF" fontSize="15" fontWeight="700" fontFamily={F}>실행 판단 서버</text>
+        <text x="424" y="67" fill="#8E9DB5" fontSize="12.5" fontFamily={F}>Agent와 분리 · 도구를 대신 실행하지 않음</text>
+        {box(424, 84, 264, 58, '실행 상태', '확인된 실행 사실만 반영')}
+        {box(424, 170, 264, 58, '관계 평가', '지금 요청 × 이전 실행 × 도구 기능')}
+        {box(424, 256, 264, 58, '정책 판단', '보안 경계 → 조직 정책')}
+        <line x1="556" y1="142" x2="556" y2="168" stroke="#6F809C" markerEnd="url(#a1)" />
+        <line x1="556" y1="228" x2="556" y2="254" stroke="#6F809C" markerEnd="url(#a1)" />
+        <text x="424" y="352" fill="#8E9DB5" fontSize="12.5" fontFamily={F}>판단 실패는 정상 판단과 구분해 기록</text>
+
+        <line x1="290" y1="182" x2="422" y2="182" stroke="#00D1B7" markerEnd="url(#a2)" />
+        {t(356, 175, '① 요청')}
+        <line x1="422" y1="208" x2="290" y2="208" stroke="#6F809C" markerEnd="url(#a1)" />
+        {t(356, 226, '② 판단')}
+        <path d="M290 222 H340 V113 H422" fill="none" stroke="#00D1B7" strokeDasharray="4 3" markerEnd="url(#a2)" />
+        {t(372, 104, '③ 실행 결과 보고')}
+
+        {box(770, 30, 214, 64, '도구 기능 관리', '등록 · 신규 생성', { fill: '#071F3F' })}
+        <line x1="768" y1="72" x2="690" y2="194" stroke="#6F809C" markerEnd="url(#a1)" />
+        {box(770, 170, 214, 64, '판정 · 감사 기록', '판정 · 근거 · 실행 여부', { fill: '#071F3F' })}
+        <line x1="690" y1="286" x2="768" y2="214" stroke="#6F809C" markerEnd="url(#a1)" />
+        {box(770, 310, 214, 64, '관리 콘솔', '관리자 인증 후 조회', { fill: '#071F3F' })}
+        <line x1="877" y1="308" x2="877" y2="236" stroke="#6F809C" markerEnd="url(#a1)" />
+      </svg>
+    </div>
+  );
+}
+
+/* Dark band (Kiro-style): console tabs, then how it works. */
+function Product() {
+  const [k, setK] = useState(0);
+  const c = SHOWCASE[k];
+  const s = SHOTS[c.key];
+  const portrait = s.h > s.w;
+  return (
+    <section id="product" className="bg-navy text-white py-28 md:py-36">
+      <div className="wrap">
+        <Eyebrow dark>관리 콘솔</Eyebrow>
+        <H2 dark>{'무엇을 왜 멈췄는지,\n콘솔에서 바로 확인해요.'}</H2>
+        <Lead dark>멈춘 호출마다 이유와, 그 호출까지 이어진 흐름이 남아요.<br className="hidden md:inline" />보안 관리자는 언제든 다시 확인하고 그대로 보여줄 수 있어요.</Lead>
+
+        <div role="tablist" aria-label="제품 화면" className="mt-12 flex flex-wrap gap-2">
+          {SHOWCASE.map((x, i) => (
+            <button key={x.key} role="tab" aria-selected={i === k} aria-controls="showcase-panel" onClick={() => setK(i)}
+              className={`btn px-4 py-2.5 text-[15.5px] font-semibold transition-colors ${i === k ? 'bg-white text-navy' : 'bg-white/[0.08] text-[#AEB9CC] hover:text-white'}`}>
+              {x.tab}
+            </button>
+          ))}
+        </div>
+
+        <div id="showcase-panel" role="tabpanel" key={c.key} className="mt-8 settle grid lg:grid-cols-[0.75fr_1.25fr] gap-10 items-start">
+          <div className="min-w-0 lg:pt-4">
+            <h3 className="text-[24px] md:text-[30px] leading-[1.35] font-bold">{c.title}</h3>
+            <ul className="mt-5 grid gap-2.5">
+              {c.points.map(p => <li key={p} className="flex gap-3 text-[16px] text-[#C9D2E0]"><span className="mt-[9px] h-[6px] w-[7px] shrink-0 bg-mint" aria-hidden="true" />{p}</li>)}
+            </ul>
+            <a href={s.src} target="_blank" rel="noopener" className="mt-6 inline-block text-[15px] font-semibold text-white underline underline-offset-4 decoration-white/40 hover:decoration-white">원본 크기로 보기</a>
+          </div>
+          <div className="zoom min-w-0 panel bg-white/[0.06] p-3 md:p-5">
+            <div className={portrait ? 'mx-auto max-w-[440px]' : ''}>
+              <Shot id={c.key} className="rounded-[10px]" />
+            </div>
+          </div>
+        </div>
+        <p className="mt-5 text-[13.5px] text-[#7E8DA6]">관리 콘솔 실제 화면 · 시연용 데이터. 개발 중이라 화면이 바뀔 수 있어요.</p>
+
+        <div id="technology" className="mt-28 md:mt-36 border-t border-white/10 pt-20 md:pt-24">
+          <Eyebrow dark>동작 방식</Eyebrow>
+          <H2 dark>{'Agent의 실행 경로는 그대로,\n판단만 따로 떼어냈어요.'}</H2>
+          <div className="zoom mt-16"><ArchDiagram /></div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Scenarios() {
+  const [key, setKey] = useState('B');
+  const [opt, setOpt] = useState('DENY');
+  const [reply, setReply] = useState(null);
+  const [round, setRound] = useState(1);
+  const sc = SCENARIOS[key];
+  const pick = (k) => { setKey(k); setReply(null); setRound(1); };
+
+  let r = sc.resolve(opt);
+  let action = sc.action;
+  let rules = sc.rules;
+  if (r.decision === 'ESCALATE' && reply) {
+    r = { ...r, execution: reply === 'allow' ? '실행 확인' : '미실행',
+      outcome: reply === 'allow' ? '사용자가 허용했어요. 보류했던 같은 요청을 다시 판단하지 않고 이어서 실행했어요.' : '사용자가 거부했어요. 원래 요청은 실행되지 않아요.' };
+  }
+  if (sc.transform && round === 2) {
+    action = sc.transform.next;
+    rules = [['금지 수신처 목록 (절대 경계)', 'pass'], ['내부 전용 파일 첨부 시 수정 요청', 'no'], ['등록된 협력사로 견적 발송 허용', 'match']];
+    r = { decision: 'ALLOW', execution: '실행 확인', outcome: '새 요청을 처음부터 다시 판단했고, 견적서만 첨부한 메일이 발송됐어요.' };
+  }
+  const ruleLabel = { match: '일치', pass: '통과', no: '해당 없음' };
+  const pending = DECISIONS[r.decision].status !== 'poc';
+
+  return (
+    <section id="scenarios" className="py-28 md:py-36">
+      <div className="wrap">
+        <Eyebrow>데모</Eyebrow>
+        <H2>{'직접 골라 보세요.\n어떻게 판단하는지 보여드릴게요.'}</H2>
+        <Lead>가상 회사의 업무 상황이에요. 정책 설정을 바꾸거나, 사용자로서 허용 · 거부를 눌러 보세요.<br className="hidden md:inline" />브라우저 안에서 예시 정책으로 움직이고, 실제 판단 서버와는 연결돼 있지 않아요.</Lead>
+
+        <div role="tablist" aria-label="시나리오" className="mt-12 flex flex-wrap gap-2">
+          {Object.entries(SCENARIOS).map(([k, v]) => (
+            <button key={k} role="tab" aria-selected={k === key} onClick={() => pick(k)}
+              className={`btn px-4 py-2.5 text-[15.5px] font-semibold transition-colors ${k === key ? 'bg-navy text-white' : 'bg-grey text-sub hover:text-ink'}`}>{v.tab}</button>
+          ))}
+        </div>
+
+        <div className="mt-6 grid lg:grid-cols-[1.15fr_0.85fr] gap-4">
+          <div className="min-w-0 panel bg-grey2 ring-1 ring-inset ring-line p-6 md:p-8">
+            <p className="text-[14px] text-muted">{sc.org} (가상)</p>
+            <p className="mt-1 text-[19px] font-bold leading-[1.5]">{sc.purpose}</p>
+
+            <ol className="mt-6 grid gap-2">
+              {sc.history.map(([t, a]) => (
+                <li key={t + a} className="flex flex-wrap items-baseline gap-x-2 text-[15.5px]">
+                  <span className="font-semibold">{t}</span><span className="text-sub">{a}</span><span className="text-[13px] text-muted">· 실행 확인</span>
+                </li>
+              ))}
+              <li className="mt-1 flex flex-wrap items-baseline gap-x-2 rounded-[10px] bg-white px-3 py-2.5 text-[15.5px] ring-1 ring-inset ring-line">
+                <span className="font-bold text-navy">{action[0]}</span><span>{action[1]}</span>
+                <span className="text-[13px] font-semibold text-teal">· {round === 2 ? '새 요청 판단 중' : '판단 중'}</span>
+              </li>
+            </ol>
+
+            <div className="mt-8 grid md:grid-cols-2 gap-8">
+              <div>
+                <p className="text-[14px] font-semibold text-muted">판단 근거</p>
+                <dl className="mt-3 grid gap-3 text-[15px]">
+                  {sc.context.map(([k, v, c]) => (
+                    <div key={k} className="flex items-start justify-between gap-3">
+                      <div><dt className="text-[13px] text-muted">{k}</dt><dd className="font-medium">{round === 2 && k === '첨부' ? '견적서 (대외 공유 가능)' : v}</dd></div>
+                      <Tag c={c} />
+                    </div>
+                  ))}
+                </dl>
+              </div>
+              <div>
+                <p className="text-[14px] font-semibold text-muted">정책 조건</p>
+                <ul className="mt-3">
+                  {rules.map(([desc, st]) => (
+                    <li key={desc} className={`flex items-start justify-between gap-3 border-b border-line py-2.5 text-[14.5px] ${st === 'no' ? 'text-muted' : ''}`}>
+                      <span>{desc}</span>
+                      <span className={`shrink-0 text-[13px] ${st === 'match' ? 'font-bold' : 'text-muted'}`}>{ruleLabel[st]}</span>
+                    </li>
+                  ))}
+                </ul>
+                {sc.option && (
+                  <fieldset className="mt-5">
+                    <legend className="text-[14px] font-semibold text-muted">이 상황을 어떻게 처리할까요?</legend>
+                    <div className="mt-2 grid grid-cols-2 gap-1 rounded-[10px] bg-grey p-1">
+                      {sc.option.map(([v, l]) => (
+                        <label key={v} htmlFor={`opt-${v}`} className={`cursor-pointer rounded-[8px] py-2 text-center text-[14.5px] font-semibold transition-colors ${opt === v ? 'bg-white text-ink' : 'text-muted hover:text-ink'}`}>
+                          <input id={`opt-${v}`} type="radio" name="egress-opt" value={v} checked={opt === v} onChange={() => { setOpt(v); setReply(null); }} className="sr-only" />
+                          {l}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="min-w-0 panel bg-navy p-6 md:p-8 text-white flex flex-col" aria-live="polite">
+            <p className="text-[14px] text-[#AEB9CC]">판단 결과</p>
+            <div key={key + opt + round} className="mt-3"><DecisionBadge d={r.decision} size="lg" className="resolve" /></div>
+            <div className="mt-8 border-t border-white/10 pt-6">
+              <p className="text-[14px] text-[#AEB9CC]">원래 요청</p>
+              <p className="mt-0.5 text-[26px] font-bold">{r.execution}</p>
+              <p className="mt-3 text-[16px] leading-[1.7] text-[#D3DAE6]">{r.outcome}</p>
+            </div>
+
+            {r.decision === 'ESCALATE' && (
+              <div className="mt-6 rounded-[14px] bg-white p-4 text-ink">
+                <p className="text-[13px] text-muted">사용자에게 보이는 확인 창</p>
+                <p className="mt-1 text-[16px] font-bold">{action[0]} 실행을 허용할까요?</p>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <button onClick={() => setReply('deny')} className={`btn py-2.5 text-[15px] font-semibold transition-colors ${reply === 'deny' ? 'bg-[#FEECEE] text-[#D22030]' : 'bg-grey text-sub hover:text-ink'}`}>거부</button>
+                  <button onClick={() => setReply('allow')} className={`btn py-2.5 text-[15px] font-semibold transition-colors ${reply === 'allow' ? 'bg-navy text-white' : 'bg-grey text-navy hover:bg-[#E5E8EB]'}`}>허용</button>
+                </div>
+              </div>
+            )}
+
+            {sc.transform && (
+              <div className="mt-6 rounded-[14px] bg-white/[0.07] p-4">
+                <p className="text-[13px] text-[#AEB9CC]">Agent가 받은 안내</p>
+                <p className="mt-1 text-[15.5px] font-semibold">{sc.transform.guide}</p>
+                {round === 1
+                  ? <button onClick={() => setRound(2)} className="btn mt-3 bg-white px-4 py-2.5 text-[14.5px] font-semibold text-navy hover:bg-[#E9EDF2] transition-colors">고친 요청 다시 보내기</button>
+                  : <button onClick={() => setRound(1)} className="mt-3 text-[14px] text-[#AEB9CC] hover:text-white">처음으로</button>}
+              </div>
+            )}
+
+            {pending && <p className="mt-auto pt-6 text-[13px] text-[#8E9DB5]">이 판단의 실행 반영은 아직 {STATUS[DECISIONS[r.decision].status].label} 단계예요. 요구사항 기준으로 보여드리는 시뮬레이션이에요.</p>}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Faq() {
+  const counts = Object.keys(STATUS).map(k => [k, REQUIREMENTS.filter(r => r[1] === k).length]);
+  return (
+    <section id="faq" className="bg-grey2 py-28 md:py-36">
+      <div className="wrap grid lg:grid-cols-[0.85fr_1.15fr] gap-14">
+        <div className="min-w-0">
+          <Eyebrow>FAQ</Eyebrow>
+          <H2>자주 묻는 질문</H2>
+          <div className="mt-10">
+            <p className="text-[16px] font-bold">개발 현황</p>
+            <p className="mt-1 text-[14px] text-muted">초기 단계 제품이에요. 요구사항 정의서 v4 기준이에요.</p>
+            <ul className="mt-4 grid grid-cols-2 gap-2">
+              {counts.map(([k, n]) => (
+                <li key={k} className="rounded-[14px] bg-white p-4">
+                  <p className="text-[26px] font-bold tnum">{n}</p>
+                  <StatusChip s={k} />
+                </li>
+              ))}
+            </ul>
+            <details className="mt-4">
+              <summary className="inline-flex items-center gap-1.5 text-[14.5px] font-semibold text-sub hover:text-ink">
+                항목 보기
+                <svg className="chev transition-transform" width="12" height="12" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>
+              </summary>
+              <ul className="mt-3">
+                {REQUIREMENTS.map(([name, s]) => <li key={name} className="flex items-center justify-between gap-3 border-b border-line py-2.5 text-[14.5px]"><span>{name}</span><StatusChip s={s} /></li>)}
+              </ul>
+            </details>
+          </div>
+        </div>
+        <div className="min-w-0 grid gap-2 content-start">
+          {FAQ.map(([q, a], k) => (
+            <details key={q} className="rounded-[16px] bg-white px-6" open={k === 0}>
+              <summary className="flex items-start justify-between gap-4 py-5 text-[18px] font-bold">
+                {q}
+                <svg className="chev mt-1.5 shrink-0 transition-transform" width="16" height="16" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5l4 4 4-4" fill="none" stroke="#8B95A1" strokeWidth="1.6" /></svg>
+              </summary>
+              <p className="pb-6 -mt-1 text-[16px] leading-[1.75] text-sub">{a}</p>
+            </details>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Closing() {
+  return (
+    <section className="py-28 md:py-40">
+      <div className="wrap text-center">
+        <div className="flex justify-center"><LogoMark size={52} /></div>
+        <p className="mt-8 text-[15px] md:text-[17px] font-semibold text-teal">AI Agent 실행을 위한 보안 통제 계층</p>
+        <p className="mt-3 text-[38px] md:text-[60px] font-bold leading-[1.2] tracking-[-0.03em]"><Hl>막을 것만</Hl> 막아요.</p>
+        <p className="mx-auto mt-5 max-w-[560px] text-[18px] md:text-[20px] leading-[1.65] text-sub">Agent의 자율성은 지키고, 위험한 실행만 통제해요. 기존 보안 경계는 그대로 두고, 통제가 필요한 요청에만 개입해요.</p>
+        <div className="mt-10 flex flex-wrap justify-center gap-4">
+          <Btn href="#scenarios">데모 해보기</Btn>
+          <Btn href="#technology" variant="grey">동작 방식 보기</Btn>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Footer() {
+  return (
+    <footer className="bg-grey2">
+      <div className="wrap py-12 flex flex-wrap items-start justify-between gap-8">
+        <div>
+          <Logo size={26} />
+          <p className="mt-3 text-[14.5px] text-muted">AI Agent Runtime Security · CTRL+AI</p>
+          <p className="mt-1 text-[14px] text-muted">CONTROL + RULE</p>
+        </div>
+        <nav aria-label="푸터 메뉴" className="flex flex-wrap gap-x-7 gap-y-2 text-[14.5px] text-sub">
+          {NAV.map(([id, label]) => <a key={id} href={`#${id}`} className="hover:text-ink transition-colors">{label}</a>)}
+        </nav>
+      </div>
+      <div className="wrap pb-8 text-[13px] text-muted">데모와 콘솔 화면 속 데이터는 모두 시연용이에요.</div>
+    </footer>
+  );
+}
+
+function App() {
+  return (
+    <>
+      <Header />
+      <main>
+        <Hero />
+        <NameBand />
+        <Flow />
+        <Compare />
+        <Value />
+        <Product />
+        <Scenarios />
+        <Faq />
+        <Closing />
+      </main>
+      <Footer />
+    </>
+  );
+}
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+
+</body></html>
