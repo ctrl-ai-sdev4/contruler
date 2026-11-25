@@ -85,7 +85,7 @@ def test_policy_history_not_folded_when_short(client, rows, policy):
 
 def _version_rows(page):
     table = page.split('class="pc-tb pc-vers"')[1].split("</table>")[0]
-    return re.findall(r'<a class="rowlink pc-vn"[^>]*>([^<]+)</a>|<tr class="pc-gh"><td colspan="5">([^<]+)</td>', table)
+    return re.findall(r'<a class="rowlink pc-vn"[^>]*>([^<]+)</a>|<tr class="pc-gh"><td colspan="6">([^<]+)</td>', table)
 
 
 def test_version_table_groups_active_drafts_then_previous(client, rows, policy):
@@ -113,3 +113,29 @@ def test_version_memo_lists_changed_setting_names(client, rows, policy):
     policy([version(1, "ent-1", tool_policy={"status": "AVAILABLE", "source": "enterprise", "value": {"deny": ["x/*"]}})], [])
     row = client.get("/policy").text.split('data-href="/policy?v=1#settings"')[1].split("</tr>")[0]
     assert "바뀐 설정: 도구 허용·금지" in row
+
+
+def test_version_rows_open_comparison_against_active(client, rows, policy):
+    from factory import apply, version
+    login(client)
+    tool = {"status": "AVAILABLE", "source": "enterprise", "value": {"deny": ["x/*"]}}
+    policy([version(1, "ent-1"), version(2, "ent-2", tool_policy=tool)], [apply(1, 1, 1)])
+    page = client.get("/policy").text
+    cmp = page.split('<tr class="pc-cmp" id="cmp-2" hidden>')[1].split("</tr>")[0]
+    assert "적용하면 지금(ent-1)과 달라지는 설정 1개" in cmp and "도구 허용·금지" in cmp and "새로 설정" in cmp
+    assert 'id="cmp-1"' not in page   # 적용 중 줄은 비교할 게 없음
+    assert 'aria-controls="cmp-2"' in page and ">지금과 비교</button>" in page   # 파일 모드: 적용 버튼 없음
+
+
+def test_apply_form_moves_into_version_row(client, rows, policy, monkeypatch):
+    from factory import apply, version
+    from console import app as app_module
+    login(client)
+    policy([version(1, "ent-1"), version(2, "ent-2"), version(3, "ent-3")], [apply(7, 1, 1), apply(8, 2, 2)])
+    monkeypatch.setattr(app_module, "database", SimpleNamespace(enabled=lambda: True, company=lambda: "t"))
+    monkeypatch.setenv("CONSOLE_POLICY_APPLY_ENABLED", "1")
+    page = client.get("/policy").text
+    assert "<select" not in page.split('class="pc-tb pc-vers"')[1].split('class="pc-bottom')[0]   # 아래 버전 고르기 폼은 없어짐
+    draft = page.split('id="cmp-3"')[1].split("</tr>")[0]
+    assert '<input type="hidden" name="version_no" value="3">' in draft and 'name="expected_apply_id" value="8"' in draft
+    assert "ent-2 → ent-3로 적용" in draft and ">적용</button>" in page and ">되돌리기</button>" in page

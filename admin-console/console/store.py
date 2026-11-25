@@ -829,13 +829,17 @@ def _changed_parts(before: Any, after: Any) -> list[str] | None:
     return sorted(k for k in before.keys() | after.keys() if not k.startswith("_") and before.get(k) != after.get(k))
 
 
-def version_settings(version_no: int, show_all: bool = False) -> dict[str, Any] | None:
-    """버전의 설정 항목. 기본은 직전 버전(첫 버전은 Core만) 대비 바뀐 것만."""
+def version_settings(version_no: int, show_all: bool = False, against: int | None = None) -> dict[str, Any] | None:
+    """버전의 설정 항목. 기본은 직전 버전(첫 버전은 Core만) 대비 바뀐 것만.
+    against = 비교할 버전 번호 (버전 표 펼침은 적용 중 버전, 0 = Core만 있을 때)."""
     versions = sorted(_read("policy_versions.json"), key=lambda v: v["version_no"])
     me = next((v for v in versions if v["version_no"] == version_no), None)
     if me is None:
         return None
-    prev = max((v for v in versions if v["version_no"] < version_no), key=lambda v: v["version_no"], default=None)
+    if against is None:
+        prev = max((v for v in versions if v["version_no"] < version_no), key=lambda v: v["version_no"], default=None)
+    else:
+        prev = next((v for v in versions if v["version_no"] == against), None)
     mine, before = me["config"]["policy"], (prev["config"]["policy"] if prev else {})
     core = policy_check.core()["policy"]
     merged = policy_check.effective(me["config"])

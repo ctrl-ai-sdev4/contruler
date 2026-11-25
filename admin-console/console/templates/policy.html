@@ -70,7 +70,7 @@
   <div class="pc-h"><div><h2>버전 기록</h2><p class="pc-s">등록된 버전은 수정·삭제 없이 모두 보관해요</p></div></div>
   {% if versions %}
   <div class="table-wrap"><table class="pc-tb pc-vers">
-    <thead><tr><th class="w-ver">버전</th><th class="w-st">상태</th><th class="w-per">적용 기간</th><th class="w-n">판정 건수</th><th>바뀐 점 · 메모</th></tr></thead>
+    <thead><tr><th class="w-ver">버전</th><th class="w-st">상태</th><th class="w-per">적용 기간</th><th class="w-n">판정 건수</th><th>바뀐 점 · 메모</th><th class="w-act" aria-label="비교·적용"></th></tr></thead>
     {#- 11-25: 적용 중 → 초안(최근 등록부터) → 이전(최근 적용부터). 이전은 2개만 보이고 나머지는 접음 -#}
     {% macro vrow(v) %}{% set href = "/policy?v=%d#settings" % v.version_no %}
     <tr{% if settings and settings.version_no == v.version_no %} class="sel"{% endif %} data-href="{{ href }}">
@@ -79,14 +79,34 @@
       <td>{% if v.applied_from %}{{ v.applied_from | kst("%m/%d %H:%M") }} ~ {{ v.applied_until | kst("%m/%d %H:%M") if v.applied_until else "지금" }}{% else %}<span class="pc-mut">미적용</span>{% endif %}</td>
       <td>{% if v.stats.total %}{{ "{:,}".format(v.stats.total) }}건<span class="pc-mut">차단 {{ v.stats.deny_rate | pct }} · 승인 {{ v.stats.escalate_rate | pct }}</span>{% else %}—{% endif %}</td>
       <td>{{ v.note or "—" }}<span class="pc-mut">{{ v.created_at | kst("%m/%d %H:%M") }} 등록 · {% if v.changed_keys %}바뀐 설정: {% for k in v.changed_keys %}{{ L.SETTING.get(k, k) }}{{ " · " if not loop.last }}{% endfor %}{% else %}바뀐 설정 없음{% endif %} · 경고 {{ v.validation.warnings | length }}</span></td>
-    </tr>{% endmacro %}
+      <td>{% if v.version_no in compare %}<button class="btn pc-cmp-btn" type="button" aria-controls="cmp-{{ v.version_no }}" aria-expanded="false">
+        {{- ("적용" if v.status == "draft" else "되돌리기") if apply_enabled else "지금과 비교" }}</button>{% endif %}</td>
+    </tr>
+    {% if v.version_no in compare %}{% set c = compare[v.version_no] %}
+    <tr class="pc-cmp" id="cmp-{{ v.version_no }}" hidden><td colspan="6">
+      <p class="pc-dp">{% if active_v %}적용하면 지금({{ active_v.label }})과 달라지는 설정{% else %}Core만 있을 때와 다른 설정{% endif %} {{ c.changed_count }}개</p>
+      {% if c.rows %}<ul class="pc-cmp-list">{% for r in c.rows %}
+        <li><b>{{ L.SETTING.get(r.key, r.key) }}</b><span>{% if r.before is none %}새로 설정{% elif r.value is none %}설정 해제{% elif r.changed_parts %}바뀐 항목: {{ r.changed_parts | join(" · ") }}{% else %}값 전체 변경{% endif %}</span></li>
+      {% endfor %}</ul>{% endif %}
+      <a class="ui-more" href="/policy?v={{ v.version_no }}&amp;all=1#settings">전체 설정 보기 →</a>
+      {% if apply_enabled %}
+      <form method="post" action="/policy/apply" class="policy-apply-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="expected_apply_id" value="{{ st.apply_id }}">
+        <input type="hidden" name="version_no" value="{{ v.version_no }}">
+        <label>{{ "적용" if v.status == "draft" else "되돌리기" }} 이유 <textarea name="note" required maxlength="500" rows="2"></textarea></label>
+        <button type="submit" class="btn primary">{% if active_v %}{{ active_v.label }} → {% endif %}{{ v.label }}로 {{ "적용" if v.status == "draft" else "되돌리기" }}</button>
+      </form>
+      {% endif %}
+    </td></tr>
+    {% endif %}{% endmacro %}
     {% set drafts = versions | selectattr("status", "equalto", "draft") | list %}
     {% set olds = versions | selectattr("status", "equalto", "previous") | sort(attribute="applied_from", reverse=True) | list %}
     {% set open_old = settings and settings.version_no in olds[2:] | map(attribute="version_no") | list %}
     <tbody>
     {% if active_v %}{{ vrow(active_v) }}{% endif %}
-    {% if drafts %}<tr class="pc-gh"><td colspan="5">초안 {{ drafts | length }}</td></tr>{% for v in drafts %}{{ vrow(v) }}{% endfor %}{% endif %}
-    {% if olds %}<tr class="pc-gh"><td colspan="5">이전 {{ olds | length }}</td></tr>{% for v in olds[:2] %}{{ vrow(v) }}{% endfor %}{% endif %}
+    {% if drafts %}<tr class="pc-gh"><td colspan="6">초안 {{ drafts | length }}</td></tr>{% for v in drafts %}{{ vrow(v) }}{% endfor %}{% endif %}
+    {% if olds %}<tr class="pc-gh"><td colspan="6">이전 {{ olds | length }}</td></tr>{% for v in olds[:2] %}{{ vrow(v) }}{% endfor %}{% endif %}
     </tbody>
     {% if olds | length > 2 %}<tbody class="pc-old" id="pc-old"{{ '' if open_old else ' hidden' }}>{% for v in olds[2:] %}{{ vrow(v) }}{% endfor %}</tbody>{% endif %}
   </table></div>
@@ -96,16 +116,7 @@
   {% endif %}
   {% else %}<div class="empty">올린 버전이 없어요. 오른쪽 위 "새 초안 올리기"로 시작하세요.</div>{% endif %}
   <p class="pc-foot">{{ '적용 후 새로 생성하는 PD context부터 반영합니다. 기존 평가·재시도는 저장한 정책을 유지합니다. 최근 판정 버전은 모든 Task의 반영 완료를 보장하지 않습니다.' if db_mode else '이 화면에서는 초안 등록과 검증까지 해요. 적용은 배포 때 반영됩니다.' }} Rule·Core는 이 화면에서 변경하지 않아요.</p>
-  {% if apply_enabled and versions %}
-  <form method="post" action="/policy/apply" class="policy-apply-form">
-    <h3>정책 적용 / 이전 버전으로 되돌리기</h3>
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="expected_apply_id" value="{{ st.apply_id }}">
-    <label>적용할 버전 <select name="version_no">{% for v in versions %}<option value="{{ v.version_no }}"{% if v.version_no == st.active_no %} selected{% endif %}>{{ v.label }} · {{ v.note }}</option>{% endfor %}</select></label>
-    <label>적용·되돌리기 이유 <textarea name="note" required maxlength="500" rows="2"></textarea></label>
-    <button type="submit" class="btn primary">선택한 정책 적용</button>
-  </form>
-  {% elif db_mode %}<p class="pc-foot">적용 기능은 Contruler의 DB 정책 연결을 확인한 뒤 활성화합니다. 초안 저장은 가능합니다.</p>{% endif %}
+  {% if not apply_enabled and db_mode %}<p class="pc-foot">적용 기능은 Contruler의 DB 정책 연결을 확인한 뒤 활성화합니다. 초안 저장은 가능합니다.</p>{% endif %}
 </section>
 <script>
 // 줄 아무 곳이나 눌러도 그 버전 설정 (링크·키보드는 칸 안 링크로 그대로)
@@ -119,6 +130,13 @@ document.getElementById("pc-old-btn")?.addEventListener("click", e => {
   b.setAttribute("aria-expanded", String(!body.hidden));
   b.textContent = body.hidden ? b.dataset.more : b.dataset.less;
 });
+// 줄마다 '지금과 비교'·적용 펼치기 (11-25). 줄 클릭 이동과 겹치지 않게 버튼 안에서 멈춤
+document.querySelectorAll(".pc-cmp-btn").forEach(b => b.addEventListener("click", e => {
+  e.stopPropagation();
+  const row = document.getElementById(b.getAttribute("aria-controls"));
+  row.hidden = !row.hidden;
+  b.setAttribute("aria-expanded", String(!row.hidden));
+}));
 </script>
 
 <div class="pc-bottom{{ ' solo' if not settings }}">

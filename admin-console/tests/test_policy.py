@@ -227,3 +227,14 @@ def test_version_list_names_changed_settings(rows, policy):
     policy([version(1, "ent-1", **p1), version(2, "ent-2", **demo_policy(destination_policy=dest))], [])
     # 11-25: 버전 표 메모 줄에 '바뀐 설정 N' 대신 이름 (직전 버전 대비, changed_count와 같은 기준)
     assert store.list_versions()[0]["changed_keys"] == ["destination_policy"]
+
+
+def test_version_settings_can_compare_against_given_version(rows, policy):
+    p1 = demo_policy()
+    dest = {**p1["destination_policy"], "value": {**p1["destination_policy"]["value"], "deny": ["rival.test"]}}
+    policy([version(1, "ent-1", **p1), version(2, "ent-2", **p1), version(3, "ent-3", **demo_policy(destination_policy=dest))], [])
+    # 11-25: 버전 표 펼침 = '적용하면 지금과 달라지는 것' → 직전 버전이 아니라 적용 중 버전과 비교
+    assert store.version_settings(3)["previous"] == 2
+    got = store.version_settings(3, against=1)
+    assert got["previous"] == 1 and [r["key"] for r in got["rows"]] == ["destination_policy"]
+    assert store.version_settings(3, against=0)["previous"] is None   # 0 = Core만 있을 때
