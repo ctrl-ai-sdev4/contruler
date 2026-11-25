@@ -1079,13 +1079,15 @@ def _unset_settings(rid: str, effective: dict[str, Any]) -> list[str]:
 
 
 def protection_summary() -> dict[str, Any]:
-    """Policy '지금 적용 중' 카드 3칸 (11-25): 회사 설정이 없어도 도는 기본 보호 수, 지금 도는 규칙 수, 회사가 정한 금지선."""
+    """Policy '지금 적용 중' 카드 3칸 (11-25): 승인 요청 칸 = 금지선 밖 규칙 중 Core만으로 도는 수 · 지금 도는 수,
+    차단 칸 = 회사가 정한 금지선."""
     mine = _active_config()["policy"]
     core, now = policy_check.effective({"policy": {}}), _active_effective()
     company = [k for k in _setting_keys() if k in mine]
-    return {"total": len(labels.RULE),
-            "core_rules": sum(not _unset_settings(rid, core) for rid in labels.RULE),
-            "running": sum(not _unset_settings(rid, now) for rid in labels.RULE),
+    guards = [rid for rid in labels.RULE if rid not in labels.BLOCK_RULES]   # 승인 요청 칸 = 금지선 밖 규칙
+    return {"total": len(guards),
+            "core_rules": sum(not _unset_settings(rid, core) for rid in guards),
+            "running": sum(not _unset_settings(rid, now) for rid in guards),
             "company_count": len(company),
             "blocks": [(k, k in company) for k in labels.BLOCK_SETTINGS],
             "blocks_set": [k for k in labels.BLOCK_SETTINGS if k in company]}

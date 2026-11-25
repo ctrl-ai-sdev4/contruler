@@ -147,7 +147,9 @@ def test_active_card_explains_three_outcomes_without_policy(client, rows, policy
     card = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/policy").text.split('aria-label="지금 적용 중"')[1].split("</section>")[0]))
     assert "기본 정책만 · 회사 설정 0개" in card
     assert "허용" in card and "승인 요청" in card and "차단" in card
-    assert "설정 없이 동작하는 기본 보호" in card and "회사가 정한 금지선 0 / 5" in card
+    assert "설정 없이 동작하는 기본 보호 11개" in card and "회사가 정한 금지선 0 / 5" in card
+    # 11-25 피드백: 결과를 합치는 순서, 회사 정책은 자동으로 만들어지지 않음
+    assert "가장 센 결과를 따라요" in card and "자동으로 만들어지지 않고" in card
 
 
 def _rule_rows(page):
@@ -238,3 +240,11 @@ def test_step_band_apply_cell_matches_apply_mode(client, rows, policy, monkeypat
     assert "적용 기능이 꺼져 있어요" in _band(client.get("/policy").text)
     monkeypatch.setenv("CONSOLE_POLICY_APPLY_ENABLED", "1")
     assert 'href="#ver-2">버전 줄에서 적용 →' in _band(client.get("/policy").text)
+
+
+def test_step_band_offers_json_template_and_empty_text_names_real_button(client, rows, policy):
+    login(client)
+    policy([], [])
+    page = client.get("/policy").text
+    assert 'href="/policy/template.json"' in _band(page)
+    assert "새 초안 올리기" not in page and '"새 초안 만들기"로 시작하세요' in page

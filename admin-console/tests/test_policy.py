@@ -245,7 +245,9 @@ def test_protection_summary_without_company_settings(rows, policy):
     policy([], [])
     s = store.protection_summary()
     assert s["company_count"] == 0 and s["blocks_set"] == []
-    assert 0 < s["core_rules"] == s["running"] < s["total"] == len(labels.RULE)
+    # 승인 요청 칸 = 차단 규칙(금지선) 5개를 뺀 나머지. Core만으로 11개가 돈다 (금지 자원·목적지는 목록이 비어 차단 칸 몫)
+    assert s["total"] == len(labels.RULE) - len(labels.BLOCK_RULES) == 14
+    assert s["core_rules"] == s["running"] == 11
     assert [k for k, _ in s["blocks"]] == list(labels.BLOCK_SETTINGS)
     # 11-25 PD 규칙 확인: 권한 변경(HB-060)·비밀정보(HB-090)는 걸려도 승인 요청이라 금지선이 아니다
     assert "privilege_policy" not in labels.BLOCK_SETTINGS and "secret_policy" not in labels.BLOCK_SETTINGS
@@ -256,6 +258,21 @@ def test_protection_summary_counts_company_block_lines(rows, policy):
     tool = {"status": "AVAILABLE", "source": "enterprise", "value": {"deny": ["x/*"]}}
     policy([version(1, "ent-1", tool_policy=tool)], [apply(1, 1, 1)])
     s = store.protection_summary()
-    # 도구 설정 하나로 '설정 없어 안 돌던' 도구 제한 규칙이 돈다. 기본 보호 수는 Core 기준이라 그대로
+    # 도구 설정은 금지선(차단 칸)이라 승인 요청 칸 숫자는 그대로
     assert s["company_count"] == 1 and s["blocks_set"] == ["tool_policy"]
-    assert s["running"] == s["core_rules"] + 1
+    assert s["running"] == s["core_rules"]
+
+
+def test_protection_summary_counts_approval_rules_turned_on(rows, policy):
+    from factory import apply
+    priv = {"status": "AVAILABLE", "source": "enterprise", "value": {"allowed_access_changes": []}}
+    policy([version(1, "ent-1", privilege_policy=priv)], [apply(1, 1, 1)])
+    s = store.protection_summary()   # 권한 확대 통제(HB-060, 승인 요청)가 켜진다
+    assert s["running"] == s["core_rules"] + 1 and s["blocks_set"] == []
+
+
+def test_block_rules_are_the_deny_rules_of_block_settings():
+    # PD policy/rules/auth/hb_010~050 첫 줄 '후보: DENY'. 금지선 설정 5개와 짝
+    # (목적지 설정은 비밀정보 HB-090도 쓰므로 '설정에 붙은 규칙 전부'가 아니라 짝만 본다)
+    assert all(any(r in labels.SETTING_RULES[k] for k in labels.BLOCK_SETTINGS) for r in labels.BLOCK_RULES)
+    assert all(any(r in labels.BLOCK_RULES for r in labels.SETTING_RULES[k]) for k in labels.BLOCK_SETTINGS)

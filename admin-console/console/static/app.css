@@ -889,7 +889,8 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 .ex-unk{color:var(--sub);font-weight:400}   /* 실행 결과 모름·미보고: 배경 없는 연한 글씨 (11-13) */
 .rp-concl li.rp-run{color:var(--sub)}   /* 실제 실행 한 줄: 연한 글씨 (11-13). .rp-ex는 내보내기 패널이라 다른 이름 */
 /* 지금 적용 중 카드: 판정 3가지가 어디서 나오는지 (11-25) */
-.pc-base{margin:8px 0 0;font-size:var(--fs-meta);color:var(--sub)}
+.pc-base{margin:8px 0 0;font-size:var(--fs-meta);color:var(--sub)}.pc-base+.pc-base{margin-top:2px}
+.pc-rule{flex-basis:100%;margin:0;font-size:var(--fs-meta);color:var(--ink2)}
 .pc-out{flex-basis:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .pc-out>div{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r-ctl)}
 .pc-out b{font-weight:700;color:var(--ink-strong)}

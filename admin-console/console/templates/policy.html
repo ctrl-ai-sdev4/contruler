@@ -26,7 +26,7 @@
 {% if error %}<p class="error" role="alert">적용하지 않았어요: {{ error }}</p>{% endif %}
 {#- 11-25: 정책을 바꾸는 순서 + 지금 어디까지 왔는지. 검토 중 초안이 있으면 4 적용이 강조 (노란 초안 띠를 합침) -#}
 <ol class="card pn-flow" aria-label="정책을 설정하는 순서">
-  <li{{ ' class="cur"' | safe if not draft }}><b>1 작성</b><span>질문에 답하거나 JSON 올리기</span><a class="ui-more" href="/policy?new=1" data-open-draft>새 초안 만들기 →</a></li>
+  <li{{ ' class="cur"' | safe if not draft }}><b>1 작성</b><span>질문에 답하거나 JSON 올리기</span><a class="ui-more" href="/policy?new=1" data-open-draft>새 초안 만들기 →</a><a class="ui-more" href="/policy/template.json">JSON 양식 받기 ↓</a></li>
   <li><b>2 검증</b><span>저장할 때 엔진이 검사 · 통과해야 저장</span></li>
   <li><b>3 버전</b><span>{% if draft %}초안 {{ draft.label }} 보관 중{% else %}ent-{{ nd.next_no }}로 보관 · 기존 버전은 그대로{% endif %}</span></li>
   <li{{ ' class="cur"' | safe if draft }}><b>4 적용</b>{% if draft %}<span>{{ draft.label }} 적용 대기 · {{ draft.note or "메모 없음" }}</span>
@@ -50,6 +50,7 @@
     {% else %}<div class="pc-eng warn">! 현재 적용 확인 대상 판정에서 다른 버전 사용: {{ st.observed_version }} ({{ st.observed_at | kst("%m/%d %H:%M") }})</div>{% endif %}
     {% else %}<div class="pc-none-v">적용된 버전 없음</div>{% endif %}
     <p class="pc-base">{{ "기본 정책만 · 회사 설정 0개" if not guard.company_count else "기본 정책 + 회사 설정 %d개" % guard.company_count }}</p>
+    <p class="pc-base">연결하면 기본 정책이 바로 적용돼요. 회사 정책은 자동으로 만들어지지 않고, 직접 만들어 그 위에 더해요.</p>
   </div>
   {% if active_v %}
   <dl class="pc-stats">
@@ -62,12 +63,14 @@
   <div class="pc-out">
     <div><span class="badge b-ALLOW">허용</span><b>그대로 실행</b><span>아래 둘에 걸리지 않는 호출</span></div>
     <div><span class="badge b-ESCALATE">승인 요청</span><b>설정 없이 동작하는 기본 보호 {{ guard.core_rules }}개</b>
-      <span>지금 동작 중인 보호 {{ guard.running }} / {{ guard.total }}</span>
+      <span>지금 동작 중 {{ guard.running }} / {{ guard.total }} · 회사 설정으로 더 켤 수 있어요</span>
       <a class="ui-more" href="/policy/rules">규칙 상태 보기 →</a></div>
     <div><span class="badge b-DENY">차단</span><b>회사가 정한 금지선 {{ guard.blocks_set | length }} / {{ guard.blocks | length }}</b>
       <span>{% if guard.blocks_set %}{% for k in guard.blocks_set %}{{ L.SETTING.get(k, k) }}{{ " · " if not loop.last }}{% endfor %}{% else %}금지 도구·목적지·처리 한도 같은 차단선은 회사가 정해야 생겨요{% endif %}</span>
       <a class="ui-more" href="/policy?all=1#settings">설정 항목 보기 →</a></div>
   </div>
+  {#- 결과 합치기: PD resolver/resolve.py 처리 순서 (DENY → 평가 오류 DENY → TRANSFORM → ESCALATE·INDETERMINATE → ALLOW) -#}
+  <p class="pc-rule">여러 보호에 걸리면 가장 센 결과를 따라요 (차단 &gt; 변환 &gt; 승인 요청 &gt; 허용). 판단할 정보가 부족하면 묻고(승인 요청), 검사에 오류가 나면 막아요(차단).</p>
 </section>
 
 
@@ -120,7 +123,7 @@
   <div class="pc-morev"><button class="btn" type="button" id="pc-old-btn" aria-controls="pc-old" aria-expanded="{{ 'true' if open_old else 'false' }}"
     data-more="이전 버전 {{ olds | length - 2 }}개 더 보기" data-less="이전 버전 접기">{{ "이전 버전 접기" if open_old else "이전 버전 %d개 더 보기" % (olds | length - 2) }}</button></div>
   {% endif %}
-  {% else %}<div class="empty">올린 버전이 없어요. 오른쪽 위 "새 초안 올리기"로 시작하세요.</div>{% endif %}
+  {% else %}<div class="empty">올린 버전이 없어요. 오른쪽 위 "새 초안 만들기"로 시작하세요.</div>{% endif %}
   <p class="pc-foot">{{ '적용 후 새로 생성하는 PD context부터 반영합니다. 기존 평가·재시도는 저장한 정책을 유지합니다. 최근 판정 버전은 모든 Task의 반영 완료를 보장하지 않습니다.' if db_mode else '이 화면에서는 초안 등록과 검증까지 해요. 적용은 배포 때 반영됩니다.' }} Rule·Core는 이 화면에서 변경하지 않아요.</p>
   {% if not apply_enabled and db_mode %}<p class="pc-foot">적용 기능은 Contruler의 DB 정책 연결을 확인한 뒤 활성화합니다. 초안 저장은 가능합니다.</p>{% endif %}
 </section>
