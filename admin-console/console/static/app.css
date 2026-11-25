@@ -907,27 +907,39 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 /* 판정 상세 규칙 이름 → 규칙 상태의 그 줄 (11-25) */
 .pr-table tr[id]{scroll-margin-top:calc(var(--hd-h) + 16px)}
 .v3 .pr-table tbody tr:target td{background:var(--info-bg)}
-/* Policy '질문으로 만들기' (11-25). 카드·칩·표·버튼은 기존 것, 여기는 폼 배치만 */
+/* Policy '질문으로 만들기' (11-25, 목업). 카드·칩·표·버튼·pc-act·pc-bottom은 기존 것, 여기는 폼 배치만 */
 .v3 .card.pn-flow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;list-style:none;margin:0;padding:0;overflow:hidden}
 .pn-flow li{display:flex;flex-direction:column;gap:2px;padding:14px 18px;border-left:1px solid var(--line2);font-size:var(--fs-meta);color:var(--sub)}
 .pn-flow li:first-child{border-left:0}.pn-flow li.cur{background:var(--info-bg);box-shadow:inset 0 3px 0 var(--sel-ring)}
 .pn-flow b{font-size:var(--fs-body);color:var(--ink-strong)}
-.pn-err{margin:0}
-.pn-form{display:flex;flex-direction:column;gap:20px}
-.pn-nav{position:sticky;top:var(--hd-h);z-index:5;padding:10px 0;background:var(--bg)}
-.v3 .card.pn-q{gap:16px;scroll-margin-top:calc(var(--hd-h) + 64px)}
-.pn-grid{display:grid;grid-template-columns:220px minmax(0,1fr);gap:14px 20px;align-items:start;max-width:880px}
+.pn-err{flex-basis:100%;margin:0}
+.v3 .card.pn-main{gap:16px}
+.pn-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}
+.v3 .seg button{display:inline-flex;align-items:center;min-height:34px;padding:0 14px;border:0;border-radius:var(--r-ctl);background:none;font:inherit;font-size:var(--fs-body);font-weight:500;color:var(--sub);cursor:pointer}
+.v3 .seg button.on{background:var(--soft2);color:var(--ink-strong);font-weight:700}
+.pn-step{display:flex;flex-direction:column;gap:14px}
+[data-panel]{display:flex;flex-direction:column;gap:18px}
+.pn-step[hidden],[data-panel][hidden]{display:none}
+.pn-step h3{margin:0;font-size:var(--fs-title);font-weight:700;color:var(--ink-strong)}.pn-step h3+.pc-s{margin-top:-10px}
+.pn-form,.pn-json{display:flex;flex-direction:column;gap:16px}
+.pn-grid{display:grid;grid-template-columns:170px minmax(0,1fr);gap:12px 18px;align-items:start}
 .pn-grid>label,.pn-lb{display:flex;flex-direction:column;gap:2px;padding-top:8px;font-size:var(--fs-body);font-weight:600;color:var(--ink)}
 .pn-grid small{font-size:var(--fs-meta);font-weight:400;color:var(--sub)}
-.pn-form textarea,.pn-form input[type=text],.pn-form select{box-sizing:border-box;width:100%;min-width:0;font:inherit;font-size:var(--fs-body);padding:8px 12px;border:1px solid var(--line3);border-radius:var(--r-ctl);color:var(--ink);background:var(--card)}
-.pn-form textarea{resize:vertical}
+.pn-form textarea,.pn-form input[type=text],.pn-form select,.pn-json textarea,.pn-save textarea{box-sizing:border-box;width:100%;min-width:0;font:inherit;font-size:var(--fs-body);padding:8px 12px;border:1px solid var(--line3);border-radius:var(--r-ctl);color:var(--ink);background:var(--card)}
+.pn-form textarea,.pn-json textarea,.pn-save textarea{resize:vertical}
+.pn-sidecol{display:flex;flex-direction:column;gap:20px;min-width:0}
+.v3 .card.pn-save{gap:6px}.pn-save label{display:flex;flex-direction:column;gap:2px;font-size:var(--fs-body);font-weight:600;color:var(--ink)}.pn-save label:not(:first-child){margin-top:10px}.pn-save small{font-size:var(--fs-meta);font-weight:400;color:var(--sub)}
 .pn-col{display:flex;flex-direction:column;gap:8px;min-width:0}
 .pn-row{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}
 .pn-ck{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-body);color:var(--ink2);white-space:nowrap;cursor:pointer}
 .pn-acts{display:flex;flex-wrap:wrap;gap:6px 14px;padding-top:6px}
-.v3 .pc-tb.pn-ops{min-width:860px}.pn-ops .w-tools{width:220px}.pn-ops .w-mode{width:150px}
-.v3 .pc-tb.pn-move{min-width:640px}
+.v3 .pc-tb.pn-ops{min-width:760px}.pn-ops .w-tools{width:170px}.pn-ops .w-mode{width:140px}
+.v3 .pc-tb.pn-move{min-width:560px}
 .v3 .pn-ops td,.v3 .pn-move td{vertical-align:middle}
 .v3 .pn-ops tbody tr:hover td,.v3 .pn-move tbody tr:hover td{background:none}
+.pn-foot{display:flex;gap:8px}
+.v3 .card.pn-side{gap:12px;padding:20px 24px}
+.pn-prot{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.pn-prot li{display:flex}.pn-prot small{margin-left:auto;font-size:var(--fs-meta);color:var(--sub)}
 .pn-from{margin-left:14px}
-@media (max-width:900px){.v3 .card.pn-flow{grid-template-columns:minmax(0,1fr)}.pn-grid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:900px){.v3 .card.pn-flow,.pn-grid{grid-template-columns:minmax(0,1fr)}}

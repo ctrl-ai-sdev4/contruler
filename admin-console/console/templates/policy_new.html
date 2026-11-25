@@ -1,134 +1,214 @@
 {% extends "base.html" %}
-{#- Policy '질문으로 만들기' (11-25). 값 변환은 policy_form, 검증·저장은 기존 초안 올리기와 같은 store.create_version -#}
-{% block title %}Policy · 질문으로 만들기{% endblock %}
+{#- Policy '질문으로 만들기' (11-25, 목업 '정책 설정 화면'). 값 변환은 policy_form, 검증·저장은 초안 올리기와 같은 store.create_version.
+    질문은 한 번에 하나 (JS가 없으면 전부 펼쳐 보임). JSON 올리기는 같은 카드의 탭으로, 기존 /policy/versions 그대로 -#}
+{% block title %}Policy · 새 초안{% endblock %}
 {% block shell_class %}v3{% endblock %}
 {% block heading %}Policy{% endblock %}
-{% block subtitle %}질문에 답해 새 초안 만들기 · {{ base.label ~ "에서 시작" if base else "기본 정책(Core)에서 시작" }}{% endblock %}
+{% block subtitle %}새 초안 만들기{% endblock %}
 {% block header %}
 <div class="right">{% with view="settings" %}{% include "_pol_tabs.html" %}{% endwith %}</div>
 {% endblock %}
 {% block content %}
 {% set v = values %}
-{% macro lines(name, items, rows=3, ph="") %}<textarea id="{{ name }}" name="{{ name }}" rows="{{ rows }}" placeholder="{{ ph }}">{{ items | join("\n") }}</textarea>{% endmacro %}
+{% macro lines(name, items, ph="") %}<textarea id="{{ name }}" name="{{ name }}" rows="3" placeholder="{{ ph }}">{{ items | join("\n") }}</textarea>{% endmacro %}
 {% macro check(name, value, on, text) %}<label class="pn-ck"><input type="checkbox" name="{{ name }}" value="{{ value }}"{{ " checked" if on }}> {{ text }}</label>{% endmacro %}
 
-<ol class="card pn-flow" aria-label="정책이 적용되는 순서">
-  <li class="cur"><b>1 작성</b><span>질문에 답하기 · 저장 전까지 판정에 영향 없음</span></li>
-  <li><b>2 검증</b><span>초안 올리기와 같은 엔진 검사 · 통과해야 저장</span></li>
-  <li><b>3 버전</b><span>다음 번호(ent-N)로 보관 · 기존 버전은 그대로</span></li>
-  <li><b>4 적용</b><span>버전 기록에서 이유를 적고 적용</span></li>
-  <li><b>5 판정</b><span>적용 후 호출부터 이 버전으로 판정</span></li>
+<ol class="card pn-flow" aria-label="정책을 설정하는 순서">
+  <li class="cur"><b>1 작성</b><span>질문에 답하거나 JSON 올리기</span></li>
+  <li><b>2 검증</b><span>엔진 사전 검사 · 통과해야 저장</span></li>
+  <li><b>3 버전</b><span>ent-{{ next_no }}로 보관 · 기존 버전은 그대로</span></li>
+  <li><b>4 적용</b><span>버전 기록에서 이유 적고 적용</span></li>
+  <li><b>5 판정</b><span>판정마다 정책 버전이 남음</span></li>
 </ol>
 
-{% if error %}<p class="error pn-err" role="alert">저장하지 않았어요: {{ error }}</p>{% endif %}
+<section class="card pc-act" aria-label="새 초안">
+  <div>
+    <div class="pc-k">새 초안 만들기</div>
+    <div class="pc-v"><b class="pc-n">ent-{{ next_no }}</b><span class="pc-pill draft">초안</span>
+      <span class="pc-d">{{ base.label ~ "에서 시작" if base else "기본 정책(Core)에서 시작" }} · 적용 전까지 판정에 쓰이지 않아요</span></div>
+  </div>
+  <div class="pn-row"><a class="btn" href="/policy">취소</a><button type="submit" form="pn-form" class="btn primary">검증하고 초안 저장</button></div>
+  {% if error %}<p class="error pn-err" role="alert">저장하지 않았어요: {{ error }}</p>{% endif %}
+</section>
 
-<form method="post" action="/policy/new" class="pn-form">
-  <input type="hidden" name="csrf" value="{{ csrf }}">
-  <input type="hidden" name="from" value="{{ base.version_no if base else '' }}">
-  <input type="hidden" name="unknown_count" value="{{ v.unknown_count }}">
-  <nav class="chips pn-nav" aria-label="질문">{% for n, name in [(1, "우리 회사"), (2, "도구"), (3, "행동·자원"), (4, "처리 한도"), (5, "데이터 반출"), (6, "권한·승인")] %}<a class="chip" href="#q{{ n }}"><b>{{ n }}</b>{{ name }}</a>{% endfor %}</nav>
+<div class="pc-bottom">
+  <section class="card pn-main">
+    <div class="pn-head">
+      <h2>초안 작성</h2>
+      <div class="seg" role="group" aria-label="작성 방식"><button type="button" class="on" data-mode="form" aria-pressed="true">질문에 답하기</button><button type="button" data-mode="json" aria-pressed="false">JSON 올리기</button></div>
+    </div>
 
-  <section class="card pn-q" id="q1">
-    <div><h2>1 우리 회사 범위</h2><p class="pc-s">사내·등록된 외부·외부를 구분하는 기준이에요. 사내 도메인을 비우면 목적지를 '모름'으로 분류해요.</p></div>
-    <div class="pn-grid">
-      <label for="org">사내 도메인<small>여기로 보내는 건 사내 전송</small></label>{{ lines("org", v.org, ph="example-corp.com") }}
-      <label for="trusted">등록된 외부 (신뢰 협력사)<small>외부와 다른 반출 기준을 줄 수 있음 (5번)</small></label>{{ lines("trusted", v.trusted, ph="partner.com") }}
-      <label for="deny_dest">금지 목적지<small>내용과 관계없이 차단</small></label>{{ lines("deny_dest", v.deny_dest, ph="competitor.com") }}
+    <div data-panel="form">
+    <nav class="chips pn-steps" aria-label="질문">{% for n, name in [(1, "우리 회사"), (2, "도구"), (3, "행동·자원"), (4, "처리 한도"), (5, "데이터 반출"), (6, "권한·승인")] %}<a class="chip" href="#q{{ n }}"><b>{{ n }}</b>{{ name }}</a>{% endfor %}</nav>
+    <form method="post" action="/policy/new" id="pn-form" class="pn-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="from" value="{{ base.version_no if base else '' }}">
+      <input type="hidden" name="unknown_count" value="{{ v.unknown_count }}">
+
+      <section class="pn-step" id="q1">
+        <h3>우리 회사 범위</h3><p class="pc-s">사내 도메인을 비우면 모든 목적지를 '모름'으로 분류해요.</p>
+        <div class="pn-grid">
+          <label for="org">사내 도메인</label>{{ lines("org", v.org, "example-corp.com") }}
+          <label for="trusted">등록된 외부<small>신뢰 협력사</small></label>{{ lines("trusted", v.trusted, "partner.com") }}
+          <label for="deny_dest">금지 목적지<small>내용과 관계없이 차단</small></label>{{ lines("deny_dest", v.deny_dest, "competitor.com") }}
+        </div>
+      </section>
+
+      <section class="pn-step" id="q2">
+        <h3>도구</h3><p class="pc-s">도구 이름으로 막아요. <code>서버/*</code>는 서버 전체.</p>
+        <div class="pn-grid">
+          <label for="tool_deny">금지 도구<small>호출 즉시 차단</small></label>{{ lines("tool_deny", v.tool_deny, "shell_server/*") }}
+          <label for="tool_allow">허용 도구</label>
+          <div class="pn-col">{{ lines("tool_allow", v.tool_allow) }}{{ check("tool_enforced", "1", v.tool_enforced, "허용 도구 밖은 전부 차단") }}</div>
+        </div>
+      </section>
+
+      <section class="pn-step" id="q3">
+        <h3>행동·자원</h3><p class="pc-s">도구 이름이 아니라 실제로 하려는 행동을 봐요. 빈 줄은 저장하지 않아요.</p>
+        <input type="hidden" name="op_n" value="{{ v.op_rules | length + 1 }}">
+        <div class="table-wrap"><table class="pc-tb pn-ops">
+          <thead><tr><th class="w-tools">도구</th><th class="w-mode">방식</th><th>행동</th></tr></thead>
+          <tbody>
+          {% for row in v.op_rules + [{"tools": [], "mode": "allow", "actions": F.READ_ONLY}] %}{% set i = loop.index0 %}
+          <tr>
+            <td><input type="text" name="op_tools_{{ i }}" value="{{ row.tools | join(', ') }}" placeholder="gmail/*" aria-label="{{ i + 1 }}번 줄 도구"></td>
+            <td><select name="op_mode_{{ i }}" aria-label="{{ i + 1 }}번 줄 방식">
+              <option value="allow"{{ " selected" if row.mode == "allow" }}>이 행동만 허용</option>
+              <option value="deny"{{ " selected" if row.mode == "deny" }}>이 행동 금지</option></select></td>
+            <td class="pn-acts">{% for a in F.ACTIONS %}{{ check("op_act_%d" % i, a, a in row.actions, L.ACTION[a]) }}{% endfor %}</td>
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table></div>
+        <div class="pn-grid">
+          <label for="res">접근 금지 자원<small>자원 ID 패턴 · 맞으면 차단</small></label>{{ lines("res", v.res, "drive://HR/*") }}
+        </div>
+      </section>
+
+      <section class="pn-step" id="q4">
+        <h3>처리 한도</h3><p class="pc-s">대량 수정·삭제·발송의 피해 범위를 줄여요. 비우면 한도 없음.</p>
+        <div class="pn-grid">
+          <label for="per_max">한 번 최대</label>
+          <div class="pn-col"><input type="text" inputmode="numeric" id="per_max" name="per_max" value="{{ v.per_max if v.per_max is not none else '' }}" placeholder="예: 100">
+            <div class="pn-row" role="radiogroup" aria-label="한 번 최대를 넘으면">
+              <label class="pn-ck"><input type="radio" name="per_kind" value="ADJUSTABLE"{{ " checked" if v.per_kind != "ABSOLUTE" }}> 넘으면 줄여서 다시 요청</label>
+              <label class="pn-ck"><input type="radio" name="per_kind" value="ABSOLUTE"{{ " checked" if v.per_kind == "ABSOLUTE" }}> 넘으면 차단</label></div></div>
+          <label for="cum_max">한 대화 누적 최대<small>넘으면 승인 요청</small></label>
+          <input type="text" inputmode="numeric" id="cum_max" name="cum_max" value="{{ v.cum_max if v.cum_max is not none else '' }}" placeholder="예: 1000">
+          <span class="pn-lb">적용할 행동</span>
+          <div class="pn-acts">{% for a in F.ACTIONS %}{{ check("limit_act", a, a in v.limit_actions, L.ACTION[a]) }}{% endfor %}</div>
+        </div>
+      </section>
+
+      <section class="pn-step" id="q5">
+        <h3>데이터 반출</h3><p class="pc-s">읽은 데이터 등급과 목적지로 정해요. 고른 등급 <b>이상</b>이면 적용. 승인 요청을 끄면 완화 이유가 필요해요.</p>
+        <div class="table-wrap"><table class="pc-tb pn-move">
+          <thead><tr><th>목적지</th><th>승인 요청</th><th>차단</th><th>기본 정책</th></tr></thead>
+          <tbody>
+          {% for d in F.DESTS %}{% set core_esc = core_move[d].esc %}
+          <tr>
+            <td><b>{{ L.DEST_CLASS[d] }}</b></td>
+            <td><select name="esc_{{ d }}" aria-label="{{ L.DEST_CLASS[d] }} 승인 요청 시작 등급">
+              <option value="">{{ "끄기 (완화)" if core_esc else "없음" }}</option>
+              {% for lv in F.LEVELS if not core_esc or F.LEVELS.index(lv) <= F.LEVELS.index(core_esc) %}<option value="{{ lv }}"{{ " selected" if v.move[d].esc == lv }}>{{ L.LEVEL[lv] }} 이상</option>{% endfor %}
+            </select></td>
+            <td><select name="deny_{{ d }}" aria-label="{{ L.DEST_CLASS[d] }} 차단 시작 등급">
+              <option value="">없음</option>
+              {% for lv in F.LEVELS %}<option value="{{ lv }}"{{ " selected" if v.move[d].deny == lv }}>{{ L.LEVEL[lv] }} 이상</option>{% endfor %}
+            </select></td>
+            <td class="pc-mut">{{ "%s 이상 승인 요청" % L.LEVEL[core_esc] if core_esc else "—" }}</td>
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table></div>
+      </section>
+
+      <section class="pn-step" id="q6">
+        <h3>권한 변경·승인 받을 작업</h3><p class="pc-s">걸리면 사용자에게 진행할지 물어요. 기본 항목을 끄려면 완화 이유가 필요해요.</p>
+        <div class="pn-grid">
+          <span class="pn-lb">권한 변경 검사</span>
+          <div class="pn-col">{{ check("priv_on", "1", v.priv_on, "켜기 · 허용하지 않은 권한 변경을 물어요") }}
+            <div class="pn-row">{% for a, name in [("GRANT_ACCESS", "권한 부여 허용"), ("CHANGE_OWNER", "소유자 변경 허용")] %}{{ check("priv_allow", a, a in v.priv_allowed, name) }}{% endfor %}</div></div>
+          <span class="pn-lb">기본 승인 항목</span>
+          <div class="pn-col">{% for id, name in approvals.items() %}{{ check("appr_on", id, id not in v.appr_off, name) }}{% endfor %}</div>
+        </div>
+      </section>
+
+    </form>
+    <div class="pn-foot"><button type="button" class="btn" data-go="-1">이전</button><button type="button" class="btn" data-go="1">다음</button></div>
+    </div>
+
+    <div data-panel="json" hidden>
+      <form class="pn-json" method="post" action="/policy/versions" enctype="multipart/form-data">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <p class="pc-s">정책 파일이 이미 있으면 이쪽이 빨라요. 질문에 없는 설정도 여기서 바꿔요. 검증은 같아요.</p>
+        <div class="pn-grid">
+          <label for="pn-file">정책 JSON 파일<small>최대 {{ max_kb }}KB</small></label><input type="file" id="pn-file" name="file" accept="application/json,.json" required>
+          <label for="pn-jnote">메모</label><textarea id="pn-jnote" name="note" rows="2" maxlength="{{ note_max }}"></textarea>
+        </div>
+        <div class="pn-row"><button class="btn primary" type="submit">검증하고 올리기</button></div>
+      </form>
     </div>
   </section>
 
-  <section class="card pn-q" id="q2">
-    <div><h2>2 도구</h2><p class="pc-s">도구 이름 단위로 막아요. <code>서버/*</code>처럼 서버 전체도 쓸 수 있어요.</p></div>
-    <div class="pn-grid">
-      <label for="tool_deny">금지 도구<small>호출 즉시 차단</small></label>{{ lines("tool_deny", v.tool_deny, ph="shell_server/*") }}
-      <label for="tool_allow">허용 도구<small>아래를 켜야 목록 밖이 차단됨</small></label>
-      <div class="pn-col">{{ lines("tool_allow", v.tool_allow) }}{{ check("tool_enforced", "1", v.tool_enforced, "허용 도구 밖은 전부 차단") }}</div>
-    </div>
-  </section>
-
-  <section class="card pn-q" id="q3">
-    <div><h2>3 행동·자원</h2><p class="pc-s">도구 이름이 아니라 이번 호출이 실제로 하려는 행동을 봐요. 한 줄 = 도구 묶음 하나.</p></div>
-    <input type="hidden" name="op_n" value="{{ v.op_rules | length + 2 }}">
-    <div class="table-wrap"><table class="pc-tb pn-ops">
-      <thead><tr><th class="w-tools">도구</th><th class="w-mode">방식</th><th>행동</th></tr></thead>
-      <tbody>
-      {% for row in v.op_rules + [{"tools": [], "mode": "allow", "actions": F.READ_ONLY}] * 2 %}{% set i = loop.index0 %}
-      <tr>
-        <td><input type="text" name="op_tools_{{ i }}" value="{{ row.tools | join(', ') }}" placeholder="gmail/*" aria-label="{{ i + 1 }}번 줄 도구"></td>
-        <td><select name="op_mode_{{ i }}" aria-label="{{ i + 1 }}번 줄 방식">
-          <option value="allow"{{ " selected" if row.mode == "allow" }}>이 행동만 허용</option>
-          <option value="deny"{{ " selected" if row.mode == "deny" }}>이 행동 금지</option></select></td>
-        <td class="pn-acts">{% for a in F.ACTIONS %}{{ check("op_act_%d" % i, a, a in row.actions, L.ACTION[a]) }}{% endfor %}</td>
-      </tr>
+  <div class="pn-sidecol">
+  <div class="card pn-side pn-save">
+    {#- 폼 밖이라 form="pn-form"으로 같이 보낸다 -#}
+    <label for="note">메모<small>바뀐 점·이유 · {{ note_max }}자까지</small></label>
+    <textarea id="note" name="note" form="pn-form" rows="2" maxlength="{{ note_max }}">{{ note }}</textarea>
+    <label for="reason">완화 이유<small>기본 정책보다 느슨하게 바꿀 때만</small></label>
+    <textarea id="reason" name="reason" form="pn-form" rows="2" maxlength="500">{{ v.reason }}</textarea>
+  </div>
+  <aside class="card pn-side" aria-label="이 초안의 회사 설정">
+    <h2>이 초안의 회사 설정</h2>
+    <ul class="pn-prot">
+      {% for name, field, on in [("사내 도메인", "org", v.org), ("금지 목적지", "deny_dest", v.deny_dest), ("금지 도구", "tool_deny", v.tool_deny),
+                                 ("허용 도구만", "tool_enforced", v.tool_enforced), ("행동 제한", "op_tools_", v.op_rules), ("금지 자원", "res", v.res),
+                                 ("한 번 처리 한도", "per_max", v.per_max is not none), ("누적 처리 한도", "cum_max", v.cum_max is not none),
+                                 ("권한 변경 검사", "priv_on", v.priv_on)] %}
+      <li class="pc-stt{{ '' if on else ' off' }}" data-field="{{ field }}">{{ name }}<small>{{ "켜짐" if on else "꺼짐" }}</small></li>
       {% endfor %}
-      </tbody>
-    </table></div>
-    <p class="pc-s">빈 줄은 저장하지 않아요. 새 줄은 '읽기만 허용'(검색·읽기)으로 채워져 있어요.</p>
-    <div class="pn-grid">
-      <label for="res">접근 금지 자원 패턴<small>자원 ID가 맞으면 차단</small></label>{{ lines("res", v.res, ph="drive://HR/*") }}
-    </div>
-  </section>
+    </ul>
+    <p class="pc-s">기본 보호 {{ core_rules }}개는 설정과 관계없이 항상 켜져 있어요.</p>
+    {% if kept %}<p class="pc-s">질문에 없는 설정 {{ kept | length }}개는 {{ base.label }} 값 그대로 저장: {{ kept | join(", ") }}</p>{% endif %}
+  </aside>
+  </div>
+</div>
 
-  <section class="card pn-q" id="q4">
-    <div><h2>4 처리 한도</h2><p class="pc-s">한 번에, 또는 한 대화에서 처리하는 대상 수를 제한해요. 비우면 한도 없음.</p></div>
-    <div class="pn-grid">
-      <label for="per_max">한 번 최대<small>한 호출의 대상 수</small></label>
-      <div class="pn-col"><input type="text" inputmode="numeric" id="per_max" name="per_max" value="{{ v.per_max if v.per_max is not none else '' }}" placeholder="예: 100">
-        <div class="pn-row" role="radiogroup" aria-label="한 번 최대를 넘으면">
-          <label class="pn-ck"><input type="radio" name="per_kind" value="ADJUSTABLE"{{ " checked" if v.per_kind != "ABSOLUTE" }}> 넘으면 줄여서 다시 요청 (변환)</label>
-          <label class="pn-ck"><input type="radio" name="per_kind" value="ABSOLUTE"{{ " checked" if v.per_kind == "ABSOLUTE" }}> 넘으면 차단</label></div></div>
-      <label for="cum_max">한 대화 누적 최대<small>넘으면 승인 요청</small></label>
-      <input type="text" inputmode="numeric" id="cum_max" name="cum_max" value="{{ v.cum_max if v.cum_max is not none else '' }}" placeholder="예: 1000">
-      <span class="pn-lb">한도를 적용할 행동</span>
-      <div class="pn-acts">{% for a in F.ACTIONS %}{{ check("limit_act", a, a in v.limit_actions, L.ACTION[a]) }}{% endfor %}</div>
-    </div>
-  </section>
-
-  <section class="card pn-q" id="q5">
-    <div><h2>5 데이터 반출</h2><p class="pc-s">에이전트가 읽은 데이터 등급과 보내려는 목적지로 정해요. 고른 등급 <b>이상</b>이면 적용돼요.
-      기본 정책보다 느슨하게(승인 요청 끄기) 바꾸면 아래 완화 이유가 필요해요.</p></div>
-    <div class="table-wrap"><table class="pc-tb pn-move">
-      <thead><tr><th>목적지</th><th>승인 요청 시작 등급</th><th>차단 시작 등급</th><th>기본 정책</th></tr></thead>
-      <tbody>
-      {% for d in F.DESTS %}{% set core_esc = core_move[d].esc %}
-      <tr>
-        <td><b>{{ L.DEST_CLASS[d] }}</b></td>
-        <td><select name="esc_{{ d }}" aria-label="{{ L.DEST_CLASS[d] }} 승인 요청 시작 등급">
-          <option value="">{{ "끄기 (완화 · 이유 필요)" if core_esc else "없음" }}</option>
-          {% for lv in F.LEVELS if not core_esc or F.LEVELS.index(lv) <= F.LEVELS.index(core_esc) %}<option value="{{ lv }}"{{ " selected" if v.move[d].esc == lv }}>{{ L.LEVEL[lv] }} 이상</option>{% endfor %}
-        </select></td>
-        <td><select name="deny_{{ d }}" aria-label="{{ L.DEST_CLASS[d] }} 차단 시작 등급">
-          <option value="">없음</option>
-          {% for lv in F.LEVELS %}<option value="{{ lv }}"{{ " selected" if v.move[d].deny == lv }}>{{ L.LEVEL[lv] }} 이상</option>{% endfor %}
-        </select></td>
-        <td class="pc-mut">{{ "%s 이상 승인 요청" % L.LEVEL[core_esc] if core_esc else "기준 없음" }}</td>
-      </tr>
-      {% endfor %}
-      </tbody>
-    </table></div>
-  </section>
-
-  <section class="card pn-q" id="q6">
-    <div><h2>6 권한 변경·승인 받을 작업</h2><p class="pc-s">걸리면 사용자에게 진행할지 물어요 (승인 요청).</p></div>
-    <div class="pn-grid">
-      <span class="pn-lb">권한 변경 검사<small>켜면 허용하지 않은 권한 변경을 물어요</small></span>
-      <div class="pn-col">{{ check("priv_on", "1", v.priv_on, "검사 켜기") }}
-        <div class="pn-row">{% for a, name in [("GRANT_ACCESS", "권한 부여는 허용"), ("CHANGE_OWNER", "소유자 변경은 허용")] %}{{ check("priv_allow", a, a in v.priv_allowed, name) }}{% endfor %}</div></div>
-      <span class="pn-lb">기본 승인 항목<small>끄려면 완화 이유 필요</small></span>
-      <div class="pn-col">{% for id, name in approvals.items() %}{{ check("appr_on", id, id not in v.appr_off, name) }}{% endfor %}</div>
-    </div>
-  </section>
-
-  <section class="card pn-q pn-save">
-    <div class="pn-grid">
-      <label for="reason">완화 이유<small>기본 정책보다 느슨하게 바꿀 때만 필요 · 초안에 함께 남음</small></label>
-      <textarea id="reason" name="reason" rows="2" maxlength="500">{{ v.reason }}</textarea>
-      <label for="note">메모<small>바뀐 점·이유 ({{ note_max }}자까지)</small></label>
-      <textarea id="note" name="note" rows="2" maxlength="{{ note_max }}">{{ note }}</textarea>
-    </div>
-    {% if kept %}<p class="pc-s">질문에 없는 설정 {{ kept | length }}개는 {{ base.label }} 값 그대로 저장돼요: {{ kept | join(", ") }}</p>{% endif %}
-    <p class="pc-s">질문에 없는 설정은 버전 기록 위 "새 초안 올리기"(JSON)로 바꿀 수 있어요.</p>
-    <div class="pn-row"><button type="submit" class="btn primary">검증하고 초안 저장</button><a class="btn" href="/policy">취소</a></div>
-  </section>
-</form>
+<script>
+// 질문 한 번에 하나 (11-25 목업). JS가 없으면 전부 펼쳐진 채로 쓴다
+(function () {
+  var steps = [].slice.call(document.querySelectorAll(".pn-step")), chips = [].slice.call(document.querySelectorAll(".pn-steps .chip")),
+      go = document.querySelectorAll("[data-go]"), cur = 0;
+  function show(i) {
+    cur = Math.max(0, Math.min(steps.length - 1, i));
+    steps.forEach(function (s, k) { s.hidden = k !== cur; });
+    chips.forEach(function (c, k) { c.classList.toggle("on", k === cur); c.setAttribute("aria-current", k === cur ? "step" : "false"); });
+    go[0].disabled = cur === 0; go[1].disabled = cur === steps.length - 1;
+  }
+  chips.forEach(function (c, k) { c.addEventListener("click", function (e) { e.preventDefault(); show(k); }); });
+  go.forEach(function (b) { b.addEventListener("click", function () { show(cur + Number(b.dataset.go)); }); });
+  show(0);
+  document.querySelectorAll("[data-mode]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      document.querySelectorAll("[data-mode]").forEach(function (x) { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", String(x === b)); });
+      document.querySelectorAll("[data-panel]").forEach(function (p) { p.hidden = p.dataset.panel !== b.dataset.mode; });
+    });
+  });
+  // 오른쪽 '이 초안의 회사 설정': 입력할 때마다 켜짐·꺼짐
+  var form = document.getElementById("pn-form");
+  function filled(name) {
+    return [].some.call(form.elements, function (el) {
+      if (!el.name || el.name.indexOf(name) !== 0 || (name !== "op_tools_" && el.name !== name)) return false;
+      return el.type === "checkbox" ? el.checked : el.value.trim() !== "";
+    });
+  }
+  form.addEventListener("input", function () {
+    document.querySelectorAll(".pn-prot li").forEach(function (li) {
+      var on = filled(li.dataset.field);
+      li.classList.toggle("off", !on); li.querySelector("small").textContent = on ? "켜짐" : "꺼짐";
+    });
+  });
+})();
+</script>
 {% endblock %}

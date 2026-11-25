@@ -563,11 +563,14 @@ def policy(request: Request, v: int | None = None, all: str | None = None):
 def _new_policy_page(request: Request, base_no: int | None, values: dict | None = None,
                      status_code: int = 200, error: str | None = None, note: str = ""):
     """Policy '질문으로 만들기' (11-25). base_no = 시작 버전 (없으면 Core만)."""
-    base = next((v for v in store.list_versions() if v["version_no"] == base_no), None)
+    versions = store.list_versions()
+    base = next((v for v in versions if v["version_no"] == base_no), None)
     if base_no is not None and base is None:
         raise HTTPException(404, "정책 버전을 찾을 수 없습니다")
     config = base["config"] if base else {"policy": {}}
     return render(request, "policy_new.html", status_code=status_code, active="policy", base=base,
+                  next_no=max((x["version_no"] for x in versions), default=0) + 1,
+                  core_rules=store.protection_summary()["core_rules"], max_kb=policy_check.MAX_BYTES // 1024,
                   values=values or policy_form.from_config(config), kept=policy_form.kept(config),
                   approvals=policy_form.approval_names(), core_move=policy_form.core_thresholds(), F=policy_form, csrf=csrf_token(request),
                   error=error, note=note, note_max=store.NOTE_MAX)
