@@ -139,22 +139,31 @@
     <div data-panel="json"{{ " hidden" if nd.mode != "json" }}>
       <form class="pn-json" method="post" action="/policy/versions" enctype="multipart/form-data">
         <input type="hidden" name="csrf" value="{{ csrf }}">
-        <p class="pc-s">정책 파일이 이미 있으면 이쪽이 빨라요. 질문에 없는 설정도 여기서 바꿔요. 검증은 질문과 같아요.</p>
+        <p class="pc-s">정책 파일을 받아서 고친 뒤 올려요. 질문에 없는 설정도 여기서 바꿀 수 있고, 검증은 질문과 같아요.</p>
+        <div class="pn-dl">
+          {% if base %}<a class="btn" href="/policy/versions/{{ base.version_no }}.json">{{ base.label }} 그대로 받기</a>{% endif %}
+          <a class="btn" href="/policy/template.json">설명 달린 양식 받기</a>
+        </div>
+
         <div class="pn-grid">
           <label for="pn-file">정책 JSON 파일<small>최대 {{ max_kb }}KB</small></label><input type="file" id="pn-file" name="file" accept="application/json,.json" required>
           <label for="pn-jnote">메모</label><textarea id="pn-jnote" name="note" rows="2" maxlength="{{ note_max }}">{{ nd.note if nd.mode == "json" }}</textarea>
         </div>
         <div class="pn-row"><button class="btn primary" type="submit">검증하고 올리기</button></div>
+        <details class="pn-fmt"><summary>형식 보기</summary>
+          <p class="pc-s"><code>{"policy": {설정 키: {"status": "AVAILABLE", "value": {…}}}}</code> · 넣지 않은 설정은 기본 정책을 써요. <code>_</code>로 시작하는 키는 설명이에요.</p>
+          <dl>{% for key, note in F.NOTES.items() %}<div><dt><code>{{ key }}</code></dt><dd>{{ note }}</dd></div>{% endfor %}</dl>
+        </details>
       </form>
     </div>
   </div>
   <div class="pn-mfoot">
     <div class="pn-confirm" hidden role="alert"><b>작성 중인 내용이 있어요. 닫으면 사라져요.</b>
       <button type="button" class="btn" data-keep>계속 작성</button><button type="button" class="btn" data-discard>닫기</button></div>
-    <div class="pn-bar">
-      <span class="pc-s pn-count" data-panel-only="form"{{ " hidden" if nd.mode != "form" }}>회사 설정 <b>{{ prot | selectattr(2) | list | length }}</b> / {{ prot | length }} 켜짐 · 기본 보호 {{ guard.core_rules }}개는 항상 켜짐</span>
+    <div class="pn-bar" data-panel-only="form"{{ " hidden" if nd.mode != "form" }}>
+      <span class="pc-s pn-count">회사 설정 <b>{{ prot | selectattr(2) | list | length }}</b> / {{ prot | length }} 켜짐 · 기본 보호 {{ guard.core_rules }}개는 항상 켜짐</span>
       <span class="pn-sp"></span>
-      <span class="pn-row" data-panel-only="form"{{ " hidden" if nd.mode != "form" }}><button type="button" class="btn" data-go="-1">이전</button><button type="button" class="btn" data-go="1">다음</button>
+      <span class="pn-row"><button type="button" class="btn" data-go="-1">이전</button><button type="button" class="btn" data-go="1">다음</button>
         <button type="submit" form="pn-form" class="btn primary">검증하고 초안 저장</button></span>
     </div>
   </div>

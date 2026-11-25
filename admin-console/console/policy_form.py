@@ -256,3 +256,42 @@ def kept(base: dict) -> list[str]:
     """폼이 다루지 않아 시작 버전 값 그대로 저장되는 설정 키."""
     return sorted(k for k in base["policy"]
                   if k not in FORM_KEYS and k not in ("bundle_version", "enterprise_version") and not k.startswith("_"))
+
+
+# 설명 달린 양식 (11-25). 설명은 '_설명' 키 — PD 스키마가 '_' 키를 메모로 보고 무시해서 지우지 않고 올려도 된다
+NOTES = {
+    "destination_policy": "1 우리 회사. org_boundary.domains = 사내 도메인, allow = 등록된 외부(신뢰 협력사), "
+                          "deny = 금지 목적지(차단). 하위 도메인까지 맞아요.",
+    "tool_policy": "2 도구. deny = 금지 도구(차단). allow + allow_enforced: true = 허용 도구 밖 전부 차단. 서버/* 는 서버 전체.",
+    "operation_policy": "3 행동. rules 한 줄 = 도구 묶음. allow + allow_enforced: true = 이 행동만 허용, deny = 이 행동 금지. "
+                        "행동: DISCOVER READ PROCESS CREATE UPDATE COMMUNICATE TRANSFER AUTHENTICATE SHARE EXECUTE DELETE.",
+    "resource_policy": "3 자원. deny_resources[].id_pattern = 접근 금지 자원 ID 패턴(차단). * 는 / 를 넘어서도 맞아요.",
+    "limits": "4 처리 한도. per_request = 한 번 최대(kind ADJUSTABLE 줄여서 다시 요청 / ABSOLUTE 차단), "
+              "cumulative = 한 대화 누적 최대(넘으면 승인 요청). on_unknown_count INDETERMINATE = 건수를 모르면 판단 보류.",
+    "data_movement_controls": "5 데이터 반출. matrix 한 줄 = min_level 등급 이상을 destination으로 보내면 control "
+                              "(ESCALATE 승인 요청 / DENY 차단). 기본 정책은 CONFIDENTIAL 이상을 TRUSTED_EXTERNAL·EXTERNAL·UNKNOWN으로 "
+                              "보내면 ESCALATE. 기본보다 느슨하게(끄기) 하려면 relax: {cells, reason}.",
+    "privilege_policy": "6 권한 변경 검사. allowed_access_changes = 허용할 권한 변경(GRANT_ACCESS, CHANGE_OWNER). "
+                        "나머지 권한 부여·소유자 변경은 승인 요청.",
+}
+
+
+def template() -> dict:
+    """질문 폼과 같은 형식의 예시 정책 + 설명. 예시 값은 그대로 쓰지 말고 회사 값으로 바꿔서 올린다."""
+    v = from_config({"policy": {}})
+    v.update(org=["example-corp.com"], trusted=["partner.com"], deny_dest=["competitor.com"], tool_deny=["shell_server/*"],
+             op_rules=[{"tools": ["gmail/*"], "mode": "allow", "actions": READ_ONLY}], res=["drive://HR/*"],
+             per_max=100, cum_max=1000, priv_on=True, priv_allowed=["GRANT_ACCESS"])
+    v["move"]["EXTERNAL"]["deny"] = "RESTRICTED"
+    policy = to_config(v, {"policy": {}})["policy"]
+    for key, note in NOTES.items():
+        if key in policy:
+            policy[key] = {"_설명": note, **policy[key]}
+    others = [f"{k} ({labels.SETTING.get(k, k)})" for k in sorted(policy_check.core()["policy"])
+              if k not in FORM_KEYS and k not in ("bundle_version", "enterprise_version") and not k.startswith("_")]
+    return {"_안내": ["Contruler 회사 정책 예시예요. 예시 값(example-corp.com 등)을 회사 값으로 바꾼 뒤 "
+                      "'새 초안 만들기 → JSON 올리기'로 올리세요.",
+                      "_ 로 시작하는 키는 설명이라 지우지 않아도 돼요. 필요 없는 설정은 통째로 지우면 기본 정책을 써요.",
+                      "버전 이름(enterprise_version)은 올릴 때 Console이 붙여요.",
+                      "질문에 없는 설정도 넣을 수 있어요: " + ", ".join(others)],
+            "policy": policy}

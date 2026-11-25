@@ -579,6 +579,29 @@ def policy(request: Request, v: int | None = None, all: str | None = None, new: 
     return _policy_page(request, v, all, new=opened)
 
 
+def _json_download(body: dict, filename: str) -> Response:
+    return Response(json.dumps(body, ensure_ascii=False, indent=2), media_type="application/json",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@app.get("/policy/template.json")
+def policy_template(request: Request):
+    """설명 달린 정책 양식 (11-25, 모달 JSON 탭)."""
+    require_login(request)
+    return _json_download(policy_form.template(), "policy-template.json")
+
+
+@app.get("/policy/versions/{version_no}.json")
+def policy_version_json(request: Request, version_no: int):
+    """버전 설정 그대로 받기 (11-25): 받아서 고치고 다시 올린다."""
+    require_login(request)
+    v = next((x for x in store.list_versions() if x["version_no"] == version_no), None)
+    if v is None:
+        raise HTTPException(404, "정책 버전을 찾을 수 없습니다")
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", v["label"] or f"ent-{version_no}")   # 헤더에 들어가는 파일 이름
+    return _json_download(v["config"], f"{name}.json")
+
+
 @app.get("/policy/new")
 def new_policy(from_: int | None = Query(None, alias="from")):
     """예전 '질문으로 만들기' 화면 주소 → 설정 · 버전 위의 모달 (11-25)."""

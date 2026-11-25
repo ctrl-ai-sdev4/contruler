@@ -260,3 +260,44 @@ def test_movement_table_cells_stay_table_cells(client):
     assert '<td class="pc-mut">' not in table   # .pc-mut는 display:block이라 칸이 어긋남
     ops = _modal(client.get("/policy").text).split('class="pc-tb pn-ops"')[1].split("</table>")[0]
     assert '<td class="pn-acts">' not in ops   # .pn-acts는 display:flex — 칸 안 div에만
+
+
+# ---- JSON 받기 (11-25): 지금 버전 그대로 받기 · 설명 달린 양식 받기
+def test_template_is_valid_policy_with_notes():
+    t = policy_form.template()
+    assert t["_안내"] and all(k.startswith("_") or k == "policy" for k in t)
+    for key in ("destination_policy", "tool_policy", "operation_policy", "resource_policy", "limits",
+                "data_movement_controls", "privilege_policy"):
+        assert t["policy"][key]["_설명"], key
+    valid(t)   # 설명(_ 키)을 지우지 않고 올려도 PD 검사를 통과
+    assert policy_form.from_config(t)["org"] == ["example-corp.com"]
+
+
+def test_template_download(client):
+    login(client)
+    r = client.get("/policy/template.json")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/json")
+    assert 'filename="policy-template.json"' in r.headers["content-disposition"]
+    assert r.json() == policy_form.template()
+
+
+def test_version_download_is_saved_config(client):
+    from console import store
+    login(client)
+    r = client.get("/policy/versions/2.json")
+    assert r.status_code == 200 and 'filename="demo-1.json"' in r.headers["content-disposition"]
+    assert r.json() == next(v for v in store.list_versions() if v["version_no"] == 2)["config"]
+    assert client.get("/policy/versions/99.json").status_code == 404
+
+
+def test_downloads_need_login(client):
+    for path in ("/policy/template.json", "/policy/versions/2.json"):
+        r = client.get(path, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"].startswith("/login")
+
+
+def test_json_tab_offers_both_downloads(client):
+    login(client)
+    m = _modal(client.get("/policy").text)
+    json_tab = m.split('data-panel="json"')[1]
+    assert 'href="/policy/versions/2.json"' in json_tab and 'href="/policy/template.json"' in json_tab
