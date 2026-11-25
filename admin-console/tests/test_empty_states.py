@@ -148,3 +148,43 @@ def test_active_card_explains_three_outcomes_without_policy(client, rows, policy
     assert "기본 정책만 · 회사 설정 0개" in card
     assert "허용" in card and "승인 요청" in card and "차단" in card
     assert "설정 없이 동작하는 기본 보호" in card and "회사가 정한 금지선 0 / 7" in card
+
+
+def _rule_rows(page):
+    return re.findall(r'<details class="pr-more">\s*<summary>(.*?)</summary>(.*?)</details>', page, re.S)
+
+
+def test_rule_status_shows_short_reason_and_adjust_link(client, rows):
+    # 11-25: 접힌 줄에도 이유 한 줄 (배지만으로는 뭔 소리인지 모름). 펼치면 조정하는 설정으로 바로
+    from factory import row
+    login(client)
+    rows += [row(rule_results={"TRJ-020": {"status": "INDETERMINATE"}}) for _ in range(6)]
+    page = client.get("/policy/rules").text
+    folds = _rule_rows(page)
+    assert len(folds) == 19 and all('class="pr-short"' in s for s, _ in folds)
+    flat = lambda h: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", h))
+    assert any("판단 보류 6건" in flat(s) for s, _ in folds)   # 빠진 입력 기록이 없으면 건수
+    assert any("privilege_policy 설정 없음" in flat(s) for s, _ in folds)   # 키 이름은 그대로 (11-25 사용자)
+    assert re.search(r'href="/policy\?all=1#set-external_content_controls"[^>]*>조정하는 설정 보기 →', page)
+
+
+def test_rule_status_cards_name_rules_in_that_state(client, rows):
+    from factory import row
+    login(client)
+    rows += [row(rule_results={"TRJ-020": {"status": "INDETERMINATE"}}) for _ in range(6)]
+    card = client.get("/policy/rules").text.split('class="pr-card k-esc')[1].split("</a>")[0]   # 판단 보류 많음
+    assert "외부 내용으로 실행·변경" in card
+
+
+def test_settings_rows_are_link_targets(client):
+    login(client)
+    assert '<tr id="set-destination_policy">' in client.get("/policy?all=1").text
+
+
+def test_indeterminate_short_reason_names_missing_input(client, rows):
+    from factory import row
+    login(client)
+    miss = {"status": "INDETERMINATE", "missing_inputs": ["pei.evidence_view.observed.destination"]}
+    rows += [row(rule_results={"TRJ-020": miss}) for _ in range(6)]
+    summaries = [re.sub(r"<[^>]+>", " ", s) for s, _ in _rule_rows(client.get("/policy/rules").text)]
+    assert any("목적지 값이 자주 빠짐" in s for s in summaries)

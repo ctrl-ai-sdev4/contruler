@@ -92,6 +92,9 @@ RULE = {
     "UNC-ES-020": "실행 결과 모르는 채 재시도",
 }
 
+# 규칙 ID → 그 규칙을 조정하는 설정 키 (규칙 상태 '조정하는 설정 보기'). SETTING_RULES를 뒤집은 것
+RULE_SETTINGS = {rid: tuple(k for k, rs in SETTING_RULES.items() if rid in rs) for rid in RULE}
+
 # 확인하지 못한 입력 경로(앞부분 일치) → 이름. 구체적인 경로를 먼저 둔다.
 INPUT_PATHS = [
     ("pei.evidence_view.state.trajectory[].returned_sensitivity", "앞 결과의 데이터 등급"),

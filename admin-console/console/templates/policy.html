@@ -176,7 +176,7 @@ document.querySelectorAll(".pc-cmp-btn").forEach(b => b.addEventListener("click"
       <tbody>
       {% for r in settings.rows %}
       {% if loop.first or loop.previtem.group != r.group %}<tr class="pc-gh"><td colspan="4">{{ GROUPS[r.group] }}</td></tr>{% endif %}
-      <tr>
+      <tr id="set-{{ r.key }}">
         <td><div class="pc-sn"><b>{{ L.SETTING.get(r.key, r.key) }}</b>{% if r.changed %}<span class="pc-pill chg">변경</span>{% endif %}</div><span class="pc-mut">{{ r.key }}</span></td>
         <td>{% if r.changed %}
           {% set prev = versions | selectattr("version_no", "equalto", settings.previous) | first %}

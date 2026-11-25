@@ -102,3 +102,10 @@ def test_change_needs_previous_period(rows, policy):
     rows += [row(days_ago=9, rule_results=rr(TRJ_020=PASS))]
     assert store.rule_health("7d", now=NOW())["has_prev"] is True
 
+
+
+def test_every_rule_has_settings_that_adjust_it():
+    # 11-25: 규칙 상태 줄마다 '조정하는 설정' 링크. SETTING_RULES를 뒤집어 만든다 (두 벌 관리 안 함)
+    assert set(labels.RULE_SETTINGS) == set(labels.RULE)
+    assert labels.RULE_SETTINGS["AUTH-HB-010"] == ("tool_policy",)
+    assert all(labels.RULE_SETTINGS[r] for r in labels.RULE)

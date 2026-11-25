@@ -715,11 +715,12 @@ def test_policy_rules_tab_states_and_next_steps(client, rows):
     assert "주로 빠진 입력: 기록 없음" in flat   # 이 행들엔 missing_inputs가 없음 (리뷰 R-3)
     assert "비교 기준 기록이 없어" in flat   # 전부 오늘 기록이라 급증은 판단하지 않음
     assert "동작 안 함" in flat and "정책에 privilege_policy 설정이 없어 검사하지 않음" in flat
-    assert 'href="/policy?all=1#settings"' in page
+    assert 'href="/policy?all=1#set-privilege_policy"' in page   # 11-25: 조정하는 설정 줄로 바로
     assert "동작 안 함 규칙만" in re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/policy/rules?f=off").text))
     assert "MATCH" not in flat and "INDETERMINATE" not in flat   # 내부 용어는 화면에 안 씀
     only = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/policy/rules?f=indet").text))
-    assert "외부 내용으로 실행·변경" in only and "허용 도구 제한" not in only
+    table = only.split("규칙별 검사 결과")[1]   # 11-25: 위 카드에는 상태별 규칙 이름이 나와서 표만 본다
+    assert "외부 내용으로 실행·변경" in table and "허용 도구 제한" not in table
     assert client.get("/policy/rules?range=30d").status_code == 200
     assert 'href="/policy/rules"' in client.get("/policy").text
 

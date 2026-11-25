@@ -829,7 +829,7 @@ a.fl-cell:hover{border-color:var(--sub2);color:var(--ink)}
 .pr-n{color:var(--link);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}.pr-n:hover{color:var(--link-h)}
 .pr-st.k-allow{background:var(--allow-bg);color:var(--allow)}
 .pr-why{display:block;margin:3px 0 2px;font-size:var(--fs-meta);color:var(--ink2)}
-.pr-more summary{display:inline-flex;align-items:center;gap:6px;cursor:pointer;list-style:none}.pr-more summary::-webkit-details-marker{display:none}
+.pr-more summary{display:flex;max-width:100%;align-items:center;gap:6px;cursor:pointer;list-style:none}.pr-more summary::-webkit-details-marker{display:none}
 .pr-more summary::after{content:"›";font-size:var(--fs-title);font-weight:600;color:var(--sub);transition:transform .15s}.pr-more[open] summary::after{transform:rotate(90deg)}
 .pr-more[open]{padding-bottom:2px}
 .pr-code{font-family:var(--font-mono);font-size:var(--fs-cap);color:var(--sub)}
@@ -899,3 +899,8 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 .pc-out span:not(.badge){font-size:var(--fs-meta);color:var(--ink2)}
 .pc-out .ui-more{margin-top:auto;padding-top:4px}
 @media (max-width:900px){.pc-out{grid-template-columns:minmax(0,1fr)}}
+/* 규칙 상태 (11-25): 접힌 줄의 이유 한 줄, 펼친 링크 나란히, 조정하는 설정으로 온 설정 줄 표시 */
+.pr-short{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-meta);color:var(--ink2)}
+.pr-more .ui-more{display:inline-block;margin:4px 14px 0 0}
+.pc-set tr[id]{scroll-margin-top:calc(var(--hd-h) + 16px)}
+.v3 .pc-set tbody tr:target td{background:var(--info-bg)}
