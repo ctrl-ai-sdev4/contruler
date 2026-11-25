@@ -71,18 +71,29 @@
   {% if versions %}
   <div class="table-wrap"><table class="pc-tb pc-vers">
     <thead><tr><th class="w-ver">버전</th><th class="w-st">상태</th><th class="w-per">적용 기간</th><th class="w-n">판정 건수</th><th>바뀐 점 · 메모</th></tr></thead>
-    <tbody>
-    {% for v in versions %}{% set href = "/policy?v=%d#settings" % v.version_no %}
+    {#- 11-25: 적용 중 → 초안(최근 등록부터) → 이전(최근 적용부터). 이전은 2개만 보이고 나머지는 접음 -#}
+    {% macro vrow(v) %}{% set href = "/policy?v=%d#settings" % v.version_no %}
     <tr{% if settings and settings.version_no == v.version_no %} class="sel"{% endif %} data-href="{{ href }}">
       <td><a class="rowlink pc-vn" href="{{ href }}">{{ v.label }}</a><span class="pc-hash" title="{{ v.sha256 }}">{{ v.sha256[:24] }}…</span></td>
       <td><span class="pc-pill {{ ST[v.status][1] }}">{{ ST[v.status][0] }}</span></td>
       <td>{% if v.applied_from %}{{ v.applied_from | kst("%m/%d %H:%M") }} ~ {{ v.applied_until | kst("%m/%d %H:%M") if v.applied_until else "지금" }}{% else %}<span class="pc-mut">미적용</span>{% endif %}</td>
       <td>{% if v.stats.total %}{{ "{:,}".format(v.stats.total) }}건<span class="pc-mut">차단 {{ v.stats.deny_rate | pct }} · 승인 {{ v.stats.escalate_rate | pct }}</span>{% else %}—{% endif %}</td>
-      <td>{{ v.note or "—" }}<span class="pc-mut">{{ v.created_at | kst("%m/%d %H:%M") }} 등록 · 바뀐 설정 {{ v.changed_count }} · 경고 {{ v.validation.warnings | length }}</span></td>
-    </tr>
-    {% endfor %}
+      <td>{{ v.note or "—" }}<span class="pc-mut">{{ v.created_at | kst("%m/%d %H:%M") }} 등록 · {% if v.changed_keys %}바뀐 설정: {% for k in v.changed_keys %}{{ L.SETTING.get(k, k) }}{{ " · " if not loop.last }}{% endfor %}{% else %}바뀐 설정 없음{% endif %} · 경고 {{ v.validation.warnings | length }}</span></td>
+    </tr>{% endmacro %}
+    {% set drafts = versions | selectattr("status", "equalto", "draft") | list %}
+    {% set olds = versions | selectattr("status", "equalto", "previous") | sort(attribute="applied_from", reverse=True) | list %}
+    {% set open_old = settings and settings.version_no in olds[2:] | map(attribute="version_no") | list %}
+    <tbody>
+    {% if active_v %}{{ vrow(active_v) }}{% endif %}
+    {% if drafts %}<tr class="pc-gh"><td colspan="5">초안 {{ drafts | length }}</td></tr>{% for v in drafts %}{{ vrow(v) }}{% endfor %}{% endif %}
+    {% if olds %}<tr class="pc-gh"><td colspan="5">이전 {{ olds | length }}</td></tr>{% for v in olds[:2] %}{{ vrow(v) }}{% endfor %}{% endif %}
     </tbody>
+    {% if olds | length > 2 %}<tbody class="pc-old" id="pc-old"{{ '' if open_old else ' hidden' }}>{% for v in olds[2:] %}{{ vrow(v) }}{% endfor %}</tbody>{% endif %}
   </table></div>
+  {% if olds | length > 2 %}
+  <div class="pc-morev"><button class="btn" type="button" id="pc-old-btn" aria-controls="pc-old" aria-expanded="{{ 'true' if open_old else 'false' }}"
+    data-more="이전 버전 {{ olds | length - 2 }}개 더 보기" data-less="이전 버전 접기">{{ "이전 버전 접기" if open_old else "이전 버전 %d개 더 보기" % (olds | length - 2) }}</button></div>
+  {% endif %}
   {% else %}<div class="empty">올린 버전이 없어요. 오른쪽 위 "새 초안 올리기"로 시작하세요.</div>{% endif %}
   <p class="pc-foot">{{ '적용 후 새로 생성하는 PD context부터 반영합니다. 기존 평가·재시도는 저장한 정책을 유지합니다. 최근 판정 버전은 모든 Task의 반영 완료를 보장하지 않습니다.' if db_mode else '이 화면에서는 초안 등록과 검증까지 해요. 적용은 배포 때 반영됩니다.' }} Rule·Core는 이 화면에서 변경하지 않아요.</p>
   {% if apply_enabled and versions %}
@@ -101,6 +112,13 @@
 document.querySelectorAll("tr[data-href]").forEach(tr => tr.addEventListener("click", e => {
   if (!e.target.closest("a")) location.assign(tr.dataset.href);
 }));
+// 접어 둔 이전 버전 펼치기 (11-25)
+document.getElementById("pc-old-btn")?.addEventListener("click", e => {
+  const b = e.currentTarget, body = document.getElementById("pc-old");
+  body.hidden = !body.hidden;
+  b.setAttribute("aria-expanded", String(!body.hidden));
+  b.textContent = body.hidden ? b.dataset.more : b.dataset.less;
+});
 </script>
 
 <div class="pc-bottom{{ ' solo' if not settings }}">

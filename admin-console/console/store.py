@@ -793,7 +793,7 @@ def list_versions() -> list[dict[str, Any]]:
         total = by_version[pv]
         changed = _changed_keys(v["config"]["policy"], prev["config"]["policy"] if prev else {})
         out.append({**v, "label": v["config"]["policy"].get("enterprise_version"), "policy_version": pv,
-                    "created_at": _parse(v["created_at"]), "changed_count": len(changed),
+                    "created_at": _parse(v["created_at"]), "changed_count": len(changed), "changed_keys": sorted(changed),
                     "status": "active" if no == active_no else ("previous" if no in windows else "draft"),
                     "applied_from": windows.get(no, (None, None))[0], "applied_until": windows.get(no, (None, None))[1],
                     "stats": {"total": total,

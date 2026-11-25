@@ -219,3 +219,11 @@ def test_setting_summary_keys_skip_memo_keys(rows, policy):
     every = {r["key"]: r for r in store.version_settings(1, show_all=True)["rows"]}
     assert every["external_content_controls"]["keys"] == ["sources"]   # _comment 빠짐
     assert every["secret_policy"]["keys"] is None and every["required_evidence"]["keys"] is None   # 값 없음 · 목록
+
+
+def test_version_list_names_changed_settings(rows, policy):
+    p1 = demo_policy()
+    dest = {**p1["destination_policy"], "value": {**p1["destination_policy"]["value"], "deny": ["rival.test"]}}
+    policy([version(1, "ent-1", **p1), version(2, "ent-2", **demo_policy(destination_policy=dest))], [])
+    # 11-25: 버전 표 메모 줄에 '바뀐 설정 N' 대신 이름 (직전 버전 대비, changed_count와 같은 기준)
+    assert store.list_versions()[0]["changed_keys"] == ["destination_policy"]

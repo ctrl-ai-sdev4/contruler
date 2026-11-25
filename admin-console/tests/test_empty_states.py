@@ -81,3 +81,35 @@ def test_policy_history_not_folded_when_short(client, rows, policy):
     login(client)
     policy([version(1, "ent-1")], [apply(1, 1, 1)])
     assert 'class="pc-more"' not in client.get("/policy").text
+
+
+def _version_rows(page):
+    table = page.split('class="pc-tb pc-vers"')[1].split("</table>")[0]
+    return re.findall(r'<a class="rowlink pc-vn"[^>]*>([^<]+)</a>|<tr class="pc-gh"><td colspan="5">([^<]+)</td>', table)
+
+
+def test_version_table_groups_active_drafts_then_previous(client, rows, policy):
+    # 11-25 목업: 번호 순이면 적용 중이 묻힘 → 적용 중 · 초안(최근 등록부터) · 이전(최근 적용부터)
+    from factory import apply, version
+    login(client)
+    policy([version(n, f"ent-{n}") for n in range(1, 6)], [apply(1, 1, 1), apply(2, 3, 2), apply(3, 2, 3)])
+    names = [a or b.strip() for a, b in _version_rows(client.get("/policy").text)]
+    assert names == ["ent-2", "초안 2", "ent-5", "ent-4", "이전 2", "ent-3", "ent-1"]
+
+
+def test_version_table_folds_old_previous_versions(client, rows, policy):
+    from factory import apply, version
+    login(client)
+    policy([version(n, f"ent-{n}") for n in range(1, 6)], [apply(n, n, n) for n in range(1, 6)])   # 이전 4개
+    page = client.get("/policy").text
+    shown, old = page.split('<tbody class="pc-old" id="pc-old" hidden>')
+    assert "ent-4" in shown and "ent-3" in shown and "ent-2" in old.split("</tbody>")[0] and "ent-1" in old.split("</tbody>")[0]
+    assert "이전 버전 2개 더 보기" in page
+
+
+def test_version_memo_lists_changed_setting_names(client, rows, policy):
+    from factory import version
+    login(client)
+    policy([version(1, "ent-1", tool_policy={"status": "AVAILABLE", "source": "enterprise", "value": {"deny": ["x/*"]}})], [])
+    row = client.get("/policy").text.split('data-href="/policy?v=1#settings"')[1].split("</tr>")[0]
+    assert "바뀐 설정: 도구 허용·금지" in row
