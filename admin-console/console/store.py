@@ -795,6 +795,8 @@ def list_versions() -> list[dict[str, Any]]:
         out.append({**v, "label": v["config"]["policy"].get("enterprise_version"), "policy_version": pv,
                     "created_at": _parse(v["created_at"]), "changed_count": len(changed), "changed_keys": sorted(changed),
                     "status": "active" if no == active_no else ("previous" if no in windows else "draft"),
+                    # 지난 기준 초안: 지금 적용 중인 버전이 적용되기 전에 만든 초안 (옛 기준 위에서 고친 것)
+                    "stale": no not in windows and bool(applies) and _parse(v["created_at"]) < applies[-1]["applied_at"],
                     "applied_from": windows.get(no, (None, None))[0], "applied_until": windows.get(no, (None, None))[1],
                     "stats": {"total": total,
                               "deny_rate": stopped["DENY"][pv] / total if total else None,

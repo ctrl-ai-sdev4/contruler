@@ -99,14 +99,42 @@ def test_version_table_groups_active_drafts_then_previous(client, rows, policy):
     assert names == ["ent-2", "초안 2", "ent-5", "ent-4", "이전 2", "ent-3", "ent-1"]
 
 
-def test_version_table_folds_old_previous_versions(client, rows, policy):
+def test_version_table_keeps_six_rows_and_links_full_list(client, rows, policy):
+    # 11-25: 버전이 쌓여도 기본 표는 적용 중 1 + 초안 3 + 이전 2. 나머지는 '전체 버전' 목록으로
     from factory import apply, version
     login(client)
-    policy([version(n, f"ent-{n}") for n in range(1, 6)], [apply(n, n, n) for n in range(1, 6)])   # 이전 4개
+    policy([version(n, f"ent-{n}") for n in range(1, 11)], [apply(n, n, n) for n in range(1, 6)])   # 이전 4 · 초안 5
     page = client.get("/policy").text
-    shown, old = page.split('<tbody class="pc-old" id="pc-old" hidden>')
-    assert "ent-4" in shown and "ent-3" in shown and "ent-2" in old.split("</tbody>")[0] and "ent-1" in old.split("</tbody>")[0]
-    assert "이전 버전 2개 더 보기" in page
+    names = [a or b.strip() for a, b in _version_rows(page)]
+    assert names == ["ent-5", "초안 5", "ent-10", "ent-9", "ent-8", "이전 4", "ent-4", "ent-3"]
+    assert 'href="?vers=all#versions"' in page and "전체 버전 10개 보기" in page
+
+
+def test_stale_draft_leaves_default_table_and_is_marked_in_full_list(client, rows, policy):
+    # 지금 적용 중인 버전보다 먼저 만든 초안 = 지난 기준. 기본 표·단계 띠의 '적용 대기'에서 빠짐
+    from factory import apply, version
+    login(client)
+    policy([version(1, "ent-1"), version(2, "ent-2"), version(3, "ent-3")], [apply(1, 1, 1), apply(2, 3, 5)])
+    page = client.get("/policy").text
+    assert [a or b.strip() for a, b in _version_rows(page)] == ["ent-3", "이전 1", "ent-1"]
+    assert "ent-2 적용 대기" not in _band(page)
+    full = client.get("/policy?vers=all").text
+    row = full.split('id="ver-2"')[1].split("</tr>")[0]
+    assert "지난 기준" in row
+
+
+def test_full_version_list_filters_and_pages(client, rows, policy):
+    from factory import apply, version
+    login(client)
+    policy([version(n, f"ent-{n}") for n in range(1, 26)], [apply(1, 1, 1)])   # 적용 중 1 · 초안 24
+    page = client.get("/policy?vers=all").text
+    names = [a for a, _ in _version_rows(page) if a]
+    assert names == [f"ent-{n}" for n in range(25, 5, -1)]   # 20개씩, 최근 번호부터
+    assert "1 / 2" in page and 'href="?vers=all&amp;page=2#versions"' in page
+    assert [a for a, _ in _version_rows(client.get("/policy?vers=all&page=2").text) if a] == [f"ent-{n}" for n in range(5, 0, -1)]
+    assert "ent-1" not in [a for a, _ in _version_rows(client.get("/policy?vers=draft").text) if a]
+    assert [a for a, _ in _version_rows(client.get("/policy?vers=previous").text) if a] == []
+    assert client.get("/policy?vers=nope").status_code == 404
 
 
 def test_version_memo_lists_changed_setting_names(client, rows, policy):

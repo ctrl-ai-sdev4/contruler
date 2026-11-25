@@ -546,12 +546,36 @@ def _draft_form(versions: list[dict], base_no: int | None, values: dict | None =
             "error": error, "note": note, "mode": mode, "open": open_}
 
 
+VERSIONS_PAGE = 20
+
+
+def _version_table(versions: list[dict], vers: str | None, page: int) -> dict:
+    """버전 표 (11-25). 기본 = 적용 중 1 + 지난 기준이 아닌 초안 3 + 최근 적용된 이전 2.
+    vers = all|draft|previous면 그 목록을 최근 번호부터 20개씩."""
+    drafts = [x for x in versions if x["status"] == "draft"]
+    olds = sorted((x for x in versions if x["status"] == "previous"), key=lambda x: x["applied_from"], reverse=True)
+    if vers is None:
+        fresh = [x for x in drafts if not x["stale"]]
+        groups = [("", [x for x in versions if x["status"] == "active"]),
+                  (f"초안 {len(fresh)}", fresh[:3]), (f"이전 {len(olds)}", olds[:2])]
+        return {"groups": [g for g in groups if g[1]], "page": 1, "pages": 1,
+                "more": len(versions) > sum(len(g) for _, g in groups)}
+    pick = {"all": versions, "draft": drafts, "previous": olds}.get(vers)
+    if pick is None:
+        raise HTTPException(404, "버전 목록 조건을 찾을 수 없습니다")
+    pages = max(1, -(-len(pick) // VERSIONS_PAGE))
+    page = min(max(page, 1), pages)
+    return {"groups": [("", pick[(page - 1) * VERSIONS_PAGE:page * VERSIONS_PAGE])], "page": page, "pages": pages, "more": False,
+            "counts": {"all": len(versions), "draft": len(drafts), "previous": len(olds)}}
+
+
 def _policy_page(request: Request, v: int | None, all: str | None, status_code: int = 200, error: str | None = None,
-                 new: dict | None = None):
+                 new: dict | None = None, vers: str | None = None, page: int = 1):
     """new = _draft_form 인자 (모달을 연 채로 그릴 때). error = 적용·되돌리기 오류 (화면 위에 표시)."""
     state = store.policy_state()
     versions = store.list_versions()
-    draft = next((x for x in versions if x["status"] == "draft"), None)
+    table = _version_table(versions, vers, page)
+    draft = next((x for x in versions if x["status"] == "draft" and not x["stale"]), None)
     selected = v or (draft or {}).get("version_no") or state["active_no"]
     show_all = all == "1"   # 11-07 기본은 바뀐 것만 (Codex 검토: 바뀐 설정만 펼침), 전체 = all=1
     settings = store.version_settings(selected, show_all=show_all) if selected else None
@@ -559,11 +583,11 @@ def _policy_page(request: Request, v: int | None, all: str | None, status_code: 
         raise HTTPException(404, "정책 버전을 찾을 수 없습니다")
     # 버전 표 펼침 (11-25): 적용 중이 아닌 버전마다 '적용하면 지금과 달라지는 설정'
     compare = {x["version_no"]: store.version_settings(x["version_no"], against=state["active_no"] or 0)
-               for x in versions if x["status"] != "active"}
+               for _, rows in table["groups"] for x in rows if x["status"] != "active"}   # 보이는 줄만
     nd = _draft_form(versions, **({"base_no": state["active_no"]} | (new or {})))
     guard = store.protection_summary()
     return render(request, "policy.html", status_code=status_code, active="policy", state=state, versions=versions,
-                  draft=draft, settings=settings, compare=compare, guard=guard, history=store.policy_history(), show_all=show_all,
+                  draft=draft, settings=settings, compare=compare, table=table, vers=vers, guard=guard, history=store.policy_history(), show_all=show_all,
                   GROUPS=store.SETTING_GROUPS, nd=nd, F=policy_form, approvals=policy_form.approval_names(),
                   core_move=policy_form.core_thresholds(),
                   apply_enabled=database.enabled() and os.environ.get('CONSOLE_POLICY_APPLY_ENABLED')=='1',
@@ -573,10 +597,10 @@ def _policy_page(request: Request, v: int | None, all: str | None, status_code: 
 
 @app.get("/policy")
 def policy(request: Request, v: int | None = None, all: str | None = None, new: str | None = None,
-           from_: int | None = Query(None, alias="from")):
+           from_: int | None = Query(None, alias="from"), vers: str | None = None, page: int = 1):
     require_login(request)
     opened = {"base_no": from_, "open_": True} if new == "1" and from_ is not None else {"open_": True} if new == "1" else None
-    return _policy_page(request, v, all, new=opened)
+    return _policy_page(request, v, all, new=opened, vers=vers, page=page)
 
 
 def _json_download(body: dict, filename: str) -> Response:

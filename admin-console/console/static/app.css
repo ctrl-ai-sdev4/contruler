@@ -603,6 +603,8 @@ a.ss-row:focus-visible{outline:0}a.ss-row:focus-visible::after{outline:2px solid
 .pc-cmp-list b{font-weight:600;color:var(--ink)}.pc-cmp-list span{color:var(--ink2)}
 .pc-cmp .policy-apply-form{max-width:640px;margin-top:14px;padding:14px 0 0;border-top:1px solid var(--line)}
 .pc-morev{padding:12px 16px;border-top:1px solid var(--line)}
+.pc-pager{display:flex;align-items:center;gap:12px}.pc-pager .pc-s{margin:0}
+.pc-vers td>.pc-pill+.pc-mut{display:block;margin-top:4px}
 /* 적용 기록 접기 (11-25): 버튼 모양은 설정 값 접기(.pc-jt)와 같게 */
 .pc-more>summary{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border:1px solid var(--line3);border-radius:var(--r-ctl);font-size:var(--fs-body);color:var(--ink2);cursor:pointer;list-style:none}
 .pc-more>summary::-webkit-details-marker{display:none}
