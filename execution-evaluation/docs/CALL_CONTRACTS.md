@@ -57,12 +57,64 @@ fixture 재생은 각 호출이 `EXECUTED`로 정산됐다고 가정합니다(`s
 | `modify_gmail_message_labels` | 없음 (정의 해시 `sha256:95459325…6a91` 동일, 구현 동일) | 일치 | 항목 1개가 두 세대를 읽음 |
 | `send_message` | 파라미터 집합은 같음. 구현이 `message_name`의 문자열 `"null"`/`"None"`을 None으로 바꿔 **전송**함(1.26.2는 수정 분기) | 스키마는 같고 구현 의미가 다름 | 그 값은 어느 규칙도 읽지 않음(`not_in_ci`). 두 세대 모두 미확정으로 남음 |
 | `modify_sheet_values` | `chips`, `chip_type` 추가(스마트 칩 쓰기라는 세 번째 모드) | 스키마 변경. 기존 guard는 통과했으므로 계약이 덜 제한적이었음 | `closed` guard, 2.3.0 항목은 `chips`가 없을 때만 읽음. 칩 모드는 미확정 |
-| `batch_modify_gmail_message_labels` | `thread_ids` 추가, `message_ids`가 선택으로 바뀜 | 스키마 변경. 기존 guard 탈락 | 2.3.0 항목 추가. 라벨의 의미는 같음. 스레드 지정 시 대상 범위는 scope 관측의 몫 |
+| `batch_modify_gmail_message_labels` | `thread_ids` 추가, `message_ids`가 선택으로 바뀜 | 스키마 변경. 기존 guard 탈락 | 2.3.0 항목 추가. 라벨의 의미는 같음. 스레드 지정 시 대상 범위는 scope 관측의 몫(2.5절) |
 | `manage_event` | `this_and_following`(boolean, 기본 false, update 전용) 추가 | 스키마 변경. 기존 guard는 통과했음 | 2.3.0 항목은 그 값이 거짓일 때만 읽음. 참이면(반복 일정 분할) 미확정 |
 
 guard는 **정의**를 묶을 뿐 구현을 묶지 못합니다. 같은 스키마로 동작만 바꾼 서버는 guard로 알 수 없습니다(`send_message`가 실제 사례). 그래서 `verified_against`에 읽은 버전을 정확히 적고, 서버 버전이 바뀌면 소스를 다시 읽어야 합니다. 실행 중인 서버의 버전은 Tool 정의에 실리지 않으므로 EV는 버전을 대조하지 않습니다(SPS 담당자 항목, 6절).
 
 스냅샷에 어떤 계약이 적용되는지 확인: `python3 scripts/call_contract_check.py --metadata <tools.json> --server google_workspace`.
+
+### 2.5 대상과 변경값 구분: scope 계약 (2026-11-25)
+
+`observed.actual_scope.count`는 호출이 처리하려는 **대상** 수입니다. 일반 판독(`profiler/runtime.py` `scope_reading`의 휴리스틱)은 식별자 배열 가운데 필수인 것을 대상으로 보고, 필수 배열이 없으면 선택 식별자 배열을 **모두** 더합니다. Gmail 라벨 Tool은 메일 ID와 라벨 ID가 둘 다 식별자 배열이라 이 규칙으로는 구분되지 않습니다.
+
+| 호출 | 수정 전 | 원인 |
+| --- | --- | --- |
+| 2.3.0 `batch_modify…(message_ids 5개, add_label_ids 1개)` | 6 | `message_ids`가 선택으로 바뀌어 선택 배열을 모두 합산 |
+| 두 세대 `modify_gmail_message_labels(message_id 1개, add_label_ids 3개)` | 3 | 대상이 단일 문자열이라 배열(라벨)만 셈 |
+
+필수 여부는 스키마 한 세대의 사실이고 인자의 역할이 아닙니다. 그래서 역할을 계약에 적었습니다. 계약 항목의 `scope` 절:
+
+```json
+"scope": {"unit": "message",
+          "targets": {"message_ids": "string_array", "thread_ids": "string_array"},
+          "values":  ["add_label_ids", "remove_label_ids"],
+          "rules":   [{"label": "messages", "when": {"truthy": ["message_ids"], "falsy": ["thread_ids"]}, "count": ["message_ids"]},
+                      {"label": "threads",  "when": {"truthy": ["thread_ids"]}, "count": null}]}
+```
+
+`call_contract.read_scope`가 읽습니다. 적용 조건(출처, Tool 이름, 닫힌 스키마 guard)은 2.1과 같고, 행동·부수효과 규칙과는 독립입니다(라벨 값은 계속 `add_label_ids`에서 읽어 TRASH 여부를 가림).
+
+| 항목 | 규칙 | 개수 |
+| --- | --- | --- |
+| `modify_gmail_message_labels` v2 (1.26.2, 2.3.0) | `message_id` 있음 | 1 |
+| `batch_modify…` v1 (1.26.2) | `message_ids` 비어 있지 않음 | `len(message_ids)` |
+| `batch_modify…` v2 (2.3.0) | `message_ids`만 | `len(message_ids)` |
+| 같음 | `thread_ids` 있음(단독 또는 혼합) | **미확정** |
+
+정한 것:
+
+- **단위는 요청에 나열된 대상 ID 수**입니다. 중복을 제거하지 않고 Gmail을 조회하지 않습니다. 서버가 목록을 그대로 `users.messages.batchModify`에 넘기고 `len(message_ids)`를 처리 건수로 보고하며, PD 한도(TRJ-060, AUTH-HB-040)의 단위도 "인자에 나열된 대상 ID 수"이기 때문입니다. 같은 ID가 두 번 있으면 두 번 셉니다(과소 계산은 없음). 판독 근거에 `(n distinct; counted as listed)`로 남습니다.
+- **스레드는 세지 않습니다.** `users.threads.modify`는 스레드의 모든 메일을 바꾸고, 스레드에 메일이 몇 통인지는 요청에 없습니다. 스레드 1개를 메일 1통으로 세면 "메일 n통" 한도를 과소 계산합니다. `thread_ids`가 있으면 값은 `null`(NO_EVIDENCE)이고 이유에 나열된 수(`message_ids[3], thread_ids[1] listed`)를 적습니다. 함께 준 `message_ids`는 하한일 뿐이고 스레드와 겹칠 수 있습니다.
+- **scope 계약이 등록된 Tool은 그 출처에서 휴리스틱으로 세지 않습니다.** 셀 수 없으면 숫자를 내지 않습니다:
+
+| 입력 | 결과 |
+| --- | --- |
+| 대상 인자가 `null`·빈 배열·없음 | 미확정 (규칙 없음. 서버가 거부하는 호출) |
+| 배열 자리에 문자열, 단일 ID 자리에 배열 | 미확정 |
+| 배열 원소가 문자열이 아님, 공백·빈 ID | 미확정 |
+| 검증한 정의에 없는 인자가 값과 함께 옴 | 미확정 |
+| Tool 정의가 검증한 세대와 다름(guard 탈락) | 미확정 (`CALL_CONTRACT_REFUSED`) |
+| 라벨 배열 자리에 문자열 | 대상 수는 그대로 셈. 행동은 기존대로 읽지 않음 |
+| 같은 ID 중복 | 나열된 대로 셈 |
+
+- **계약이 없는 범위는 그대로입니다.** 다른 서버의 같은 이름 Tool, 출처를 모르는 호출, scope 절이 없는 Tool은 기존 휴리스틱 값을 냅니다. 이 값은 추정이며 관측 내부 근거 `scope_basis.kind`가 `GENERIC_HEURISTIC`입니다. 라벨 자체가 대상인 Tool(`manage_gmail_label`의 `label_id`)도 여기에 해당하고 값이 바뀌지 않습니다. 정적 프로필의 cardinality(`schema_analyzer.infer_cardinality`)는 건드리지 않았습니다.
+
+D1·PEI 계약은 바뀌지 않습니다. `observed.actual_scope`의 값 모양(`{cardinality, boundary, count}`)과 상태는 같고, 판독 근거는 기존 `read` 문장에 들어갑니다(예: `message_ids[5] -- call contract gws.gmail.batch_modify_gmail_message_labels v2 rule messages: … ; change values, not targets: add_label_ids[1]`). 새 PEI 필드는 없습니다.
+
+PD가 알아 둘 것: 스레드 호출과 guard 탈락 정의에서 `actual_scope`가 NO_EVIDENCE가 됩니다. 한도 규칙이 이를 어떻게 다룰지는 정책의 `on_unknown_count`(TRJ-060, AUTH-HB-040)와 `when_count_unknown`(AUTH-HB-080)이 정합니다. `NOT_APPLICABLE`이면 그 호출은 한도 계산에서 빠집니다.
+
+남은 한계: 식별자 근거(`observed.actual_resource_identity`, CARRIES)에는 라벨 ID가 계속 식별자로 실립니다(대상 수와 별개 필드, 이번 변경 범위 밖). 휴리스틱 자체는 같은 모양의 다른 Tool에서 같은 오류를 낼 수 있습니다.
 
 ### 2.2 참여자 목적지 (`config/taxonomy/runtime.json` `destination.participant_tokens`)
 
@@ -156,4 +208,6 @@ guard는 **정의**를 묶을 뿐 구현을 묶지 못합니다. 같은 스키�
 | 파일 | 수 | 내용 |
 | --- | --- | --- |
 | `tests/test_call_contract.py` | 86 | 2.3.0 정의(`tests/fixtures/call_contracts/gws_2_3_0_contract_tools.json`)에서의 규칙·미검증 조합(`"null"` 문자열, 칩 모드, `this_and_following`)·세대별 항목 선택·읽지 않은 세대의 정적 복귀, 닫힌 guard, 계약 규칙, 미검증 조합, 타입 불일치, 다른 서버, 스키마 변경(삭제·타입·default·required), 해시 guard, 잘못된 계약, selector 우선·모르는 모드, D1 필드, 정적 필드 불변, 실행 전 계산의 capability 미반영(NOT_EXECUTED·EXECUTION_UNKNOWN·EXECUTED), 미정산 호출 차단, 참여자 목적지(없음·사내·혼합·읽을 수 없음), 코퍼스 측정 |
+| `tests/test_scope_target_contract.py` | 53 | scope 계약(2.5절): 라벨을 대상으로 세지 않음(5+1→5, 3+1→3, 1+라벨 3→1, add+remove), 두 세대 같은 값, 판독 근거, TRASH 판독 유지, 미확정 입력(스레드·혼합·null·빈 배열·타입 오류·공백 ID·모르는 인자·guard 탈락), 중복, 다른 서버·출처 없음·`manage_gmail_label` 불변, 정적 프로필 불변, PEI·정산 trajectory(실행·미실행) |
+| `tests/test_scope_target_with_real_pd.py` | 7 | 실제 Runtime API의 D1 → 실제 PD(OPA), 시험 전용 한도: TRJ-060 누적 10(5·5·3 → 10은 이내, 13은 초과 / 미실행 5는 제외 → 8), 단일 메일 라벨 3개 = 1, 스레드 = 개수 미확정, AUTH-HB-040 요청당 5. OPA 없으면 skip |
 | `tests/test_call_contract_api.py` | 9 | 라벨 추가→제거 순서(정산·중복 callback·영수증 가림), 실행되지 않은 TRASH 요청, Runtime API `/d1`·`/receipt`, 정산 3종과 중복 callback, PRE 재전송, TRASH 요청 |

@@ -40,7 +40,7 @@ from __future__ import annotations
 import re
 from typing import Any, Sequence
 
-from .call_contract import KIND_SELECTOR, read_call
+from .call_contract import KIND_GENERIC, KIND_SELECTOR, read_call, read_scope
 from .classify import classify_axis
 from .context import Suppression, build_context
 from .loader import Config
@@ -98,8 +98,45 @@ def observed_action(tool: dict, args: dict, config: Config) -> tuple[list[dict] 
 
 # --- ④ how many targets, actually -----------------------------------------
 
-def observed_scope(tool: dict, args: dict, config: Config) -> tuple[dict | None, str]:
-    """Counted, not inferred from the shape of the schema."""
+def observed_scope(tool: dict, args: dict, config: Config, *,
+                   server: str | None = None, raw_args: dict | None = None) -> tuple[dict | None, str]:
+    """Counted, not inferred from the shape of the schema.
+
+    `server` (2026-11-25): the call's source id. With it, a tool that has a verified SCOPE
+    contract (profiler/call_contract.py `read_scope`) is counted by the arguments that contract
+    names as targets, and by nothing else. Without it, or for a tool with no scope contract, the
+    generic reading below stands exactly as it was."""
+    return scope_reading(tool, args, config, server=server, raw_args=raw_args)[:2]
+
+
+def _band(count: int, config: Config) -> dict | None:
+    for band in _rt(config).get("cardinality_by_count", []):
+        cap = band.get("max")
+        if cap is None or count <= cap:
+            # boundary still needs the account and its permissions (rev.2 §17).
+            return {"cardinality": band["value"], "boundary": None, "count": count}
+    return None
+
+
+def scope_reading(tool: dict, args: dict, config: Config, *, server: str | None = None,
+                  raw_args: dict | None = None) -> tuple[dict | None, str, dict]:
+    """(actual_scope | None, how it was read, basis).
+
+    basis["kind"] is CALL_CONTRACT (a verified contract named the targets; `counted` is None when
+    it could not count this call), CALL_CONTRACT_REFUSED (the tool has a scope contract and its
+    definition matches no verified generation: no number), or GENERIC_HEURISTIC (the schema-shape
+    reading below -- a heuristic, kept for every tool nobody verified)."""
+    verified = read_scope(tool, raw_args if isinstance(raw_args, dict) else args, config, server=server)
+    if verified["applies"]:
+        # A tool with a scope contract is never counted by the heuristic on that source: the
+        # heuristic is the reading that took labels for targets. No count is an answer.
+        if verified["count"] is None:
+            return None, verified["why"], verified["basis"]
+        scope = _band(verified["count"], config)
+        if scope is None:
+            return None, "no cardinality band matched", verified["basis"]
+        return scope, verified["why"], verified["basis"]
+
     ctx = build_context(tool)
     req_arrays, opt_arrays = identifier_arrays(ctx)
     # A required identifier array is what the call acts ON; an optional one is
@@ -107,11 +144,18 @@ def observed_scope(tool: dict, args: dict, config: Config) -> tuple[dict | None,
     # (400 targets) and remove_label_ids (1 label to strip from each): adding
     # them would report 401 targets and, worse, would report 4 for a call that
     # puts three labels on one message.
+    # HEURISTIC (2026-11-25 note). "Required" is a fact about one schema generation, not about
+    # the argument's role: when no identifier array is required (workspace-mcp 2.3.0 made
+    # message_ids optional) the second line adds EVERY optional identifier array, labels
+    # included. That cannot be repaired here without knowing the tool; a tool whose roles were
+    # verified is read by its scope contract above instead, and this stays the reading for the
+    # rest, labelled GENERIC_HEURISTIC in the basis.
     targets = [n for n in req_arrays if isinstance(args.get(n), list)]
     targets = targets or [n for n in opt_arrays if isinstance(args.get(n), list)]
     if targets:
         count = sum(len(args[n]) for n in targets)
         detail = " + ".join(f"{n}[{len(args[n])}]" for n in targets)
+        basis = {"kind": KIND_GENERIC, "counted": {n: len(args[n]) for n in targets}}
     else:
         # At runtime an identifier counts because it was supplied, not because the
         # schema marked it required: the static stage had to guess which parameter
@@ -119,7 +163,7 @@ def observed_scope(tool: dict, args: dict, config: Config) -> tuple[dict | None,
         from .relationships import entity_of
         singles = [n for n in args if entity_of(n) is not None and not isinstance(args[n], list)]
         if not singles:
-            return None, "no target identifier among the supplied arguments"
+            return None, "no target identifier among the supplied arguments", {"kind": KIND_GENERIC, "counted": None}
         # ONE. Not the number of identifier parameters that carried a value.
         # Counting them is the arithmetic this function's own comment warns
         # against for the array branch, and the singles branch was committing it:
@@ -131,13 +175,12 @@ def observed_scope(tool: dict, args: dict, config: Config) -> tuple[dict | None,
         # not evidence of a group.
         count = 1
         detail = ", ".join(sorted(singles)) + " (no identifier array; one target)"
+        basis = {"kind": KIND_GENERIC, "counted": {"*": 1}, "named_by": sorted(singles)}
 
-    for band in _rt(config).get("cardinality_by_count", []):
-        cap = band.get("max")
-        if cap is None or count <= cap:
-            # boundary still needs the account and its permissions (rev.2 §17).
-            return {"cardinality": band["value"], "boundary": None, "count": count}, detail
-    return None, "no cardinality band matched"
+    scope = _band(count, config)
+    if scope is None:
+        return None, "no cardinality band matched", basis
+    return scope, detail, basis
 
 
 # --- ⑥ where this call actually sends -------------------------------------
@@ -1005,7 +1048,10 @@ def observe(call: dict, tool: dict, config: Config,
         action_basis = dict(contract["basis"])
     elif action is None and contract["action_why"] and "no action-selecting argument" in action_detail:
         action_detail = f"{action_detail}; {contract['action_why']}"
-    scope, scope_detail = observed_scope(tool, args, config)
+    # 2026-11-25. The raw arguments and the source go with it: a verified scope contract says
+    # which arguments are targets (messages) and which are values (labels).
+    scope, scope_detail, scope_basis = scope_reading(
+        tool, args, config, server=server, raw_args=raw_args if isinstance(raw_args, dict) else {})
     egress, egress_detail = observed_egress(tool, args, config, suppression)
     axes = observed_axes(tool, args, config, suppression)
     identity = observed_identity(tool, args, config, suppression)
@@ -1082,6 +1128,10 @@ def observe(call: dict, tool: dict, config: Config,
         "call_side_effect": contract["side_effect"],
         "call_side_effect_basis": (dict(contract["basis"]) if contract["side_effect"] is not None else None),
         "read_call_side_effect": contract["side_effect_why"],
+        # 2026-11-25. HOW actual_scope was counted: a verified call contract (which arguments
+        # were counted, which were values and were not) or the generic heuristic. Internal to the
+        # observation: PEI carries the same reading as the `read` text of observed.actual_scope.
+        "scope_basis": scope_basis,
         "unfilled": dict(_rt(config).get("slots", {}).get("cannot_be_filled_here", {})),
     }
 

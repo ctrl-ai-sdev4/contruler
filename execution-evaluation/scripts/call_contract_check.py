@@ -12,6 +12,11 @@ tool_schema_hash -- the value to compare with the SPS profile's `tool_schema_has
 A contract whose guard fails is simply not applied at run time (the static profile stands); this
 tool exists so the SPS / EV owners can see that BEFORE a catalogue is activated. Exit 0 always
 unless the input cannot be read (2).
+
+2026-11-25: for a tool with a SCOPE contract (which arguments are targets, docs/CALL_CONTRACTS.md
+2.5) it also prints who counts `observed.actual_scope.count`, and the snapshot's own `required`
+list and declared types of the target / value parameters. A scope tool whose definition passes
+no guard gets NO count at run time (NO_EVIDENCE), not the generic sum.
 """
 from __future__ import annotations
 
@@ -22,7 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core"))
 
-from profiler.call_contract import _guard, _verified, contracts, schema_hash  # noqa: E402
+from profiler.call_contract import _declared_types, _guard, _verified, contracts, schema_hash  # noqa: E402
 from profiler.loader import runtime_config  # noqa: E402
 
 
@@ -58,6 +63,14 @@ def main(argv=None) -> int:
                    "status": "APPLIES" if guard else "GUARD_FAILED", "guard": guard, "why": why,
                    "tool_schema_hash": schema_hash(tool),
                    "verified_against": [v.get("version") for v in _verified(contract)]}
+            scope = contract.get("scope") if isinstance(contract.get("scope"), dict) else None
+            if scope:
+                schema = tool.get("inputSchema") or tool.get("input_schema") or {}
+                props = schema.get("properties") or {}
+                row["scope"] = {"targets": scope.get("targets"), "values": scope.get("values")}
+                row["snapshot_required"] = schema.get("required") or []
+                row["snapshot_types"] = {n: sorted(_declared_types(props[n])) if isinstance(props.get(n), dict) else None
+                                         for n in [*(scope.get("targets") or {}), *(scope.get("values") or [])]}
         rows.append(row)
         print(f"{row['status']:22} {row['contract']:44} entry v{row['entry']} "
               f"(read at {','.join(map(str, row.get('verified_against') or [])) or '-'})  {row.get('why', '')}")
@@ -73,6 +86,14 @@ def main(argv=None) -> int:
                    "NOT IN SNAPSHOT" if all(e["status"] == "TOOL_NOT_IN_SNAPSHOT" for e in entries)
                    else "STATIC ONLY (no entry's guard passes)")
         print(f"TOOL {tool_name:40} {verdict}  {(hit or entries[0]).get('tool_schema_hash', '')}")
+        scoped = [e for e in entries if e.get("scope")]
+        if scoped:
+            counted = next((e for e in scoped if e["status"] == "APPLIES"), None)
+            shown = counted or scoped[0]
+            print(f"     scope count: " + (f"entry v{counted['entry']} counts {sorted(counted['scope']['targets'])}, "
+                                            f"never {counted['scope']['values']}" if counted else
+                                            "NO COUNT at run time (definition matches no verified entry)")
+                  + f" | required={shown['snapshot_required']} types={shown['snapshot_types']}")
     if args.json:
         args.json.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
     return 0

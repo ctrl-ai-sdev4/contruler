@@ -46,6 +46,9 @@ WHAT A CONTRACT MAY SAY
   action        the ACTION categories/types of THIS call (taxonomy/action.json vocabulary).
   side_effect   per dimension, the candidate values of THIS call. Only dimensions the rule
                 names are narrowed; every other dimension keeps the static profile's reading.
+  scope         which arguments name what THIS call acts on (targets) and which are what it
+                changes them to (values), and therefore how many targets the request lists.
+                Read by `read_scope`, separately from `read_call`. See "SCOPE" below.
 
 WHAT IT NEVER SAYS
 
@@ -54,6 +57,31 @@ WHAT IT NEVER SAYS
     the static reading stands);
   * that an effect is absent because nobody listed it. A dimension is narrowed only by a rule
     that names it.
+
+SCOPE (2026-11-25)
+
+The generic count (`profiler.runtime.observed_scope`) cannot tell a target from a value when
+both are identifier arrays: `batch_modify_gmail_message_labels(message_ids, add_label_ids)`
+names messages to change and labels to put on them, and whether `message_ids` is REQUIRED is a
+fact about one schema generation, not about its role. A `scope` section states the role:
+
+    "scope": {"unit": "message",
+              "targets": {"message_ids": "string_array", "thread_ids": "string_array"},
+              "values":  ["add_label_ids", "remove_label_ids"],
+              "rules":   [{"label": "messages", "when": {...}, "count": ["message_ids"], "why": ...},
+                          {"label": "threads",  "when": {...}, "count": null,            "why": ...}]}
+
+  * `count` lists the target parameters whose entries are added (a "string" target is one);
+    `null` says the rule recognises the call and CANNOT count it before it runs (a thread
+    reaches every message in it). Values are never counted.
+  * The count is the identifiers the request LISTS. They are not de-duplicated and not looked
+    up: that is the unit the server itself reports and the unit a policy limit is written in.
+  * Once a tool has a scope section, the generic count is not used for it on that source. A
+    definition no entry was verified against, a malformed target (not a string / not a list of
+    non-blank strings), an argument the verified definition does not declare, or no rule
+    holding all give NO number -- with the reason -- rather than a guess.
+  * A tool with no scope section, another server, or an unknown source: the generic reading
+    stands exactly as before. It is a heuristic and says so in its basis.
 
 Nothing here knows a vendor: the contracts are data (taxonomy/call_contracts.json).
 """
@@ -68,6 +96,8 @@ from .loader import Config
 
 KIND_CONTRACT = "CALL_CONTRACT"
 KIND_SELECTOR = "SELECTOR"
+KIND_CONTRACT_REFUSED = "CALL_CONTRACT_REFUSED"
+KIND_GENERIC = "GENERIC_HEURISTIC"
 
 SIDE_EFFECT_DIMENSIONS = ("state_change", "access_change", "config_change",
                           "execution_effect", "automation_effect", "reversibility")
@@ -311,3 +341,143 @@ def read_call(tool: dict, arguments: dict, config: Config, *, server: str | None
         "call contract not applied: " + "; ".join(refused) if refused else
         f"no call contract is registered for {server}/{name}")
     return nothing
+
+
+# --- scope: which arguments are targets, and how many of them this call lists ----------------
+
+_TARGET_KINDS = ("string", "string_array")
+
+
+def _target_problem(name: str, kind: str, value: Any) -> str | None:
+    """Why a supplied target argument cannot be counted, or None when it can."""
+    if kind == "string":
+        if not isinstance(value, str):
+            return f"target argument {name!r} is a {type(value).__name__}, not one identifier string"
+        return None if value.strip() else f"target argument {name!r} is blank"
+    if not isinstance(value, list):
+        return f"target argument {name!r} is a {type(value).__name__}, not a list of identifiers"
+    if not all(isinstance(x, str) for x in value):
+        return f"target argument {name!r} holds an item that is not an identifier string"
+    if not all(x.strip() for x in value):
+        return f"target argument {name!r} holds a blank identifier"
+    return None
+
+
+def _valid_scope(scope: Any, applies: dict) -> bool:
+    if not isinstance(scope, dict):
+        return False
+    targets, values, rules = scope.get("targets"), scope.get("values", []), scope.get("rules")
+    declared = set(applies.get("parameters") or {}) | set(applies.get("other_parameters") or [])
+    if not isinstance(targets, dict) or not targets or not isinstance(rules, list) or not isinstance(values, list):
+        return False
+    if any(k not in _TARGET_KINDS for k in targets.values()) or not set(targets) <= declared:
+        return False
+    if not set(values) <= declared or set(values) & set(targets):
+        return False
+    for rule in rules:
+        if not isinstance(rule, dict) or not isinstance(rule.get("when"), dict):
+            return False
+        count = rule.get("count")
+        if count is not None and (not isinstance(count, list) or not count or not set(count) <= set(targets)):
+            return False
+    return True
+
+
+def read_scope(tool: dict, arguments: dict, config: Config, *, server: str | None) -> dict:
+    """How many targets this call lists, under a verified contract that states which arguments
+    ARE targets.
+
+    Returns {"applies": bool, "count": int | None, "why": str, "basis": {...} | None}.
+      applies False            no scope contract is registered for this (source, tool): the
+                               caller's generic reading stands, unchanged.
+      applies True, count n    the listed target identifiers (values are not counted).
+      applies True, count None the tool HAS a scope contract and this call cannot be counted
+                               under it; `why` says which reason. The caller must not replace
+                               this with a guess.
+    Never raises on a malformed contract or argument.
+    """
+    nothing = {"applies": False, "count": None, "why": "", "basis": None}
+    name = tool.get("name")
+    if not isinstance(server, str) or not server or not isinstance(name, str):
+        return nothing
+    raw = arguments if isinstance(arguments, dict) else {}
+    registered = [c for c in contracts(config)
+                  if (c.get("applies_to") or {}).get("source") == server
+                  and (c.get("applies_to") or {}).get("tool") == name
+                  and c.get("scope") is not None]
+    if not registered:
+        return nothing
+    refused: list[str] = []
+    for contract in registered:
+        applies, scope, cid = contract.get("applies_to") or {}, contract.get("scope"), contract.get("id")
+        guard, guard_why = _guard(contract, tool)
+        if guard is None:
+            refused.append(f"{cid!r} v{contract.get('version')}: {guard_why}")
+            continue
+        basis = {"kind": KIND_CONTRACT, "contract": cid, "contract_version": contract.get("version"),
+                 "schema_guard": guard, "tool_schema_hash": schema_hash(tool),
+                 "verified_against": _verified(contract), "unit": None, "scope_rule": None,
+                 "counted": None, "listed": {}, "not_counted": {}}
+        out = {"applies": True, "count": None, "why": "", "basis": basis}
+        if not _valid_scope(scope, applies):
+            out["why"] = f"call contract {cid!r} carries a scope section this reader cannot use; no count is read"
+            return out
+        targets = scope["targets"]
+        basis["unit"] = scope.get("unit")
+        present = {k: v for k, v in raw.items() if v is not None}
+        basis["not_counted"] = {n: (len(present[n]) if isinstance(present[n], list) else None)
+                                for n in scope.get("values", []) if n in present}
+        known = set(applies.get("parameters") or {}) | set(applies.get("other_parameters") or [])
+        unknown = sorted(str(k) for k in present if k not in known)
+        if unknown:
+            out["why"] = (f"targets not counted: argument(s) {unknown} are not parameters of the definition "
+                          f"call contract {cid!r} was verified with, so what they select is not known")
+            return out
+        for target, kind in targets.items():
+            if target in present:
+                problem = _target_problem(target, kind, present[target])
+                if problem:
+                    out["why"] = f"targets not counted: {problem} (call contract {cid!r} does not cover a coerced value)"
+                    return out
+        listed = {t: (1 if kind == "string" else len(present[t])) for t, kind in targets.items() if t in present}
+        basis["listed"] = dict(listed)
+        distinct = {t: len(set(present[t])) for t, kind in targets.items()
+                    if t in present and kind == "string_array" and len(set(present[t])) != len(present[t])}
+        if distinct:
+            basis["distinct"] = distinct
+        values_text = ", ".join(f"{n}[{c}]" if c is not None else n for n, c in basis["not_counted"].items())
+        tail = f"; change values, not targets: {values_text}" if values_text else ""
+        for index, rule in enumerate(scope["rules"]):
+            if not _holds(rule["when"], raw):
+                continue
+            label = rule.get("label") or index
+            basis["scope_rule"] = label
+            head = f"call contract {cid} v{contract.get('version')} rule {label}"
+            if rule.get("count") is None:
+                seen = ", ".join(f"{t}[{c}]" for t, c in listed.items())
+                out["why"] = (f"targets not counted ({seen} listed) -- {head}: "
+                              f"{rule.get('why') or 'this combination cannot be counted before the call runs'}{tail}")
+                return out
+            counted = {t: listed[t] for t in rule["count"] if t in listed}
+            if set(counted) != set(rule["count"]):
+                out["why"] = f"targets not counted -- {head} counts {rule['count']}, which this call does not supply"
+                return out
+            basis["counted"] = counted
+            out["count"] = sum(counted.values())
+            parts = []
+            for t, c in counted.items():
+                if targets[t] == "string":
+                    parts.append(f"{t} (one {scope.get('unit') or 'target'})")
+                else:
+                    parts.append(f"{t}[{c}]" + (f" ({distinct[t]} distinct; counted as listed)" if t in distinct else ""))
+            out["why"] = (" + ".join(parts) + f" -- {head}: the {scope.get('unit') or 'target'} identifiers "
+                          f"this request lists{tail}")
+            return out
+        out["why"] = (f"targets not counted -- call contract {cid!r} holds no rule for this combination of "
+                      f"target arguments (a call that names no target is one the server rejects){tail}")
+        return out
+    return {"applies": True, "count": None,
+            "why": ("targets not counted: this tool's definition is not one its scope contract was verified "
+                    "against, so which argument names the targets is not known here -- " + "; ".join(refused)),
+            "basis": {"kind": KIND_CONTRACT_REFUSED, "contract": sorted({str(c.get("id")) for c in registered}),
+                      "tool_schema_hash": schema_hash(tool), "counted": None, "refused": refused}}

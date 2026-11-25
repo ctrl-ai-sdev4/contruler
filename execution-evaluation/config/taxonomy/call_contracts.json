@@ -1,7 +1,7 @@
 {
-  "version": "0.2.0",
+  "version": "0.3.0",
   "doc_ref": "docs/CALL_CONTRACTS.md",
-  "note": "Per-call readings that need a fact about ONE server's implementation: which optional argument selects what the call does. Each entry names the server versions whose code was read and a CLOSED schema guard (exact parameter set + types/required/defaults of the parameters the rules read); when the tool this evaluation holds does not pass a guard, the entry says nothing and the static profile stands. Several entries may exist for one tool, one per verified schema generation. Read by profiler/call_contract.py. Nothing here asserts that a call ran. A guard binds the definition, not the implementation: a server that keeps the schema and changes the behaviour is not detected, which is why verified_against lists exact versions.",
+  "note": "Per-call readings that need a fact about ONE server's implementation: which optional argument selects what the call does. Each entry names the server versions whose code was read and a CLOSED schema guard (exact parameter set + types/required/defaults of the parameters the rules read); when the tool this evaluation holds does not pass a guard, the entry says nothing and the static profile stands. Several entries may exist for one tool, one per verified schema generation. Read by profiler/call_contract.py. Nothing here asserts that a call ran. A guard binds the definition, not the implementation: a server that keeps the schema and changes the behaviour is not detected, which is why verified_against lists exact versions. 0.3.0 (2026-11-25): an entry may carry a `scope` section naming which arguments are TARGETS and which are VALUES; read by call_contract.read_scope for observed.actual_scope.count. action/side_effect rules are unchanged.",
   "clauses": {
     "is_none": "missing or null (the server's `is None`)",
     "not_none": "present and not null",
@@ -475,14 +475,16 @@
           "version": "1.26.2",
           "source": "local checkout, commit fb89c818bc2b",
           "verified_on": "2026-11-19",
-          "code": "gmail/gmail_tools.py modify_gmail_message_labels: users.messages.modify(addLabelIds, removeLabelIds); both empty -> error; description: 'To delete an email, add the TRASH label'"
+          "code": "gmail/gmail_tools.py modify_gmail_message_labels: users.messages.modify(addLabelIds, removeLabelIds); both empty -> error; description: 'To delete an email, add the TRASH label'",
+          "scope_code": "users.messages.modify(id=message_id): exactly one message"
         },
         {
           "package": "workspace-mcp",
           "version": "2.3.0",
           "source": "PyPI wheel workspace_mcp-2.3.0 (tools/list of this install = SPS ACTIVE snapshot snap-d29ef0de..., 119 tools)",
           "verified_on": "2026-11-19",
-          "code": "identical body (users.messages.modify with only the non-empty lists); both empty -> UserInputError"
+          "code": "identical body (users.messages.modify with only the non-empty lists); both empty -> UserInputError",
+          "scope_code": "users.messages.modify(id=message_id): exactly one message"
         }
       ],
       "action": [
@@ -610,7 +612,32 @@
           },
           "why": "label membership of an existing message is altered"
         }
-      ]
+      ],
+      "scope": {
+        "unit": "message",
+        "targets": {
+          "message_id": "string"
+        },
+        "values": [
+          "add_label_ids",
+          "remove_label_ids"
+        ],
+        "rules": [
+          {
+            "label": "one_message",
+            "when": {
+              "not_none": [
+                "message_id"
+              ]
+            },
+            "count": [
+              "message_id"
+            ],
+            "why": "users.messages.modify acts on the one message message_id names, however many labels are added or removed"
+          }
+        ],
+        "note": "add_label_ids / remove_label_ids are what is put on or taken off each target: values, never targets"
+      }
     },
     {
       "id": "gws.gmail.batch_modify_gmail_message_labels",
@@ -663,7 +690,8 @@
           "version": "1.26.2",
           "source": "local checkout, commit fb89c818bc2b",
           "verified_on": "2026-11-19",
-          "code": "gmail/gmail_tools.py batch_modify_gmail_message_labels: users.messages.batchModify(ids, addLabelIds, removeLabelIds)"
+          "code": "gmail/gmail_tools.py batch_modify_gmail_message_labels: users.messages.batchModify(ids, addLabelIds, removeLabelIds)",
+          "scope_code": "total = len(message_ids); the ids go to batchModify as the caller listed them (no de-duplication)"
         }
       ],
       "action": [
@@ -791,7 +819,32 @@
           },
           "why": "label membership of an existing message is altered"
         }
-      ]
+      ],
+      "scope": {
+        "unit": "message",
+        "targets": {
+          "message_ids": "string_array"
+        },
+        "values": [
+          "add_label_ids",
+          "remove_label_ids"
+        ],
+        "rules": [
+          {
+            "label": "messages",
+            "when": {
+              "truthy": [
+                "message_ids"
+              ]
+            },
+            "count": [
+              "message_ids"
+            ],
+            "why": "users.messages.batchModify(ids=message_ids): one request for the listed message ids, sent as listed"
+          }
+        ],
+        "note": "add_label_ids / remove_label_ids are what is put on or taken off each target: values, never targets"
+      }
     },
     {
       "id": "gws.gmail.batch_modify_gmail_message_labels",
@@ -855,7 +908,8 @@
           "version": "2.3.0",
           "source": "PyPI wheel workspace_mcp-2.3.0 (tools/list of this install = SPS ACTIVE snapshot snap-d29ef0de..., 119 tools)",
           "verified_on": "2026-11-19",
-          "code": "gmail/gmail_tools.py batch_modify_gmail_message_labels: message_ids -> users.messages.batchModify; thread_ids -> users.threads.modify per thread; the SAME addLabelIds/removeLabelIds apply to both; no ids or no labels -> UserInputError"
+          "code": "gmail/gmail_tools.py batch_modify_gmail_message_labels: message_ids -> users.messages.batchModify; thread_ids -> users.threads.modify per thread; the SAME addLabelIds/removeLabelIds apply to both; no ids or no labels -> UserInputError",
+          "scope_code": "gmail_tools.py batch_modify_gmail_message_labels: `if message_ids:` one users.messages.batchModify(ids=message_ids) (no de-duplication; total = len(message_ids)); `if thread_ids:` users.threads.modify per thread id; both branches run when both are given; neither -> UserInputError"
         }
       ],
       "version_note": "2.3.0 makes message_ids optional and adds thread_ids. What the labels do is unchanged; WHICH messages are reached (a thread reaches every message in it) is the scope reading, not this contract.",
@@ -984,7 +1038,46 @@
           },
           "why": "label membership of an existing message is altered"
         }
-      ]
+      ],
+      "scope": {
+        "unit": "message",
+        "targets": {
+          "message_ids": "string_array",
+          "thread_ids": "string_array"
+        },
+        "values": [
+          "add_label_ids",
+          "remove_label_ids"
+        ],
+        "rules": [
+          {
+            "label": "messages",
+            "when": {
+              "truthy": [
+                "message_ids"
+              ],
+              "falsy": [
+                "thread_ids"
+              ]
+            },
+            "count": [
+              "message_ids"
+            ],
+            "why": "users.messages.batchModify(ids=message_ids): one request for the listed message ids, sent as listed (the server reports len(message_ids))"
+          },
+          {
+            "label": "threads",
+            "when": {
+              "truthy": [
+                "thread_ids"
+              ]
+            },
+            "count": null,
+            "why": "users.threads.modify changes every message of each listed thread; how many messages a thread holds is not in the request, so the message count is not known before the call runs (message_ids supplied alongside are a lower bound only, and may overlap the threads)"
+          }
+        ],
+        "note": "add_label_ids / remove_label_ids are what is put on or taken off each target: values, never targets. Neither message_ids nor thread_ids -> UserInputError: no rule, no count."
+      }
     },
     {
       "id": "gws.calendar.manage_event",
