@@ -560,6 +560,20 @@ a.ss-row:focus-visible{outline:0}a.ss-row:focus-visible::after{outline:2px solid
 .sf-b.hi{background:var(--held-ink);color:var(--card)}.sf-b.top{background:var(--ink-strong);color:var(--card)}
 .sf-lv{display:block;padding:0 8px;font-size:var(--fs-meta);font-weight:700;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sf-b.none .sf-lv{position:absolute;bottom:100%;left:0;right:0;margin-bottom:4px;text-align:center;font-weight:600;color:var(--sub)}   /* 없음·모름: 얇은 막대 위 */
+.ss-hd-r{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.sf-play{min-height:36px;font-size:var(--fs-meta);font-weight:600;font-variant-numeric:tabular-nums}.sf-play.pri{background:var(--pri);border-color:var(--pri);color:var(--on-pri)}.sf-play.pri:hover{background:var(--held-ink)}
+/* 흐름 재생 (11-26 목업): 안 온 칸(.off) = 회색 원 · 흐린 이름, 판정 뒤 · 목적지는 숨김, 계단 0, 아치는 폭 0에서 자람. 지금 칸(.now) = 테두리 */
+.sf .ss-no,.sf-t,.sf-act,.sf-af,.sf-ds{transition:opacity .3s,background .3s}
+.sf-b{transform-origin:bottom;transition:transform .5s cubic-bezier(.2,.8,.2,1),background .3s}
+.sf-arc{transition:width .55s cubic-bezier(.2,.8,.2,1),opacity .25s}
+.sf.step>li.off .ss-no{background:var(--c-u2);color:#fff;opacity:.4}
+.sf.step>li.off :is(.sf-t,.sf-act){opacity:.4}
+.sf.step>li.off :is(.sf-af,.sf-ds){opacity:0}
+.sf.step>li.off .sf-b{transform:scaleY(0)}
+.sf.step .sf-arc.off{width:0;opacity:0}
+.sf.step .ss-no.cur{box-shadow:none}.sf.step>li.now .ss-no{box-shadow:0 0 0 3px var(--card),0 0 0 5px var(--ink-strong)}
+.ss-st.now{background:var(--info-bg);transition:background .25s}
+@media (prefers-reduced-motion:reduce){.sf *{transition:none!important}}
 .sf-turn{margin:-8px 0 20px;padding:12px 14px;border-radius:var(--r-card);background:var(--soft);font-size:var(--fs-body);line-height:1.6;color:var(--ink2)}.sf-turn b{color:var(--ink)}
 @media (max-width:1100px){.ss{grid-template-columns:1fr}.ss-st{grid-template-columns:32px minmax(0,1fr) auto}.ss-time,.ss-cr,.ss-held,.ss-th{display:none}}
 /* ---------- Policy (pc-*, 11-06 목업 APolicy "지금 Console 구성 그대로, 모양만 정돈"). 카드는 v3 틀, 글자는 목업 그대로 ---------- */

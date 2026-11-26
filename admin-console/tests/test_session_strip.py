@@ -2,7 +2,7 @@
 
 import re
 
-from factory import escalate, row
+from factory import deny, escalate, row
 from test_app import client, login  # noqa: F401  (client는 fixture)
 
 
@@ -58,3 +58,16 @@ def test_stair_height_grows_with_level(client, rows):
     _, s = strip(client)
     h = [int(x) for x in re.findall(r'--h:(\d+)px', s)]
     assert h[0] < h[1] < h[2]
+
+
+def test_one_play_button_steps_calls(client, rows):
+    # 11-26 목업 '실행 흐름': N / M · 이전 · 다음 호출 · 처음부터 재생. 평소엔 다 칠한 띠 (M / M). 아치는 도착 칸 차례 (data-to)
+    login(client)
+    session(rows, row(tool_name="manage_gmail_label"),
+            deny(tool_name="manage_gmail_label", rule_results={"TRJ-050": {"status": "MATCH", "change_indexes": [0]}}))
+    page, s = strip(client)
+    # 11-26: 버튼 하나. 누를 때마다 다음 호출 (회색에서 1번부터), 마지막 뒤엔 다 칠한 띠로
+    assert re.findall(r'<button type="button" class="btn pri sf-play"[^>]*aria-controls="sf">([^<]*)</button>', page) == ["재생"]
+    assert "data-sf=" not in page
+    assert re.search(r'<ol class="sf" id="sf"', s)
+    assert re.findall(r'<span class="sf-arc" data-to="(\d+)"', s) == ["1"]

@@ -89,7 +89,7 @@
 
     {#- 데이터 흐름 카드는 뺌 (11-26): 흐름 띠 · 실린 자료 열과 겹치고 보내기 전용. 자료 출처는 판정 상세가 보여 줌 -#}
     <section class="card" id="ss-calls">
-      <div class="ui-head"><h2>호출 순서</h2><span class="ss-cs">누르면 판정 상세</span></div>
+      <div class="ui-head"><h2>호출 순서</h2><span class="ss-hd-r"><span class="ss-cs">누르면 판정 상세</span>{% if s.steps %}<button type="button" class="btn pri sf-play" aria-controls="sf">재생</button>{% endif %}</span></div>
       {#- 흐름 띠 (11-26): 한 줄로 훑기. 계단 = 그 호출 때 가진 데이터, 점선 = 기밀 이상, 등급 이름은 바뀐 칸에만 -#}
       {%- set ns = namespace(prev=None) %}
       {%- if s.steps %}{# 호출 1번이어도 띠를 둔다 (11-26 줄 고정: 세션마다 같은 모양) #}
@@ -97,7 +97,7 @@
       {%- set lk = s.links %}
       {#- 판정 근거 아치 (11-26): 격자 맨 위 줄 높이 H = 44 + 층 × 18 (--sf-ids), 칸 사이 선 · 아치 바닥 = H + 간격 8 (--sf-idh) -#}
       {%- set arch_h = 44 + lk.levels * 18 %}{# 근거가 없어도 이름표(이름 + 설명 두 줄)가 들어갈 높이 #}
-      <ol class="sf" aria-label="호출 흐름 요약" style="--sf-ids:{{ arch_h }}px;--sf-idh:{{ arch_h + 8 }}px">
+      <ol class="sf" id="sf" aria-label="호출 흐름 요약" style="--sf-ids:{{ arch_h }}px;--sf-idh:{{ arch_h + 8 }}px">
         {#- 줄 이름표 (목업). 칸과 같은 격자 줄에 맞춤 -#}
         <li class="sf-lab" aria-hidden="true"><span class="sf-ln arch">판정 근거<small>이 판정을 만든 앞 호출</small></span><span class="sf-ln call">호출<small>도구 · 확인된 행동</small></span><span class="sf-ln af">판정 뒤<small>응답 · 실행</small></span><span class="sf-ln ds">목적지<small>보내는 호출만</small></span><span class="sf-ln">가진 데이터<small>호출 전 등급</small></span></li>
       {%- for t in s.steps %}
@@ -105,7 +105,7 @@
         <li><a class="sf-c" href="#call-{{ loop.index }}" aria-label="#{{ '—' if t.undecided else t.trajectory_index | call_no }} {{ t.tool_name }} · {{ DECISION_LABEL[t.decision] if not t.undecided else '판정 없음' }}{{ ' · ' ~ t.after[0] if t.after[0] }}{{ ' · 목적지 ' ~ t.dest_short[0] if t.dest_short[0] }}{{ ' · 가진 데이터 ' ~ held if held }}">
           {%- set k = loop.index0 %}
           {#- 아치는 출발 칸 안에 절대 위치, 폭 = 건너는 칸 수 × 칸 폭 (호출 칸 폭이 모두 같음) -#}
-          <span class="sf-ar">{% for a in lk.arcs if a.from == k %}<span class="sf-arc" style="--span:{{ a.to - a.from }};--lv:{{ a.level }}" title="#{{ s.steps[a.from].trajectory_index | call_no }} → #{{ s.steps[a.to].trajectory_index | call_no }} · {{ a.label }}"><em>{{ a.label }}</em></span>{% endfor %}</span>
+          <span class="sf-ar">{% for a in lk.arcs if a.from == k %}<span class="sf-arc" data-to="{{ a.to }}" style="--span:{{ a.to - a.from }};--lv:{{ a.level }}" title="#{{ s.steps[a.from].trajectory_index | call_no }} → #{{ s.steps[a.to].trajectory_index | call_no }} · {{ a.label }}"><em>{{ a.label }}</em></span>{% endfor %}</span>
           <span class="ss-no {{ t.decision if not t.undecided }}{{ ' cur' if focus and t.decision_id == focus }}">{{ "—" if t.undecided else t.trajectory_index | call_no }}</span>
           <span class="sf-t" title="{{ t.tool_name }}">{{ t.tool_name }}</span>
           <span class="sf-act">{{ t.act }}</span>
@@ -197,6 +197,28 @@
   // 이미 첫 화면에 보이면 그대로 (맨 위 날짜 줄이 가려지지 않게). 아래에 있으면 그 줄을 검색칸 바로 아래로
   if (to && to.offsetTop + to.offsetHeight > list.clientHeight)
     list.scrollTop = to.offsetTop - list.querySelector(".ss-top").offsetHeight - 8;
+})();
+// 흐름 재생 (11-26 목업): 재생 = 1번만 칠하고 나머지 회색. 그다음 원(칸)을 누르면 그 호출까지 칠함 (재생 중엔 칸 링크 대신).
+// 다시 누르면(재생 끝) 다 칠한 띠 · 칸 링크로. 안 온 칸 = .off, 지금 칸 = .now (아래 호출 줄도)
+(() => {
+  const sf = document.getElementById("sf"), btn = document.querySelector(".sf-play"), cs = btn?.previousElementSibling;
+  if (!sf || !btn) return;
+  const cells = [...sf.children].filter(li => !li.classList.contains("sf-lab"));
+  const arcs = [...sf.querySelectorAll(".sf-arc")], rows = cells.map((_, i) => document.getElementById("call-" + (i + 1)));
+  const csText = cs?.textContent;
+  const show = (on, k) => {
+    sf.classList.toggle("step", on);
+    cells.forEach((li, j) => { li.classList.toggle("off", on && j > k); li.classList.toggle("now", on && j === k); });
+    arcs.forEach(a => a.classList.toggle("off", on && +a.dataset.to > k));
+    rows.forEach((r, j) => r?.classList.toggle("now", on && j === k));
+    btn.textContent = on ? "재생 끝" : "재생";
+    if (cs) cs.textContent = on ? "원을 누르면 그 호출까지" : csText;
+  };
+  btn.addEventListener("click", () => show(!sf.classList.contains("step"), 0));
+  cells.forEach((li, j) => li.querySelector(".sf-c").addEventListener("click", e => {
+    if (!sf.classList.contains("step")) return;
+    e.preventDefault(); show(true, j);
+  }));
 })();
 // 판정에서 넘어오면(focus) 그 호출을 화면 가운데로
 document.querySelector(".ss-st.focus")?.scrollIntoView({block: "center"});

@@ -62,7 +62,7 @@ def test_page_draws_cause_arc(client, rows):
                            deny(tool_name="manage_gmail_label", rule_results={"TRJ-050": {"status": "MATCH", "change_indexes": [0]}})]):
         rows.append({**c, "session_id": "s-a", "trajectory_index": i})
     s = re.search(r'<ol class="sf[ "][\s\S]*?</ol>', client.get("/sessions?flag=all&selected=s-a").text).group(0)
-    assert re.findall(r'<span class="sf-arc" style="--span:(\d+);--lv:(\d+)" title="([^"]+)"><em>([^<]+)</em></span>', s) == \
+    assert re.findall(r'<span class="sf-arc" data-to="\d+" style="--span:(\d+);--lv:(\d+)" title="([^"]+)"><em>([^<]+)</em></span>', s) == \
         [("1", "0", "#1 → #2 · 같은 자원 바꾼 뒤", "같은 자원 바꾼 뒤")]
     assert '<span class="sf-ln arch">판정 근거<small>이 판정을 만든 앞 호출</small></span>' in s
 
