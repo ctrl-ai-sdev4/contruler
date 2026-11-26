@@ -522,8 +522,8 @@ a.ss-row:focus-visible{outline:0}a.ss-row:focus-visible::after{outline:2px solid
 .ss-note{margin:0;font-size:var(--fs-meta);color:var(--sub)}
 /* 흐름 띠 (11-26): 칸 사이 선 = 호출 순서, 계단 높이 = 가진 데이터 (--h), 점선 = 기밀 높이(32px). 넘치면 가로 스크롤 */
 /* 11-26: 가운데 정렬(넘칠 때는 safe = 왼쪽부터 스크롤), 번호 44px, 도구 이름 16px 두 줄까지 */
-.sf{display:flex;justify-content:safe center;list-style:none;margin:0 0 20px;padding:8px 0 16px;overflow-x:auto;border-bottom:1px solid var(--line2)}
-.sf>li{flex:1 0 120px;max-width:200px;min-width:0;position:relative}
+.sf{display:flex;justify-content:flex-start;list-style:none;margin:0 0 20px;padding:8px 0 16px;overflow-x:auto;border-bottom:1px solid var(--line2)}
+.sf>li{flex:1 0 120px;min-width:0;position:relative}   /* 11-26: 이름표 옆부터 띠 끝까지 고르게 채움 (호출 적어도 오른쪽이 비지 않게, 많으면 120px씩 가로 스크롤) */
 .sf>li+li::before{content:"";position:absolute;top:calc(var(--sf-idh, 0px) + 22px);left:-50%;width:100%;height:2px;background:var(--line)}
 /* 칸과 왼쪽 이름표가 같은 격자 줄: 번호 · 도구 · 판정 뒤 · 목적지 · 계단 · 등급 (11-26 목업 lane) */
 .sf{--sf-af:46px;--sf-ds:46px;--sf-rows:var(--sf-ids) 44px 24px 18px var(--sf-af) var(--sf-ds) 76px}
@@ -883,7 +883,8 @@ a.fl-cell:hover{border-color:var(--sub2);color:var(--ink)}
 @media (max-width:900px){.pr-sum{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .pr-table .w-n{width:76px}.pr-table .w-bars{width:150px}.pr-table .w-next{width:300px}
 /* 좁은 화면(≤1100px): 머리줄 1줄 = 메뉴 · 제목 · 테마, 기간·버튼은 아래 줄로 (11-08 polish, 테마 버튼이 혼자 떨어지던 것) */
-@media (max-width:1100px){header.top .right{order:3;flex-basis:100%;margin-left:0}header.top .right~#theme{margin-left:auto}}
+/* 11-26 글자 키움: 1100→1320. Sessions·Reports는 1300px까지 제목이 기간 버튼에 겹쳐서 */
+@media (max-width:1320px){header.top .right{order:3;flex-basis:100%;margin-left:0}header.top .right~#theme{margin-left:auto}}
 /* Users 보기 탭: 본문 안 seg는 내용 폭만, 건수는 보조색 (11-08) */
 .us-tabs{width:fit-content}.seg a b{margin-left:6px;font-weight:500;color:var(--sub)}.seg a.on b{color:inherit}
 /* 머리줄 왼쪽 = 제목 + 한 줄 설명 (11-08). 설명이 길면 말줄임, 조작은 오른쪽 .right */
