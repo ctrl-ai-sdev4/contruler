@@ -34,7 +34,7 @@
       {{- subnav("decisions", [("/decisions", "Decision List"), ("/decisions/flow", "Data Flow")]) }}
     </details>
     <a href="/sessions" class="{{ 'on' if active == 'sessions' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="12" cy="13" r="2"/><circle cx="19" cy="18" r="2"/><path d="M6.5 7.5l4 4M13.5 14.5l4 2.5"/></svg>Sessions</a>
-    {% if db_mode %}<a href="/runtime" class="{{ 'on' if active == 'runtime' }}">Runtime 상태</a>{% endif %}
+    {% if db_mode %}<a href="/runtime" class="{{ 'on' if active == 'runtime' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 5 12 2.5-6h4"/></svg>Runtime 상태</a>{% endif %}
     <div class="group">SETTINGS</div>
     <details class="nav-sub" data-sub="policy"{{ ' open' if active == 'policy' }}>
       <summary aria-label="Policy 하위 메뉴"><a href="/policy" class="{{ 'on' if active == 'policy' }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>Policy</a>{{ chev }}</summary>
