@@ -37,6 +37,8 @@
     {% if period != "today" and (loop.first or loop.previtem.day != s.day) %}<div class="ss-day">{{ L.day(s.day, page.today) }}<span>세션 {{ "{:,}".format(page.day_counts[s.day]) }}개</span></div>{% endif %}
     <a class="ss-item {{ 'on' if detail and detail.session_ref == s.session_ref }}" href="{{ qs(query, selected=s.session_ref) }}"{% if detail and detail.session_ref == s.session_ref %} aria-current="true"{% endif %}>
       <span class="ss-r"><b class="ss-id">{{ s.session_id }}</b><span class="ss-t">{{ s.started_at | kst("%H:%M") }}–{{ s.ended_at | kst("%H:%M") }} · 호출 {{ s.call_count }}번</span></span>
+      {#- 판정 점 (11-26 목업): 호출 순서대로, 회색 = 판정 없음. 긴 세션은 30개 + 나머지 수 -#}
+      <span class="ss-dots" aria-hidden="true">{% for d in s.dots[:30] %}<i class="d-{{ d or 'NONE' }}"></i>{% endfor %}{% if s.dots | length > 30 %}<small>+{{ s.dots | length - 30 }}</small>{% endif %}</span>
       <span class="ss-tags">{{ lv(s.max_held_level, s.held_unknown, "가진 데이터 ") }}
         {%- if s.external_destinations %}<span class="ss-ext">회사 밖 {{ s.external_destinations | length }}곳</span>{% endif %}
         {%- if "held_sensitive_out" in s.review_reasons %}<span class="ss-ext">· 기밀 가진 채 회사 밖 전송</span>

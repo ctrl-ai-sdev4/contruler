@@ -245,7 +245,7 @@ def _undecided_session(calls: list[dict[str, Any]]) -> dict[str, Any]:
             "path": [(tool, len(list(run))) for tool, run in groupby(c["tool_name"] for c in calls)],
             "max_held_level": None, "held_unknown": None,   # 근거 수집 전에 끝남 → '미수집'
             "review_reasons": [], "held_internal": False, "external_destinations": [], "rows": [],
-            "undecided_calls": calls}
+            "dots": [None] * len(calls), "undecided_calls": calls}
 
 
 def _add_undecided(s: dict[str, Any], calls) -> None:
@@ -253,6 +253,9 @@ def _add_undecided(s: dict[str, Any], calls) -> None:
         s["call_count"] += len(calls)
         s["started_at"] = min(s["started_at"], *(c["received_at"] for c in calls))
         s["ended_at"] = max(s["ended_at"], *(c["received_at"] for c in calls))
+        # 목록 점: 판정 없는 호출(None = 회색)을 받은 시각 자리에 (흐름 띠 · 호출 순서와 같은 규칙)
+        s["dots"] = [None if t.get("undecided") else t["decision"]
+                     for t in _with_undecided(s["rows"], sorted(calls, key=lambda c: c["received_at"]))]
 
 
 def _session_hit(s: dict[str, Any], q: str) -> bool:
@@ -553,6 +556,7 @@ def _session(rows: list[dict[str, Any]]) -> dict[str, Any]:
         # 참고: 기밀을 사내로만 보낸 허용 호출이 있음 (확인 필요는 아님)
         "held_internal": any(review.held_sensitive_allowed(r) and not review.held_sensitive_out(r) for r in rows),
         "external_destinations": sorted({d for r in rows if _outside(r) for d in r["destination_domains"]}),
+        "dots": [r["decision"] for r in rows],   # 목록 판정 점 (11-26), 호출 순서대로
         "rows": rows,
     }
 

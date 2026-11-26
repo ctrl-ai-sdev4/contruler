@@ -448,6 +448,10 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 .ss-id{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-title);font-weight:700;color:var(--ink-strong)}
 .ss-t{font-size:var(--fs-meta);color:var(--sub);white-space:nowrap}
 .ss-tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+/* 목록 판정 점 (11-26): 호출 순서대로 판정 색. 글자는 아래 판정 수(counts)가 대신함 → 스크린리더엔 숨김 */
+.ss-dots{display:flex;flex-wrap:wrap;align-items:center;gap:4px}.ss-dots i{width:10px;height:10px;border-radius:50%;background:var(--line3)}
+.ss-dots .d-ALLOW{background:var(--c-allow)}.ss-dots .d-DENY{background:var(--c-deny)}.ss-dots .d-ESCALATE{background:var(--c-esc)}.ss-dots .d-TRANSFORM{background:var(--c-tf)}
+.ss-dots small{margin-left:2px;font-size:var(--fs-cap);color:var(--sub)}
 .ss-ext{font-size:var(--fs-meta);color:var(--ink2)}
 .ss-note{font-size:var(--fs-meta);color:var(--sub)}
 .ss-c{display:flex;flex-wrap:wrap;gap:12px}
