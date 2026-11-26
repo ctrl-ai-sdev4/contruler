@@ -71,3 +71,13 @@ def test_short_id_keeps_readable_ids():
     from console.app import templates
     f = templates.env.filters["short_id"]
     assert (f("message-A"), f("msg-1"), f("1a213d73f4a25418")) == ("message-A", "msg-1", "1a213d…")
+
+
+def test_decision_detail_shortens_long_ids(client, rows):
+    login(client)
+    long_id = "1a213d73f4a25418"
+    for i, c in enumerate([row(target_ids=[long_id], carried_ids=[long_id], tool_name="read"),
+                           escalate(target_ids=[long_id], carried_ids=[long_id], domains=["p.test"], classes=["EXTERNAL"])]):
+        rows.append({**c, "session_id": "s-a", "trajectory_index": i})
+    page = client.get(f"/decisions/{rows[1]['decision_id']}", follow_redirects=True).text
+    assert f'<span title="{long_id}">1a213d…</span>' in page and f">{long_id}<" not in page

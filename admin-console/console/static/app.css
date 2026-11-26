@@ -384,14 +384,16 @@ label.sel input{width:110px;border:0;background:none;font:inherit;font-weight:60
 .m-why{margin:8px 0 0;padding-left:20px;font-size:var(--fs-body);line-height:1.6;color:var(--sub)}
 .m-basis{margin:6px 0 0;font-size:var(--fs-meta);color:var(--sub)}
 /* 승인 요청 → 사용자 응답 → 실행 (11-16). 응답만 색 칩, 나머지는 글자 */
-.m-reply{display:flex;flex-wrap:wrap;align-items:center;gap:8px 0;margin:16px 0 0;padding:0;list-style:none;font-size:var(--fs-body);color:var(--ink2)}
-.m-reply li{display:flex;align-items:center}
-.m-reply li+li::before{content:"";width:28px;height:2px;margin:0 10px;background:var(--line3)}
-.m-reply .ans span{padding:5px 14px;border-radius:var(--r-pill);font-weight:700}
-.m-reply .ans.ALLOW span{background:var(--allow-bg);color:var(--allow-ink);box-shadow:inset 0 0 0 1.5px var(--c-allow)}
-.m-reply .ans.DENY span{background:var(--deny-bg);color:var(--deny-ink);box-shadow:inset 0 0 0 1.5px var(--c-deny)}
-.m-reply .ans.none span{color:var(--sub);font-weight:500;box-shadow:inset 0 0 0 1.5px var(--line3)}
-.m-reply .st.unk{color:var(--sub)}
+.m-reply{display:flex;flex-wrap:wrap;align-items:center;gap:8px 0;margin:14px 0 0;padding:0;list-style:none;font-size:var(--fs-body);color:var(--ink2)}
+/* 목업: 단계마다 작은 상자 + 사이 화살표. 칸 안에서는 줄바꿈 안 함 (11-26) */
+.m-reply li{display:flex;align-items:center;white-space:nowrap}
+.m-reply li+li::before{content:"→";margin:0 10px;color:var(--sub2)}
+.m-reply li>span{padding:4px 10px;border-radius:var(--r-ctl);background:var(--soft2);font-weight:600}
+.m-reply .dec.ESCALATE span{background:var(--esc-bg);color:var(--esc-ink)}.m-reply .dec.DENY span{background:var(--deny-bg);color:var(--deny-ink)}
+.m-reply .dec.ALLOW span{background:var(--allow-bg);color:var(--allow-ink)}.m-reply .dec.TRANSFORM span{background:var(--tf-bg);color:var(--tf-ink)}
+.m-reply .ans.ALLOW span{background:var(--allow-bg);color:var(--allow-ink)}
+.m-reply .ans.DENY span,.m-reply .st.odd span{background:var(--deny-bg);color:var(--deny-ink);font-weight:700}
+.m-reply .ans.none span,.m-reply .st.unk span,.m-reply .st.none span{background:none;color:var(--sub);font-weight:500;box-shadow:inset 0 0 0 1px var(--line3)}
 .ua{display:block;margin-top:4px;white-space:nowrap;font-size:var(--fs-meta);font-weight:700}.ua.ALLOW{color:var(--allow-ink)}.ua.DENY{color:var(--deny-ink)}.ua.none{font-weight:500;color:var(--sub)}
 .m-sec{margin-top:32px;padding-top:28px;border-top:1px solid var(--line2)}
 .m-sh{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:14px}

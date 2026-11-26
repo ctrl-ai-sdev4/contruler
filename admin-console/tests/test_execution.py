@@ -66,17 +66,18 @@ def test_reply_flow_shows_user_answer_with_color(client, rows):
     deny = row("ESCALATE", execution="NOT_EXECUTED", user_decision="DENY")
     none = row("ESCALATE", execution=None)
     rows.extend([allow, deny, none])
-    assert reply_flow(client, allow) == [("st", "승인 요청"), ("ans ALLOW", "사용자 승인됨"), ("st", "실행됨")]
-    assert reply_flow(client, deny) == [("st", "승인 요청"), ("ans DENY", "사용자 거부됨"), ("st", "실행 안 됨")]
+    assert reply_flow(client, allow) == [("st dec ESCALATE", "승인 요청"), ("ans ALLOW", "사용자 승인됨"), ("st", "실행됨")]
+    assert reply_flow(client, deny) == [("st dec ESCALATE", "승인 요청"), ("ans DENY", "사용자 거부됨"), ("st", "실행 안 됨")]
     assert reply_flow(client, none)[1] == ("ans none", "사용자 응답 기록 없음")
 
 
-def test_reply_flow_skips_execution_in_file_mode_and_other_decisions(client, rows):
+def test_reply_flow_always_shows_and_says_when_no_execution_record(client, rows):
+    # 11-26: 결말 줄은 모든 판정에 항상. 실행 기록을 받지 않는 모드(파일)는 지어내지 않고 '실행 기록 없음'
     login(client)
     esc = row("ESCALATE", user_decision="ALLOW")   # 파일 모드 = 실행 기록 없음
     rows.extend([esc, allow := row("ALLOW")])
-    assert reply_flow(client, esc) == [("st", "승인 요청"), ("ans ALLOW", "사용자 승인됨")]
-    assert reply_flow(client, allow) is None
+    assert reply_flow(client, esc) == [("st dec ESCALATE", "승인 요청"), ("ans ALLOW", "사용자 승인됨"), ("st none", "실행 기록 없음")]
+    assert reply_flow(client, allow) == [("st dec ALLOW", "허용"), ("st none", "실행 기록 없음")]
     assert "<dt>사용자 응답</dt>" not in client.get(f"/decisions?decision=all&selected={esc['decision_id']}").text
 
 
@@ -173,3 +174,16 @@ def test_csv_execution_column_only_in_db_mode(client, rows):
     import csv as _csv, io as _io
     got = list(_csv.DictReader(_io.StringIO(client.get("/decisions.csv?decision=all").text.lstrip("﻿"))))
     assert len(got) == 2 and "execution" not in got[0]
+
+
+def test_reply_flow_for_every_decision_when_tracked(client, rows):
+    # 11-26 목업: 결말 줄을 승인 요청뿐 아니라 모든 판정에 (판정 → 응답 → 실행)
+    login(client)
+    rows.extend([d := row("DENY", rule_id="AUTH-HB-050", execution="NOT_EXECUTED"),
+                 a := row("ALLOW", execution="EXECUTED"),
+                 odd := row("DENY", rule_id="AUTH-HB-050", execution="EXECUTED"),
+                 unk := row("ESCALATE", execution="EXECUTION_UNKNOWN", user_decision="DENY")])
+    assert reply_flow(client, d) == [("st dec DENY", "차단"), ("st", "실행 안 됨")]
+    assert reply_flow(client, a) == [("st dec ALLOW", "허용"), ("st", "실행됨")]
+    assert reply_flow(client, odd) == [("st dec DENY", "차단"), ("st odd", "멈췄는데 실행됨")]   # 어긋남만 빨강
+    assert reply_flow(client, unk)[2] == ("st unk", "실행 결과 모름")

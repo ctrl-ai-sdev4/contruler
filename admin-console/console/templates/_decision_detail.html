@@ -11,11 +11,17 @@
   {% set why = (d.message.risks or []) + (d.message.unchecked or []) if d.decision == "ESCALATE" and d.message else d.allow_reasons %}
   {% if why %}<ul class="m-why">{% for s in why %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
   {% if d.basis %}<p class="m-basis">근거: {{ d.basis | join(" · ") }}</p>{% endif %}
-  {#- 승인 요청의 결말: 요청 → 사용자 응답 → 실행 (실행은 DB 모드만). 응답 색 = 판정색과 같은 뜻 (승인=허용, 거부=차단) -#}
-  {% if d.decision == "ESCALATE" %}{% set ua = d.get("user_decision") %}
-  <ol class="m-reply"><li class="st">승인 요청</li><li class="ans {{ ua or 'none' }}"><span>{{ {"ALLOW":"사용자 승인됨", "DENY":"사용자 거부됨"}.get(ua, "사용자 응답 기록 없음") }}</span></li>
-    {%- if d.get("execution_tracked", true) %}<li class="st{{ ' unk' if d.execution not in ('EXECUTED', 'NOT_EXECUTED') }}">{{ L.EXECUTION[d.execution] }}</li>{% endif %}</ol>
-  {% endif %}
+  {#- 결말 줄 (11-26 목업, 모든 판정에 항상): 판정 → 사용자 응답(승인 요청만) → 실행.
+      실행 기록을 받지 않는 모드(파일)는 '실행 기록 없음' (지어내지 않음, DB 모드는 늘 기록 있음).
+      응답 말은 목록과 같음 (11-16). 빨강은 사용자 거부 · 멈춘 판정인데 실행됨 -#}
+  {% set ua = d.get("user_decision") %}
+  <ol class="m-reply"><li class="st dec {{ d.decision }}"><span>{{ DECISION_LABEL[d.decision] }}</span></li>
+    {%- if d.decision == "ESCALATE" %}<li class="ans {{ ua or 'none' }}"><span>{{ {"ALLOW":"사용자 승인됨", "DENY":"사용자 거부됨"}.get(ua, "사용자 응답 기록 없음") }}</span></li>{% endif %}
+    {%- set ex = d.execution %}
+    {%- if not d.get("execution_tracked", true) %}<li class="st none"><span title="이 기록 방식은 실제 실행 결과를 받지 않습니다">실행 기록 없음</span></li>
+    {%- elif ex == "EXECUTED" and (d.decision == "DENY" or (d.decision == "ESCALATE" and ua != "ALLOW")) %}<li class="st odd"><span>멈췄는데 실행됨</span></li>
+    {%- elif ex in ("EXECUTED", "NOT_EXECUTED") %}<li class="st"><span>{{ L.EXECUTION[ex] }}</span></li>
+    {%- else %}<li class="st unk"><span title="{{ L.EXECUTION[ex] }}">실행 결과 모름</span></li>{% endif %}</ol>
 
   {# ② 데이터 흐름 (목적지 있을 때) #}
   {% if d.destination_domains %}
@@ -28,14 +34,14 @@
       {% if f and f.source %}
       <a class="nd src" href="/decisions?decision=&range=30d&session_id={{ d.get("session_ref", d.session_id) | urlencode }}&selected={{ f.source.decision_id | urlencode }}">
         <span class="nd-k">#{{ f.source.trajectory_index | call_no }} 호출에서 읽음</span><span class="nd-v">{{ f.source.tool_name }}</span>
-        <span class="nd-s"><span class="lv {{ lv }}">{{ d | held }}</span>{{ f.carried_id }}</span></a>
+        <span class="nd-s"><span class="lv {{ lv }}">{{ d | held }}</span><span title="{{ f.carried_id }}">{{ f.carried_id | short_id }}</span></span></a>
       <span class="ar" aria-label="에서">→</span>
       {% elif f and f.origin == "here" %}
       <div class="nd"><span class="nd-k">이 호출에서 처음 다룸</span><span class="nd-v">{{ d.tool_name }}</span>
-        <span class="nd-s"><span class="lv {{ lv }}">{{ d | held }}</span>{{ f.carried_id }}</span></div>
+        <span class="nd-s"><span class="lv {{ lv }}">{{ d | held }}</span><span title="{{ f.carried_id }}">{{ f.carried_id | short_id }}</span></span></div>
       <span class="ar" aria-label="에서">→</span>
       {% elif f %}
-      <div class="nd none"><span class="nd-k">앞 호출에서 찾지 못함</span><span class="nd-v">{{ f.carried_id }}</span></div>
+      <div class="nd none"><span class="nd-k">앞 호출에서 찾지 못함</span><span class="nd-v" title="{{ f.carried_id }}">{{ f.carried_id | short_id }}</span></div>
       <span class="ar" aria-label="에서">→</span>
       {% endif %}
       {{ now }}
@@ -96,15 +102,15 @@
       <dt>도구</dt><dd>{{ d.tool_name }}</dd>{% if db_mode %}<dt>근거 수집</dt><dd>{{ d.summary_status }} · 없는 값을 정상·0건으로 판단하지 않습니다.</dd>{% endif %}
       {% if d.target_ids %}{% set n = d.target_ids | length %}
       <dt>대상 ID</dt><dd>
-        {%- if n > 3 %}{{ d.target_ids[:3] | join(", ") }} 외 {{ n - 3 }}개
+        {%- if n > 3 %}<span title="{{ d.target_ids[:3] | join(', ') }}">{{ d.target_ids[:3] | map("short_id") | join(", ") }}</span> 외 {{ n - 3 }}개
         <details class="ids"><summary>전체 {{ n }}개 보기</summary><p>{{ d.target_ids | join(", ") }}</p></details>
-        {%- else %}{{ d.target_ids | join(", ") }}{% endif %}</dd>{% endif %}
+        {%- else %}<span title="{{ d.target_ids | join(', ') }}">{{ d.target_ids | map("short_id") | join(", ") }}</span>{% endif %}</dd>{% endif %}
       {#- 처리 범위 = PD가 관측한 실제 처리 건수(처리 한도 규칙이 보는 값). ID 수와 다를 수 있음: 라벨·폴더 ID는 건수에 안 듦 -#}
       {% if d.target_count is number %}<dt>처리 범위</dt><dd>{{ "{:,}".format(d.target_count) }}건</dd>{% endif %}
       <dt>가진 데이터</dt><dd>{{ d | held }}</dd>
       {# 목적지가 없으면 데이터 흐름 칸이 없으니, 다룬 데이터와 출처를 여기 한 줄로 (흐름 칸과 같은 말) #}
       {% if not d.destination_domains and d.flows %}
-      <dt>다룬 데이터</dt><dd>{% for f in d.flows %}{{ f.carried_id }} (
+      <dt>다룬 데이터</dt><dd>{% for f in d.flows %}<span title="{{ f.carried_id }}">{{ f.carried_id | short_id }}</span> (
         {%- if f.source %}<a href="/decisions?decision=&range=30d&session_id={{ d.get("session_ref", d.session_id) | urlencode }}&selected={{ f.source.decision_id | urlencode }}">#{{ f.source.trajectory_index | call_no }} 호출에서 읽음</a>
         {%- elif f.origin == "here" %}이 호출에서 처음 다룸{% else %}앞 호출에서 찾지 못함{% endif %}){{ ", " if not loop.last }}{% endfor %}</dd>
       {% endif %}
