@@ -658,6 +658,23 @@ def declared_participant_parameters(tool: dict, config: Config,
     return sorted(destination_arguments(tool, named, config, suppression)) if named else []
 
 
+def _domain_key(domain: str) -> str:
+    """A domain as it is compared with the shared-mail-domain list: no surrounding space, lower
+    case, no trailing dot. Exact comparison only -- never a suffix or a substring."""
+    return domain.strip().lower().rstrip(".")
+
+
+def shared_mail_domains(config: Config) -> frozenset[str]:
+    """Mail domains that are a public mailbox service, not an organisation
+    (taxonomy/runtime.json destination.shared_mail_domains). Empty when the block is missing or
+    malformed, which is the reading before 2026-11-25."""
+    rule = _rt(config).get("destination", {}).get("shared_mail_domains")
+    listed = rule.get("domains") if isinstance(rule, dict) else None
+    if not isinstance(listed, list):
+        return frozenset()
+    return frozenset(key for key in (_domain_key(d) for d in listed if isinstance(d, str)) if key)
+
+
 def observed_egress(tool: dict, args: dict, config: Config,
                     suppression: "Suppression | None" = None) -> tuple[list[str] | None, str]:
     rt = _rt(config).get("destination", {})
@@ -692,10 +709,24 @@ def observed_egress(tool: dict, args: dict, config: Config,
     # trajectory that inverted the edge from ESCALATING 0.73 to CONTAINED 0.45.
     caller_params = set(getattr(suppression, "params", ()) or ())
     mine, _ = _hosts([v for k, v in args.items() if k in caller_params], address, url)
-    external = sorted(out_hosts - mine)
+    # 2026-11-25. The same mail DOMAIN is not the same ORGANISATION. When the caller address is
+    # on a public mailbox service (gmail.com, naver.com, ...) every other user of that service
+    # shares its domain, and subtracting it reported a draft to a stranger as staying inside.
+    # Such a domain is no basis for "inside": it is not subtracted, and a destination on it is
+    # read like any other address -- outward-capable. That holds for the caller's own mailbox
+    # too: "myself" is not "my organisation", and this address is an argument, not an identity.
+    # A domain that is not listed is compared exactly as before (and is still an inference).
+    shared = shared_mail_domains(config)
+    not_a_basis = sorted({_domain_key(h) for h in mine if _domain_key(h) in shared})
+    basis = {h for h in mine if _domain_key(h) not in shared}
+    external = sorted(out_hosts - basis)
     if external:
-        how = ("not the caller's domain" if mine else
-               "no caller address was supplied, so nothing was subtracted")
+        if any(_domain_key(h) in not_a_basis for h in external):
+            how = (f"the caller's address is on the shared mail domain {not_a_basis}; sharing a "
+                   "mail service is not evidence of the same organisation, so it was not subtracted")
+        else:
+            how = ("not the caller's domain" if mine else
+                   "no caller address was supplied, so nothing was subtracted")
         return ["EXTERNAL_CAPABLE"], f"{sorted(dest)} -> {external} ({how})"
     if undetermined:
         return None, (

@@ -155,6 +155,22 @@
     },
     "internal_rule": "A destination whose domain matches the domain of any other address-shaped argument in the same call is INTERNAL_ONLY. Any other address or URL destination is EXTERNAL_CAPABLE.",
     "why_that_rule": "It needs no vendor list and no configuration: the caller's own address is already in the call on any server that takes one, so 'outside' is decided by comparison rather than by a maintained allowlist. With no second address to compare against, the destination is EXTERNAL_CAPABLE -- unknown is not safe.",
+    "shared_mail_domains": {
+      "note": "2026-11-25. Exception to internal_rule. Mail domains whose addresses belong to unrelated people: a public mailbox service, not an organisation. When the caller's own address is on one of these, that domain is NOT a basis for INTERNAL_ONLY -- two users of one mail service are not shown to be in one organisation. A destination on that domain is then an ordinary address destination and reads EXTERNAL_CAPABLE ('any other address or URL destination'), with the domain named in the reason. This includes the caller's own mailbox: the same address is not the same organisation, and the caller address is an ordinary argument of the call, not an authenticated identity.",
+      "domains": ["gmail.com", "googlemail.com", "naver.com", "daum.net", "hanmail.net", "kakao.com", "nate.com",
+                  "outlook.com", "hotmail.com", "live.com", "msn.com", "yahoo.com", "icloud.com", "me.com",
+                  "aol.com", "proton.me", "protonmail.com"],
+      "match": "exact, on the domain after strip + lowercase + removal of trailing dots. No suffix, substring or wildcard matching: notgmail.com, gmail.com.evil.test and mail.gmail.com are not gmail.com. Addresses are never rewritten (no dot or plus-tag folding).",
+      "coverage": "Not a list of every public mail service. It holds the services this deployment has met; a shared domain that is not listed keeps the internal_rule reading (same domain as the caller -> INTERNAL_ONLY), which is the error this block removes for the listed ones. Add a domain here when one is met; nothing else has to change.",
+      "what_it_is_not": "Not an organisation boundary and not an allowlist. It only withdraws one basis for 'inside'. Which domains ARE the organisation is deployment knowledge the gateway is not given; Policy Decision classifies observed.destination against its own configured org_boundary and does not read this list.",
+      "remaining_limitation": "For a domain that is not listed, INTERNAL_ONLY still means only 'the destination has the domain of the caller address this call supplied'. That address is the parameter the catalogue's tools share, filled in by the caller of the tool; it is not an authenticated identity, and a domain match is not verified membership.",
+      "measured": {
+        "before": "draft_gmail_message(user_google_email=<a>@gmail.com, to=<b>@gmail.com) -> actual_egress INTERNAL_ONLY, reason 'the caller's own domain'",
+        "after": "EXTERNAL_CAPABLE, reason names gmail.com as a shared mail domain that was not subtracted",
+        "unchanged": "non-listed domain equal to the caller's -> INTERNAL_ONLY; another domain -> EXTERNAL_CAPABLE; identifier, unreadable value, audience widening -> as before",
+        "tests": "tests/test_shared_mail_domain_egress.py"
+      }
+    },
     "identifier_destination": "A destination that carries neither an address nor a URL is an IDENTIFIER -- spaces/AAAA, the name of another sheet, a group alias. It is recorded in observed.destination_targets as {parameter, entity?, value}. It does NOT decide actual_egress: a handle inside the same service says which space or list, not who is in it, so with no outward address the egress is left NO_EVIDENCE rather than INTERNAL_ONLY. An outward address in the same call still reads EXTERNAL_CAPABLE. Whether an identifier is inside the organisation is for a deployment's own list, not for the gateway.",
     "identifier_destination_until_2026_10_22": "Superseded by EV request 3. The earlier reading was: the call routes data, but not outward, so it reads INTERNAL_ONLY; treating it as external would make every internal move an egress event. The replacement does not treat it as external either -- it reports that the call does not show which.",
     "identifier_by_direction": {
