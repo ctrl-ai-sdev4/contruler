@@ -684,7 +684,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
             return None
         s = _undecided_session(calls)
         del s["undecided_calls"]   # steps에 같은 내용
-        return {**s, "held_from": None, "flows": [], "story": None, "turn": None, "steps": _with_undecided([], calls)}
+        return {**s, "held_from": None, "flows": [], "story": None, "turn": None, "steps": _lanes(_with_undecided([], calls))}
     s = _session(rows)
     _add_undecided(s, calls)
     rows = s["rows"]
@@ -698,8 +698,47 @@ def get_session(session_id: str) -> dict[str, Any] | None:
         s["flows"].sort(key=lambda f: f["call"]["trajectory_index"] or 0)
     s["story"] = _story(rows, s["flows"])
     s["turn"] = _turn(rows)
-    s["steps"] = _with_undecided([{**with_explanation(r), "reason_name": explain.short_name(r)} for r in rows], calls)
+    s["steps"] = _lanes(_with_undecided([{**with_explanation(r), "reason_name": explain.short_name(r)} for r in rows], calls))
     return s
+
+
+ANSWER_SHORT = {"ALLOW": "승인됨", "DENY": "거부됨"}
+
+
+def after_call(t: dict[str, Any]) -> tuple[str, str]:
+    """흐름 띠 '판정 뒤' (11-26): (글, tone). 승인 요청은 사용자 응답 + 실행, 나머지는 실행만.
+    실행 기록을 받지 않는 모드는 실행 칸을 비운다(지어내지 않음). tone odd = 멈춘 판정인데 실행됨, unk = 결과 모름."""
+    ex = t.get("execution")
+    if t.get("undecided"):   # 판정 없는 호출: 호출 순서 목록과 같은 말
+        return ("실행 안 됨", "") if ex == "NOT_EXECUTED" else ("결과 미보고", "unk") if ex is None else ("실행 여부 모름", "unk")
+    parts, tone = [], ""
+    if t["decision"] == "ESCALATE":
+        a = ANSWER_SHORT.get(t.get("user_decision"))
+        if a or _tracked(t):
+            parts.append(a or "응답 없음")
+    if _tracked(t):
+        if ex in ("EXECUTED", "NOT_EXECUTED"):
+            parts.append("실행됨" if ex == "EXECUTED" else "실행 안 됨")
+            odd = t["decision"] == "DENY" or (t["decision"] == "ESCALATE" and t.get("user_decision") != "ALLOW")
+            tone = "odd" if ex == "EXECUTED" and odd else ""
+        else:
+            parts.append("결과 모름")
+            tone = "unk"
+    return " · ".join(parts), tone
+
+
+def dest_short(t: dict[str, Any]) -> tuple[str, bool]:
+    """흐름 띠 '목적지' (11-26): ("가장 바깥 분류 · 첫 도메인 외 N", 회사 밖인가). 회사 밖 = 외부 · 모름 (목록 dclass와 같은 기준)."""
+    domains = t.get("destination_domains") or []
+    if not domains:
+        return "", False
+    top = outer_class({"destination_classes": t.get("destination_classes") or []})
+    more = f" 외 {len(domains) - 1}" if len(domains) > 1 else ""
+    return " · ".join(filter(None, [labels.DEST_CLASS.get(top, top), domains[0] + more])), top in ("EXTERNAL", "UNKNOWN")
+
+
+def _lanes(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{**t, "after": after_call(t), "dest_short": dest_short(t)} for t in steps]
 
 
 def _turn(rows: list[dict[str, Any]]) -> dict[str, Any] | None:

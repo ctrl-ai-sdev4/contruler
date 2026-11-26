@@ -119,14 +119,23 @@
       {#- 흐름 띠 (11-26): 한 줄로 훑기. 계단 = 그 호출 때 가진 데이터, 점선 = 기밀 이상, 등급 이름은 바뀐 칸에만 -#}
       {%- set ns = namespace(prev=None) %}
       {%- if s.steps | length > 1 %}{# 호출 1번이면 아래 줄과 같아 뺌 #}
-      <ol class="sf" aria-label="호출 흐름 요약">
+      {#- 줄 전체가 빈 칸이면 접음 (파일 모드 = 실행 기록 없음 · 보내는 호출 없음) -#}
+      {%- set no_af = not (s.steps | map(attribute="after") | map("first") | select | list) %}
+      {%- set no_ds = not (s.steps | map(attribute="dest_short") | map("first") | select | list) %}
+      <ol class="sf{{ ' no-af' if no_af }}{{ ' no-ds' if no_ds }}" aria-label="호출 흐름 요약">
+        {#- 줄 이름표 (목업). 칸과 같은 격자 줄에 맞춤 -#}
+        <li class="sf-lab" aria-hidden="true"><span class="sf-ln">호출</span><span class="sf-ln af">판정 뒤</span><span class="sf-ln ds">목적지</span><span class="sf-ln">가진 데이터</span></li>
       {%- for t in s.steps %}
         {%- set held = none if t.undecided else L.held(t.held_level, t.held_unknown) %}
-        <li><a class="sf-c" href="#call-{{ loop.index }}" aria-label="#{{ '—' if t.undecided else t.trajectory_index | call_no }} {{ t.tool_name }} · {{ DECISION_LABEL[t.decision] if not t.undecided else '판정 없음' }}{{ ' · 가진 데이터 ' ~ held if held }}">
+        <li><a class="sf-c" href="#call-{{ loop.index }}" aria-label="#{{ '—' if t.undecided else t.trajectory_index | call_no }} {{ t.tool_name }} · {{ DECISION_LABEL[t.decision] if not t.undecided else '판정 없음' }}{{ ' · ' ~ t.after[0] if t.after[0] }}{{ ' · 목적지 ' ~ t.dest_short[0] if t.dest_short[0] }}{{ ' · 가진 데이터 ' ~ held if held }}">
           <span class="ss-no {{ t.decision if not t.undecided }}">{{ "—" if t.undecided else t.trajectory_index | call_no }}</span>
           <span class="sf-t" title="{{ t.tool_name }}">{{ t.tool_name }}</span>
-          <span class="sf-st"><span class="sf-b{{ ' hi' if L.is_sensitive(t.get('held_level')) }}" style="--h:{{ 0 if t.undecided else (L.level_rank(t.held_level) + 2) * 8 }}px"></span></span>
-          <span class="sf-lv{{ ' hi' if L.is_sensitive(t.get('held_level')) }}">{{ held if held and held != ns.prev }}</span>
+          <span class="sf-af {{ t.after[1] }}">{{ t.after[0] }}</span>
+          <span class="sf-ds {{ 'ext' if t.dest_short[1] }}">{{ t.dest_short[0] }}</span>
+          {#- 계단 (목업): 등급 글씨는 막대 안, 기밀 = hi · 민감 이상 = top(더 진함), 등급 없음(없음·모름) = 얇은 막대 위에 글씨 -#}
+          {%- set rk = -1 if t.undecided else L.level_rank(t.held_level) %}
+          {%- set bc = "none" if rk < 0 else ("top" if rk > L.level_rank("CONFIDENTIAL") else ("hi" if L.is_sensitive(t.held_level) else "")) %}
+          <span class="sf-st"><span class="sf-b {{ bc }}" style="--h:{{ 0 if t.undecided else (6 if rk < 0 else 22 + rk * 8) }}px"><span class="sf-lv">{{ held if held and held != ns.prev }}</span></span></span>
         </a></li>
         {%- if held %}{% set ns.prev = held %}{% endif %}
       {%- endfor %}

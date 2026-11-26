@@ -13,7 +13,7 @@ def session(rows, *calls):
 
 def strip(client):
     page = client.get("/sessions?flag=all&selected=s-a").text
-    return page, re.search(r'<ol class="sf"[\s\S]*?</ol>', page).group(0)
+    return page, re.search(r'<ol class="sf[ "][\s\S]*?</ol>', page).group(0)
 
 
 def test_strip_has_one_cell_per_call_linking_to_its_row(client, rows):
@@ -33,15 +33,22 @@ def test_stair_labels_only_where_level_changes(client, rows):
     login(client)
     session(rows, row(), row(held_level="INTERNAL"), row(held_level="INTERNAL"), escalate(held_level="CONFIDENTIAL"))
     _, s = strip(client)
-    assert re.findall(r'<span class="sf-lv[^"]*">([^<]*)</span>', s) == ["없음", "사내", "", "기밀"]
-    # 기밀 이상만 진한 계단
-    assert re.findall(r'class="sf-lv( hi)?"', s) == ["", "", "", " hi"]
+    assert re.findall(r'<span class="sf-lv">([^<]*)</span>', s) == ["없음", "사내", "", "기밀"]
+    # 등급 글씨는 막대 안 (목업). 기밀 = hi, 민감 이상 = top(더 진함), 등급 없음 = none(막대 위에 글씨)
+    assert re.findall(r'<span class="sf-b ?(\w*)"[^>]*><span class="sf-lv">', s) == ["none", "", "", "hi"]
+
+
+def test_sensitive_and_above_is_darker_than_confidential(client, rows):
+    login(client)
+    session(rows, row(held_level="CONFIDENTIAL"), row(held_level="SENSITIVE"), row(held_level="CRITICAL"))
+    _, s = strip(client)
+    assert re.findall(r'<span class="sf-b ?(\w*)"', s) == ["hi", "top", "top"]
 
 
 def test_single_call_session_has_no_strip(client, rows):
     login(client)
     session(rows, escalate())
-    assert '<ol class="sf"' not in client.get("/sessions?flag=all&selected=s-a").text
+    assert not re.search(r'<ol class="sf[ "]', client.get("/sessions?flag=all&selected=s-a").text)
 
 
 def test_stair_height_grows_with_level(client, rows):

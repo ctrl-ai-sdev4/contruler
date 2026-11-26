@@ -525,19 +525,33 @@ a.ss-row:focus-visible{outline:0}a.ss-row:focus-visible::after{outline:2px solid
 .sf{display:flex;justify-content:safe center;list-style:none;margin:0 0 20px;padding:8px 0 16px;overflow-x:auto;border-bottom:1px solid var(--line2)}
 .sf>li{flex:1 0 120px;max-width:200px;min-width:0;position:relative}
 .sf>li+li::before{content:"";position:absolute;top:22px;left:-50%;width:100%;height:2px;background:var(--line)}
-.sf-c{position:relative;display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 6px;color:inherit;text-decoration:none;border-radius:var(--r-ctl)}
+/* 칸과 왼쪽 이름표가 같은 격자 줄: 번호 · 도구 · 판정 뒤 · 목적지 · 계단 · 등급 (11-26 목업 lane) */
+.sf{--sf-af:26px;--sf-ds:26px;--sf-rows:44px 42px var(--sf-af) var(--sf-ds) 76px}
+/* 빈 줄 접기: display:none은 격자 자리를 밀어 다른 줄이 올라오므로, 줄 높이 0 + 숨김 */
+.sf.no-af{--sf-af:0px}.sf.no-ds{--sf-ds:0px}
+.sf.no-af .sf-af,.sf.no-af .sf-ln.af,.sf.no-ds .sf-ds,.sf.no-ds .sf-ln.ds{visibility:hidden;overflow:hidden}
+.sf-c{position:relative;display:grid;grid-template-rows:var(--sf-rows);justify-items:center;align-items:center;row-gap:8px;padding:0 6px;color:inherit;text-decoration:none;border-radius:var(--r-ctl)}
+.sf>li.sf-lab{flex:0 0 76px;display:grid;grid-template-rows:var(--sf-rows);row-gap:8px;align-items:center}
+.sf-lab+li::before{display:none}
+.sf-ln{font-size:var(--fs-meta);font-weight:600;color:var(--sub);white-space:nowrap}.sf-ln:first-child{grid-row:1/3}
+.sf-af,.sf-ds{max-width:100%;padding:2px 8px;border-radius:var(--r-pill);font-size:var(--fs-meta);color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sf-af.odd{background:var(--deny-bg);color:var(--deny-ink);font-weight:700}.sf-af.unk{background:var(--soft2)}   /* 빨강은 '멈췄는데 실행됨'만 (목록 ex-odd와 같은 기준) */
+.sf-ds.ext{background:var(--held-bg);color:var(--held-ink);font-weight:600}
 .sf-c .ss-no{position:relative;z-index:1;width:44px;height:44px;font-size:var(--fs-h)}
 /* 판정 색으로 채움 (목업). 20px 굵게 = 큰 글자(3:1): 흰 글자는 초록 3.4 · 빨강 3.9 · 파랑 통과, 주황은 2.3이라 남색 7.2. 다크에서도 같은 값이라 고정색 */
 .sf-c .ss-no.ALLOW,.sf-c .ss-no.DENY,.sf-c .ss-no.TRANSFORM{color:#fff;box-shadow:none}
 .sf-c .ss-no.ALLOW{background:var(--c-allow)}.sf-c .ss-no.DENY{background:var(--c-deny)}.sf-c .ss-no.TRANSFORM{background:var(--c-tf)}
 .sf-c .ss-no.ESCALATE{background:var(--c-esc);color:#0A1F44;box-shadow:none}
 .sf-c:hover .sf-t{color:var(--link)}.sf-c:focus-visible{outline:2px solid var(--link);outline-offset:2px}
-.sf-t{max-width:100%;min-height:2.6em;font-size:var(--fs-title);font-weight:600;line-height:1.3;text-align:center;color:var(--ink);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.sf-st{position:relative;align-self:stretch;display:flex;align-items:flex-end;height:60px}
-.sf-st::after{content:"";position:absolute;left:0;right:0;bottom:32px;border-top:1px dashed var(--line3)}
-.sf>li:first-child .sf-st{margin-left:-6px}.sf>li:last-child .sf-st{margin-right:-6px}
-.sf-b{width:100%;height:var(--h);background:var(--soft2)}.sf-b.hi{background:var(--held-ink)}
-.sf-lv{min-height:1.4em;font-size:var(--fs-body);font-weight:600;color:var(--sub);white-space:nowrap}.sf-lv.hi{color:var(--held-ink)}
+.sf-t{max-width:100%;font-size:var(--fs-title);font-weight:600;line-height:1.3;text-align:center;color:var(--ink);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sf-st{position:relative;justify-self:stretch;align-self:stretch;display:flex;align-items:flex-end;height:76px}
+.sf-st::after{content:"";position:absolute;left:0;right:0;bottom:38px;border-top:1px dashed var(--line3)}   /* 기밀 막대 높이 = 22 + 2×8 */
+.sf-lab+li .sf-st{margin-left:-6px}.sf>li:last-child .sf-st{margin-right:-6px}
+/* 막대 안 글씨 (목업): 사내 이하 = 연한 막대 + 진한 글씨, 기밀 = held-ink, 민감 이상 = ink-strong (다크는 둘 다 밝은 막대 + 어두운 글씨) */
+.sf-b{position:relative;z-index:1;width:100%;height:var(--h);background:var(--soft2);color:var(--ink2)}
+.sf-b.hi{background:var(--held-ink);color:var(--card)}.sf-b.top{background:var(--ink-strong);color:var(--card)}
+.sf-lv{display:block;padding:0 8px;font-size:var(--fs-meta);font-weight:700;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sf-b.none .sf-lv{position:absolute;bottom:100%;left:0;right:0;margin-bottom:4px;text-align:center;font-weight:600;color:var(--sub)}   /* 없음·모름: 얇은 막대 위 */
 .sf-turn{margin:-8px 0 20px;padding:12px 14px;border-radius:var(--r-card);background:var(--soft);font-size:var(--fs-body);line-height:1.6;color:var(--ink2)}.sf-turn b{color:var(--ink)}
 @media (max-width:1100px){.ss{grid-template-columns:1fr}.ss-flh{display:none}.ss-flr{grid-template-columns:1fr}.ss-flr .ar{transform:rotate(90deg)}.ss-st{grid-template-columns:32px minmax(0,1fr) auto}.ss-time,.ss-held,.ss-th{display:none}}
 /* ---------- Policy (pc-*, 11-06 목업 APolicy "지금 Console 구성 그대로, 모양만 정돈"). 카드는 v3 틀, 글자는 목업 그대로 ---------- */
