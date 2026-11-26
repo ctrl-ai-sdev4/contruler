@@ -93,3 +93,13 @@ def test_call_list_has_carried_column(client, rows):
     assert re.search(r'<div class="ss-st ss-th"[^>]*><span></span><span>시각</span><span>호출</span><span>실린 자료</span><span>가진 데이터</span>', page)
     cells = re.findall(r'<span class="ss-cr"( title="[^"]*")?>([^<]*)</span>', page)
     assert cells == [("", "—"), (f' title="message-A, {long_id}"', "message-A, 1a213d…"), (' title="a, b, c, d"', "4건")]
+
+
+def test_action_line_adds_target_count_like_decision_list():
+    # 11-26: 흐름 띠 행동 줄에 대상 N건 (Decisions 목록과 같은 기준: 2건 이상만, action_line.count)
+    act = lambda **kw: store._act({"decision": "ALLOW", "rule_results": {}, **kw})
+    assert act(actions=["UPDATE"], target_count=5) == "수정 · 대상 5건"
+    assert act(actions=[], action_candidates=["UPDATE", "DELETE"], target_count=150) == "행동 확인 안 됨 · 대상 150건"
+    assert act(actions=["READ"], target_count=1) == "읽기"
+    assert act(target_count=8) == "대상 8건"          # 행동 기록이 없어도 건수는
+    assert act(undecided=True, target_count=3) == ""

@@ -781,9 +781,14 @@ def _lanes(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _act(t: dict[str, Any]) -> str:
-    """흐름 띠 도구 아래 한 줄 (목업): 확인된 행동, 후보만 있으면 '행동 확인 안 됨', 판정 없는 호출 · 기록 없음은 빈칸."""
-    a = None if t.get("undecided") else explain.action_line(t)
-    return "" if a is None else ", ".join(a["names"]) if a["confirmed"] else "행동 확인 안 됨"
+    """흐름 띠 도구 아래 한 줄 (목업): 확인된 행동, 후보만 있으면 '행동 확인 안 됨', 판정 없는 호출 · 기록 없음은 빈칸.
+    대상 2건 이상이면 ' · 대상 N건' (Decisions 목록과 같은 기준, 11-26: 대량 · 누적 처리에서 건수가 판정 근거)."""
+    if t.get("undecided"):
+        return ""
+    a = explain.action_line(t)
+    act = "" if a is None else ", ".join(a["names"]) if a["confirmed"] else "행동 확인 안 됨"
+    n = a["count"] if a else (t.get("target_count") if (t.get("target_count") or 0) > 1 else None)
+    return " · ".join(filter(None, [act, n and f"대상 {n:,}건"]))
 
 
 def _turn(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
