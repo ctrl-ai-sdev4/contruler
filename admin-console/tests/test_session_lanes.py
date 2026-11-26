@@ -73,3 +73,15 @@ def test_focus_call_has_ring(client, rows):
     focus = rows[1]["decision_id"]
     s = re.search(r'<ol class="sf[ "][\s\S]*?</ol>', client.get(f"/sessions?flag=all&selected=s-a&focus={focus}").text).group(0)
     assert re.findall(r'<span class="ss-no (\w+)( cur)?">', s) == [("ALLOW", ""), ("ESCALATE", " cur")]
+
+
+def test_call_list_has_carried_column(client, rows):
+    login(client)
+    long_id = "1a213d73f4a25418"
+    for i, c in enumerate([row(carried_ids=[]), row(carried_ids=["message-A", long_id]),
+                           row(carried_ids=["a", "b", "c", "d"])]):
+        rows.append({**c, "session_id": "s-a", "trajectory_index": i})
+    page = client.get("/sessions?flag=all&selected=s-a").text
+    assert re.search(r'<div class="ss-st ss-th"[^>]*><span></span><span>시각</span><span>호출</span><span>실린 자료</span><span>가진 데이터</span>', page)
+    cells = re.findall(r'<span class="ss-cr"( title="[^"]*")?>([^<]*)</span>', page)
+    assert cells == [("", "—"), (f' title="message-A, {long_id}"', "message-A, 1a213d…"), (' title="a, b, c, d"', "4건")]

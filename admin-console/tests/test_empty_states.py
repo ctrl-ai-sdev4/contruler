@@ -65,7 +65,7 @@ def test_session_steps_have_column_names(client, rows):
     rows.append(r := row("ALLOW", execution="EXECUTED"))
     page = client.get(f"/sessions?flag=all&selected={r['session_id']}").text
     th = re.search(r'<div class="ss-st ss-th"[^>]*>([\s\S]*?)</div>', page)
-    assert th and re.findall(r"<span[^>]*>([^<]*)</span>", th.group(1)) == ["", "시각", "호출", "가진 데이터", "판정"]
+    assert th and re.findall(r"<span[^>]*>([^<]*)</span>", th.group(1)) == ["", "시각", "호출", "실린 자료", "가진 데이터", "판정"]
 
 
 def test_policy_history_folds_after_three(client, rows, policy):

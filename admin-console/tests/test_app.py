@@ -169,8 +169,8 @@ def test_sessions_layout(client):
     assert "send_gmail_message" not in listing
     assert "확인 필요" in detail.split("</header>")[0]
     subs = re.findall(r'<div class="ss-what">(.*?)</div>', detail, re.S)
-    # 타임라인 둘째 줄 = 대상 → 목적지 분류 (행동 없음). #3은 대상 없이 외부로 보낸 호출
-    assert re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", subs[2])).strip() == "— → external-partner.test 외부"
+    # 타임라인 둘째 줄 = 목적지만 (11-26, 대상 ID는 '실린 자료' 열). 목적지 없는 #1 · #2는 줄 없음 → 첫 줄이 #3
+    assert re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", subs[0])).strip() == "→ external-partner.test 외부"
 
 
 def test_call_numbers_start_at_1_on_every_screen(client):
@@ -603,30 +603,16 @@ def test_decision_modal_hides_flow_without_destination(client, rows):
     assert "데이터 흐름" not in modal and "같은 도구" in modal
 
 
-def test_session_flow_card_says_why_when_empty(client, rows):
-    # 흐름이 없으면 칸을 숨기지 않고 이유를 한 줄로 (어떤 세션은 있고 어떤 세션은 없으면 헷갈림, 11-06)
-    from factory import deny, row
-    login(client)
-    rows += [row(session_id="s-read", tool_name="get_gmail_message_content"),
-             deny(session_id="s-send", domains=["evil.test"], classes=["EXTERNAL"]),
-             deny(session_id="s-send", domains=["evil.test"], classes=["EXTERNAL"], trajectory_index=2)]
-    card = lambda sid: _text(client.get(f"/sessions?flag=all&selected={sid}").text, "<h2>데이터 흐름</h2>", "</section>")
-    assert "밖으로 보내는 호출이 없어 그릴 흐름이 없어요" in card("s-read")
-    assert "보내려 한 호출 2번에 실린 데이터 기록이 없어요" in card("s-send")
-
-
-def test_session_flow_keeps_send_without_carried_ids(client, rows):
-    # 초안 → 발송: 발송 호출(#3)은 실어 간 ID 기록이 없어도 흐름에서 사라지면 안 됨 (리뷰 S-4)
+def test_session_has_no_data_flow_card(client, rows):
+    # 11-26: 데이터 흐름 카드는 뺌 (흐름 띠 · 실린 자료 열과 겹치고 보내기 전용). 보내기 호출은 띠와 목록에 그대로
     from factory import row
     login(client)
     rows += [row(session_id="s-mix", tool_name="get_gmail_thread_content", target_ids=["thread-A"], trajectory_index=0),
-             row(session_id="s-mix", tool_name="draft_gmail_message", target_ids=["thread-A"], carried_ids=["thread-A"],
-                 domains=["corp.test"], classes=["INTERNAL"], trajectory_index=1),
-             row(session_id="s-mix", tool_name="send_gmail_message", target_ids=[],
-                 domains=["corp.test"], classes=["INTERNAL"], trajectory_index=2)]
-    flow = _text(client.get("/sessions?flag=all&selected=s-mix").text, "<h2>데이터 흐름</h2>", "</section>")
-    assert "#2 draft_gmail_message" in flow and "#3 send_gmail_message" in flow
-    assert "실은 자료 기록 없음" in flow
+             row(session_id="s-mix", tool_name="send_gmail_message", target_ids=[], carried_ids=["thread-A"],
+                 domains=["corp.test"], classes=["INTERNAL"], trajectory_index=1)]
+    page = client.get("/sessions?flag=all&selected=s-mix").text
+    assert "<h2>데이터 흐름</h2>" not in page and 'class="ss-fl' not in page
+    assert '<span class="ss-cr" title="thread-A">thread-A</span>' in page and "→ corp.test" in page
 
 
 def _session_page(client, sid):
@@ -658,15 +644,6 @@ def test_session_summary_without_external_send_has_no_sentence(client, rows):
     rows += [row(session_id="s-read", tool_name="get_gmail_message_content")]
     _, detail = _session_page(client, "s-read")
     assert "보내려 했고" not in detail and "회사 밖 0곳" in detail and "가진 최고 등급 없음" in detail
-
-
-def test_session_flow_rows_read_call_destination(client):
-    # 흐름 한 줄: 읽은 자료(#N에서 읽음) → 보내려 한 호출(#N 도구 · 판정 · 규칙) → 목적지
-    login(client)
-    _, detail = _session_page(client, "s-gmail_protected_egress_direct")
-    flow = detail.split("데이터 흐름")[1].split("호출 순서")[0]
-    assert "message-A 기밀 (일부 미확인) #2에서 읽음" in flow and "#3 send_gmail_message 승인 요청 INV-010" in flow
-    assert "external-partner.test 외부" in flow
 
 
 def test_session_timeline_links_stopped_calls(client):

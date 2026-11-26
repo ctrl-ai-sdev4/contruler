@@ -87,33 +87,7 @@
       </div>
     </section>
 
-    {# 흐름 = 목적지 있는 호출이 실어 간 ID 하나씩. 없으면 칸을 숨기지 않고 이유를 한 줄로 (11-06) #}
-    <section class="card">
-      <div class="ui-head"><h2>데이터 흐름</h2><span class="ss-cs">읽은 자료가 어떤 호출에 실려 어디로 가려 했나</span></div>
-      {% if not s.flows %}
-      {% set sends = s.rows | selectattr("destination_domains") | list | length %}
-      <p class="muted">{% if sends %}보내려 한 호출 {{ sends }}번에 실린 데이터 기록이 없어요{% else %}밖으로 보내는 호출이 없어 그릴 흐름이 없어요{% endif %}</p>
-      {% else %}
-      <div class="ss-fl">
-        <div class="ss-flh" aria-hidden="true"><span>읽은 자료</span><span></span><span>보내려 한 호출</span><span></span><span>목적지</span></div>
-        {% for f in s.flows %}{% set c = f.call %}
-        <div class="ss-flr">
-          {% if f.carried_id is none %}<div class="nd"><span class="nd-v muted">실은 자료 기록 없음</span>
-            <span class="nd-s">{{ lv(c.held_level, c.held_unknown) }}<span>이 호출이 실어 간 ID가 기록되지 않음</span></span></div>
-          {% else %}<div class="nd"><span class="nd-v" title="{{ f.carried_id }}">{{ f.carried_id | short_id }}</span>
-            <span class="nd-s">{{ lv(c.held_level, c.held_unknown) }}<span>{% if f.source %}#{{ f.source.trajectory_index | call_no }}에서 읽음{% elif f.origin == "here" %}이 호출에서 처음 다룸{% else %}앞 호출에서 찾지 못함{% endif %}</span></span></div>{% endif %}
-          <span class="ar" aria-label="에서">→</span>
-          <a class="nd call {{ c.decision }}" href="/decisions/{{ c.decision_id | urlencode }}"><span class="nd-v">#{{ c.trajectory_index | call_no }} {{ c.tool_name }}</span>
-            <span class="nd-s"><span class="badge b-{{ c.decision }}">{{ DECISION_LABEL[c.decision] }}</span>{% if c.rule_id %}<span>{{ c.rule_id }}</span>{% endif %}</span></a>
-          <span class="ar" aria-label="으로">→</span>
-          <div class="nd"><span class="nd-v" title="{{ c.destination_domains | join(', ') }}">{{ c.destination_domains | join(", ") }}</span>
-            <span class="nd-s">{{ dclass(c.destination_classes) }}</span></div>
-        </div>
-        {% endfor %}
-      </div>
-      {% endif %}
-    </section>
-
+    {#- 데이터 흐름 카드는 뺌 (11-26): 흐름 띠 · 실린 자료 열과 겹치고 보내기 전용. 자료 출처는 판정 상세가 보여 줌 -#}
     <section class="card" id="ss-calls">
       <div class="ui-head"><h2>호출 순서</h2><span class="ss-cs">누르면 판정 상세</span></div>
       {#- 흐름 띠 (11-26): 한 줄로 훑기. 계단 = 그 호출 때 가진 데이터, 점선 = 기밀 이상, 등급 이름은 바뀐 칸에만 -#}
@@ -157,7 +131,7 @@
         달라진 것은 {% if tn.held %}가진 데이터 <b>{{ tn.held[0] }} → {{ tn.held[1] }}</b>{% if tn.since is not none %} (#{{ tn.since | call_no }}부터){% endif %}{% endif %}
         {%- if tn.held and tn.dest %} · {% endif %}{% if tn.dest %}목적지 <b>{{ tn.dest[0] }} → {{ tn.dest[1] }}</b>{% endif %}</p>
       {%- endif %}
-      <div class="ss-st ss-th" aria-hidden="true"><span></span><span>시각</span><span>호출</span><span>가진 데이터</span><span>판정</span></div>
+      <div class="ss-st ss-th" aria-hidden="true"><span></span><span>시각</span><span>호출</span><span>실린 자료</span><span>가진 데이터</span><span>판정</span></div>
       <ol class="ss-tl">
       {% for t in s.steps %}
         {%- if t.undecided %}
@@ -173,6 +147,7 @@
             <div class="ss-what"><span>Contruler 판정이 나오기 전에 끝난 호출 · 정책 차단 아님</span></div>
             {%- endif %}
           </div>
+          <span class="ss-cr">—</span>
           <span class="ss-held"></span>
           <span class="ss-dec"><span class="badge">판정 없음</span>
             <span class="ss-ex ex-unk">{{ "실행 안 됨" if t.execution == "NOT_EXECUTED" else ("실행 미확인 (결과 미보고)" if t.execution is none else "실행 여부 모름") }}</span></span>
@@ -184,12 +159,17 @@
           <div>
             {#- 줄 전체가 판정 상세 링크 (11-25, 허용 포함). 글씨는 그대로, 넓이는 CSS ::after -#}
             <div class="ss-tool"><a class="ss-row" href="/decisions/{{ t.decision_id | urlencode }}" aria-label="{{ t.tool_name }} 판정 상세">{{ t.tool_name }}</a></div>
-            <div class="ss-what"><span>{% if not t.target_ids %}—{% elif t.target_ids | length <= 3 %}{{ t.target_ids | map("short_id") | join(", ") }}{% else %}{{ t.target_count or t.target_ids | length }}건{% endif %}</span>
-              {%- if t.destination_domains %}<span>→ {{ t.destination_domains | join(", ") }}</span>{{ dclass(t.destination_classes) }}{% endif %}</div>
+            {#- 둘째 줄 = 목적지만 (11-26). 대상 ID는 '실린 자료' 열과 겹쳐 뺌, 목적지 없는 호출은 줄 없음 -#}
+            {%- if t.destination_domains %}
+            <div class="ss-what"><span>→ {{ t.destination_domains | join(", ") }}</span>{{ dclass(t.destination_classes) }}</div>
+            {%- endif %}
             {% if t.decision != "ALLOW" %}<div class="ss-why"><span class="ss-rule">{% if t.rule_id or t.reason_code %}{{ t.rule_id or t.reason_code }} · {% endif %}{{ t.reason_name }}</span>
               <span class="ss-go">판정 상세 →</span></div>
             {%- else %}<div class="ss-why"><span class="ss-go">판정 상세 →</span></div>{% endif %}{# 허용은 규칙·사유 없이 글씨만 (11-25: 정상 상태 글씨 금지의 예외, 누를 수 있다는 표시) #}
           </div>
+          {#- 실린 자료 (11-26): 이 호출이 싣고 간 ID. 긴 ID는 앞 6자리, 4개 이상은 건수, 전체는 title -#}
+          {%- set cr = t.carried_ids or [] %}
+          <span class="ss-cr"{% if cr %} title="{{ cr | join(', ') }}"{% endif %}>{% if not cr %}—{% elif cr | length <= 3 %}{{ cr | map("short_id") | join(", ") }}{% else %}{{ cr | length }}건{% endif %}</span>
           <span class="ss-held">{{ lv(t.held_level, t.held_unknown) }}</span>
           <span class="ss-dec"><span class="badge b-{{ t.decision }}">{{ DECISION_LABEL[t.decision] }}</span>{% if t.decision == "ESCALATE" %}{{ ui.answer(t) }}{% endif %}
             {#- 실제 실행은 봐야 할 때만: 결과를 모름·미보고, 또는 멈춘 판정인데 실행됨 (정상은 글씨 없음) -#}
