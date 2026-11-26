@@ -526,7 +526,7 @@ a.ss-row:focus-visible{outline:0}a.ss-row:focus-visible::after{outline:2px solid
 .sf>li{flex:1 0 120px;max-width:200px;min-width:0;position:relative}
 .sf>li+li::before{content:"";position:absolute;top:calc(var(--sf-idh, 0px) + 22px);left:-50%;width:100%;height:2px;background:var(--line)}
 /* 칸과 왼쪽 이름표가 같은 격자 줄: 번호 · 도구 · 판정 뒤 · 목적지 · 계단 · 등급 (11-26 목업 lane) */
-.sf{--sf-af:26px;--sf-ds:26px;--sf-rows:var(--sf-ids,) 44px 24px 18px var(--sf-af) var(--sf-ds) 76px}
+.sf{--sf-af:46px;--sf-ds:46px;--sf-rows:var(--sf-ids) 44px 24px 18px var(--sf-af) var(--sf-ds) 76px}
 /* 자료 연결 아치 (11-26 목업): 출발 칸(a.sf-c) 안 절대 위치, 폭 = 건너는 칸 수 × 100% (호출 칸 폭이 모두 같음).
    바닥 = 번호 원 윗변(--sf-idh)보다 10px 위 (화살표 끝이 원에 닿게, 원이 위에 그려져 가리지 않게), 높이 = 16 + 층 × 18. 위 글씨 = 넘어간 자료 ID, 색 = 도착 호출이 싣고 보내려 한 판정 */
 .sf-arc{--ah:calc(16px + var(--lv) * 18px);position:absolute;left:50%;top:calc(var(--sf-idh) - 10px - var(--ah));width:calc(var(--span) * 100%);height:var(--ah);box-sizing:border-box;border:2px solid var(--sub2);border-bottom:0;border-radius:50% 50% 0 0 / 100% 100% 0 0;pointer-events:none}
@@ -534,16 +534,15 @@ a.ss-row:focus-visible{outline:0}a.ss-row:focus-visible::after{outline:2px solid
 .sf-arc::after{content:"";position:absolute;right:-7px;bottom:-8px;border:6px solid transparent;border-top:8px solid var(--held-ink);border-bottom:0}   /* 도착 쪽 화살표 */
 .sf-arc em{position:absolute;top:-10px;left:50%;transform:translateX(-50%);max-width:calc(100% - 8px);padding:0 6px;background:var(--card);font-style:normal;font-size:var(--fs-cap);font-weight:600;line-height:18px;color:var(--held-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sf-key{margin:-8px 0 16px;font-size:var(--fs-meta);color:var(--sub)}.sf-key b{color:var(--ink2)}
-/* 빈 줄 접기: display:none은 격자 자리를 밀어 다른 줄이 올라오므로, 줄 높이 0 + 숨김 */
-.sf.no-af{--sf-af:0px}.sf.no-ds{--sf-ds:0px}
-.sf.no-af .sf-af,.sf.no-af .sf-ln.af,.sf.no-ds .sf-ds,.sf.no-ds .sf-ln.ds{visibility:hidden;overflow:hidden}
 .sf-c{position:relative;display:grid;grid-template-rows:var(--sf-rows);justify-items:center;align-items:center;row-gap:8px;padding:0 6px;color:inherit;text-decoration:none;border-radius:var(--r-ctl)}
-.sf>li.sf-lab{flex:0 0 76px;display:grid;grid-template-rows:var(--sf-rows);row-gap:8px;align-items:center}
+.sf>li.sf-lab{flex:0 0 104px;display:grid;grid-template-rows:var(--sf-rows);row-gap:8px;align-items:center}
 .sf-lab+li::before{display:none}
-.sf-ln{font-size:var(--fs-meta);font-weight:600;color:var(--sub);white-space:nowrap}.sf-ln.call{grid-row:span 3}
-.sf-af,.sf-ds{max-width:100%;padding:2px 8px;border-radius:var(--r-pill);font-size:var(--fs-meta);color:var(--held-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sf-af.odd{background:var(--deny-bg);color:var(--deny-ink);font-weight:700}.sf-af.unk{background:var(--soft2)}   /* 빨강은 '멈췄는데 실행됨'만 (목록 ex-odd와 같은 기준) */
-.sf-ds.ext{background:var(--held-bg);color:var(--held-ink);font-weight:600}
+.sf-ln{font-size:var(--fs-meta);font-weight:600;line-height:1.35;color:var(--ink2)}.sf-ln small{display:block;font-size:var(--fs-cap);font-weight:400;color:var(--sub)}   /* 목업: 줄 이름 + 작은 설명 */.sf-ln.call{grid-row:span 3}
+/* 칩 (11-26 목업): 두 줄까지, 줄바꿈은 조각(.nw) 사이에서만. 조각 하나가 칸보다 길면(긴 도메인) 말줄임, 전체는 title */
+.sf-af,.sf-ds{box-sizing:border-box;display:inline-flex;flex-wrap:wrap;justify-content:center;column-gap:4px;max-width:100%;max-height:44px;overflow:hidden;padding:3px 10px;border-radius:var(--r-ctl);font-size:var(--fs-body);font-weight:600;line-height:19px;text-align:center;color:var(--ink)}
+.sf-af .nw,.sf-ds .nw{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sf-af.odd,.sf-af.rej{background:var(--deny-bg);color:var(--deny-ink);font-weight:700}.sf-af.unk{background:var(--soft2);color:var(--ink2)}   /* 빨강 = 멈췄는데 실행됨 · 사용자 거부 (판정 상세 결말 줄과 같음) */
+.sf-ds.ext{background:var(--held-bg);color:var(--held-ink)}.sf-ds:not(.ext){color:var(--ink2);font-weight:500}
 .sf-c .ss-no{position:relative;z-index:1;width:44px;height:44px;font-size:var(--fs-h)}
 /* 판정 색으로 채움 (목업). 20px 굵게 = 큰 글자(3:1): 흰 글자는 초록 3.4 · 빨강 3.9 · 파랑 통과, 주황은 2.3이라 남색 7.2. 다크에서도 같은 값이라 고정색 */
 .sf-c .ss-no.ALLOW,.sf-c .ss-no.DENY,.sf-c .ss-no.TRANSFORM{color:#fff;box-shadow:none}

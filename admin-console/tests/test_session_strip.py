@@ -45,10 +45,11 @@ def test_sensitive_and_above_is_darker_than_confidential(client, rows):
     assert re.findall(r'<span class="sf-b ?(\w*)"', s) == ["hi", "top", "top"]
 
 
-def test_single_call_session_has_no_strip(client, rows):
+def test_single_call_session_also_has_strip(client, rows):
+    # 11-26: 줄 고정 → 호출 1번 세션도 같은 모양 (전엔 아래 줄과 같다고 뺐음)
     login(client)
     session(rows, escalate())
-    assert not re.search(r'<ol class="sf[ "]', client.get("/sessions?flag=all&selected=s-a").text)
+    assert len(re.findall(r'<a class="sf-c"', strip(client)[1])) == 1
 
 
 def test_stair_height_grows_with_level(client, rows):

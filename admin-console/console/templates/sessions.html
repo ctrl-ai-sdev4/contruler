@@ -92,27 +92,27 @@
       <div class="ui-head"><h2>호출 순서</h2><span class="ss-cs">누르면 판정 상세</span></div>
       {#- 흐름 띠 (11-26): 한 줄로 훑기. 계단 = 그 호출 때 가진 데이터, 점선 = 기밀 이상, 등급 이름은 바뀐 칸에만 -#}
       {%- set ns = namespace(prev=None) %}
-      {%- if s.steps | length > 1 %}{# 호출 1번이면 아래 줄과 같아 뺌 #}
-      {#- 줄 전체가 빈 칸이면 접음 (파일 모드 = 실행 기록 없음 · 보내는 호출 없음) -#}
-      {%- set no_af = not (s.steps | map(attribute="after") | map("first") | select | list) %}
-      {%- set no_ds = not (s.steps | map(attribute="dest_short") | map("first") | select | list) %}
+      {%- if s.steps %}{# 호출 1번이어도 띠를 둔다 (11-26 줄 고정: 세션마다 같은 모양) #}
+      {#- 줄은 고정 (11-26): 판정 근거 · 호출 · 판정 뒤 · 목적지 · 가진 데이터. 값이 없으면 칸만 비움 -#}
       {%- set lk = s.links %}
-      {#- 판정 근거 아치 (11-26): 격자 맨 위 줄 높이 H = 22 + 층 × 18 (--sf-ids), 칸 사이 선 · 아치 바닥 = H + 간격 8 (--sf-idh) -#}
-      {%- set arch_h = 22 + lk.levels * 18 %}
-      <ol class="sf{{ ' no-af' if no_af }}{{ ' no-ds' if no_ds }}" aria-label="호출 흐름 요약"{% if lk.arcs %} style="--sf-ids:{{ arch_h }}px;--sf-idh:{{ arch_h + 8 }}px"{% endif %}>
+      {#- 판정 근거 아치 (11-26): 격자 맨 위 줄 높이 H = 44 + 층 × 18 (--sf-ids), 칸 사이 선 · 아치 바닥 = H + 간격 8 (--sf-idh) -#}
+      {%- set arch_h = 44 + lk.levels * 18 %}{# 근거가 없어도 이름표(이름 + 설명 두 줄)가 들어갈 높이 #}
+      <ol class="sf" aria-label="호출 흐름 요약" style="--sf-ids:{{ arch_h }}px;--sf-idh:{{ arch_h + 8 }}px">
         {#- 줄 이름표 (목업). 칸과 같은 격자 줄에 맞춤 -#}
-        <li class="sf-lab" aria-hidden="true">{% if lk.arcs %}<span class="sf-ln arch">판정 근거</span>{% endif %}<span class="sf-ln call">호출</span><span class="sf-ln af">판정 뒤</span><span class="sf-ln ds">목적지</span><span class="sf-ln">가진 데이터</span></li>
+        <li class="sf-lab" aria-hidden="true"><span class="sf-ln arch">판정 근거<small>이 판정을 만든 앞 호출</small></span><span class="sf-ln call">호출<small>도구 · 확인된 행동</small></span><span class="sf-ln af">판정 뒤<small>응답 · 실행</small></span><span class="sf-ln ds">목적지<small>보내는 호출만</small></span><span class="sf-ln">가진 데이터<small>호출 전 등급</small></span></li>
       {%- for t in s.steps %}
         {%- set held = none if t.undecided else L.held(t.held_level, t.held_unknown) %}
         <li><a class="sf-c" href="#call-{{ loop.index }}" aria-label="#{{ '—' if t.undecided else t.trajectory_index | call_no }} {{ t.tool_name }} · {{ DECISION_LABEL[t.decision] if not t.undecided else '판정 없음' }}{{ ' · ' ~ t.after[0] if t.after[0] }}{{ ' · 목적지 ' ~ t.dest_short[0] if t.dest_short[0] }}{{ ' · 가진 데이터 ' ~ held if held }}">
           {%- set k = loop.index0 %}
           {#- 아치는 출발 칸 안에 절대 위치, 폭 = 건너는 칸 수 × 칸 폭 (호출 칸 폭이 모두 같음) -#}
-          {%- if lk.arcs %}<span class="sf-ar">{% for a in lk.arcs if a.from == k %}<span class="sf-arc" style="--span:{{ a.to - a.from }};--lv:{{ a.level }}" title="#{{ s.steps[a.from].trajectory_index | call_no }} → #{{ s.steps[a.to].trajectory_index | call_no }} · {{ a.label }}"><em>{{ a.label }}</em></span>{% endfor %}</span>{% endif %}
+          <span class="sf-ar">{% for a in lk.arcs if a.from == k %}<span class="sf-arc" style="--span:{{ a.to - a.from }};--lv:{{ a.level }}" title="#{{ s.steps[a.from].trajectory_index | call_no }} → #{{ s.steps[a.to].trajectory_index | call_no }} · {{ a.label }}"><em>{{ a.label }}</em></span>{% endfor %}</span>
           <span class="ss-no {{ t.decision if not t.undecided }}{{ ' cur' if focus and t.decision_id == focus }}">{{ "—" if t.undecided else t.trajectory_index | call_no }}</span>
           <span class="sf-t" title="{{ t.tool_name }}">{{ t.tool_name }}</span>
           <span class="sf-act">{{ t.act }}</span>
-          <span class="sf-af {{ t.after[1] }}">{{ t.after[0] }}</span>
-          <span class="sf-ds {{ 'ext' if t.dest_short[1] }}">{{ t.dest_short[0] }}</span>
+          {#- 칩 줄바꿈은 ' · ' 사이에서만 (11-26 목업): 조각마다 안 끊기는 span, 칩은 flex-wrap -#}
+          {%- macro parts(text) %}{% for p in text.split(" · ") if text %}<span class="nw">{{ p }}{{ " ·" if not loop.last }}</span>{% endfor %}{% endmacro %}
+          <span class="sf-af {{ t.after[1] }}" title="{{ t.after[0] }}">{{ parts(t.after[0]) }}</span>
+          <span class="sf-ds {{ 'ext' if t.dest_short[1] }}" title="{{ t.dest_short[0] }}">{{ parts(t.dest_short[0]) }}</span>
           {#- 계단 (목업): 등급 글씨는 막대 안, 기밀 = hi · 민감 이상 = top(더 진함), 등급 없음(없음·모름) = 얇은 막대 위에 글씨 -#}
           {%- set rk = -1 if t.undecided else L.level_rank(t.held_level) %}
           {%- set bc = "none" if rk < 0 else ("top" if rk > L.level_rank("CONFIDENTIAL") else ("hi" if L.is_sensitive(t.held_level) else "")) %}

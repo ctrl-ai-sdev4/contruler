@@ -709,7 +709,7 @@ ANSWER_SHORT = {"ALLOW": "승인됨", "DENY": "거부됨"}
 
 def after_call(t: dict[str, Any]) -> tuple[str, str]:
     """흐름 띠 '판정 뒤' (11-26): (글, tone). 승인 요청은 사용자 응답 + 실행, 나머지는 실행만.
-    실행 기록을 받지 않는 모드는 실행 칸을 비운다(지어내지 않음). tone odd = 멈춘 판정인데 실행됨, unk = 결과 모름."""
+    실행 기록을 받지 않는 모드는 실행 칸을 비운다(지어내지 않음). tone odd = 멈춘 판정인데 실행됨, rej = 사용자 거부, unk = 결과 모름."""
     ex = t.get("execution")
     if t.get("undecided"):   # 판정 없는 호출: 호출 순서 목록과 같은 말
         return ("실행 안 됨", "") if ex == "NOT_EXECUTED" else ("결과 미보고", "unk") if ex is None else ("실행 여부 모름", "unk")
@@ -726,6 +726,8 @@ def after_call(t: dict[str, Any]) -> tuple[str, str]:
         else:
             parts.append("결과 모름")
             tone = "unk"
+    if not tone and t["decision"] == "ESCALATE" and t.get("user_decision") == "DENY":
+        tone = "rej"   # 목업: 사용자 거부 = 빨강 (판정 상세 결말 줄과 같음)
     return " · ".join(parts), tone
 
 

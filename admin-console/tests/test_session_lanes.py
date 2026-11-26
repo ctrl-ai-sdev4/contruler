@@ -18,7 +18,7 @@ def test_after_call_wording():
     assert after(decision="ALLOW", execution="EXECUTED") == ("실행됨", "")
     assert after(decision="DENY", execution="NOT_EXECUTED") == ("실행 안 됨", "")
     assert after(decision="DENY", execution="EXECUTED") == ("실행됨", "odd")
-    assert after(decision="ESCALATE", user_decision="DENY", execution="NOT_EXECUTED") == ("거부됨 · 실행 안 됨", "")
+    assert after(decision="ESCALATE", user_decision="DENY", execution="NOT_EXECUTED") == ("거부됨 · 실행 안 됨", "rej")   # 목업: 거부 = 빨강
     assert after(decision="ESCALATE", user_decision="ALLOW", execution="EXECUTED") == ("승인됨 · 실행됨", "")
     assert after(decision="ESCALATE", user_decision=None, execution="EXECUTED") == ("응답 없음 · 실행됨", "odd")
     assert after(decision="ALLOW", execution=None) == ("결과 모름", "unk")
@@ -26,7 +26,7 @@ def test_after_call_wording():
 
 def test_after_call_untracked_and_undecided():
     assert after(decision="ALLOW", execution_tracked=False) == ("", "")                    # 파일 모드: 비움
-    assert after(decision="ESCALATE", user_decision="DENY", execution_tracked=False) == ("거부됨", "")
+    assert after(decision="ESCALATE", user_decision="DENY", execution_tracked=False) == ("거부됨", "rej")
     assert after(undecided=True, execution="NOT_EXECUTED") == ("실행 안 됨", "")
     assert after(undecided=True, execution=None) == ("결과 미보고", "unk")
 
@@ -45,17 +45,25 @@ def test_strip_has_lane_labels_and_values(client, rows):
                                          execution="NOT_EXECUTED")]):
         rows.append({**c, "session_id": "s-a", "trajectory_index": i})
     s = re.search(r'<ol class="sf[ "][\s\S]*?</ol>', client.get("/sessions?flag=all&selected=s-a").text).group(0)
-    assert re.findall(r'<span class="sf-ln ?\w*">([^<]+)</span>', s) == ["호출", "판정 뒤", "목적지", "가진 데이터"]   # 근거 필드가 없어 판정 근거 줄은 없음
+    # 줄 이름 + 작은 설명 (목업). 다섯 줄 고정 (11-26): 근거가 없어도 판정 근거 줄 자리는 그대로
+    assert [(n, sub) for n, sub in re.findall(r'<span class="sf-ln ?\w*">([^<]+)<small>([^<]*)</small></span>', s)] == \
+        [("판정 근거", "이 판정을 만든 앞 호출"), ("호출", "도구 · 확인된 행동"), ("판정 뒤", "응답 · 실행"), ("목적지", "보내는 호출만"), ("가진 데이터", "호출 전 등급")]
     assert '<ol class="sf" ' in s   # 두 줄 다 값이 있어 접지 않음
-    assert re.findall(r'<span class="sf-af ?\w*">([^<]*)</span>', s)[1] == "거부됨 · 실행 안 됨"
-    assert re.findall(r'<span class="sf-ds ?\w*">([^<]*)</span>', s) == ["", "외부 · p.test"]
+    # 줄바꿈은 ' · ' 사이에서만: 조각마다 안 끊기는 span (목업처럼 '실행 안 / 됨'으로 끊기지 않게)
+    af = re.findall(r'<span class="sf-af ?(\w*)"[^>]*>((?:<span class="nw">[^<]*</span>)*)</span>', s)
+    assert [(t, re.findall(r'<span class="nw">([^<]*)</span>', h)) for t, h in af] == [("", []), ("rej", ["거부됨 ·", "실행 안 됨"])]   # 값 없으면 빈 칸
+    ds = re.findall(r'<span class="sf-ds ?(\w*)"[^>]*>((?:<span class="nw">[^<]*</span>)*)</span>', s)
+    assert [(t, re.findall(r'<span class="nw">([^<]*)</span>', h)) for t, h in ds] == [("", []), ("ext", ["외부 ·", "p.test"])]
 
 
-def test_empty_lanes_fold(client, rows):
+def test_lanes_are_fixed_even_when_empty(client, rows):
+    # 11-26: 줄은 접지 않고 고정, 값이 없으면 칸만 비움 (파일 모드 · 목적지 없음 · 근거 없음)
     login(client)
-    for i, c in enumerate([row(execution_tracked=False), deny(execution_tracked=False)]):   # 파일 모드 · 목적지 없음
+    for i, c in enumerate([row(execution_tracked=False), deny(execution_tracked=False)]):
         rows.append({**c, "session_id": "s-a", "trajectory_index": i})
-    assert '<ol class="sf no-af no-ds"' in client.get("/sessions?flag=all&selected=s-a").text
+    s = re.search(r'<ol class="sf[ "][\s\S]*?</ol>', client.get("/sessions?flag=all&selected=s-a").text).group(0)
+    assert s.startswith('<ol class="sf"') and "no-af" not in s and "no-ds" not in s
+    assert '<span class="sf-ln arch">판정 근거' in s and 'class="sf-ar"' in s
 
 
 def test_action_line_under_tool(client, rows):
@@ -63,7 +71,7 @@ def test_action_line_under_tool(client, rows):
     for i, c in enumerate([row(actions=["READ"]), row(actions=[], action_candidates=["UPDATE", "DELETE"]), row()]):
         rows.append({**c, "session_id": "s-a", "trajectory_index": i})
     s = re.search(r'<ol class="sf[ "][\s\S]*?</ol>', client.get("/sessions?flag=all&selected=s-a").text).group(0)
-    assert re.findall(r'<span class="sf-act">([^<]*)</span>', s) == ["읽기", "행동 확인 안 됨", ""]
+    assert re.findall(r'<span class="sf-act">([^<]*)</span>', s) == ["읽기", "행동 확인 안 됨", ""]   # 값 없으면 빈 칸
 
 
 def test_focus_call_has_ring(client, rows):
