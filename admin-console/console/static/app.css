@@ -338,7 +338,7 @@ label.sel input{width:110px;border:0;background:none;font:inherit;font-weight:60
 .v3 .dc-table tbody tr:hover td{background:var(--soft)}
 .v3 .dc-table tbody tr.sel td{background:var(--info-bg)}
 .v3 .dc-table tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--sel-ring)}
-.w-time{width:96px}.w-dec{width:112px}.w-move{width:300px}.w-tool{width:170px}.w-sess{width:160px}
+.w-time{width:96px}.w-dec{width:160px}.w-move{width:300px}.w-tool{width:170px}.w-sess{width:160px}
 .dc-table .time{font-size:var(--fs-body);color:var(--ink2);white-space:nowrap}
 .dc-table .rs{display:block;font-size:var(--fs-title);font-weight:600;color:var(--ink)}
 /* 규칙 줄은 한 줄: 규칙 이름이 길면 말줄임, 반복·모름 태그는 줄바꿈 없이 끝에 (11-08, 행 높이가 들쭉날쭉하던 것) */
@@ -394,7 +394,7 @@ label.sel input{width:110px;border:0;background:none;font:inherit;font-weight:60
 .m-reply .ans.ALLOW span{background:var(--allow-bg);color:var(--allow-ink)}
 .m-reply .ans.DENY span,.m-reply .st.odd span{background:var(--deny-bg);color:var(--deny-ink);font-weight:700}
 .m-reply .ans.none span,.m-reply .st.unk span,.m-reply .st.none span{background:none;color:var(--sub);font-weight:500;box-shadow:inset 0 0 0 1px var(--line3)}
-.ua{display:block;margin-top:4px;white-space:nowrap;font-size:var(--fs-meta);font-weight:700}.ua.ALLOW{color:var(--allow-ink)}.ua.DENY{color:var(--deny-ink)}.ua.none{font-weight:500;color:var(--sub)}
+.ua{display:block;margin-top:4px;word-break:keep-all;font-size:var(--fs-meta);font-weight:700}.ua.ALLOW{color:var(--allow-ink)}.ua.DENY{color:var(--deny-ink)}.ua.none{font-weight:500;color:var(--sub)}
 .m-sec{margin-top:32px;padding-top:28px;border-top:1px solid var(--line2)}
 .m-sh{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:14px}
 .m-h{margin:0;font-size:var(--fs-title);font-weight:700;color:var(--ink2)}
@@ -496,7 +496,7 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 .ss-flr .ar{align-self:center;text-align:center;font-size:var(--fs-title);color:var(--sub)}
 /* 호출 순서 */
 .ss-tl{list-style:none;margin:0;padding:0}
-.ss-st{display:grid;grid-template-columns:32px 84px minmax(0,1fr) 150px 110px 140px;gap:16px;align-items:start;padding:16px 0;border-top:1px solid var(--line2)}
+.ss-st{display:grid;grid-template-columns:32px 84px minmax(0,1fr) 150px 150px 140px;gap:16px;align-items:start;padding:16px 0;border-top:1px solid var(--line2)}
 .ss-th{padding:0 0 8px;border-top:0;font-size:var(--fs-meta);color:var(--sub)}.ss-th span:last-child{text-align:center}   /* 호출 순서 열 이름 (11-16), 판정은 배지와 같은 가운데 (11-25) */
 .ss-st:first-child{border-top:0;padding-top:4px}
 /* 판정에서 넘어온 호출(focus): 목록에서 고른 세션과 같은 표시. 판정 배지 색은 그대로 (11-09) */
@@ -694,6 +694,7 @@ a.ss-row:focus-visible{outline:0}a.ss-row:focus-visible::after{outline:2px solid
   --ink2:#475571;--sub:#5E6A85;--deny-bg:#FDECEA;--deny-ink:#B42318;--esc-bg:#FEF3D9;--esc-ink:#875A00;--allow-ink:#1D7A4F;--held-bg:#E6ECF5;--held-ink:#1B3A6B;
   --mint-bg:#DCF4F0;--mint-ink:#00766A;--logo:#0A1F44;
   --link:#2F64B0;--link-h:#234F8F;--blue:#2F64B0;--blue-hover:#234F8F;   /* 링크는 a{color:var(--blue)}: 다크 값(#7AA7FF)이면 흰 종이에서 2.2:1 (11-08) */
+  --fs-cap:12px;--fs-meta:13px;--fs-body:14px;--fs-title:16px;--fs-h:20px;--fs-num:28px;--fs-hero:40px;   /* 종이 미리보기는 인쇄와 같은 글자 크기 (11-26 화면만 키움, 쪽 나눔 같게) */
   width:100%;max-width:794px;min-height:calc(min(794px,100cqw) * 1.414);   /* A4. 높이에 쓴 %는 부모 높이(auto) 기준이라 무시돼 cqw로 (11-12). aspect-ratio는 내용이 길 때 안 늘어남 */
   display:flex;flex-direction:column;box-sizing:border-box;
   background:var(--card);color:var(--ink);border-radius:var(--r-mark);word-break:keep-all;overflow-wrap:break-word;

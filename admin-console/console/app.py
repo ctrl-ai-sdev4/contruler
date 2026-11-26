@@ -31,7 +31,8 @@ from console import auth, explain, labels, policy_check, policy_form, review, st
 from console import database
 
 HERE = Path(__file__).resolve().parent
-STATIC_CSS_VERSION = hashlib.sha256((HERE/'static'/'app.css').read_bytes()).hexdigest()[:12]
+# 두 CSS 내용으로 만든 버전: 글자 크기(tokens.css)만 바꿔도 브라우저가 새로 받게 (11-26)
+STATIC_CSS_VERSION = hashlib.sha256(b''.join((HERE/'static'/n).read_bytes() for n in ('tokens.css', 'app.css'))).hexdigest()[:12]
 CSV_MAX_ROWS = 10_000
 
 
