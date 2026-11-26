@@ -45,7 +45,7 @@ def test_strip_has_lane_labels_and_values(client, rows):
                                          execution="NOT_EXECUTED")]):
         rows.append({**c, "session_id": "s-a", "trajectory_index": i})
     s = re.search(r'<ol class="sf[ "][\s\S]*?</ol>', client.get("/sessions?flag=all&selected=s-a").text).group(0)
-    assert re.findall(r'<span class="sf-ln ?\w*">([^<]+)</span>', s) == ["호출", "판정 뒤", "목적지", "가진 데이터"]
+    assert re.findall(r'<span class="sf-ln ?\w*">([^<]+)</span>', s) == ["호출", "판정 뒤", "목적지", "가진 데이터"]   # 근거 필드가 없어 판정 근거 줄은 없음
     assert '<ol class="sf" ' in s   # 두 줄 다 값이 있어 접지 않음
     assert re.findall(r'<span class="sf-af ?\w*">([^<]*)</span>', s)[1] == "거부됨 · 실행 안 됨"
     assert re.findall(r'<span class="sf-ds ?\w*">([^<]*)</span>', s) == ["", "외부 · p.test"]
@@ -56,3 +56,20 @@ def test_empty_lanes_fold(client, rows):
     for i, c in enumerate([row(execution_tracked=False), deny(execution_tracked=False)]):   # 파일 모드 · 목적지 없음
         rows.append({**c, "session_id": "s-a", "trajectory_index": i})
     assert '<ol class="sf no-af no-ds"' in client.get("/sessions?flag=all&selected=s-a").text
+
+
+def test_action_line_under_tool(client, rows):
+    login(client)
+    for i, c in enumerate([row(actions=["READ"]), row(actions=[], action_candidates=["UPDATE", "DELETE"]), row()]):
+        rows.append({**c, "session_id": "s-a", "trajectory_index": i})
+    s = re.search(r'<ol class="sf[ "][\s\S]*?</ol>', client.get("/sessions?flag=all&selected=s-a").text).group(0)
+    assert re.findall(r'<span class="sf-act">([^<]*)</span>', s) == ["읽기", "행동 확인 안 됨", ""]
+
+
+def test_focus_call_has_ring(client, rows):
+    login(client)
+    for i, c in enumerate([row(), escalate()]):
+        rows.append({**c, "session_id": "s-a", "trajectory_index": i})
+    focus = rows[1]["decision_id"]
+    s = re.search(r'<ol class="sf[ "][\s\S]*?</ol>', client.get(f"/sessions?flag=all&selected=s-a&focus={focus}").text).group(0)
+    assert re.findall(r'<span class="ss-no (\w+)( cur)?">', s) == [("ALLOW", ""), ("ESCALATE", " cur")]

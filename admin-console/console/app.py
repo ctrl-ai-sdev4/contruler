@@ -103,6 +103,8 @@ templates.env.filters["pct"] = lambda x: "—" if x is None else f"{x * 100:.1f}
 templates.env.filters["held"] = lambda r: labels.held(r["held_level"], r["held_unknown"])
 # 화면의 호출 번호는 1부터 (데이터 trajectory_index는 0부터)
 templates.env.filters["call_no"] = lambda i: "—" if i is None else str(i + 1)
+# 긴 자료 ID(실제 Gmail 해시 등)는 앞 6자리 + … (11-26). 사람이 붙인 짧은 ID는 그대로. 전체는 title로
+templates.env.filters["short_id"] = lambda x: x if len(str(x)) <= 12 else str(x)[:6] + "…"
 
 
 def _public(x):

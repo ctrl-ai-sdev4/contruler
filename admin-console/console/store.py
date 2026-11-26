@@ -684,7 +684,8 @@ def get_session(session_id: str) -> dict[str, Any] | None:
             return None
         s = _undecided_session(calls)
         del s["undecided_calls"]   # steps에 같은 내용
-        return {**s, "held_from": None, "flows": [], "story": None, "turn": None, "steps": _lanes(_with_undecided([], calls))}
+        return {**s, "held_from": None, "flows": [], "story": None, "turn": None, "links": {"arcs": [], "levels": 0},
+                "steps": _lanes(_with_undecided([], calls))}
     s = _session(rows)
     _add_undecided(s, calls)
     rows = s["rows"]
@@ -699,6 +700,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
     s["story"] = _story(rows, s["flows"])
     s["turn"] = _turn(rows)
     s["steps"] = _lanes(_with_undecided([{**with_explanation(r), "reason_name": explain.short_name(r)} for r in rows], calls))
+    s["links"] = cause_arcs(s["steps"])
     return s
 
 
@@ -737,8 +739,49 @@ def dest_short(t: dict[str, Any]) -> tuple[str, bool]:
     return " · ".join(filter(None, [labels.DEST_CLASS.get(top, top), domains[0] + more])), top in ("EXTERNAL", "UNKNOWN")
 
 
+# 판정 근거 아치 (11-26): PD 규칙 결과에서 "이 판정을 만든 앞 호출" 번호를 담는 필드 → (번호 꺼내기, 이유 이름).
+# 규칙별 코드 없이 이 표만 늘린다. 번호는 trajectory_index (0부터). 새 규칙이 같은 모양 필드를 남기면 한 줄 추가.
+CAUSE_FIELDS: dict[str, tuple[Any, Any]] = {
+    "change_indexes": (lambda v: v, lambda src: "같은 자원 바꾼 뒤"),              # TRJ-050
+    "grant_indexes": (lambda v: v, lambda src: "권한 준 뒤"),                       # TRJ-030
+    "source_indexes": (lambda v: v, lambda src: "앞 결과 값 사용"),                 # TRJ-020
+    "recurrences": (lambda v: [x.get("from_index") for x in v], lambda src: "앞 결과 값 사용"),   # TRJ-010
+    "counted_calls": (lambda v: v, lambda src: f"{src.get('target_count') or 0}건 누적"),        # TRJ-060
+}
+
+
+def cause_arcs(steps: list[dict[str, Any]]) -> dict[str, Any]:
+    """흐름 띠 '판정 근거' 아치: 허용이 아닌 호출의 일치 · 판단 보류 규칙 결과가 가리키는 앞 호출 → 그 호출.
+    칸 위치로 그린다 (판정 없는 호출이 끼면 trajectory_index와 다름). 화면에 없는 번호는 버린다.
+    같은 두 칸 사이 이유는 한 아치에 모음. level = 겹치는 아치 높이 층 (짧은 것이 아래)."""
+    pos = {t["trajectory_index"]: k for k, t in enumerate(steps) if not t.get("undecided") and t.get("trajectory_index") is not None}
+    pairs: dict[tuple[int, int], list[str]] = {}
+    for j, t in enumerate(steps):
+        if t.get("undecided") or t["decision"] == "ALLOW":
+            continue
+        for v in (t.get("rule_results") or {}).values():
+            if v.get("status") not in _CHECK_ORDER:   # 일치 · 판단 보류만
+                continue
+            for field, (indexes, label) in CAUSE_FIELDS.items():
+                for idx in indexes(v.get(field) or []):
+                    i = pos.get(idx)
+                    if i is not None and i < j and label(steps[i]) not in pairs.setdefault((i, j), []):
+                        pairs[(i, j)].append(label(steps[i]))
+    arcs: list[dict[str, Any]] = []
+    for (i, j), names in sorted(pairs.items(), key=lambda p: (p[0][1] - p[0][0], p[0][0])):
+        under = [a["level"] for a in arcs if a["from"] < j and i < a["to"]]
+        arcs.append({"from": i, "to": j, "label": " · ".join(names), "level": max(under) + 1 if under else 0})
+    return {"arcs": arcs, "levels": max((a["level"] for a in arcs), default=-1) + 1}
+
+
 def _lanes(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [{**t, "after": after_call(t), "dest_short": dest_short(t)} for t in steps]
+    return [{**t, "after": after_call(t), "dest_short": dest_short(t), "act": _act(t)} for t in steps]
+
+
+def _act(t: dict[str, Any]) -> str:
+    """흐름 띠 도구 아래 한 줄 (목업): 확인된 행동, 후보만 있으면 '행동 확인 안 됨', 판정 없는 호출 · 기록 없음은 빈칸."""
+    a = None if t.get("undecided") else explain.action_line(t)
+    return "" if a is None else ", ".join(a["names"]) if a["confirmed"] else "행동 확인 안 됨"
 
 
 def _turn(rows: list[dict[str, Any]]) -> dict[str, Any] | None:

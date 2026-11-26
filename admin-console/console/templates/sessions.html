@@ -67,7 +67,7 @@
       {% set st = s.story %}
       {% if st %}
       <p class="ss-say">
-        {%- if st.read %}{{ st.read.trajectory_index | call_no }}번째 호출에서 {{ (L.LEVEL.get(st.read.held_level, st.read.held_level) ~ " ") if st.read.held_level }}데이터({{ st.read.carried_id }})를 읽은 뒤, {% endif -%}
+        {%- if st.read %}{{ st.read.trajectory_index | call_no }}번째 호출에서 {{ (L.LEVEL.get(st.read.held_level, st.read.held_level) ~ " ") if st.read.held_level }}데이터({{ st.read.carried_id | short_id }})를 읽은 뒤, {% endif -%}
         <b>외부({{ st.domains | join(", ") }})로 {{ st.out }}번</b> 보내려 했고
         {% if st.split %}{% set sp = st.split %}
         {%- if st.stopped %}{% for d in ["DENY", "ESCALATE"] if st.stopped_by[d] %}{{ DECISION_LABEL[d] }} {{ st.stopped_by[d] }}{{ " · " if not loop.last }}{% endfor %} —
@@ -100,7 +100,7 @@
         <div class="ss-flr">
           {% if f.carried_id is none %}<div class="nd"><span class="nd-v muted">실은 자료 기록 없음</span>
             <span class="nd-s">{{ lv(c.held_level, c.held_unknown) }}<span>이 호출이 실어 간 ID가 기록되지 않음</span></span></div>
-          {% else %}<div class="nd"><span class="nd-v">{{ f.carried_id }}</span>
+          {% else %}<div class="nd"><span class="nd-v" title="{{ f.carried_id }}">{{ f.carried_id | short_id }}</span>
             <span class="nd-s">{{ lv(c.held_level, c.held_unknown) }}<span>{% if f.source %}#{{ f.source.trajectory_index | call_no }}에서 읽음{% elif f.origin == "here" %}이 호출에서 처음 다룸{% else %}앞 호출에서 찾지 못함{% endif %}</span></span></div>{% endif %}
           <span class="ar" aria-label="에서">→</span>
           <a class="nd call {{ c.decision }}" href="/decisions/{{ c.decision_id | urlencode }}"><span class="nd-v">#{{ c.trajectory_index | call_no }} {{ c.tool_name }}</span>
@@ -122,14 +122,21 @@
       {#- 줄 전체가 빈 칸이면 접음 (파일 모드 = 실행 기록 없음 · 보내는 호출 없음) -#}
       {%- set no_af = not (s.steps | map(attribute="after") | map("first") | select | list) %}
       {%- set no_ds = not (s.steps | map(attribute="dest_short") | map("first") | select | list) %}
-      <ol class="sf{{ ' no-af' if no_af }}{{ ' no-ds' if no_ds }}" aria-label="호출 흐름 요약">
+      {%- set lk = s.links %}
+      {#- 판정 근거 아치 (11-26): 격자 맨 위 줄 높이 H = 22 + 층 × 18 (--sf-ids), 칸 사이 선 · 아치 바닥 = H + 간격 8 (--sf-idh) -#}
+      {%- set arch_h = 22 + lk.levels * 18 %}
+      <ol class="sf{{ ' no-af' if no_af }}{{ ' no-ds' if no_ds }}" aria-label="호출 흐름 요약"{% if lk.arcs %} style="--sf-ids:{{ arch_h }}px;--sf-idh:{{ arch_h + 8 }}px"{% endif %}>
         {#- 줄 이름표 (목업). 칸과 같은 격자 줄에 맞춤 -#}
-        <li class="sf-lab" aria-hidden="true"><span class="sf-ln">호출</span><span class="sf-ln af">판정 뒤</span><span class="sf-ln ds">목적지</span><span class="sf-ln">가진 데이터</span></li>
+        <li class="sf-lab" aria-hidden="true">{% if lk.arcs %}<span class="sf-ln arch">판정 근거</span>{% endif %}<span class="sf-ln call">호출</span><span class="sf-ln af">판정 뒤</span><span class="sf-ln ds">목적지</span><span class="sf-ln">가진 데이터</span></li>
       {%- for t in s.steps %}
         {%- set held = none if t.undecided else L.held(t.held_level, t.held_unknown) %}
         <li><a class="sf-c" href="#call-{{ loop.index }}" aria-label="#{{ '—' if t.undecided else t.trajectory_index | call_no }} {{ t.tool_name }} · {{ DECISION_LABEL[t.decision] if not t.undecided else '판정 없음' }}{{ ' · ' ~ t.after[0] if t.after[0] }}{{ ' · 목적지 ' ~ t.dest_short[0] if t.dest_short[0] }}{{ ' · 가진 데이터 ' ~ held if held }}">
-          <span class="ss-no {{ t.decision if not t.undecided }}">{{ "—" if t.undecided else t.trajectory_index | call_no }}</span>
+          {%- set k = loop.index0 %}
+          {#- 아치는 출발 칸 안에 절대 위치, 폭 = 건너는 칸 수 × 칸 폭 (호출 칸 폭이 모두 같음) -#}
+          {%- if lk.arcs %}<span class="sf-ar">{% for a in lk.arcs if a.from == k %}<span class="sf-arc" style="--span:{{ a.to - a.from }};--lv:{{ a.level }}" title="#{{ s.steps[a.from].trajectory_index | call_no }} → #{{ s.steps[a.to].trajectory_index | call_no }} · {{ a.label }}"><em>{{ a.label }}</em></span>{% endfor %}</span>{% endif %}
+          <span class="ss-no {{ t.decision if not t.undecided }}{{ ' cur' if focus and t.decision_id == focus }}">{{ "—" if t.undecided else t.trajectory_index | call_no }}</span>
           <span class="sf-t" title="{{ t.tool_name }}">{{ t.tool_name }}</span>
+          <span class="sf-act">{{ t.act }}</span>
           <span class="sf-af {{ t.after[1] }}">{{ t.after[0] }}</span>
           <span class="sf-ds {{ 'ext' if t.dest_short[1] }}">{{ t.dest_short[0] }}</span>
           {#- 계단 (목업): 등급 글씨는 막대 안, 기밀 = hi · 민감 이상 = top(더 진함), 등급 없음(없음·모름) = 얇은 막대 위에 글씨 -#}
@@ -140,6 +147,9 @@
         {%- if held %}{% set ns.prev = held %}{% endif %}
       {%- endfor %}
       </ol>
+      {%- if lk.arcs %}
+      <p class="sf-key"><b>판정 근거</b> · 화살표 = 이 판정을 만든 앞 호출 (PD가 규칙 결과에 남긴 근거), 위 글씨 = 이유</p>
+      {%- endif %}
       {%- endif %}
       {%- set tn = s.turn %}
       {%- if tn %}{# 같은 도구, 다른 판정 (11-26): 차이는 가진 데이터 · 목적지 중 다른 것만 #}
@@ -174,7 +184,7 @@
           <div>
             {#- 줄 전체가 판정 상세 링크 (11-25, 허용 포함). 글씨는 그대로, 넓이는 CSS ::after -#}
             <div class="ss-tool"><a class="ss-row" href="/decisions/{{ t.decision_id | urlencode }}" aria-label="{{ t.tool_name }} 판정 상세">{{ t.tool_name }}</a></div>
-            <div class="ss-what"><span>{% if not t.target_ids %}—{% elif t.target_ids | length <= 3 %}{{ t.target_ids | join(", ") }}{% else %}{{ t.target_count or t.target_ids | length }}건{% endif %}</span>
+            <div class="ss-what"><span>{% if not t.target_ids %}—{% elif t.target_ids | length <= 3 %}{{ t.target_ids | map("short_id") | join(", ") }}{% else %}{{ t.target_count or t.target_ids | length }}건{% endif %}</span>
               {%- if t.destination_domains %}<span>→ {{ t.destination_domains | join(", ") }}</span>{{ dclass(t.destination_classes) }}{% endif %}</div>
             {% if t.decision != "ALLOW" %}<div class="ss-why"><span class="ss-rule">{% if t.rule_id or t.reason_code %}{{ t.rule_id or t.reason_code }} · {% endif %}{{ t.reason_name }}</span>
               <span class="ss-go">판정 상세 →</span></div>
