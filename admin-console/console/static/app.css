@@ -575,6 +575,23 @@ a.ss-row:focus-visible{outline:0}a.ss-row:focus-visible::after{outline:2px solid
 .ss-st.now{background:var(--info-bg);transition:background .25s}
 @media (prefers-reduced-motion:reduce){.sf *{transition:none!important}}
 .sf-turn{margin:-8px 0 20px;padding:12px 14px;border-radius:var(--r-card);background:var(--soft);font-size:var(--fs-body);line-height:1.6;color:var(--ink2)}.sf-turn b{color:var(--ink)}
+/* 판정 패널 (11-27 목업 F): 앞에서 온 것 · 이번 호출 → 걸린 규칙 → 결말. 원인 칸만 연한 남색(.why = 띠의 목적지 칩과 같은 색), 확인 못 함 = 점선(.miss) */
+.cp{display:flex;flex-direction:column;gap:12px;margin:0 0 20px;padding:16px;border-radius:var(--r-card);background:var(--soft)}
+.cp[hidden]{display:none}
+.cp-h{display:flex;align-items:baseline;gap:8px;font-size:var(--fs-body);color:var(--ink-strong)}.cp-h b{min-width:0;font-weight:600;overflow-wrap:anywhere}
+.cp-say{flex:none;font-size:var(--fs-meta);color:var(--sub)}.cp-h a{flex:none;margin-left:auto;font-size:var(--fs-meta);color:var(--link);text-decoration:none}.cp-h a:hover{color:var(--link-h)}
+.cp-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 36px}
+.cp-in{flex:1.2 1 260px;min-width:0;display:flex;flex-direction:column;gap:10px}
+.cp-b{box-sizing:border-box;min-width:0;padding:12px 16px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--card);font-size:var(--fs-meta);line-height:1.55;color:var(--ink);overflow-wrap:anywhere}
+.cp-b>b{display:block;font-size:var(--fs-body);font-weight:600}.cp-b>span{display:block}
+.cp-row>.cp-b{position:relative;flex:1 1 220px}
+.cp-row>.cp-b::before{content:"";position:absolute;left:-22px;top:50%;width:7px;height:7px;border-right:2px solid var(--sub2);border-bottom:2px solid var(--sub2);transform:translateY(-50%) rotate(-45deg)}   /* 칸 사이 꺾쇠 */
+.cp-b.why{border-color:var(--held-bg);background:var(--held-bg);color:var(--held-ink)}
+.cp-b.miss{border:1.5px dashed var(--c-inv)}.cp-miss{font-weight:600;color:var(--held-ink)}
+.cp-can,.cp-b.blank,.cp-b.rule>span{color:var(--sub)}
+.cp-row>.cp-b.end{flex:1.5 1 300px}.cp-b.end .m-reply{margin:0}   /* 결말 칩 3개(승인 요청 → 응답 → 실행)가 한 줄에 들어가게 넓게 */
+.cp-none p{margin:0;font-size:var(--fs-meta);color:var(--sub)}
+@media (max-width:1100px){.cp-row>.cp-b::before{display:none}}
 @media (max-width:1100px){.ss{grid-template-columns:1fr}.ss-st{grid-template-columns:32px minmax(0,1fr) auto}.ss-time,.ss-cr,.ss-held,.ss-th{display:none}}
 /* ---------- Policy (pc-*, 11-06 목업 APolicy "지금 Console 구성 그대로, 모양만 정돈"). 카드는 v3 틀, 글자는 목업 그대로 ---------- */
 .v3 .card.pc-act{flex-direction:row;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:20px 40px}

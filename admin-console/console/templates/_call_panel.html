@@ -1,0 +1,32 @@
+{#- 판정 패널 (11-27, 목업 F): 호출 하나가 왜 그렇게 판정됐나. 앞에서 온 것 · 이번 호출 → 걸린 규칙 → 결말.
+    받는 값 = t (호출 순서 한 칸, t.cause = store.call_causes), n (칸 순서 1부터), shown (지금 보이는 패널인가).
+    원인 칸에만 why(연한 남색) · miss(확인 못 함, 점선). 값이 없는 줄은 그리지 않는다 -#}
+{% set c = t.cause %}
+{% set d = t %}
+<section class="cp" id="cp-{{ n }}"{{ " hidden" if not shown }} aria-label="#{{ t.trajectory_index | call_no }} {{ t.tool_name }} 판정 이유">
+  <div class="cp-h"><b>#{{ t.trajectory_index | call_no }} {{ t.tool_name }}</b>
+    {%- set say = {"prior": "앞 호출 때문", "this": "이번 호출만으로", "missing": "확인 못 한 것이 있음"}.get(c.cause) %}
+    {%- if say %}<span class="cp-say">{{ say }}</span>{% endif %}
+    <a href="/decisions/{{ t.decision_id | urlencode }}">판정 상세</a></div>
+  <div class="cp-row">
+    <div class="cp-in">
+      <div class="cp-b prior{{ ' why' if c.cause == 'prior' }}{{ ' blank' if not c.prior.has }}"><b>앞에서 온 것</b>
+        {%- for name, idx in c.prior.causes %}<span>{{ name }} · {% for i in idx %}#{{ i | call_no }}{{ ", " if not loop.last }}{% endfor %}</span>{% endfor %}
+        {%- if c.prior.held_since is not none %}<span>가진 데이터 {{ c.prior.held }} · #{{ c.prior.held_since | call_no }}부터</span>
+        {%- elif not c.prior.has %}<span>{{ c.prior.held }}</span>{% endif %}
+        {%- if c.prior.carried %}<span>실린 자료 {{ c.prior.carried }}건</span>{% endif %}</div>
+      {%- set bare = not (c.this.missing or c.this.count or c.this.dest or c.this.actions) %}
+      <div class="cp-b this{{ ' why' if c.cause == 'this' }}{{ ' miss' if c.cause == 'missing' }}{{ ' blank' if bare and c.cause != 'this' }}"><b>이번 호출</b>
+        {%- if bare %}<span>확인된 값 없음</span>{% endif %}
+        {%- if c.this.missing %}<span class="cp-miss">확인 못 함 · {{ c.this.missing | join(", ") }}</span>{% endif %}
+        {%- if c.this.count %}<span>대상 {{ "{:,}".format(c.this.count) }}건</span>{% endif %}
+        {%- if c.this.dest %}<span>목적지 {{ c.this.dest }}</span>{% endif %}
+        {%- if c.this.actions %}{% if c.this.confirmed %}<span>{{ c.this.actions | join(", ") }}</span>
+        {%- else %}<span class="cp-can">할 수 있는 일 · {{ c.this.actions | join(", ") }}</span>{% endif %}{% endif %}</div>
+    </div>
+    <div class="cp-b rule">
+      {%- if c.rule %}<b>{{ c.rule.name }}</b><span>{{ c.rule.rule_id }} · {{ {"MATCH": "일치", "INDETERMINATE": "판단 보류"}.get(c.rule.status, c.rule.status) }}{% if c.rule.others %} · 외 {{ c.rule.others }}개{% endif %}</span>
+      {%- else %}<b>걸린 규칙</b><span>{% if c.checked %}걸린 규칙 없음 · {{ c.checked }}개 모두 통과{% else %}걸린 규칙 없음{% endif %}</span>{% endif %}</div>
+    <div class="cp-b end">{% include "_reply.html" %}</div>
+  </div>
+</section>

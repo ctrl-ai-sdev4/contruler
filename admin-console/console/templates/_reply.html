@@ -1,0 +1,10 @@
+{#- 결말 줄 부품 (11-27): 판정 → 사용자 응답(승인 요청만) → 실행. 받는 값 = d (판정 행).
+    판정 상세와 세션 판정 패널이 같이 쓴다 (말이 두 곳에서 달라지지 않게). 규칙은 _decision_detail.html 주석 -#}
+{% set ua = d.get("user_decision") %}
+<ol class="m-reply"><li class="st dec {{ d.decision }}"><span>{{ DECISION_LABEL[d.decision] }}</span></li>
+  {%- if d.decision == "ESCALATE" %}<li class="ans {{ ua or 'none' }}"><span>{{ {"ALLOW":"사용자 승인됨", "DENY":"사용자 거부됨"}.get(ua, "사용자 응답 기록 없음") }}</span></li>{% endif %}
+  {%- set ex = d.execution %}
+  {%- if not d.get("execution_tracked", true) %}<li class="st none"><span title="이 기록 방식은 실제 실행 결과를 받지 않습니다">실행 기록 없음</span></li>
+  {%- elif ex == "EXECUTED" and (d.decision == "DENY" or (d.decision == "ESCALATE" and ua != "ALLOW")) %}<li class="st odd"><span>멈췄는데 실행됨</span></li>
+  {%- elif ex in ("EXECUTED", "NOT_EXECUTED") %}<li class="st"><span>{{ L.EXECUTION[ex] }}</span></li>
+  {%- else %}<li class="st unk"><span title="{{ L.EXECUTION[ex] }}">실행 결과 모름</span></li>{% endif %}</ol>

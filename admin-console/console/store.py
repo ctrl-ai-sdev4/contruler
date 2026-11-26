@@ -701,6 +701,8 @@ def get_session(session_id: str) -> dict[str, Any] | None:
     s["turn"] = _turn(rows)
     s["steps"] = _lanes(_with_undecided([{**with_explanation(r), "reason_name": explain.short_name(r)} for r in rows], calls))
     s["links"] = cause_arcs(s["steps"])
+    for t, c in zip(s["steps"], call_causes(s["steps"], s["links"]["arcs"])):
+        t["cause"] = c   # 판정 패널 재료 (판정 없는 호출 = None)
     return s
 
 
@@ -774,6 +776,48 @@ def cause_arcs(steps: list[dict[str, Any]]) -> dict[str, Any]:
         under = [a["level"] for a in arcs if a["from"] < j and i < a["to"]]
         arcs.append({"from": i, "to": j, "label": " · ".join(names), "level": max(under) + 1 if under else 0})
     return {"arcs": arcs, "levels": max((a["level"] for a in arcs), default=-1) + 1}
+
+
+def call_causes(steps: list[dict[str, Any]], arcs: list[dict[str, Any]]) -> list[dict[str, Any] | None]:
+    """판정 패널 재료 (11-27), 호출마다 하나 (판정 없는 호출 = None). arcs = cause_arcs(steps)["arcs"].
+    원인 칸(cause)은 대표 규칙 하나로만: 판단 보류 = missing · 흐름 규칙(TRJ) = prior · 그 외 = this · 허용 · 시스템 오류 = None.
+    도구 · 시나리오별 분기를 두지 않는다. prior.causes = 이 호출로 오는 아치를 이유별로 모은 (이유, 앞 호출 번호들)."""
+    out: list[dict[str, Any] | None] = []
+    for k, t in enumerate(steps):
+        if t.get("undecided"):
+            out.append(None)
+            continue
+        rep = explain.representative(t)
+        stopped = t["decision"] != "ALLOW" and _method(t) != "NONE"
+        cause = None if not stopped else "missing" if rep.get("status") == "INDETERMINATE" else \
+            "prior" if _method(t) == "TRJ" else "this"
+        by_label: dict[str, list[int]] = {}
+        for a in arcs:
+            if a["to"] == k:
+                by_label.setdefault(a["label"], []).append(steps[a["from"]]["trajectory_index"])
+        since = None
+        if t.get("held_level"):   # 같은 등급이 이어진 첫 호출 (판정 없는 호출은 건너뜀)
+            run = [p for p in steps[:k + 1] if not p.get("undecided")]
+            since = t["trajectory_index"]
+            for p in reversed(run[:-1]):
+                if p.get("held_level") != t["held_level"]:
+                    break
+                since = p["trajectory_index"]
+        # 실린 자료 중 앞 호출이 다룬 것만 (이 호출이 처음 다룬 자료는 '앞에서 온 것'이 아님. _flows의 earlier와 같은 기준)
+        seen = {i for p in steps[:k] if not p.get("undecided") for i in p.get("target_ids") or []}
+        carried = sum(1 for i in t.get("carried_ids") or [] if i in seen)
+        a = explain.action_line(t)
+        out.append({
+            "cause": cause,
+            "prior": {"causes": [(name, sorted(idx)) for name, idx in by_label.items()], "held": labels.held(t.get("held_level"), t.get("held_unknown")),
+                      "held_since": since, "carried": carried, "has": bool(by_label or t.get("held_level") or carried)},
+            "this": {"actions": a["names"] if a else [], "confirmed": bool(a and a["confirmed"]),
+                     "count": t.get("target_count") if (t.get("target_count") or 0) > 1 else None,
+                     "dest": dest_short(t)[0], "missing": explain.missing_inputs(t) if cause == "missing" else []},
+            "rule": {"rule_id": t["rule_id"], "name": labels.RULE.get(t["rule_id"], t["rule_id"]), "status": rep.get("status"),
+                     "others": len(_rules(t)) - 1} if stopped else None,
+            "checked": len(t.get("rule_results") or {})})
+    return out
 
 
 def _lanes(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:

@@ -77,6 +77,7 @@
         {%- if st.stopped %} ({% for d in ["DENY", "ESCALATE"] if st.stopped_by[d] %}{{ DECISION_LABEL[d] }} {{ st.stopped_by[d] }}{{ " · " if not loop.last }}{% endfor %}){% endif %}.
         {%- endif %}
         {%- if st.inside %} 사내로는 {{ st.inside }}번 보내려 했어요.{% endif %}</p>
+      {% else %}<p class="ss-say">외부로 보내려 한 호출이 없어요.</p>{# 11-27 자리 고정: 없을 때도 없다고 #}
       {% endif %}
       <div class="ss-facts">
         <div class="ss-fc"><span class="ss-k">호출</span><span class="ss-v"><b>{{ s.call_count }}번</b></span></div>
@@ -124,6 +125,13 @@
       {%- if lk.arcs %}
       <p class="sf-key"><b>판정 근거</b> · 화살표 = 이 판정을 만든 앞 호출 (PD가 규칙 결과에 남긴 근거), 위 글씨 = 이유</p>
       {%- endif %}
+      {#- 판정 패널 (11-27 목업 F): 호출마다 그려 두고 하나만 보임. 판정에서 넘어온 호출 → 없으면 첫 멈춘 호출 → 없으면 전부 숨김 (재생에서 씀) -#}
+      {%- set cp = namespace(show=0) %}
+      {%- for t in s.steps if t.cause and focus and t.decision_id == focus %}{% set cp.show = s.steps.index(t) + 1 %}{% endfor %}
+      {%- if not cp.show %}{% for t in s.steps if t.cause and t.decision != "ALLOW" and not cp.show %}{% set cp.show = s.steps.index(t) + 1 %}{% endfor %}{% endif %}
+      {%- for t in s.steps %}{% if t.cause %}{% with n = loop.index, shown = loop.index == cp.show %}{% include "_call_panel.html" %}{% endwith %}{% endif %}{% endfor %}
+      {#- 자리 고정 (11-27): 멈춘 호출이 없으면 패널 자리에 한 줄. 원을 누르면 그 호출 패널로 바뀌고, 재생이 끝나면 이 줄로 돌아온다 -#}
+      {%- if not cp.show %}<section class="cp cp-none" id="cp-0"><p>이 세션에는 멈춘 호출이 없어요</p></section>{% endif %}
       {%- endif %}
       {%- set tn = s.turn %}
       {%- if tn %}{# 같은 도구, 다른 판정 (11-26): 차이는 가진 데이터 · 목적지 중 다른 것만 #}
@@ -206,7 +214,11 @@
   const cells = [...sf.children].filter(li => !li.classList.contains("sf-lab"));
   const arcs = [...sf.querySelectorAll(".sf-arc")], rows = cells.map((_, i) => document.getElementById("call-" + (i + 1)));
   const csText = cs?.textContent;
+  // 판정 패널 (11-27): 한 번에 하나만. home = 처음 보이던 패널 (재생 끝나면 돌아감, 없으면 전부 숨김)
+  const panels = [...document.querySelectorAll(".cp")], home = panels.find(p => !p.hidden);
+  const pick = p => panels.forEach(x => { x.hidden = x !== p; });
   const show = (on, k) => {
+    pick(on ? document.getElementById("cp-" + (k + 1)) : home);
     sf.classList.toggle("step", on);
     cells.forEach((li, j) => { li.classList.toggle("off", on && j > k); li.classList.toggle("now", on && j === k); });
     arcs.forEach(a => a.classList.toggle("off", on && +a.dataset.to > k));
@@ -216,7 +228,11 @@
   };
   btn.addEventListener("click", () => show(!sf.classList.contains("step"), 0));
   cells.forEach((li, j) => li.querySelector(".sf-c").addEventListener("click", e => {
-    if (!sf.classList.contains("step")) return;
+    if (!sf.classList.contains("step")) {   // 평소: 스크롤하지 않고 패널만 그 호출로 (11-27). 패널이 없는 칸(판정이 안 나온 호출)은 전처럼 아래 호출 줄로
+      const p = document.getElementById("cp-" + (j + 1));
+      if (p) { e.preventDefault(); pick(p); }
+      return;
+    }
     e.preventDefault(); show(true, j);
   }));
 })();

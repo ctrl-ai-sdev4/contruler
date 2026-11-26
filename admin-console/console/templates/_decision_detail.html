@@ -14,14 +14,7 @@
   {#- 결말 줄 (11-26 목업, 모든 판정에 항상): 판정 → 사용자 응답(승인 요청만) → 실행.
       실행 기록을 받지 않는 모드(파일)는 '실행 기록 없음' (지어내지 않음, DB 모드는 늘 기록 있음).
       응답 말은 목록과 같음 (11-16). 빨강은 사용자 거부 · 멈춘 판정인데 실행됨 -#}
-  {% set ua = d.get("user_decision") %}
-  <ol class="m-reply"><li class="st dec {{ d.decision }}"><span>{{ DECISION_LABEL[d.decision] }}</span></li>
-    {%- if d.decision == "ESCALATE" %}<li class="ans {{ ua or 'none' }}"><span>{{ {"ALLOW":"사용자 승인됨", "DENY":"사용자 거부됨"}.get(ua, "사용자 응답 기록 없음") }}</span></li>{% endif %}
-    {%- set ex = d.execution %}
-    {%- if not d.get("execution_tracked", true) %}<li class="st none"><span title="이 기록 방식은 실제 실행 결과를 받지 않습니다">실행 기록 없음</span></li>
-    {%- elif ex == "EXECUTED" and (d.decision == "DENY" or (d.decision == "ESCALATE" and ua != "ALLOW")) %}<li class="st odd"><span>멈췄는데 실행됨</span></li>
-    {%- elif ex in ("EXECUTED", "NOT_EXECUTED") %}<li class="st"><span>{{ L.EXECUTION[ex] }}</span></li>
-    {%- else %}<li class="st unk"><span title="{{ L.EXECUTION[ex] }}">실행 결과 모름</span></li>{% endif %}</ol>
+  {% include "_reply.html" %}
 
   {# ② 데이터 흐름 (목적지 있을 때) #}
   {% if d.destination_domains %}
