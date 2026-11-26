@@ -516,6 +516,25 @@ a.ss-row::after{content:"";position:absolute;inset:0;border-radius:var(--r-card)
 a.ss-row:focus-visible{outline:0}a.ss-row:focus-visible::after{outline:2px solid var(--link);outline-offset:2px}
 .ss-held{padding-top:3px}.ss-dec{display:grid;justify-items:center;padding-top:2px;text-align:center}   /* 배지 아래 글씨는 배지 가운데에 맞춤 (11-16). 칸 전체를 써서 모든 줄 배지가 같은 세로선 (11-25) */
 .ss-note{margin:0;font-size:var(--fs-meta);color:var(--sub)}
+/* 흐름 띠 (11-26): 칸 사이 선 = 호출 순서, 계단 높이 = 가진 데이터 (--h), 점선 = 기밀 높이(32px). 넘치면 가로 스크롤 */
+/* 11-26: 가운데 정렬(넘칠 때는 safe = 왼쪽부터 스크롤), 번호 44px, 도구 이름 16px 두 줄까지 */
+.sf{display:flex;justify-content:safe center;list-style:none;margin:0 0 20px;padding:8px 0 16px;overflow-x:auto;border-bottom:1px solid var(--line2)}
+.sf>li{flex:1 0 120px;max-width:200px;min-width:0;position:relative}
+.sf>li+li::before{content:"";position:absolute;top:22px;left:-50%;width:100%;height:2px;background:var(--line)}
+.sf-c{position:relative;display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 6px;color:inherit;text-decoration:none;border-radius:var(--r-ctl)}
+.sf-c .ss-no{position:relative;z-index:1;width:44px;height:44px;font-size:var(--fs-h)}
+/* 판정 색으로 채움 (목업). 20px 굵게 = 큰 글자(3:1): 흰 글자는 초록 3.4 · 빨강 3.9 · 파랑 통과, 주황은 2.3이라 남색 7.2. 다크에서도 같은 값이라 고정색 */
+.sf-c .ss-no.ALLOW,.sf-c .ss-no.DENY,.sf-c .ss-no.TRANSFORM{color:#fff;box-shadow:none}
+.sf-c .ss-no.ALLOW{background:var(--c-allow)}.sf-c .ss-no.DENY{background:var(--c-deny)}.sf-c .ss-no.TRANSFORM{background:var(--c-tf)}
+.sf-c .ss-no.ESCALATE{background:var(--c-esc);color:#0A1F44;box-shadow:none}
+.sf-c:hover .sf-t{color:var(--link)}.sf-c:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.sf-t{max-width:100%;min-height:2.6em;font-size:var(--fs-title);font-weight:600;line-height:1.3;text-align:center;color:var(--ink);overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sf-st{position:relative;align-self:stretch;display:flex;align-items:flex-end;height:60px}
+.sf-st::after{content:"";position:absolute;left:0;right:0;bottom:32px;border-top:1px dashed var(--line3)}
+.sf>li:first-child .sf-st{margin-left:-6px}.sf>li:last-child .sf-st{margin-right:-6px}
+.sf-b{width:100%;height:var(--h);background:var(--soft2)}.sf-b.hi{background:var(--held-ink)}
+.sf-lv{min-height:1.4em;font-size:var(--fs-body);font-weight:600;color:var(--sub);white-space:nowrap}.sf-lv.hi{color:var(--held-ink)}
+.sf-turn{margin:-8px 0 20px;padding:12px 14px;border-radius:var(--r-card);background:var(--soft);font-size:var(--fs-body);line-height:1.6;color:var(--ink2)}.sf-turn b{color:var(--ink)}
 @media (max-width:1100px){.ss{grid-template-columns:1fr}.ss-flh{display:none}.ss-flr{grid-template-columns:1fr}.ss-flr .ar{transform:rotate(90deg)}.ss-st{grid-template-columns:32px minmax(0,1fr) auto}.ss-time,.ss-held,.ss-th{display:none}}
 /* ---------- Policy (pc-*, 11-06 목업 APolicy "지금 Console 구성 그대로, 모양만 정돈"). 카드는 v3 틀, 글자는 목업 그대로 ---------- */
 .v3 .card.pc-act{flex-direction:row;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:20px 40px}

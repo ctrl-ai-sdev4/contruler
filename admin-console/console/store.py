@@ -680,7 +680,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
             return None
         s = _undecided_session(calls)
         del s["undecided_calls"]   # steps에 같은 내용
-        return {**s, "held_from": None, "flows": [], "story": None, "steps": _with_undecided([], calls)}
+        return {**s, "held_from": None, "flows": [], "story": None, "turn": None, "steps": _with_undecided([], calls)}
     s = _session(rows)
     _add_undecided(s, calls)
     rows = s["rows"]
@@ -693,8 +693,33 @@ def get_session(session_id: str) -> dict[str, Any] | None:
                        for r in rows if r["destination_domains"] and not r["carried_ids"]]
         s["flows"].sort(key=lambda f: f["call"]["trajectory_index"] or 0)
     s["story"] = _story(rows, s["flows"])
+    s["turn"] = _turn(rows)
     s["steps"] = _with_undecided([{**with_explanation(r), "reason_name": explain.short_name(r)} for r in rows], calls)
     return s
+
+
+def _turn(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """같은 도구, 다른 판정 (11-26): 첫 멈춘 호출 + 같은 도구의 허용 호출(앞쪽 가장 가까운 것, 없으면 뒤쪽 첫 것).
+    차이 = 가진 데이터 · 목적지 중 다른 것만. 둘 다 같으면 설명할 수 없어 None (지어내지 않음). rows = 순서대로."""
+    held = lambda r: labels.held(r["held_level"], r["held_unknown"])
+    dest = lambda r: " ".join(filter(None, [", ".join(r["destination_domains"]),
+                                            labels.join(r["destination_classes"], labels.DEST_CLASS)])) or "없음"
+    for i, r in enumerate(rows):
+        if r["decision"] not in STOPPED:
+            continue
+        same = [k for k, p in enumerate(rows) if p["tool_name"] == r["tool_name"] and p["decision"] == "ALLOW"]
+        if not same:
+            continue
+        a = rows[max((k for k in same if k < i), default=same[0])]
+        first, last = (a, r) if a["trajectory_index"] < r["trajectory_index"] else (r, a)
+        h = (held(first), held(last)) if held(first) != held(last) else None
+        d = (dest(first), dest(last)) if dest(first) != dest(last) else None
+        if not (h or d):
+            continue
+        since = next((p["trajectory_index"] for p in rows if p["trajectory_index"] > first["trajectory_index"]
+                      and held(p) == held(last)), None) if h else None
+        return {"stopped": r, "allowed": a, "first": first, "last": last, "held": h, "dest": d, "since": since}
+    return None
 
 
 def _story(rows: list[dict[str, Any]], flows: list[dict[str, Any]]) -> dict[str, Any] | None:

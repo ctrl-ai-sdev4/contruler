@@ -1,0 +1,52 @@
+"""세션 흐름 띠 (11-26): 호출 순서 위 가로 한 줄. 칸 = 판정 색 번호 + 가진 데이터 계단, 누르면 아래 그 호출 줄로."""
+
+import re
+
+from factory import escalate, row
+from test_app import client, login  # noqa: F401  (client는 fixture)
+
+
+def session(rows, *calls):
+    for i, c in enumerate(calls):
+        rows.append({**c, "session_id": "s-a", "trajectory_index": i})
+
+
+def strip(client):
+    page = client.get("/sessions?flag=all&selected=s-a").text
+    return page, re.search(r'<ol class="sf"[\s\S]*?</ol>', page).group(0)
+
+
+def test_strip_has_one_cell_per_call_linking_to_its_row(client, rows):
+    login(client)
+    session(rows, row(tool_name="search_gmail_messages"), row(tool_name="get_gmail_message_content", held_level="INTERNAL"),
+            escalate(held_level="CONFIDENTIAL"))
+    page, s = strip(client)
+    links = re.findall(r'<a class="sf-c" href="#call-(\d+)"', s)
+    assert links == ["1", "2", "3"]
+    for n in links:   # 아래 호출 줄에 같은 id
+        assert f'id="call-{n}"' in page
+    # 판정 색은 목록 번호와 같은 class
+    assert re.findall(r'<span class="ss-no ?(\w*)">', s) == ["ALLOW", "ALLOW", "ESCALATE"]
+
+
+def test_stair_labels_only_where_level_changes(client, rows):
+    login(client)
+    session(rows, row(), row(held_level="INTERNAL"), row(held_level="INTERNAL"), escalate(held_level="CONFIDENTIAL"))
+    _, s = strip(client)
+    assert re.findall(r'<span class="sf-lv[^"]*">([^<]*)</span>', s) == ["없음", "사내", "", "기밀"]
+    # 기밀 이상만 진한 계단
+    assert re.findall(r'class="sf-lv( hi)?"', s) == ["", "", "", " hi"]
+
+
+def test_single_call_session_has_no_strip(client, rows):
+    login(client)
+    session(rows, escalate())
+    assert '<ol class="sf"' not in client.get("/sessions?flag=all&selected=s-a").text
+
+
+def test_stair_height_grows_with_level(client, rows):
+    login(client)
+    session(rows, row(), row(held_level="PUBLIC"), row(held_level="CONFIDENTIAL"))
+    _, s = strip(client)
+    h = [int(x) for x in re.findall(r'--h:(\d+)px', s)]
+    assert h[0] < h[1] < h[2]
