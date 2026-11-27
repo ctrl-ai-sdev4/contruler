@@ -23,7 +23,8 @@ def test_trajectory_rule_points_at_prior_calls():
              step(3, "ESCALATE", res, rule_id="TRJ-060", reason_code="CUMULATIVE_LIMIT_EXCEEDED", target_count=5)]
     c = causes(steps)[3]
     assert c["cause"] == "prior"
-    assert c["prior"]["causes"] == [("8건 누적", [1, 2])]   # 띠의 아치와 같은 값, 같은 이유는 한 줄에 모음
+    # 판정 근거 아치와 같은 값. 같은 이유는 첫 호출 한 줄 + 그 뒤 N개 (11-27 개선안)
+    assert [(r["kind"], r["at"], r["text"], r["more"]) for r in c["prior"]["rows"]] == [("rule", 1, "8건 누적", 1)]
     assert c["rule"] == {"rule_id": "TRJ-060", "name": "누적 실행 한도", "status": "MATCH", "others": 0}
     assert c["this"]["count"] == 5
 
@@ -59,10 +60,11 @@ def test_held_level_says_since_which_call():
     # 실린 자료는 앞 호출이 다룬 것만 '앞에서 온 것' (b는 이 호출이 처음 다룸 → 세지 않음. 판정 상세 _flows와 같은 기준)
     steps = [step(0, target_ids=["a"]), step(1, held_level="CONFIDENTIAL"),
              step(2, held_level="CONFIDENTIAL", carried_ids=["a", "b"]), step(3, held_unknown=None)]
+    # 예전 행(returned · carries_from 없음): 가진 데이터 = 등급이 처음 그 값이 된 #2의 바로 앞 #1, 실린 a = 처음 다룬 #1 (둘 다 추정)
     c = causes(steps)
-    assert (c[0]["prior"]["held"], c[0]["prior"]["held_since"], c[0]["prior"]["has"]) == ("없음", None, False)
-    assert (c[2]["prior"]["held"], c[2]["prior"]["held_since"], c[2]["prior"]["carried"]) == ("기밀", 1, 1)
-    assert c[2]["prior"]["has"] is True
+    assert (c[0]["prior"]["held"], c[0]["prior"]["rows"]) == ("없음", [])
+    assert [(r["kind"], r["at"], r["text"], r["ids"], r["guess"]) for r in c[2]["prior"]["rows"]] == \
+        [("held", 0, "기밀", [], True), ("data", 0, None, ["a"], True)]
     assert c[3]["prior"]["held"] == "미수집"   # 기록이 없는 옛 행은 '없음'이 아님
 
 

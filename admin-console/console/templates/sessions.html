@@ -136,12 +136,7 @@
       {#- 자리 고정 (11-27): 멈춘 호출이 없으면 패널 자리에 한 줄. 원을 누르면 그 호출 패널로 바뀌고, 재생이 끝나면 이 줄로 돌아온다 -#}
       {%- if not cp.show %}<section class="cp cp-none" id="cp-0"><p>이 세션에는 멈춘 호출이 없어요</p></section>{% endif %}
       {%- endif %}
-      {%- set tn = s.turn %}
-      {%- if tn %}{# 같은 도구, 다른 판정 (11-26): 차이는 가진 데이터 · 목적지 중 다른 것만 #}
-      <p class="sf-turn"><b>같은 도구, 다른 판정</b> · {{ tn.first.tool_name }}: #{{ tn.first.trajectory_index | call_no }} {{ DECISION_LABEL[tn.first.decision] }} → #{{ tn.last.trajectory_index | call_no }} {{ DECISION_LABEL[tn.last.decision] }}.
-        달라진 것은 {% if tn.held %}가진 데이터 <b>{{ tn.held[0] }} → {{ tn.held[1] }}</b>{% if tn.since is not none %} (#{{ tn.since | call_no }}부터){% endif %}{% endif %}
-        {%- if tn.held and tn.dest %} · {% endif %}{% if tn.dest %}목적지 <b>{{ tn.dest[0] }} → {{ tn.dest[1] }}</b>{% endif %}</p>
-      {%- endif %}
+      {#- '같은 도구, 다른 판정' 줄은 뺌 (11-27): 판정 패널의 '판정을 가른 입력'이 같은 내용을 호출마다 보여 줌 -#}
       <div class="ss-st ss-th" aria-hidden="true"><span></span><span>시각</span><span>호출</span><span>실린 자료</span><span>가진 데이터</span><span>판정</span></div>
       <ol class="ss-tl">
       {% for t in s.steps %}
@@ -219,7 +214,11 @@
   const csText = cs?.textContent;
   // 판정 패널 (11-27): 한 번에 하나만. home = 처음 보이던 패널 (재생 끝나면 돌아감, 없으면 전부 숨김)
   const panels = [...document.querySelectorAll(".cp")], home = panels.find(p => !p.hidden);
-  const pick = p => panels.forEach(x => { x.hidden = x !== p; });
+  const pick = p => {
+    panels.forEach(x => { x.hidden = x !== p; });
+    cells.forEach((li, j) => li.classList.toggle("pick", !!p && p.id === "cp-" + (j + 1)));   // 패널이 보여 주는 호출의 원에 테두리
+  };
+  pick(home);
   const show = (on, k) => {
     pick(on ? document.getElementById("cp-" + (k + 1)) : home);
     sf.classList.toggle("step", on);
@@ -238,6 +237,12 @@
     }
     e.preventDefault(); show(true, j);
   }));
+  // 판정 패널의 호출 칩 (11-27): 그 호출의 원을 누른 것과 같음
+  document.addEventListener("click", e => {
+    const a = e.target.closest(".cp [data-go]");
+    const cell = a && cells[+a.dataset.go]?.querySelector(".sf-c");
+    if (cell) { e.preventDefault(); cell.click(); }
+  });
 })();
 // 판정에서 넘어오면(focus) 그 호출을 화면 가운데로
 document.querySelector(".ss-st.focus")?.scrollIntoView({block: "center"});

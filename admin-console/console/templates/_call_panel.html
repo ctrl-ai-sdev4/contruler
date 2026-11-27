@@ -1,32 +1,63 @@
-{#- 판정 패널 (11-27, 목업 F): 호출 하나가 왜 그렇게 판정됐나. 앞에서 온 것 · 이번 호출 → 걸린 규칙 → 결말.
+{#- 판정 패널 (11-27 Sessions 개선안): 앞에서 온 것 › 이번 호출 › 규칙 · 결말, 아래에 판정을 가른 입력.
     받는 값 = t (호출 순서 한 칸, t.cause = store.call_causes), n (칸 순서 1부터), shown (지금 보이는 패널인가).
-    원인 칸에만 why(연한 남색) · miss(확인 못 함, 점선). 값이 없는 줄은 그리지 않는다 -#}
+    글은 짧게: 앞 호출 = 도구 칩 + 두세 단어. 칩(data-go)을 누르면 흐름 띠 원을 누른 것과 같음.
+    원인 칸에만 why(연한 남색) · miss(확인 못 함, 점선) -#}
 {% set c = t.cause %}
 {% set d = t %}
+{%- macro chip(at, tool, decision, pos=none) -%}
+{%- if pos is not none %}<a class="cp-chip" href="#call-{{ pos + 1 }}" data-go="{{ pos }}">{% else %}<span class="cp-chip">{% endif -%}
+<i class="{{ decision }}">{{ at | call_no }}</i><span>{{ tool }}</span>
+{%- if pos is not none %}</a>{% else %}</span>{% endif %}
+{%- endmacro %}
+{%- macro val(v) -%}
+{%- if v is string %}{{ v or "없음" }}{% elif v %}{{ v | map("short_id") | join(", ") }}{% else %}없음{% endif -%}
+{%- endmacro %}
 <section class="cp" id="cp-{{ n }}"{{ " hidden" if not shown }} aria-label="#{{ t.trajectory_index | call_no }} {{ t.tool_name }} 판정 이유">
-  <div class="cp-h"><b>#{{ t.trajectory_index | call_no }} {{ t.tool_name }}</b>
-    {%- set say = {"prior": "앞 호출 때문", "this": "이번 호출만으로", "missing": "확인 못 한 것이 있음"}.get(c.cause) %}
-    {%- if say %}<span class="cp-say">{{ say }}</span>{% endif %}
-    <a href="/decisions/{{ t.decision_id | urlencode }}">판정 상세</a></div>
+  <div class="cp-h"><span class="ss-no {{ t.decision }}">{{ t.trajectory_index | call_no }}</span><b>{{ t.tool_name }}</b>
+    <span class="badge b-{{ t.decision }}">{{ DECISION_LABEL[t.decision] }}</span>
+    <a href="/decisions/{{ t.decision_id | urlencode }}">판정 상세 →</a></div>
   <div class="cp-row">
-    <div class="cp-in">
-      <div class="cp-b prior{{ ' why' if c.cause == 'prior' }}{{ ' blank' if not c.prior.has }}"><b>앞에서 온 것</b>
-        {%- for name, idx in c.prior.causes %}<span>{{ name }} · {% for i in idx %}#{{ i | call_no }}{{ ", " if not loop.last }}{% endfor %}</span>{% endfor %}
-        {%- if c.prior.held_since is not none %}<span>가진 데이터 {{ c.prior.held }} · #{{ c.prior.held_since | call_no }}부터</span>
-        {%- elif not c.prior.has %}<span>{{ c.prior.held }}</span>{% endif %}
-        {%- if c.prior.carried %}<span>실린 자료 {{ c.prior.carried }}건</span>{% endif %}</div>
-      {%- set bare = not (c.this.missing or c.this.count or c.this.dest or c.this.actions) %}
-      <div class="cp-b this{{ ' why' if c.cause == 'this' }}{{ ' miss' if c.cause == 'missing' }}{{ ' blank' if bare and c.cause != 'this' }}"><b>이번 호출</b>
-        {%- if bare %}<span>확인된 값 없음</span>{% endif %}
-        {%- if c.this.missing %}<span class="cp-miss">확인 못 함 · {{ c.this.missing | join(", ") }}</span>{% endif %}
-        {%- if c.this.count %}<span>대상 {{ "{:,}".format(c.this.count) }}건</span>{% endif %}
-        {%- if c.this.dest %}<span>목적지 {{ c.this.dest }}</span>{% endif %}
-        {%- if c.this.actions %}{% if c.this.confirmed %}<span>{{ c.this.actions | join(", ") }}</span>
-        {%- else %}<span class="cp-can">할 수 있는 일 · {{ c.this.actions | join(", ") }}</span>{% endif %}{% endif %}</div>
-    </div>
+    <div class="cp-b prior{{ ' why' if c.cause == 'prior' }}{{ ' blank' if not c.prior.rows }}"><b>앞에서 온 것</b>
+      {%- if c.prior.rows %}<ol class="cp-led">
+        {%- for r in c.prior.rows %}<li>{{ chip(r.at, r.tool, r.decision, r.pos) }}<span class="cp-v">
+          {%- if r.ids %}<span title="{{ r.ids | join(', ') }}">{{ r.ids | map("short_id") | join(", ") }}</span>{% else %}{{ r.text }}{% endif %}
+          {%- if r.more %} <small>+ 그 뒤 {{ r.more }}개도</small>{% endif %}
+          {%- if r.guess %} <small title="EV가 돌려준 등급 기록이 없는 옛 판정이라 바로 앞 호출로 짐작">(추정)</small>{% endif %}</span></li>
+        {%- endfor %}</ol>
+      {%- else %}<span>{{ c.prior.held }}</span>{% endif %}</div>
+    {%- set carried = t.carried_ids or [] %}
+    {%- set bare = not (c.this.missing or c.this.count or c.this.dest or c.this.actions or carried) %}
+    <div class="cp-b this{{ ' why' if c.cause == 'this' }}{{ ' miss' if c.cause == 'missing' }}{{ ' blank' if bare and c.cause != 'this' }}"><b>이번 호출</b>
+      {%- if bare %}<span>확인된 값 없음</span>{% endif %}
+      {%- if c.this.missing %}<span class="cp-miss">확인 못 함 · {{ c.this.missing | join(", ") }}</span>{% endif %}
+      {%- if c.this.dest %}<span><small>목적지</small> {{ c.this.dest }}</span>{% endif %}
+      {%- if carried %}<span title="{{ carried | join(', ') }}"><small>실림</small> {{ carried | map("short_id") | join(", ") }}</span>{% endif %}
+      {%- if c.this.count %}<span>대상 {{ "{:,}".format(c.this.count) }}건</span>{% endif %}
+      {%- if c.this.actions %}{% if c.this.confirmed %}<span>{{ c.this.actions | join(", ") }}</span>
+      {%- else %}<span class="cp-can">할 수 있는 일 · {{ c.this.actions | join(", ") }}</span>{% endif %}{% endif %}</div>
     <div class="cp-b rule">
       {%- if c.rule %}<b>{{ c.rule.name }}</b><span>{{ c.rule.rule_id }} · {{ {"MATCH": "일치", "INDETERMINATE": "판단 보류"}.get(c.rule.status, c.rule.status) }}{% if c.rule.others %} · 외 {{ c.rule.others }}개{% endif %}</span>
-      {%- else %}<b>걸린 규칙</b><span>{% if c.checked %}걸린 규칙 없음 · {{ c.checked }}개 모두 통과{% else %}걸린 규칙 없음{% endif %}</span>{% endif %}</div>
-    <div class="cp-b end">{% include "_reply.html" %}</div>
+      {%- else %}<b>걸린 규칙</b><span>{% if c.checked %}걸린 규칙 없음 · {{ c.checked }}개 모두 통과{% else %}걸린 규칙 없음{% endif %}</span>{% endif %}
+      {% include "_reply.html" %}</div>
   </div>
+  {%- set m = c.compare %}
+  <div class="cp-cmp"><div class="cp-cmp-h"><b>판정을 가른 입력</b><span>
+    {%- if not m %}첫 호출 · 비교할 앞 호출 없음{% elif m.same_tool %}같은 도구의 앞 호출과 비교{% else %}같은 도구가 처음이라 바로 앞 호출과 비교{% endif %}</span></div>
+  {%- if m %}
+    <div class="cp-vs">
+      <div class="cp-vr cp-vh"><span></span><span>{{ chip(m.at, m.tool, m.prev_decision, m.pos) }}<span class="badge b-{{ m.prev_decision }}">{{ DECISION_LABEL[m.prev_decision] }}</span></span>
+        <span class="cp-a" aria-hidden="true">›</span><span>{{ chip(t.trajectory_index, t.tool_name, t.decision) }}<span class="badge b-{{ t.decision }}">{{ DECISION_LABEL[t.decision] }}</span></span><span></span></div>
+      {%- for r in m.rows %}
+      <div class="cp-vr{{ ' chg' if r.changed }}"><span class="cp-k">{{ r.name }}</span>
+        <span>{% if r.changed %}<span class="cp-d">{{ val(r.prev) }}</span>{% else %}{{ val(r.prev) }}{% endif %}</span>
+        <span class="cp-a" aria-label="{{ '달라짐' if r.changed else '같음' }}">{{ "›" if r.changed else "=" }}</span>
+        <span>{% if r.changed %}<span class="cp-d">{{ val(r.cur) }}</span>{% else %}{{ val(r.cur) }}{% endif %}</span>
+        <span class="cp-why">
+          {%- if r.why and r.why.kind == "held" %}<a href="#call-{{ r.why.pos + 1 }}" data-go="{{ r.why.pos }}">#{{ r.why.at | call_no }} {{ r.why.tool }} 결과 뒤</a>
+          {%- elif r.why and r.why.kind == "prev_missing" %}#{{ m.at | call_no }}은 {{ r.prev | join(", ") }} 확인 못 해 보류{% endif %}</span></div>
+      {%- endfor %}
+    </div>
+    <p class="cp-sum">{% if m.changed %}달라진 입력 {{ m.changed }}개 <span aria-hidden="true">›</span> {{ "판정이 달라짐" if m.prev_decision != m.cur_decision else "판정은 같음" }}
+      {%- else %}{{ "기록된 입력은 같은데 판정이 다름" if m.prev_decision != m.cur_decision else "입력이 같아 판정도 같음" }}{% endif %}</p>
+  {%- endif %}</div>
 </section>

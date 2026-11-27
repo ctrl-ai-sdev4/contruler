@@ -25,6 +25,10 @@ CHECK_CARDS = {"out_of_control": ("통제 밖 실행", "esc", "건", "멈췄는�
 CHECK_UNTRACKED = {"sensitive_sent": "기밀을 가진 채 회사 밖으로 보내려 해 허용된 호출"}
 LEVEL = {"PUBLIC": "공개", "INTERNAL": "사내", "CONFIDENTIAL": "기밀", "SENSITIVE": "민감",
          "RESTRICTED": "제한", "CRITICAL": "최고 기밀"}
+# EV 데이터 종류 (execution-evaluation/config/taxonomy/data.json). 없는 종류는 코드 그대로
+DATA_CATEGORY = {"CREDENTIAL": "인증 정보", "FINANCIAL": "금융", "SECURITY": "보안", "PERSONAL": "개인정보",
+                 "BUSINESS": "업무", "TECHNICAL": "기술", "AI_DATA": "AI 데이터", "COMMUNICATION": "통신 내용",
+                 "HEALTH": "건강", "LEGAL": "법무"}
 METHOD = {"AUTH": "단일 호출 검사", "TRJ": "세션 흐름 분석", "INV": "필수 보안 조건", "UNC": "근거 부족"}   # 규칙 종류 (개요·판정 목록)
 DEST_CLASS = {"INTERNAL": "사내", "TRUSTED_EXTERNAL": "등록된 외부", "EXTERNAL": "외부", "UNKNOWN": "모름"}
 # 실제 실행 (runtime_status.execution). None = 결과가 아직 안 옴 — 실행 결과를 확인하지 못함과 다르다

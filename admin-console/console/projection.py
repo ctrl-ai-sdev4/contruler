@@ -28,6 +28,30 @@ def carries_from(value):
             and _index(o.get('produced_at'))} if isinstance(value,list) else {}
 
 
+def returned_by_call(value):
+    """state.trajectory[] -> [{index, level, categories, count, read}] per earlier call (EV reads, not a guess).
+    read=False: EV could not read that result (returned_sensitivity None) -> unknown, never zero.
+    count = EV extracted_unique_identity_count_lower_bound (a lower bound, not items returned)."""
+    from console.labels import LEVELS
+    out=[]
+    for e in value if isinstance(value,list) else []:
+        if not isinstance(e,dict) or not _index(e.get('index')): continue
+        sens=e.get('returned_sensitivity')
+        items=[s for s in sens if isinstance(s,dict)] if isinstance(sens,list) else []
+        levels=[s['level'] for s in items if s.get('level') in LEVELS]
+        n=e.get('returned_cardinality')
+        out.append({'index':e['index'],'level':max(levels,key=LEVELS.index) if levels else None,
+                    'categories':list(dict.fromkeys(s['category'] for s in items if isinstance(s.get('category'),str))),
+                    'count':n if _index(n) and n>=0 else None,'read':isinstance(sens,list)})
+    return out
+
+
+def _returned_shape(value):
+    """row_shape side of returned_by_call: keep well-formed entries only."""
+    ok=lambda e: isinstance(e,dict) and _index(e.get('index')) and isinstance(e.get('categories'),list) and isinstance(e.get('read'),bool)  # noqa: E731
+    return [e for e in value if ok(e)] if isinstance(value,list) else []
+
+
 def dest_classes(classes, domains):
     """PD reports destination classes only when a destination rule MATCHes. A domain with no class is unknown, not internal."""
     classes=strings(classes)
@@ -76,6 +100,10 @@ def row_shape(row):
     if found is not None:   # rows projected before 11-27 have no key: leave them as they are
         out['carries_from']={k:v for k,v in found.items() if isinstance(k,str) and _index(v)} if isinstance(found,dict) else {}
         if not isinstance(found,dict) or len(out['carries_from'])!=len(found): fixed=True
+    got=row.get('returned')
+    if got is not None:
+        out['returned']=_returned_shape(got)
+        if not isinstance(got,list) or len(out['returned'])!=len(got): fixed=True
     out['target_count']=scope_count(row.get('target_count'))
     out['destination_classes']=dest_classes(row.get('destination_classes'),out['destination_domains'])
     if fixed: out['shape_fixed']=True
@@ -123,6 +151,7 @@ def normalize(record,result,owner,context=None,active_pin=None):
     summary={'target_ids':target_ids,'target_count':scope_count(observed('observed.actual_scope')),
              'destination_domains':strings(observed('observed.destination')),'destination_classes':classes,
              'carried_ids':strings(observed('provenance.CARRIES')),'carries_from':carries_from(observed('provenance.carries_origin')),
+             'returned':returned_by_call(observed('state.trajectory')),
              'held_level':level,'held_unknown':held_unknown,
              'rule_results':rules,'message':result.get('message'),'actions':actions,'action_candidates':candidates,
              'source_connection_id':(active_pin or {}).get('source_connection_id'),

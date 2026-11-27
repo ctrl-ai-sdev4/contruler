@@ -44,11 +44,30 @@ def test_cause_box_is_marked(client, rows):
                    rule_results={"TRJ-010": {"status": "MATCH", "recurrences": [{"from_index": 0}]}})
     text = page(client, rows, [row(), trj, deny(), unknown()])
     p2, p3, p4 = panel(text, 2), panel(text, 3), panel(text, 4)
-    assert '<div class="cp-b prior why">' in p2 and '<div class="cp-b this blank">' in p2   # 원인 칸은 하나만
-    assert "앞 결과 값 사용 · #1" in p2 and "가진 데이터 기밀 · #2부터" in p2 and "실린 자료 1건" in p2
+    assert '<div class="cp-b prior why">' in p2 and '<div class="cp-b this">' in p2   # 원인 칸은 하나만
+    # 앞 호출 = 도구 칩(누르면 그 원으로) + 두세 단어 (11-27 개선안). 실린 msg-1은 #1이 다룬 자료 (예전 행이라 추정)
+    chips = re.findall(r'<a class="cp-chip" href="#call-(\d+)" data-go="(\d+)"><i class="(\w+)">(\d+)</i>', p2)
+    assert chips[:3] == [("1", "0", "ALLOW", "1")] * 3
+    assert '<span class="cp-v">앞 결과 값 사용' in p2 and '<span class="cp-v">기밀' in p2 and '<span title="msg-1">msg-1</span>' in p2
+    assert "<small>실림</small> msg-1" in p2
     assert '<div class="cp-b this why">' in p3 and '<div class="cp-b prior blank">' in p3
     assert '<div class="cp-b this miss">' in p4 and '<span class="cp-miss">확인 못 함 · ' in p4
     assert "TRJ-010 · 일치" in p2 and "AUTH-HB-020 · 판단 보류" in p4
+
+
+def test_compare_block_under_panel(client, rows):
+    # 11-27 '판정을 가른 입력': 같은 도구 앞 호출과 줄 비교, 달라진 줄만 강조, 첫 호출은 한 줄
+    dest = "pei.evidence_view.observed.destination"
+    calls = [row(tool_name="notion-search", decision="ESCALATE", rule_id="TRJ-080", reason_code="DESTINATION_UNOBSERVED",
+                 rule_results={"TRJ-080": {"status": "INDETERMINATE", "missing_inputs": [dest]}}),
+             row(tool_name="notion-search")]
+    text = page(client, rows, calls)
+    assert "첫 호출 · 비교할 앞 호출 없음" in panel(text, 1) and 'class="cp-vs"' not in panel(text, 1)
+    p2 = panel(text, 2)
+    assert "같은 도구의 앞 호출과 비교" in p2
+    changed = re.findall(r'<div class="cp-vr chg"><span class="cp-k">([^<]+)</span>', p2)
+    assert changed == ["확인 못 한 입력"]
+    assert "#1은 목적지 확인 못 해 보류" in p2 and "달라진 입력 1개" in p2 and "판정이 달라짐" in p2
 
 
 def test_allowed_call_says_no_rule_matched(client, rows):

@@ -870,7 +870,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
             return None
         s = _undecided_session(calls)
         del s["undecided_calls"]   # steps에 같은 내용
-        return {**s, "held_from": None, "flows": [], "story": None, "turn": None, "links": {"arcs": [], "more": 0, "levels": 0},
+        return {**s, "held_from": None, "flows": [], "story": None, "links": {"arcs": [], "more": 0, "levels": 0},
                 "steps": _lanes(_with_undecided([], calls))}
     s = _session(rows)
     _add_undecided(s, calls)
@@ -884,7 +884,6 @@ def get_session(session_id: str) -> dict[str, Any] | None:
                        for r in rows if r["destination_domains"] and not r["carried_ids"]]
         s["flows"].sort(key=lambda f: f["call"]["trajectory_index"] or 0)
     s["story"] = _story(rows, s["flows"])
-    s["turn"] = _turn(rows)
     s["steps"] = _lanes(_with_undecided([{**with_explanation(r), "reason_name": explain.short_name(r)} for r in rows], calls))
     s["links"] = id_arcs(s["steps"])   # 띠 위 선 = 자료 연결 (11-27 목업). 판정 근거는 판정 패널이 보여 줌
     for t, c in zip(s["steps"], call_causes(s["steps"], cause_arcs(s["steps"])["arcs"])):
@@ -1017,14 +1016,12 @@ def call_causes(steps: list[dict[str, Any]], arcs: list[dict[str, Any]]) -> list
                 if p.get("held_level") != t["held_level"]:
                     break
                 since = p["trajectory_index"]
-        # 실린 자료 중 앞 호출이 다룬 것만 (이 호출이 처음 다룬 자료는 '앞에서 온 것'이 아님. _flows의 earlier와 같은 기준)
-        seen = {i for p in steps[:k] if not p.get("undecided") for i in p.get("target_ids") or []}
-        carried = sum(1 for i in t.get("carried_ids") or [] if i in seen)
         a = explain.action_line(t)
         out.append({
             "cause": cause,
-            "prior": {"causes": [(name, sorted(idx)) for name, idx in by_label.items()], "held": labels.held(t.get("held_level"), t.get("held_unknown")),
-                      "held_since": since, "carried": carried, "has": bool(by_label or t.get("held_level") or carried)},
+            # held = 줄이 없을 때 칸에 쓰는 말 (없음 · 미수집 등). since = 예전 행의 가진 데이터 출처 추정에만 씀
+            "prior": {"held": labels.held(t.get("held_level"), t.get("held_unknown")), "rows": _prior_rows(steps, k, by_label, since)},
+            "compare": call_compare(steps, k),
             "this": {"actions": a["names"] if a else [], "confirmed": bool(a and a["confirmed"]),
                      "count": t.get("target_count") if (t.get("target_count") or 0) > 1 else None,
                      "dest": dest_short(t)[0], "missing": explain.missing_inputs(t) if cause == "missing" else []},
@@ -1032,6 +1029,77 @@ def call_causes(steps: list[dict[str, Any]], arcs: list[dict[str, Any]]) -> list
                      "others": len(_rules(t)) - 1} if stopped else None,
             "checked": len(t.get("rule_results") or {})})
     return out
+
+
+def call_compare(steps: list[dict[str, Any]], k: int) -> dict[str, Any] | None:
+    """판정 패널 '판정을 가른 입력' (11-27, 목업 11번): 같은 도구의 바로 앞 호출, 없으면 바로 앞 호출과 줄마다 비교.
+    판정 없는 호출은 건너뜀. 첫 호출 · 판정 없는 호출 = None (tests/test_call_compare.py)."""
+    if steps[k].get("undecided"):
+        return None
+    earlier = [p for p in range(k) if not steps[p].get("undecided")]
+    if not earlier:
+        return None
+    t = steps[k]
+    same = [p for p in earlier if steps[p]["tool_name"] == t["tool_name"]]
+    c = (same or earlier)[-1]
+    held = lambda s: labels.held(s.get("held_level"), s.get("held_unknown"))  # noqa: E731
+    vals = lambda s: [("가진 데이터", held(s)), ("목적지", dest_short(s)[0]),  # noqa: E731
+                      ("실린 자료", list(s.get("carried_ids") or [])), ("확인 못 한 입력", explain.missing_inputs(s))]
+    rows = []
+    for (name, prev), (_, cur) in zip(vals(steps[c]), vals(t)):
+        why = None
+        if prev != cur and name == "가진 데이터":   # 비교 대상 뒤 처음 바뀐 호출의 바로 앞 호출
+            chain = [c] + [p for p in earlier if p > c] + [k]
+            src = next((a for a, b in zip(chain, chain[1:]) if held(steps[a]) != held(steps[b])), None)
+            if src is not None:
+                why = {"kind": "held", "at": steps[src]["trajectory_index"], "pos": src, "tool": steps[src]["tool_name"]}
+        elif prev != cur and name == "확인 못 한 입력" and prev:
+            why = {"kind": "prev_missing"}
+        rows.append({"name": name, "prev": prev, "cur": cur, "changed": prev != cur, "why": why})
+    return {"at": steps[c]["trajectory_index"], "pos": c, "tool": steps[c]["tool_name"], "same_tool": bool(same),
+            "rows": rows, "prev_decision": steps[c]["decision"], "cur_decision": t["decision"],
+            "changed": sum(r["changed"] for r in rows)}
+
+
+def _prior_rows(steps: list[dict[str, Any]], k: int, by_label: dict[str, list[int]], since: int | None) -> list[dict[str, Any]]:
+    """판정 패널 '앞에서 온 것' 줄 (11-27 개선안): 앞 호출 하나 = 한 줄. 종류 rule · held · data (tests/test_prior_rows.py).
+    held는 projection returned(EV가 읽은 앞 호출 결과 등급)를 쓰고, 없으면 등급이 처음 그 값이 된 호출의 바로 앞 호출 (guess)."""
+    t = steps[k]
+    pos = {s["trajectory_index"]: p for p, s in enumerate(steps) if not s.get("undecided") and s.get("trajectory_index") is not None}
+    pos = {i: p for i, p in pos.items() if p < k}
+
+    def row(kind, at, text=None, ids=(), more=0, guess=False):
+        s = steps[pos[at]]
+        return {"kind": kind, "at": at, "pos": pos[at], "tool": s["tool_name"], "decision": s["decision"],
+                "text": text, "ids": list(ids), "more": more, "guess": guess}
+
+    out = [row("rule", idx[0], name, more=len(idx) - 1) for name, idx in ((n, sorted(i for i in v if i in pos)) for n, v in by_label.items()) if idx]
+    level = t.get("held_level")
+    if level:
+        same = sorted(r["index"] for r in t.get("returned") or [] if r.get("level") == level and r["index"] in pos)
+        name = labels.LEVEL.get(level, level)
+        if same:
+            first = next(r for r in t["returned"] if r["index"] == same[0])
+            kinds = " · ".join(labels.DATA_CATEGORY.get(c, c) for c in first.get("categories") or [])
+            out.append(row("held", same[0], " · ".join(filter(None, [kinds, name])), more=len(same) - 1))
+        else:   # 예전 행: 등급이 처음 그 값이 된 호출(since)의 바로 앞 호출로 추정
+            before = [i for i in pos if since is not None and i < since]
+            if before:
+                out.append(row("held", max(before), name, guess=True))
+    by_src: dict[tuple[int, bool], list[str]] = {}
+    for cid in t.get("carried_ids") or []:
+        src = next((steps[p]["trajectory_index"] for p in range(k - 1, -1, -1)
+                    if not steps[p].get("undecided") and cid in (steps[p].get("carried_ids") or [])), None)
+        guess = False
+        if src is None:
+            src = (t.get("carries_from") or {}).get(cid)
+        if src is None and "carries_from" not in t:   # 예전 행: 그 ID를 대상으로 처음 다룬 앞 호출 (_flows와 같은 기준)
+            src = next((steps[p]["trajectory_index"] for p in sorted(pos.values()) if cid in (steps[p].get("target_ids") or [])), None)
+            guess = src is not None
+        if src in pos and cid not in by_src.setdefault((src, guess), []):
+            by_src[(src, guess)].append(cid)
+    out += [row("data", i, ids=ids, guess=g) for (i, g), ids in by_src.items()]
+    return sorted(out, key=lambda r: r["at"])   # 같은 호출이면 rule · held · data 순 (안정 정렬)
 
 
 def _lanes(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1047,30 +1115,6 @@ def _act(t: dict[str, Any]) -> str:
     act = "" if a is None else ", ".join(a["names"]) if a["confirmed"] else "행동 확인 안 됨"
     n = a["count"] if a else (t.get("target_count") if (t.get("target_count") or 0) > 1 else None)
     return " · ".join(filter(None, [act, n and f"대상 {n:,}건"]))
-
-
-def _turn(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """같은 도구, 다른 판정 (11-26): 첫 멈춘 호출 + 같은 도구의 허용 호출(앞쪽 가장 가까운 것, 없으면 뒤쪽 첫 것).
-    차이 = 가진 데이터 · 목적지 중 다른 것만. 둘 다 같으면 설명할 수 없어 None (지어내지 않음). rows = 순서대로."""
-    held = lambda r: labels.held(r["held_level"], r["held_unknown"])
-    dest = lambda r: " ".join(filter(None, [", ".join(r["destination_domains"]),
-                                            labels.join(r["destination_classes"], labels.DEST_CLASS)])) or "없음"
-    for i, r in enumerate(rows):
-        if r["decision"] not in STOPPED:
-            continue
-        same = [k for k, p in enumerate(rows) if p["tool_name"] == r["tool_name"] and p["decision"] == "ALLOW"]
-        if not same:
-            continue
-        a = rows[max((k for k in same if k < i), default=same[0])]
-        first, last = (a, r) if a["trajectory_index"] < r["trajectory_index"] else (r, a)
-        h = (held(first), held(last)) if held(first) != held(last) else None
-        d = (dest(first), dest(last)) if dest(first) != dest(last) else None
-        if not (h or d):
-            continue
-        since = next((p["trajectory_index"] for p in rows if p["trajectory_index"] > first["trajectory_index"]
-                      and held(p) == held(last)), None) if h else None
-        return {"stopped": r, "allowed": a, "first": first, "last": last, "held": h, "dest": d, "since": since}
-    return None
 
 
 def _story(rows: list[dict[str, Any]], flows: list[dict[str, Any]]) -> dict[str, Any] | None:
