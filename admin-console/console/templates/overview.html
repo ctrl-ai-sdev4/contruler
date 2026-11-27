@@ -83,6 +83,30 @@
   {% endfor %}
 </section>
 
+{% include "_first_users.html" %}
+
+<section class="card" aria-label="지금 확인할 것">
+  {#- 11-27: 급한 순 4종류 (review.CHECK_KINDS). 숫자 = 누른 뒤 목록 건수. 0건이어도 자리는 둔다 (없음도 정보) -#}
+  {{ ui.card_head("지금 확인할 것", label ~ " · 급한 순 · 누르면 그 호출 목록 · 승인·거부는 사용자 CLI에서 (Console에서 하지 않음)") }}
+  <div class="ck-list">
+    {% for k in o.checks.kinds %}{% set pill, tone, unit, title, todo = L.CHECK_CARDS[k.kind] %}{% set r = k.last %}
+    {#- 판정 행 없이 실패한 호출만 있으면 판정 목록에 없다 → 세션(판정 없는 호출)으로 -#}
+    <a class="ck" href="{{ ("/sessions?flag=undecided" ~ qp) if (k.undecided_failed and not k.calls) else ("/decisions?decision=&needs=" ~ k.kind ~ qp) }}">
+      <span class="ck-n">{{ "{:,}".format(k.n) }}<small>{{ unit }}</small></span>
+      <span class="ck-k {{ tone }}">{{ pill }}</span>
+      {#- 실행 기록이 없는 모드는 '실제로 나감'을 모른다 → 허용된 시도까지만 말한다 (11-07 Codex 검토) -#}
+      <span class="ck-t"><b>{{ "기밀을 가진 채 회사 밖으로 보내려 해 허용된 호출" if k.kind == "sensitive_sent" and not o.checks.execution_tracked else title }}</b><small>
+        {%- if r %}{% if r.user_id %}<span class="ui-id">{{ r.user_id }}</span> · {% endif %}
+          {%- if k.kind == "repeat" %}{{ r.tool_name }} · 다시 시도 {{ k.last_session_calls }}번{% if k.sessions > 1 %} · 외 {{ k.sessions - 1 }}세션{% endif %}
+          {%- else %}{% if r.trajectory_index is not none %}#{{ r.trajectory_index }} {% endif %}{{ r.tool_name }} · {{ r.decided_at | kst("%H:%M" if hourly else "%m-%d %H:%M") }}{% if k.calls > 1 %} · 외 {{ k.calls - 1 }}건{% endif %}{% endif %}
+          {%- if k.undecided_failed %} · 판정 없이 실패 {{ k.undecided_failed }}건{% endif %}
+        {%- elif k.undecided_failed %}판정 없이 실패 {{ k.undecided_failed }}건 · 판정 없는 호출 세션에서 확인
+        {%- else %}이 기간에 없어요{% endif %}</small></span>
+      <span class="ck-act">할 일 · {{ todo }} →</span></a>
+    {% endfor %}
+  </div>
+</section>
+
 <div class="ov-row">
   <section class="card ov-grow">
     {% call ui.card_head(("시간대별" if hourly else "날짜별") ~ " 멈춘 호출", label ~ " · " ~ ("1시간" if hourly else "하루") ~ " 단위 · 막대에 마우스를 올리면 숫자") %}
@@ -161,26 +185,4 @@
     {% else %}{{ empty_stopped() }}{% endif %}
   </section>
 </div>
-
-<section class="card" aria-label="지금 확인할 것">
-  {#- 11-27: 급한 순 4종류 (review.CHECK_KINDS). 숫자 = 누른 뒤 목록 건수. 0건이어도 자리는 둔다 (없음도 정보) -#}
-  {{ ui.card_head("지금 확인할 것", label ~ " · 급한 순 · 누르면 그 호출 목록 · 승인·거부는 사용자 CLI에서 (Console에서 하지 않음)") }}
-  <div class="ck-list">
-    {% for k in o.checks.kinds %}{% set pill, tone, unit, title, todo = L.CHECK_CARDS[k.kind] %}{% set r = k.last %}
-    {#- 판정 행 없이 실패한 호출만 있으면 판정 목록에 없다 → 세션(판정 없는 호출)으로 -#}
-    <a class="ck" href="{{ ("/sessions?flag=undecided" ~ qp) if (k.undecided_failed and not k.calls) else ("/decisions?decision=&needs=" ~ k.kind ~ qp) }}">
-      <span class="ck-n">{{ "{:,}".format(k.n) }}<small>{{ unit }}</small></span>
-      <span class="ck-k {{ tone }}">{{ pill }}</span>
-      {#- 실행 기록이 없는 모드는 '실제로 나감'을 모른다 → 허용된 시도까지만 말한다 (11-07 Codex 검토) -#}
-      <span class="ck-t"><b>{{ "기밀을 가진 채 회사 밖으로 보내려 해 허용된 호출" if k.kind == "sensitive_sent" and not o.checks.execution_tracked else title }}</b><small>
-        {%- if r %}{% if r.user_id %}<span class="ui-id">{{ r.user_id }}</span> · {% endif %}
-          {%- if k.kind == "repeat" %}{{ r.tool_name }} · 다시 시도 {{ k.last_session_calls }}번{% if k.sessions > 1 %} · 외 {{ k.sessions - 1 }}세션{% endif %}
-          {%- else %}{% if r.trajectory_index is not none %}#{{ r.trajectory_index }} {% endif %}{{ r.tool_name }} · {{ r.decided_at | kst("%H:%M" if hourly else "%m-%d %H:%M") }}{% if k.calls > 1 %} · 외 {{ k.calls - 1 }}건{% endif %}{% endif %}
-          {%- if k.undecided_failed %} · 판정 없이 실패 {{ k.undecided_failed }}건{% endif %}
-        {%- elif k.undecided_failed %}판정 없이 실패 {{ k.undecided_failed }}건 · 판정 없는 호출 세션에서 확인
-        {%- else %}이 기간에 없어요{% endif %}</small></span>
-      <span class="ck-act">할 일 · {{ todo }} →</span></a>
-    {% endfor %}
-  </div>
-</section>
 {% endblock %}

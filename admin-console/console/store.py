@@ -690,6 +690,72 @@ def users_summary(period: str) -> list[dict[str, Any]]:
     return sorted(out, key=lambda u: (-u["needs_review"], -u["stopped"], u["user_id"]))
 
 
+FIRST_USERS = 5              # Overview '먼저 볼 직원' 줄 수
+BAR_MAX, BAR_MIN = 30, 6     # 시간 칸 막대 높이(px). 최소 6 = 1건도 보이게
+
+
+def _cell_plan(period: str, now: datetime):
+    """먼저 볼 직원의 시간 칸: (칸 이름들, 판정 시각 → 칸 번호 또는 None, 지금 시(오늘만)).
+    오늘 = 업무 외 + 09~17시. 그 밖은 10칸 이하로 묶는다 (24시간 = 3시간씩, 7일 = 하루씩, 30일 = 3일씩)."""
+    local = now.astimezone(KST)
+    if period == "today":
+        def cell(t: datetime) -> int:
+            h = t.astimezone(KST).hour
+            return h - 8 if 9 <= h < 18 else 0
+        names = ["업무 외"] + [f"{h:02d}시" for h in range(9, 18)]
+        if cell(now):                       # 업무 외(0번)는 여러 시간을 묶은 칸이라 이름을 지킨다
+            names[cell(now)] = "지금"
+        return names, cell, local.hour
+    unit, count, group, fmt = {"24h": (timedelta(hours=1), 24, 3, "%H시"), "7d": (timedelta(days=1), 7, 1, "%m/%d"),
+                               "30d": (timedelta(days=1), 30, 3, "%m/%d")}[period]
+    last = local.replace(minute=0, second=0, microsecond=0)
+    first = (last if unit < timedelta(days=1) else last.replace(hour=0)) - unit * (count - 1)
+
+    def cell(t: datetime) -> int | None:
+        k = (t.astimezone(KST) - first) // unit
+        return k // group if 0 <= k < count else None
+    return [(first + unit * i).strftime(fmt) for i in range(0, count, group)], cell, None
+
+
+def _needs(rows) -> int:
+    """확인 필요 건수 = '지금 확인할 것' 카드와 같은 단위 (반복 시도는 세션 수, 나머지는 호출 수)."""
+    return sum(len({_session_key(r) for r in calls}) if kind == "repeat" else len(calls) for kind, calls in _checks(rows).items())
+
+
+def users_first(period: str, now: datetime | None = None) -> dict[str, Any]:
+    """Overview '먼저 볼 직원': 멈춘 호출이나 확인 필요가 있는 직원을 확인 필요 → 멈춘 호출 많은 순으로 FIRST_USERS명.
+    막대는 모든 줄 같은 눈금: 높이 = BAR_MAX × √(건수 ÷ 보이는 줄들의 최대 칸). 큰 값을 눌러 그려 1건도 보이고, 정확한 값은 숫자로."""
+    now = now or datetime.now(timezone.utc)
+    axis, cell, hour = _cell_plan(period, now)
+    by_user: dict[str, list] = defaultdict(list)
+    for r in _in_period(period):
+        if r["user_id"]:
+            by_user[r["user_id"]].append(r)
+    users = []
+    for user, rows in by_user.items():
+        cells = [Counter() for _ in axis]
+        for r in rows:
+            i = cell(r["decided_at"])
+            if r["decision"] in STOPPED and i is not None:
+                cells[i][r["decision"]] += 1
+        users.append({"user_id": user, "sessions": len({_session_key(r) for r in rows}), "calls": len(rows),
+                      "devices": len({r["device_id"] for r in rows}), "stopped": sum(r["decision"] in STOPPED for r in rows),
+                      "needs": _needs(rows), "cells": cells})
+    users.sort(key=lambda u: (-u["needs"], -u["stopped"], u["user_id"]))
+    shown = [u for u in users if u["needs"] or u["stopped"]][:FIRST_USERS]
+    rest = [u for u in users if u not in shown]
+    peak = max((sum(c.values()) for u in shown for c in u["cells"]), default=0)
+    for u in shown:
+        u["cells"] = [{"label": axis[i], "n": (n := c["DENY"] + c["ESCALATE"]), "deny": c["DENY"],
+                       "h": max(BAR_MIN, round(BAR_MAX * (n / peak) ** .5)) if n else 0,
+                       "now": hour is not None and i == cell(now), "later": hour is not None and i > 0 and i + 8 > hour}
+                      for i, c in enumerate(u["cells"])]
+    return {"rows": shown, "axis": axis, "profiles": len(users),
+            "needs_profiles": sum(bool(u["needs"]) for u in users), "needs": sum(u["needs"] for u in users),
+            "rest": {"profiles": len(rest), "stopped": sum(u["stopped"] for u in rest),
+                     "needs_profiles": sum(bool(u["needs"]) for u in rest), "needs": sum(u["needs"] for u in rest)}}
+
+
 def list_sessions(period: str = "today", flag: str = "needs_review", q: str | None = None,
                   n: int = LIMIT, user_id: str | None = None) -> dict[str, Any]:
     """목록 = 앞에서부터 n개 ('더 보기'는 n을 늘려 이어 붙임. 넘기기가 아니라 고른 세션·위치가 그대로)."""

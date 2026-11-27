@@ -276,7 +276,7 @@ def overview(request: Request, range: str | None = None):
     require_login(request)
     range = range_of(request, range)
     return render(request, "overview.html", period=range, o=store.overview(range), end_ts=int(datetime.now(timezone.utc).timestamp()),
-                  trend=store.decision_trend(range),
+                  trend=store.decision_trend(range), first=store.users_first(range),
                   query=dict(request.query_params), active="overview")
 
 
