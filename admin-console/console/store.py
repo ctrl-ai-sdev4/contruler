@@ -648,7 +648,7 @@ def users_summary(period: str) -> list[dict[str, Any]]:
 
 
 def list_sessions(period: str = "today", flag: str = "needs_review", q: str | None = None,
-                  n: int = LIMIT) -> dict[str, Any]:
+                  n: int = LIMIT, user_id: str | None = None) -> dict[str, Any]:
     """목록 = 앞에서부터 n개 ('더 보기'는 n을 늘려 이어 붙임. 넘기기가 아니라 고른 세션·위치가 그대로)."""
     sessions = _sessions(period)
     und = _undecided_in_period(period)   # 파일 모드 None → 칩 숨김
@@ -664,7 +664,8 @@ def list_sessions(period: str = "today", flag: str = "needs_review", q: str | No
               "undecided": None if und is None else len(by_ref)}
     matched = [s for s in sessions
                if (flag != "needs_review" or s["review_reasons"]) and (flag != "undecided" or s["session_ref"] in by_ref)
-               and (not q or _session_hit(s, q))]
+               and (not q or _session_hit(s, q))
+               and (not user_id or s.get("user_id") == user_id)]   # 직원 = 정확 일치 (검색 q는 부분 일치)
     n = max(1, min(n, LIST_MAX))
     return {"items": [{**s, "day": _day(s["ended_at"])} for s in matched[:n]], "n": n, "matched": len(matched),
             "more": len(matched) > n, "counts": counts, "day_counts": Counter(_day(s["ended_at"]) for s in matched),

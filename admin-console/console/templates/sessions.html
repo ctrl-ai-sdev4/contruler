@@ -16,9 +16,11 @@
         <a class="chip {{ 'on' if flag == 'needs_review' }}" href="{{ qs(query, flag='needs_review', n=None, selected=None, q=None if flag == 'by_user' else q or None) }}">확인 필요 <b>{{ page.counts.needs_review }}</b></a>
         <a class="chip {{ 'on' if flag == 'all' }}" href="{{ qs(query, flag='all', n=None, selected=None, q=None if flag == 'by_user' else q or None) }}">전체 <b>{{ page.counts.total }}</b></a>
         {#- 직원 값은 DB 기록에만 있다 → 파일 모드는 칩 없음 #}
-        {%- if users %}<a class="chip {{ 'on' if flag == 'by_user' }}" href="{{ qs(query, flag='by_user', n=None, selected=None, q=None) }}">직원별 <b>{{ users | length }}</b></a>{% endif %}
+        {%- if users %}<a class="chip {{ 'on' if flag == 'by_user' }}" href="{{ qs(query, flag='by_user', n=None, selected=None, q=None, user_id=None) }}">직원별 <b>{{ users | length }}</b></a>{% endif %}
         {#- 판정 없이 끝난 호출이 있는 세션 (11-16). 실행 기록은 DB에만 → 파일 모드는 칩 없음 #}
         {%- if page.counts.undecided is not none %}<a class="chip {{ 'on' if flag == 'undecided' }}" href="{{ qs(query, flag='undecided', n=None, selected=None, q=None if flag == 'by_user' else q or None) }}">판정 없는 호출 <b>{{ page.counts.undecided }}</b></a>{% endif %}
+        {#- [직원별] 줄에서 넘어온 목록: 누구 것인지 보이고, 누르면 풀림 #}
+        {%- if user_id and flag != 'by_user' %}<a class="chip on" href="{{ qs(query, user_id=None, n=None, selected=None) }}">직원 {{ user_id }} · 해제</a>{% endif %}
       </nav>{% endmacro %}
 {% if flag == "by_user" %}{% include "_by_user.html" %}{% else %}
 <div class="ss">
@@ -27,6 +29,7 @@
       {{ chips() }}
       <form id="filters" method="get" action="/sessions" role="search">
         <input type="hidden" name="range" value="{{ period }}"><input type="hidden" name="flag" value="{{ flag }}">
+        {%- if user_id %}<input type="hidden" name="user_id" value="{{ user_id }}">{% endif %}
         <label class="srch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
           <input type="search" name="q" value="{{ q }}" placeholder="세션 ID · 직원 · 목적지 · 대상 ID" aria-label="세션 ID · 직원 · 목적지 · 대상 ID 검색"></label>
       </form>

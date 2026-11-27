@@ -39,7 +39,7 @@ def test_by_user_view_is_one_table(client, rows):
     page = html.unescape(client.get("/sessions?flag=by_user").text)
     assert re.search(r'class="chip on"[^>]*>직원별 <b>2</b>', page)
     rows_ = re.findall(r'<tr class="bu-row" data-href="([^"]+)"', page)
-    assert rows_ == ["/sessions?flag=all&range=today&q=emp-002", "/sessions?flag=all&range=today&q=emp-001"]
+    assert rows_ == ["/sessions?flag=all&range=today&user_id=emp-002", "/sessions?flag=all&range=today&user_id=emp-001"]
     assert "ss-detail" not in page                      # 목록·상세 나눔 없이 표 하나
 
 
@@ -49,3 +49,19 @@ def test_by_user_chip_hidden_in_file_mode(client, rows):
     page = client.get("/sessions?flag=all").text
     assert "직원별" not in page
     assert client.get("/sessions?flag=by_user").status_code == 200   # 주소로 와도 깨지지 않음 (빈 표)
+
+
+def test_user_filter_is_exact(rows):
+    """[직원별] 줄에서 넘어온 목록 = 그 직원만. 검색(q)은 부분 일치라 emp-01이 emp-010까지 잡는다."""
+    rows.extend([call("emp-01", "dev-01", "s-1"), call("emp-010", "dev-02", "s-2")])
+    assert [s["user_id"] for s in store.list_sessions("today", flag="all", user_id="emp-01")["items"]] == ["emp-01"]
+    assert len(store.list_sessions("today", flag="all", q="emp-01")["items"]) == 2   # 검색은 그대로 부분 일치
+
+
+def test_user_filter_page_keeps_employee(client, rows):
+    login(client)
+    rows.extend([call("emp-01", "dev-01", "s-1"), call("emp-010", "dev-02", "s-2")])
+    page = html.unescape(client.get("/sessions?flag=all&user_id=emp-01").text)
+    assert re.findall(r'class="ss-id">([^<]+)<', page) == ["s-1"]
+    assert '<input type="hidden" name="user_id" value="emp-01">' in page   # 검색해도 직원 조건 유지
+    assert re.search(r'href="\?flag=all">직원 emp-01 · 해제<', page)

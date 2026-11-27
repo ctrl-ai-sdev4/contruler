@@ -391,20 +391,21 @@ def decision_page(request: Request, decision_id: str):
 
 @app.get("/sessions")
 def sessions(request: Request, range: str | None = None, flag: str = "all", q: str | None = None,
-             n: int = store.LIMIT, selected: str | None = None, focus: str | None = None):
+             n: int = store.LIMIT, selected: str | None = None, focus: str | None = None, user_id: str | None = None):
     """focus = 판정에서 넘어올 때 그 판정 ID. 호출 순서에서 그 호출만 강조한다."""
     require_login(request)
     period = range_of(request, _from_to(request, range), report=True, moments=True)
     if flag not in store.SESSION_FLAGS:
         raise HTTPException(400, f"알 수 없는 목록 조건: {flag}")
-    page = store.list_sessions(period, flag=flag, q=q or None, n=n)
+    user_id = (user_id or "")[:Q_MAX] or None
+    page = store.list_sessions(period, flag=flag, q=q or None, n=n, user_id=user_id)
     users = store.users_summary(period)   # [직원별] 칩 수 · 표. 파일 모드 = 빈 목록 → 칩 숨김
     if flag == "by_user":                 # 직원별 = 표 하나 (목록·상세 나눔 없음)
         sid = None
     else:
         sid = selected or (page["items"][0]["session_ref"] if page["items"] else None)
     query = _query(request, period, ("cursor", "selected", "focus"))
-    return render(request, "sessions.html", period=period, page=page, flag=flag, q=q or "", query=query, focus=focus, users=users,
+    return render(request, "sessions.html", period=period, page=page, flag=flag, q=q or "", query=query, focus=focus, users=users, user_id=user_id,
                   detail=store.get_session(sid) if sid else None, active="sessions",
                   STEP=store.LIMIT, LIST_MAX=store.LIST_MAX)
 

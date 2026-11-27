@@ -1,4 +1,4 @@
-{#- Sessions [직원별] (11-13): 직원끼리 숫자를 나란히 보는 표 하나. 줄을 누르면 그 직원의 세션 목록 (전체 + 직원 검색).
+{#- Sessions [직원별] (11-13): 직원끼리 숫자를 나란히 보는 표 하나. 줄을 누르면 그 직원의 세션 목록 (전체 + 직원 정확 일치).
     숫자 기준은 세션 목록과 같다 (store.users_summary). 이름이 기록에 없어 직원·기기는 ID 그대로. -#}
 <section class="card table-card dc-table bu-table" aria-label="직원별">
   <div class="t-head">
@@ -14,7 +14,7 @@
       <th class="r" title="기밀 이상을 가진 채 회사 밖으로 보내려 했는데 허용된 호출">기밀 가진 채 회사 밖 허용</th><th>최근 활동</th>
     </tr></thead>
     <tbody>
-    {% for u in users %}{% set href = "/sessions?flag=all&range=" ~ period ~ "&q=" ~ (u.user_id | urlencode) %}
+    {% for u in users %}{% set href = "/sessions?flag=all&range=" ~ period ~ "&user_id=" ~ (u.user_id | urlencode) %}
     <tr class="bu-row" data-href="{{ href }}">
       <td><a class="rowlink bu-id" href="{{ href }}">{{ u.user_id }}</a></td>
       <td class="r num">{{ u.devices }}대</td>
