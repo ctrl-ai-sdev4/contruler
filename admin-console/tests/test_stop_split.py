@@ -50,7 +50,7 @@ def test_overview_lead_names_outcomes(client, rows):
              escalate(execution="EXECUTED")]
     text = words(client.get("/").text)
     assert re.search(r"3건 ?을 멈춰 확인했어요", text) and "실행 전에 멈췄어요" not in text
-    assert "실행 안 됨 1 · 승인 후 실행 1 · 승인 기록 없이 실행 1" in text
+    assert "실행 안 됨 1 승인 후 실행 1 승인 기록 없이 실행 1" in text   # 숫자 칸 (11-27)
 
 
 def test_report_sensitive_line_is_not_green_when_approved_and_sent(client, rows):

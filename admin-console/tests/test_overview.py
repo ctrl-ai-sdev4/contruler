@@ -73,7 +73,7 @@ def test_sensitive_outbound_counts_stopped_calls_to_outside_only(rows):
     rows += [deny(classes=["EXTERNAL"], **out), escalate(classes=["UNKNOWN"], **out), escalate(classes=["EXTERNAL"], **out)]
     rows += [escalate(classes=["TRUSTED_EXTERNAL"], **out), row(classes=["EXTERNAL"], **out),
              deny(classes=["EXTERNAL"], held_level="INTERNAL")]
-    assert store.overview("today")["sensitive_outbound"] == {"deny": 1, "escalate": 2, "total": 3}
+    assert store.overview("today")["sensitive_outbound"] == {"deny": 1, "escalate": 2, "total": 3, "sent": 0, "refused": 0, "waiting": 2}
 
 
 def test_methods_group_stopped_calls_by_rule_kind(rows):

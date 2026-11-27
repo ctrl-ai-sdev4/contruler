@@ -40,12 +40,13 @@
     {% if o.total %}
     {%- if o.stop_split %}{% set sp = o.stop_split %}
     <p class="ov-lead"><span class="em">{{ "{:,}".format(o.stopped) }}건</span>을 멈춰 확인했어요</p>
-    <p class="ov-sub">{% for k, w in OUTCOME_WORDS if sp[k] %}{{ w }} {{ "{:,}".format(sp[k]) }}{{ " · " if not loop.last }}{% endfor %}</p>
+    <dl class="ov-split">{% for k, w in OUTCOME_WORDS if sp[k] %}<div><dt>{{ w }}</dt><dd>{{ "{:,}".format(sp[k]) }}</dd></div>{% endfor %}</dl>
     {%- else %}
     <p class="ov-lead"><span class="em">{{ "{:,}".format(o.stopped) }}건</span>이 실행 전에 멈췄어요</p>
     {%- endif %}
     <p class="ov-sub">전체의 {{ o.stop_rate | pct }}
-      {%- if so.total %} · 기밀 이상 데이터를 가진 채 등록 안 된 외부로 향한 호출 <b>{{ so.total }}건</b> 포함 (차단 {{ so.deny }} · 승인 요청 {{ so.escalate }}){% endif %}</p>
+      {%- if so.total %} · 기밀 이상 데이터를 가진 채 등록 안 된 외부로 향한 호출 <b>{{ so.total }}건</b> 포함{% if not o.stop_split %} (차단 {{ so.deny }} · 승인 요청 {{ so.escalate }}){% endif %}{% endif %}</p>
+    {% if so.total and o.stop_split %}<p class="ov-sub">그중 <b>{{ so.sent }}건</b>은 승인 뒤 실제로 나감 · 차단 {{ so.deny }} · 거부 {{ so.refused }} · 응답 대기 {{ so.waiting }}</p>{% endif %}
     <p class="ov-note">정책 규칙 기준으로 멈춘 호출 · 판정마다 근거가 기록에 남아요</p>
     {% else %}<p class="ov-lead">이 기간에 판정이 없어요</p><p class="ov-sub">{{ last_note }}</p>{% endif %}
   </div>
@@ -53,7 +54,7 @@
   <div class="ov-facts">
     {% set sc = o.scope %}{# 판정이 없어도 칸은 두고 값만 "—" (11-13) #}
     <div class="cell"><a class="ov-item" href="/sessions?range={{ period }}"><span>에이전트 세션</span><b>{{ ("{:,}개".format(sc.sessions)) if o.total else "—" }}</b></a></div>
-    <div class="cell"><div class="ov-item"><span>도구</span><b>{{ ("{:,}종".format(sc.tools)) if o.total else "—" }}</b></div></div>
+    <div class="cell"><a class="ov-item" href="/sessions?flag=by_user&range={{ period }}"><span>Profile</span><b>{{ ("{:,}개".format(sc.profiles)) if sc.profiles else "—" }}</b></a></div>
     <div class="cell"><a class="ov-item" href="/decisions/flow?range={{ period }}"><span>회사 밖 목적지</span><b>{{ ("{:,}곳".format(sc.outside)) if o.total else "—" }}</b></a></div>
     <div class="cell"><div class="ov-item"><span class="dot k-allow">판정 근거 남김</span><b>{{ o.evidence_rate | pct if o.evidence_rate is not none else "—" }}</b><small>판정마다 규칙·근거</small></div></div>
     <div class="cell"><div class="ov-item"><span class="dot k-blue">정책 버전 추적</span><b>{{ o.state.active_label or "—" }}</b>

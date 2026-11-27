@@ -1139,11 +1139,17 @@ def overview(period: str = "today") -> dict[str, Any]:
         "prev_total": sum(prev_from <= r["decided_at"] < prev_to for r in _rows()),
         "tiles": {**{d: c[d] for d in DECISIONS}, "fail_closed": sum(r["fail_closed"] for r in rows)},
         "sensitive_outbound": {"deny": sum(r["decision"] == "DENY" for r in outbound),
-                               "escalate": sum(r["decision"] == "ESCALATE" for r in outbound), "total": len(outbound)},
+                               "escalate": sum(r["decision"] == "ESCALATE" for r in outbound), "total": len(outbound),
+                               # 결말 (실행 기록을 받는 모드에서만 화면에): 승인 뒤 실제로 나감 · 사용자 거부 · 아직 응답 없음
+                               "sent": sum(stop_outcome(r) == "approved_run" for r in outbound),
+                               "refused": sum(r["decision"] == "ESCALATE" and r.get("user_decision") == "DENY" for r in outbound),
+                               "waiting": sum(r["decision"] == "ESCALATE" and not r.get("user_decision")
+                                              and r.get("execution") != "EXECUTED" for r in outbound)},
         "methods": {k: methods[k] for k in ("AUTH", "TRJ", "INV", "UNC", "NONE")},   # 결정한 규칙 ID 앞부분, NONE = 규칙 없이 막힘
         "evidence_rate": sum(bool(r["rule_results"]) for r in rows) / len(rows) if rows else None,
         # 11-12 판정 범위. 회사 밖 목적지 = 데이터 흐름 화면의 목적지 표와 같은 기준 (사내로 분류된 호출의 목적지는 뺌)
         "scope": {"sessions": len({_session_key(r) for r in rows}), "tools": len({r["tool_name"] for r in rows}),
+                  "profiles": len({r["user_id"] for r in rows if r.get("user_id")}),   # 직원 값은 DB 기록에만 → 파일 모드 0
                   "outside": len({d.lower() for r in rows if r["destination_classes"] and outer_class(r) != "INTERNAL"
                                   for d in r["destination_domains"]})},
         "allow_exec": _allow_split(rows),
