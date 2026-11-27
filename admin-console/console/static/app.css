@@ -1122,7 +1122,11 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 .pn-fmt dl{margin:8px 0 0;display:flex;flex-direction:column;gap:8px}
 .pn-fmt dl>div{display:grid;grid-template-columns:200px minmax(0,1fr);gap:12px;font-size:var(--fs-meta)}
 .pn-fmt dt code{color:var(--ink)}.pn-fmt dd{margin:0;color:var(--ink2);line-height:1.5}
-/* 정책 도우미 (11-28): 요약 한 줄 · 줄 ID 칸. 표는 .pc-tb 그대로 */
-.pa-sum{margin:0;font-size:var(--fs-title);font-weight:700;color:var(--ink)}
-.pa-note{margin:-8px 0 0}
+/* 정책 도우미 (11-28): 순서 띠는 .pn-flow, 숫자는 .pc-stats, 표는 .pc-tb 그대로. 여기는 그 위 덧칠만 */
+.pa-who{align-self:flex-start;margin-bottom:4px;padding:1px 8px;border-radius:var(--r-pill);background:var(--soft2);font-size:var(--fs-cap);font-style:normal;font-weight:600;color:var(--sub)}
+.pn-flow li.pa-ai{background:var(--held-bg)}.pa-ai .pa-who{background:var(--held-ink);color:var(--card)}.pa-ai b,.pa-ai span{color:var(--held-ink)}
+.pa-stats dd small{margin-left:2px;font-size:var(--fs-meta);font-weight:500;color:var(--sub)}
+.pc-stats dd.pa-cap{margin:2px 0 0;font-size:var(--fs-cap);font-weight:400;color:var(--sub)}
+/* 줄 ID = AI 제안의 근거 표시. "근거: T1, T2"도 같은 칩으로 */
+.pa-ref{display:inline-block;min-width:2.4em;padding:1px 6px;border-radius:var(--r-mark);background:var(--held-bg);font-size:var(--fs-meta);font-weight:700;color:var(--held-ink);text-align:center;font-variant-numeric:tabular-nums}
 .v3 .pc-tb th.pa-id{width:64px}

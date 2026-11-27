@@ -15,10 +15,23 @@
 {% set n = "{:,}".format %}
 {% set T, D = facts.tables.T, facts.tables.D %}
 
+{#- 11-28: 누가 무엇을 하는지 한눈에. AI 칸만 남색(held) — 주의색 아님 -#}
+{% set lines = facts.tables.values() | map("length") | sum %}
+<ol class="card pn-flow pa-flow" aria-label="정책 도우미가 일하는 순서">
+  <li><i class="pa-who">코드</i><b>1 기록</b><span>판정 {{ n(facts.calls) }}건</span></li>
+  <li><i class="pa-who">코드</i><b>2 사실표</b><span>줄 ID {{ n(lines) }}개</span></li>
+  <li class="pa-ai"><i class="pa-who">AI</i><b>3 제안</b><span>줄 ID를 근거로</span></li>
+  <li><i class="pa-who">코드</i><b>4 검산</b><span>근거 숫자를 다시 셈</span></li>
+  <li><i class="pa-who">사람</i><b>5 결정</b><span>골라서 초안 저장</span></li>
+</ol>
+
 <section class="card">
   {{ ui.card_head("정책 도우미", "판정 기록을 센 표예요. AI 제안은 이 표의 줄만 근거로 써요.") }}
-  <p class="pa-sum">호출 {{ n(facts.calls) }}건 · 업무 {{ n(facts.work) }}건 · 실행 안 됨 {{ n(facts.stopped) }}건</p>
-  <p class="pc-s pa-note">업무 = 허용 · 변환 · 사용자가 승인한 호출. 실행 안 됨 = 차단 · 거부 · 응답 없는 호출.</p>
+  <dl class="pc-stats pa-stats" role="group" aria-label="호출 {{ n(facts.calls) }}건 · 업무 {{ n(facts.work) }}건 · 실행 안 됨 {{ n(facts.stopped) }}건">
+    <div><dt>호출</dt><dd>{{ n(facts.calls) }}<small>건</small></dd></div>
+    <div><dt>업무</dt><dd>{{ n(facts.work) }}<small>건</small></dd><dd class="pa-cap">허용 · 변환 · 사용자 승인</dd></div>
+    <div><dt>실행 안 됨</dt><dd>{{ n(facts.stopped) }}<small>건</small></dd><dd class="pa-cap">차단 · 거부 · 응답 없음</dd></div>
+  </dl>
 </section>
 
 {% if not facts.calls %}
@@ -30,7 +43,7 @@
     <thead><tr><th class="pa-id">줄</th><th>도구</th><th class="r w-n">업무 호출</th><th class="r w-n">멈춤</th><th>행동</th><th class="r w-n">최대 건수</th></tr></thead>
     <tbody>
     {% for t in T[:10] %}
-    <tr><td>{{ t.id }}</td><td><b>{{ t.tool }}</b></td><td class="r">{{ n(t.work) }}</td><td class="r">{{ n(t.stopped) }}</td>
+    <tr><td><span class="pa-ref">{{ t.id }}</span></td><td><b>{{ t.tool }}</b></td><td class="r">{{ n(t.work) }}</td><td class="r">{{ n(t.stopped) }}</td>
       <td>{% for a in t.actions %}{{ L.ACTION.get(a, a) }}{{ " · " if not loop.last }}{% else %}<span class="pc-mut">모름</span>{% endfor %}
         {%- if t.action_state == "candidate" %} <span class="pc-mut">(후보)</span>{% endif %}</td>
       <td class="r">{{ n(t.max_count) if t.max_count is not none else "—" }}</td></tr>
@@ -46,7 +59,7 @@
     <thead><tr><th class="pa-id">줄</th><th>도메인</th><th>분류</th><th class="r w-n">보냄</th><th class="r w-n">멈춤</th><th class="r w-n">승인</th><th class="r w-n">거부</th><th class="r w-n">승인한 사람</th></tr></thead>
     <tbody>
     {% for d in D[:10] %}
-    <tr><td>{{ d.id }}</td><td><b>{{ d.domain }}</b></td><td>{{ L.DEST_CLASS.get(d.cls, d.cls) }}</td>
+    <tr><td><span class="pa-ref">{{ d.id }}</span></td><td><b>{{ d.domain }}</b></td><td>{{ L.DEST_CLASS.get(d.cls, d.cls) }}</td>
       <td class="r">{{ n(d.sent) }}</td><td class="r">{{ n(d.stopped) }}</td><td class="r">{{ n(d.approved) }}</td><td class="r">{{ n(d.rejected) }}</td><td class="r">{{ d.users }}명</td></tr>
     {% endfor %}
     </tbody>
