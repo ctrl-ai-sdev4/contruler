@@ -45,9 +45,9 @@ def test_strip_has_lane_labels_and_values(client, rows):
                                          execution="NOT_EXECUTED")]):
         rows.append({**c, "session_id": "s-a", "trajectory_index": i})
     s = re.search(r'<ol class="sf[ "][\s\S]*?</ol>', client.get("/sessions?flag=all&selected=s-a").text).group(0)
-    # 줄 이름 + 작은 설명 (목업). 다섯 줄 고정 (11-26): 근거가 없어도 판정 근거 줄 자리는 그대로
+    # 줄 이름 + 작은 설명 (목업). 다섯 줄 고정 (11-26): 선이 없어도 맨 위 줄 자리는 그대로 (11-27 판정 근거 → 자료 연결)
     assert [(n, sub) for n, sub in re.findall(r'<span class="sf-ln ?\w*">([^<]+)<small>([^<]*)</small></span>', s)] == \
-        [("판정 근거", "이 판정을 만든 앞 호출"), ("호출", "도구 · 확인된 행동"), ("판정 뒤", "응답 · 실행"), ("목적지", "보내는 호출만"), ("가진 데이터", "호출 전 등급")]
+        [("자료 연결", "같은 ID가 이어진 호출"), ("호출", "도구 · 확인된 행동"), ("판정 뒤", "응답 · 실행"), ("목적지", "보내는 호출만"), ("가진 데이터", "호출 전 등급")]
     assert '<ol class="sf" ' in s   # 두 줄 다 값이 있어 접지 않음
     # 줄바꿈은 ' · ' 사이에서만: 조각마다 안 끊기는 span (목업처럼 '실행 안 / 됨'으로 끊기지 않게)
     af = re.findall(r'<span class="sf-af ?(\w*)"[^>]*>((?:<span class="nw">[^<]*</span>)*)</span>', s)
@@ -63,7 +63,7 @@ def test_lanes_are_fixed_even_when_empty(client, rows):
         rows.append({**c, "session_id": "s-a", "trajectory_index": i})
     s = re.search(r'<ol class="sf[ "][\s\S]*?</ol>', client.get("/sessions?flag=all&selected=s-a").text).group(0)
     assert s.startswith('<ol class="sf"') and "no-af" not in s and "no-ds" not in s
-    assert '<span class="sf-ln arch">판정 근거' in s and 'class="sf-ar"' in s
+    assert '<span class="sf-ln arch">자료 연결' in s and 'class="sf-ar"' in s
 
 
 def test_action_line_under_tool(client, rows):

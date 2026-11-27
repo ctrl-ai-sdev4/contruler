@@ -17,6 +17,17 @@ def strings(value):
     return [v for v in value if isinstance(v,str)] if isinstance(value,list) else []
 
 
+def _index(n):
+    return isinstance(n,int) and not isinstance(n,bool)
+
+
+def carries_from(value):
+    """provenance.carries_origin [{value, produced_at, ...}] -> {carried ID: call index that first returned it}.
+    Entries without both are dropped (no arc beats a wrong arc)."""
+    return {o['value']:o['produced_at'] for o in value if isinstance(o,dict) and isinstance(o.get('value'),str)
+            and _index(o.get('produced_at'))} if isinstance(value,list) else {}
+
+
 def dest_classes(classes, domains):
     """PD reports destination classes only when a destination rule MATCHes. A domain with no class is unknown, not internal."""
     classes=strings(classes)
@@ -61,6 +72,10 @@ def row_shape(row):
             fixed=True; continue
         kept[rule_id]={**rule,**{k:texts(rule[k]) for k in RULE_LISTS if k in rule}}
     out['rule_results']=kept
+    found=row.get('carries_from')
+    if found is not None:   # rows projected before 11-27 have no key: leave them as they are
+        out['carries_from']={k:v for k,v in found.items() if isinstance(k,str) and _index(v)} if isinstance(found,dict) else {}
+        if not isinstance(found,dict) or len(out['carries_from'])!=len(found): fixed=True
     out['target_count']=scope_count(row.get('target_count'))
     out['destination_classes']=dest_classes(row.get('destination_classes'),out['destination_domains'])
     if fixed: out['shape_fixed']=True
@@ -107,7 +122,8 @@ def normalize(record,result,owner,context=None,active_pin=None):
     identity={k:owner[k] for k in ('company_id','user_id','device_id')}
     summary={'target_ids':target_ids,'target_count':scope_count(observed('observed.actual_scope')),
              'destination_domains':strings(observed('observed.destination')),'destination_classes':classes,
-             'carried_ids':strings(observed('provenance.CARRIES')),'held_level':level,'held_unknown':held_unknown,
+             'carried_ids':strings(observed('provenance.CARRIES')),'carries_from':carries_from(observed('provenance.carries_origin')),
+             'held_level':level,'held_unknown':held_unknown,
              'rule_results':rules,'message':result.get('message'),'actions':actions,'action_candidates':candidates,
              'source_connection_id':(active_pin or {}).get('source_connection_id'),
              'profile_ref':record.profile_ref,

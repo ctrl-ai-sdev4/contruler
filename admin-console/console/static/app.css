@@ -578,10 +578,11 @@ a.ss-row:focus-visible{outline:0}a.ss-row:focus-visible::after{outline:2px solid
 .sf{--sf-af:46px;--sf-ds:46px;--sf-rows:var(--sf-ids) 44px 24px 18px var(--sf-af) var(--sf-ds) 76px}
 /* 자료 연결 아치 (11-26 목업): 출발 칸(a.sf-c) 안 절대 위치, 폭 = 건너는 칸 수 × 100% (호출 칸 폭이 모두 같음).
    바닥 = 번호 원 윗변(--sf-idh)보다 10px 위 (화살표 끝이 원에 닿게, 원이 위에 그려져 가리지 않게), 높이 = 16 + 층 × 18. 위 글씨 = 넘어간 자료 ID, 색 = 도착 호출이 싣고 보내려 한 판정 */
-.sf-arc{--ah:calc(16px + var(--lv) * 18px);position:absolute;left:50%;top:calc(var(--sf-idh) - 10px - var(--ah));width:calc(var(--span) * 100%);height:var(--ah);box-sizing:border-box;border:2px solid var(--sub2);border-bottom:0;border-radius:50% 50% 0 0 / 100% 100% 0 0;pointer-events:none}
+.sf-arc{--ah:calc(16px + (min(var(--span), 4) - 1) * 9px + var(--lv) * 18px);   /* 목업: 멀리 건널수록 높게 (4칸까지) */position:absolute;left:50%;top:calc(var(--sf-idh) - 10px - var(--ah));width:calc(var(--span) * 100%);height:var(--ah);box-sizing:border-box;border:2px solid var(--sub2);border-bottom:0;border-radius:50% 50% 0 0 / 100% 100% 0 0;pointer-events:none}
 .sf-arc{border-color:var(--held-ink)}   /* 목업: 한 가지 남색 (판정 색은 번호 원) */
 .sf-arc::after{content:"";position:absolute;right:-7px;bottom:-8px;border:6px solid transparent;border-top:8px solid var(--held-ink);border-bottom:0}   /* 도착 쪽 화살표 */
 .sf-arc em{position:absolute;top:-10px;left:50%;transform:translateX(-50%);max-width:calc(100% - 8px);padding:0 6px;background:var(--card);font-style:normal;font-size:var(--fs-cap);font-weight:600;line-height:18px;color:var(--held-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sf-arc.found{border-style:dashed;border-color:var(--c-inv)}.sf-arc.found::after{border-top-color:var(--c-inv)}.sf-arc.found em{color:var(--ink2)}   /* 목업: 점선 = 돌려준 자료, 연한 남색 */
 .sf-key{margin:-8px 0 16px;font-size:var(--fs-meta);color:var(--sub)}.sf-key b{color:var(--ink2)}
 .sf-c{position:relative;display:grid;grid-template-rows:var(--sf-rows);justify-items:center;align-items:center;row-gap:8px;padding:0 6px;color:inherit;text-decoration:none;border-radius:var(--r-ctl)}
 .sf>li.sf-lab{flex:0 0 104px;display:grid;grid-template-rows:var(--sf-rows);row-gap:8px;align-items:center}

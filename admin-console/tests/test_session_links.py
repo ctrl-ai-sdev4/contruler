@@ -5,7 +5,7 @@
 
 import re
 
-from factory import deny, escalate, row
+from factory import escalate, row
 from test_app import client, login  # noqa: F401  (client는 fixture)
 
 from console import store
@@ -56,15 +56,7 @@ def test_positions_skip_undecided_calls():
     assert arcs(steps) == [(0, 2, "같은 자원 바꾼 뒤", 0)]
 
 
-def test_page_draws_cause_arc(client, rows):
-    login(client)
-    for i, c in enumerate([row(tool_name="manage_gmail_label"),
-                           deny(tool_name="manage_gmail_label", rule_results={"TRJ-050": {"status": "MATCH", "change_indexes": [0]}})]):
-        rows.append({**c, "session_id": "s-a", "trajectory_index": i})
-    s = re.search(r'<ol class="sf[ "][\s\S]*?</ol>', client.get("/sessions?flag=all&selected=s-a").text).group(0)
-    assert re.findall(r'<span class="sf-arc" data-to="\d+" style="--span:(\d+);--lv:(\d+)" title="([^"]+)"><em>([^<]+)</em></span>', s) == \
-        [("1", "0", "#1 → #2 · 같은 자원 바꾼 뒤", "같은 자원 바꾼 뒤")]
-    assert '<span class="sf-ln arch">판정 근거<small>이 판정을 만든 앞 호출</small></span>' in s
+# 띠 위에 그리던 판정 근거 아치는 11-27 '자료 연결'로 바뀜 (test_carried_links). cause_arcs는 판정 패널 재료로 남음
 
 
 def test_short_id_keeps_readable_ids():

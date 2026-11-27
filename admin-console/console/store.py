@@ -870,7 +870,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
             return None
         s = _undecided_session(calls)
         del s["undecided_calls"]   # steps에 같은 내용
-        return {**s, "held_from": None, "flows": [], "story": None, "turn": None, "links": {"arcs": [], "levels": 0},
+        return {**s, "held_from": None, "flows": [], "story": None, "turn": None, "links": {"arcs": [], "more": 0, "levels": 0},
                 "steps": _lanes(_with_undecided([], calls))}
     s = _session(rows)
     _add_undecided(s, calls)
@@ -886,8 +886,8 @@ def get_session(session_id: str) -> dict[str, Any] | None:
     s["story"] = _story(rows, s["flows"])
     s["turn"] = _turn(rows)
     s["steps"] = _lanes(_with_undecided([{**with_explanation(r), "reason_name": explain.short_name(r)} for r in rows], calls))
-    s["links"] = cause_arcs(s["steps"])
-    for t, c in zip(s["steps"], call_causes(s["steps"], s["links"]["arcs"])):
+    s["links"] = id_arcs(s["steps"])   # 띠 위 선 = 자료 연결 (11-27 목업). 판정 근거는 판정 패널이 보여 줌
+    for t, c in zip(s["steps"], call_causes(s["steps"], cause_arcs(s["steps"])["arcs"])):
         t["cause"] = c   # 판정 패널 재료 (판정 없는 호출 = None)
     return s
 
@@ -962,6 +962,34 @@ def cause_arcs(steps: list[dict[str, Any]]) -> dict[str, Any]:
         under = [a["level"] for a in arcs if a["from"] < j and i < a["to"]]
         arcs.append({"from": i, "to": j, "label": " · ".join(names), "level": max(under) + 1 if under else 0})
     return {"arcs": arcs, "levels": max((a["level"] for a in arcs), default=-1) + 1}
+
+
+def id_arcs(steps: list[dict[str, Any]], limit: int = 3) -> dict[str, Any]:
+    """흐름 띠 '자료 연결' 아치 (11-27 Sessions 목업): 실린 자료 ID마다 앞 호출 → 이 호출.
+    carry(실선) = 같은 ID를 바로 앞에서 실은 호출. 없으면 found(점선) = 그 ID를 결과로 처음 돌려준 호출
+    (EV carries_origin → carries_from). 둘 다 없으면 그리지 않는다. 칸 위치로 그림 (판정 없는 호출이 끼면 번호와 다름).
+    ID는 처음 실린 순으로 limit개까지, 같은 두 칸 · 같은 모양 아치는 하나로 모음. level = 겹치는 높이 층 (짧은 것이 아래)."""
+    pos = {t["trajectory_index"]: k for k, t in enumerate(steps) if not t.get("undecided") and t.get("trajectory_index") is not None}
+    order = list(dict.fromkeys(c for t in steps if not t.get("undecided") for c in t.get("carried_ids") or []))
+    shown = set(order[:limit])
+    pairs: dict[tuple[int, int, str], list[str]] = {}
+    for j, t in enumerate(steps):
+        if t.get("undecided"):
+            continue
+        for cid in t.get("carried_ids") or []:
+            if cid not in shown:
+                continue
+            i = next((k for k in range(j - 1, -1, -1) if not steps[k].get("undecided") and cid in (steps[k].get("carried_ids") or [])), None)
+            kind = "carry"
+            if i is None:
+                i, kind = pos.get((t.get("carries_from") or {}).get(cid)), "found"
+            if i is not None and i < j and cid not in pairs.setdefault((i, j, kind), []):
+                pairs[(i, j, kind)].append(cid)
+    arcs: list[dict[str, Any]] = []
+    for (i, j, kind), ids in sorted(pairs.items(), key=lambda p: (p[0][1] - p[0][0], p[0][0])):
+        under = [a["level"] for a in arcs if a["from"] < j and i < a["to"]]
+        arcs.append({"from": i, "to": j, "ids": ids, "kind": kind, "level": max(under) + 1 if under else 0})
+    return {"arcs": arcs, "more": max(len(order) - limit, 0), "levels": max((a["level"] for a in arcs), default=-1) + 1}
 
 
 def call_causes(steps: list[dict[str, Any]], arcs: list[dict[str, Any]]) -> list[dict[str, Any] | None]:

@@ -103,13 +103,13 @@
       {%- set arch_h = 44 + lk.levels * 18 %}{# 근거가 없어도 이름표(이름 + 설명 두 줄)가 들어갈 높이 #}
       <ol class="sf" id="sf" aria-label="호출 흐름 요약" style="--sf-ids:{{ arch_h }}px;--sf-idh:{{ arch_h + 8 }}px">
         {#- 줄 이름표 (목업). 칸과 같은 격자 줄에 맞춤 -#}
-        <li class="sf-lab" aria-hidden="true"><span class="sf-ln arch">판정 근거<small>이 판정을 만든 앞 호출</small></span><span class="sf-ln call">호출<small>도구 · 확인된 행동</small></span><span class="sf-ln af">판정 뒤<small>응답 · 실행</small></span><span class="sf-ln ds">목적지<small>보내는 호출만</small></span><span class="sf-ln">가진 데이터<small>호출 전 등급</small></span></li>
+        <li class="sf-lab" aria-hidden="true"><span class="sf-ln arch">자료 연결<small>같은 ID가 이어진 호출</small></span><span class="sf-ln call">호출<small>도구 · 확인된 행동</small></span><span class="sf-ln af">판정 뒤<small>응답 · 실행</small></span><span class="sf-ln ds">목적지<small>보내는 호출만</small></span><span class="sf-ln">가진 데이터<small>호출 전 등급</small></span></li>
       {%- for t in s.steps %}
         {%- set held = none if t.undecided else L.held(t.held_level, t.held_unknown) %}
         <li><a class="sf-c" href="#call-{{ loop.index }}" aria-label="#{{ '—' if t.undecided else t.trajectory_index | call_no }} {{ t.tool_name }} · {{ DECISION_LABEL[t.decision] if not t.undecided else '판정 없음' }}{{ ' · ' ~ t.after[0] if t.after[0] }}{{ ' · 목적지 ' ~ t.dest_short[0] if t.dest_short[0] }}{{ ' · 가진 데이터 ' ~ held if held }}">
           {%- set k = loop.index0 %}
           {#- 아치는 출발 칸 안에 절대 위치, 폭 = 건너는 칸 수 × 칸 폭 (호출 칸 폭이 모두 같음) -#}
-          <span class="sf-ar">{% for a in lk.arcs if a.from == k %}<span class="sf-arc" data-to="{{ a.to }}" style="--span:{{ a.to - a.from }};--lv:{{ a.level }}" title="#{{ s.steps[a.from].trajectory_index | call_no }} → #{{ s.steps[a.to].trajectory_index | call_no }} · {{ a.label }}"><em>{{ a.label }}</em></span>{% endfor %}</span>
+          <span class="sf-ar">{% for a in lk.arcs if a.from == k %}<span class="sf-arc {{ a.kind }}" data-to="{{ a.to }}" style="--span:{{ a.to - a.from }};--lv:{{ a.level }}" title="#{{ s.steps[a.from].trajectory_index | call_no }} → #{{ s.steps[a.to].trajectory_index | call_no }} · {{ a.ids | join(', ') }}"><em>{{ a.ids | map("short_id") | join(", ") }}</em></span>{% endfor %}</span>
           <span class="ss-no {{ t.decision if not t.undecided }}{{ ' cur' if focus and t.decision_id == focus }}">{{ "—" if t.undecided else t.trajectory_index | call_no }}</span>
           <span class="sf-t" title="{{ t.tool_name }}">{{ t.tool_name }}</span>
           <span class="sf-act">{{ t.act }}</span>
@@ -126,7 +126,7 @@
       {%- endfor %}
       </ol>
       {%- if lk.arcs %}
-      <p class="sf-key"><b>판정 근거</b> · 화살표 = 이 판정을 만든 앞 호출 (PD가 규칙 결과에 남긴 근거), 위 글씨 = 이유</p>
+      <p class="sf-key"><b>자료 연결</b> · 실선 = 같은 자료를 이어받은 호출, 점선 = 앞 호출이 결과로 돌려준 자료, 위 글씨 = 자료 ID{% if lk.more %} · 그 밖의 자료 {{ lk.more }}개는 호출 순서의 '실린 자료' 열에{% endif %}</p>
       {%- endif %}
       {#- 판정 패널 (11-27 목업 F): 호출마다 그려 두고 하나만 보임. 판정에서 넘어온 호출 → 없으면 첫 멈춘 호출 → 없으면 전부 숨김 (재생에서 씀) -#}
       {%- set cp = namespace(show=0) %}
