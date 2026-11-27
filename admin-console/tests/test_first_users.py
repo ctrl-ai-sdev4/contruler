@@ -85,8 +85,8 @@ def test_card_sits_between_kpis_and_checks(client, rows):
     assert first.group(1) == "/sessions?flag=all&range=today&user_id=emp-a"
     text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", first.group(2))).strip()
     assert text.startswith("1 emp-a 세션 2 · 호출 3 · 기기 2") and text.endswith("멈춘 호출 2 확인 필요 1")
-    assert "Profile 3개 중 확인 필요 1개 · 1건" in re.sub(r"<[^>]+>", "", page)
-    assert 'href="/sessions?flag=by_user&range=today">Profile 3개 모두 보기 →' in page
+    assert "직원 3명 중 확인 필요 1명 · 1건" in re.sub(r"<[^>]+>", "", page)
+    assert 'href="/sessions?flag=by_user&range=today">직원 3명 모두 보기 →' in page
 
 
 def test_no_card_in_file_mode(client, rows):

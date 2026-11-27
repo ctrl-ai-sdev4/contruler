@@ -3,7 +3,7 @@
 {% if first.profiles %}
 <section class="card" aria-label="먼저 볼 직원">
   {% call ui.card_head("먼저 볼 직원", none) %}{{ ui.legend([("승인 요청", "var(--c-esc)"), ("차단", "var(--c-deny)")]) }}{% endcall %}
-  <p class="cap pf-cap">{{ label }} · Profile {{ "{:,}".format(first.profiles) }}개 중 <b>확인 필요 {{ first.needs_profiles }}개 · {{ "{:,}".format(first.needs) }}건</b> · 확인 필요가 많은 순, 같으면 멈춘 호출이 많은 순 {{ first.rows | length }}개 · 막대 = 그 시간에 멈춘 호출 (모든 줄 같은 눈금, 값은 위 숫자)</p>
+  <p class="cap pf-cap">{{ label }} · 직원 {{ "{:,}".format(first.profiles) }}명 중 <b>확인 필요 {{ first.needs_profiles }}명 · {{ "{:,}".format(first.needs) }}건</b> · 확인 필요가 많은 순, 같으면 멈춘 호출이 많은 순 {{ first.rows | length }}명 · 막대 = 그 시간에 멈춘 호출 (모든 줄 같은 눈금, 값은 위 숫자)</p>
   {% if first.rows %}
   <div class="pf-axis" aria-hidden="true"><span></span><span></span><span class="hc-row ax" style="--cells:{{ first.axis | length }}">{% for name in first.axis %}<span>{{ name }}</span>{% endfor %}</span></div>
   {% for u in first.rows %}
@@ -17,7 +17,7 @@
   </a>
   {% endfor %}
   {% else %}<div class="empty">이 기간에 멈춘 호출이 있는 직원이 없어요</div>{% endif %}
-  <div class="pf-foot"><span>{% if first.rest.profiles %}나머지 {{ "{:,}".format(first.rest.profiles) }}개
-    {%- if first.rest.stopped or first.rest.needs %} · 멈춘 호출 {{ "{:,}".format(first.rest.stopped) }}건 · 확인 필요 {{ first.rest.needs_profiles }}개 {{ first.rest.needs }}건{% else %}는 멈춘 호출이 없어요{% endif %} · {% endif %}Profile ID·기기 ID = 설정된 식별값 (직원 본인 인증 아님)</span><a class="ui-more" href="/sessions?flag=by_user&range={{ period }}">Profile {{ "{:,}".format(first.profiles) }}개 모두 보기 →</a></div>
+  <div class="pf-foot"><span>{% if first.rest.profiles %}나머지 {{ "{:,}".format(first.rest.profiles) }}명
+    {%- if first.rest.stopped or first.rest.needs %} · 멈춘 호출 {{ "{:,}".format(first.rest.stopped) }}건 · 확인 필요 {{ first.rest.needs_profiles }}명 {{ first.rest.needs }}건{% else %}는 멈춘 호출이 없어요{% endif %} · {% endif %}직원 ID·기기 ID = 설정된 식별값 (직원 본인 인증 아님)</span><a class="ui-more" href="/sessions?flag=by_user&range={{ period }}">직원 {{ "{:,}".format(first.profiles) }}명 모두 보기 →</a></div>
 </section>
 {% endif %}

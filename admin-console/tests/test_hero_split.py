@@ -1,5 +1,5 @@
 """Overview 한 줄 요약 (11-27 목업 최종안 1단계): 멈춘 호출의 결말은 숫자 칸으로, 기밀 반출 시도는 결말까지,
-판정 범위 가운데 칸은 도구 대신 Profile(직원 식별값) 수."""
+판정 범위 가운데 칸은 도구 대신 직원 수."""
 
 import re
 
@@ -50,10 +50,10 @@ def test_scope_counts_profiles(client, rows):
     login(client)
     rows += [row(user_id="emp-001", session_id="s-1"), row(user_id="emp-001", session_id="s-2"), row(user_id="emp-002")]
     assert store.overview("today")["scope"]["profiles"] == 2
-    assert re.search(r"<span>Profile</span><b>2개</b>", client.get("/").text)
+    assert re.search(r"<span>직원</span><b>2명</b>", client.get("/").text)
 
 
 def test_scope_profile_is_dash_without_user_ids(client, rows):
     login(client)
     rows += [row(), row()]   # 파일 모드: 직원 값 없음
-    assert re.search(r"<span>Profile</span><b>—</b>", client.get("/").text)
+    assert re.search(r"<span>직원</span><b>—</b>", client.get("/").text)

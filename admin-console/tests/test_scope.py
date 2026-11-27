@@ -1,4 +1,4 @@
-"""Overview 요약 카드 가운데 칸: 판정 범위 (에이전트 세션 · Profile · 회사 밖 목적지). 11-12 "비어 보임" 피드백."""
+"""Overview 요약 카드 가운데 칸: 판정 범위 (에이전트 세션 · 직원 · 회사 밖 목적지). 11-12 "비어 보임" 피드백."""
 
 import re
 
@@ -22,8 +22,11 @@ def test_overview_shows_scope_between_lead_and_proof(client):
     login(client)
     page = client.get("/?range=7d").text
     side = page[page.index('class="ov-facts"'):page.index("ov-kpis")]
-    names = ["에이전트 세션", "Profile", "회사 밖 목적지", "판정 근거 남김", "정책 버전 추적", "시스템 오류로 막은 호출"]
-    assert [side.index(n) for n in names] == sorted(side.index(n) for n in names)   # 범위 3줄 다음에 신뢰 지표 3줄
+    names = ["에이전트 세션", "직원", "회사 밖 목적지"]
+    assert [side.index(n) for n in names] == sorted(side.index(n) for n in names)
+    assert side.count('class="cell"') == 3   # 11-27: 신뢰 지표 3칸은 뺌 (정책 버전은 머리줄, 시스템 오류는 차단 카드에 있음)
+    for gone in ("판정 근거 남김", "정책 버전 추적", "시스템 오류로 막은 호출"):
+        assert gone not in side
     s = store.overview("7d")["scope"]
     for n, unit in ((s["sessions"], "개"), (s["outside"], "곳")):
         assert re.search(rf"<b>{n:,}{unit}</b>", side)
@@ -34,5 +37,5 @@ def test_scope_shows_dash_without_decisions(client, rows):
     login(client)
     page = client.get("/").text
     side = page[page.index('class="ov-facts"'):page.index("ov-kpis")]
-    for n in ("에이전트 세션", "Profile", "회사 밖 목적지"):
+    for n in ("에이전트 세션", "직원", "회사 밖 목적지"):
         assert re.search(rf"<span>{n}</span><b>—</b>", side)
