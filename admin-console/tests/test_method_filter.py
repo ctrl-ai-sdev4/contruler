@@ -1,4 +1,4 @@
-"""R3 (11-22): 개요 '어떤 방식으로 잡았나'의 규칙 종류 → 그 종류로 거른 판정 목록.
+"""R3 (11-22): 규칙 종류로 거른 판정 목록. 개요 '어떤 방식으로 잡았나' 카드는 11-27에 뺐고 선택 상자는 남김.
 
 종류 = 대표 사유 규칙 ID 앞부분 (AUTH·TRJ·INV·UNC). 시스템 오류(fail_closed)는 종류에 안 셈 — 개요와 같은 기준.
 기존 '대표 사유 규칙' 선택 상자에 종류 4개를 같이 넣는다 (rule_id=TRJ).
@@ -32,12 +32,11 @@ def test_exact_rule_id_still_matches_one_rule(rows):
     assert store.list_decisions("today", decision="stopped", rule_id="TRJ-080")["total"] == 1
 
 
-def test_overview_kinds_link_to_filtered_list(client, rows):
+def test_overview_no_longer_shows_method_card(client, rows):
     login(client)
     rows.extend(sample())
-    page = client.get("/?range=today").text.replace("&amp;", "&")
-    for kind in ("AUTH", "TRJ", "INV", "UNC"):
-        assert f'href="/decisions?decision=stopped&rule_id={kind}&range=today"' in page, kind
+    page = client.get("/?range=today").text
+    assert "어떤 방식으로 잡았나" not in page and "ov-kind" not in page
 
 
 def test_rule_select_offers_kinds(client, rows):

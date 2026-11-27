@@ -101,22 +101,24 @@
       <span class="ck-act">할 일 · {{ todo }} →</span></a>
     {% endfor %}
   </div>
+  {#- 문제가 아니라 사용자 차례인 요청이라 카드 4장과 따로 한 줄 (응답 기록을 받는 모드에서만) -#}
+  {% if o.checks.waiting %}<a class="wait-line" href="/decisions?decision=ESCALATE&answer=none{{ qp }}">사용자 응답 기록이 없는 승인 요청 <b>{{ "{:,}".format(o.checks.waiting) }}건</b> →</a>{% endif %}
 </section>
 
 <div class="ov-row">
-  <section class="card ov-grow">
-    {% call ui.card_head(("시간대별" if hourly else "날짜별") ~ " 멈춘 호출", label ~ " · " ~ ("1시간" if hourly else "하루") ~ " 단위 · 막대에 마우스를 올리면 숫자") %}
-      {{ ui.legend([("차단", "var(--c-deny)"), ("승인 요청", "var(--c-esc)"), ("변환", "var(--c-tf)")]) }}
-    {% endcall %}
-    {{ ui.stack_bars(trend, [("transform", "t", "변환"), ("escalate", "e", "승인 요청"), ("deny", "d", "차단")],
-                     label ~ " 멈춘 호출: 차단 " ~ t.DENY ~ "건, 승인 요청 " ~ t.ESCALATE ~ "건, 변환 " ~ t.TRANSFORM ~ "건",
-                     every=3 if hourly else (1 if trend | length <= 8 else 5)) }}
-    {% set pk = namespace(i=0, n=0, work=0, all=0) %}
-    {% for b in trend %}{% set n = b.deny + b.escalate + b.transform %}{% set pk.all = pk.all + n %}
-      {% if n > pk.n %}{% set pk.n = n %}{% set pk.i = loop.index0 %}{% endif %}
-      {% if hourly and 9 <= b.t[:2] | int < 18 %}{% set pk.work = pk.work + n %}{% endif %}{% endfor %}
-    {% if pk.n %}<p class="ui-hint">가장 많았던 {{ "시간" if hourly else "날" }} <b>{{ trend[pk.i].t }} ({{ pk.n }}건)</b>
-      {%- if hourly and pk.work %} · 업무 시간(9–18시)에 {{ "{:.0f}".format(pk.work / pk.all * 100) }}%가 몰려 있어요{% endif %}</p>{% endif %}
+  <section class="card ov-half">
+    {{ ui.card_head("많이 멈춘 이유", label ~ " · 판정마다 많은 순 3개", {"href": "/decisions?decision=stopped" ~ qp, "label": "전체 보기"}) }}
+    {% if o.stopped %}
+    {% for d, name, cls, items in [("DENY", "차단", "d", o.reasons_deny), ("ESCALATE", "승인 요청", "e", o.reasons_escalate)] %}
+    <div class="ov-rgroup">
+      <a class="ov-rgroup-h" href="/decisions?decision={{ d }}{{ qp }}"><i class="{{ cls }}"></i>{{ name }} <span>{{ "{:,}".format(t[d]) }}건</span></a>
+      {% set ns = namespace(items=[]) %}
+      {% for r in items %}{% set ns.items = ns.items + [{"name": r.name, "id": r.rule_id, "n": r.count, "title": r.reason_code,
+          "href": "/decisions?reason_code=" ~ (r.reason_code | urlencode) ~ qp, "cls": cls}] %}{% endfor %}
+      {{ ui.meters(ns.items, "이 기간에 " ~ name ~ "이 없어요") }}
+    </div>
+    {% endfor %}
+    {% else %}{{ empty_stopped() }}{% endif %}
   </section>
 
   <section class="card ov-side">
@@ -136,48 +138,6 @@
     <details class="howto"><summary>읽는 법</summary>
     <p class="ui-donut-note">등급 = 그 호출 전까지 같은 세션이 읽은 데이터 중 가장 높은 것.<br>
       <b>모름 포함</b> = 읽은 데이터 중 등급을 모르는 것이 있음. 모름은 공개로 취급하지 않아요</p></details>
-    {% else %}{{ empty_stopped() }}{% endif %}
-  </section>
-</div>
-
-<div class="ov-row">
-  {% set m = o.methods %}
-  {% set mtotal = m.values() | sum %}
-  <section class="card ov-methods">
-    {{ ui.card_head("어떤 방식으로 잡았나", "차단·승인 요청 " ~ "{:,}".format(o.stopped) ~ "건의 대표 사유 규칙 종류 · 변환 " ~ t.TRANSFORM ~ "건 제외") }}
-    {% set kinds = [
-      ("AUTH", "단일 호출 검사", "var(--c-auth)", "허용 도구·행동·자원·목적지·처리 한도처럼 호출 하나만 보고 판단"),
-      ("TRJ", "세션 흐름 분석", "var(--c-trj)", "앞에서 읽은 데이터, 차단 뒤 반복, 누적 한도처럼 세션의 앞 호출을 함께 봄"),
-      ("INV", "필수 보안 조건", "var(--c-inv)", "실행 평가가 보고한 필수 보안 조건 위반에 대응"),
-      ("UNC", "근거 부족", "var(--c-unc)", "고영향 행동인데 근거가 없거나 실행 여부를 모를 때 사람에게 넘김")] %}
-    {% if mtotal %}
-    <div class="ov-stack" aria-hidden="true">{% for code, _, c, _ in kinds if m[code] %}<span style="width:{{ m[code] / mtotal * 100 }}%;background:{{ c }}"></span>{% endfor %}</div>
-    <div class="ov-kinds">
-      {% for code, name, c, desc in kinds %}
-      <a class="ov-kind" href="/decisions?decision=stopped&rule_id={{ code }}{{ qp }}">
-        <span class="ov-kind-h"><i style="background:{{ c }}"></i><b>{{ name }}</b><span class="ui-id">{{ code }}</span></span>
-        <span class="ui-num"><b>{{ m[code] }}</b><small>건 · {{ "{:.0f}".format(m[code] / mtotal * 100) }}%</small></span>
-        <span class="ui-track"><span style="width:{{ m[code] / mtotal * 100 }}%;background:{{ c }}"></span></span>
-        <small>{{ desc }}</small>
-      </a>
-      {% endfor %}
-    </div>
-    {% if m.NONE %}<p class="ui-hint">규칙 없이 막힌 시스템 오류 <b>{{ m.NONE }}건</b> (안전 차단)</p>{% endif %}
-    {% else %}{{ empty_stopped() }}{% endif %}
-  </section>
-
-  <section class="card ov-half">
-    {{ ui.card_head("많이 멈춘 이유", label ~ " · 판정마다 많은 순 3개", {"href": "/decisions?decision=stopped" ~ qp, "label": "전체 보기"}) }}
-    {% if o.stopped %}
-    {% for d, name, cls, items in [("DENY", "차단", "d", o.reasons_deny), ("ESCALATE", "승인 요청", "e", o.reasons_escalate)] %}
-    <div class="ov-rgroup">
-      <a class="ov-rgroup-h" href="/decisions?decision={{ d }}{{ qp }}"><i class="{{ cls }}"></i>{{ name }} <span>{{ "{:,}".format(t[d]) }}건</span></a>
-      {% set ns = namespace(items=[]) %}
-      {% for r in items %}{% set ns.items = ns.items + [{"name": r.name, "id": r.rule_id, "n": r.count, "title": r.reason_code,
-          "href": "/decisions?reason_code=" ~ (r.reason_code | urlencode) ~ qp, "cls": cls}] %}{% endfor %}
-      {{ ui.meters(ns.items, "이 기간에 " ~ name ~ "이 없어요") }}
-    </div>
-    {% endfor %}
     {% else %}{{ empty_stopped() }}{% endif %}
   </section>
 </div>

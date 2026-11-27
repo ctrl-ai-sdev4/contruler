@@ -99,3 +99,26 @@ def test_tracked_mode_says_actually_left(client, rows):
     login(client)
     fill(rows)
     assert "기밀을 가진 채 회사 밖으로 실제 나간 호출" in words(cards(client.get("/").text)[1][1])
+
+
+def test_waiting_line_counts_escalations_without_an_answer(client, rows):
+    # 11-27: 카드 4장 아래 한 줄. 확인할 호출(급한 순 4종류)과 따로 센다 — 문제가 아니라 사용자 차례인 요청
+    login(client)
+    rows += [escalate(execution=None), escalate(execution=None), escalate(execution="EXECUTED", user_decision="ALLOW"),
+             escalate(execution="NOT_EXECUTED", user_decision="DENY"), deny(execution="NOT_EXECUTED")]
+    assert store.overview("today")["checks"]["waiting"] == 2
+    page = html.unescape(client.get("/").text)
+    m = re.search(r'<a class="wait-line" href="([^"]+)">([\s\S]*?)</a>', page)
+    assert m.group(1) == "/decisions?decision=ESCALATE&answer=none&range=today"
+    assert words(m.group(2)) == "사용자 응답 기록이 없는 승인 요청 2건 →"
+    assert store.list_decisions("today", decision="ESCALATE", answer="none", n=50)["total"] == 2   # 숫자 = 누른 뒤 목록
+    assert len(cards(page)) == 4
+
+
+def test_waiting_line_hidden_without_answers_to_read(client, rows):
+    login(client)
+    rows += [escalate()]   # 실행 기록을 안 받는 모드: 응답도 모른다 → 전부 '응답 없음'으로 보이면 틀림
+    assert store.overview("today")["checks"]["waiting"] is None
+    assert "wait-line" not in client.get("/").text
+    rows[:] = [escalate(execution="NOT_EXECUTED", user_decision="DENY")]   # 받는 모드인데 0건 → 줄 없음
+    assert store.overview("today")["checks"]["waiting"] == 0 and "wait-line" not in client.get("/").text

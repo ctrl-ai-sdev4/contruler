@@ -42,7 +42,7 @@ def test_c_plain_words_for_dev_terms(client):
     home, users = flat(client, "/"), flat(client, "/users")
     assert "관리자 지정 계정" in users and "서버 설정 계정" not in users
     assert "시스템 오류로 막은" in home and "오류 시 안전 차단" not in home
-    assert "불변식" not in home and "외부 평가기" not in home and "필수 보안 조건" in home
+    assert "불변식" not in home and "외부 평가기" not in home
     assert labels.RULE["INV-010"] == "필수 보안 조건 위반" and labels.SETTING["invariant_response"] == "필수 보안 조건 대응"
     assert labels.evidence_state("ASSERTED") == "에이전트 신고" and labels.evidence_state("NO_EVIDENCE") == "기록 없음"
     assert labels.evidence_state("SOMETHING_NEW") == "SOMETHING_NEW"   # 모르는 값은 원문

@@ -208,15 +208,6 @@ pre{font-family:var(--font-mono);white-space:pre-wrap;word-break:break-all;font-
 .ui-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}
 .ui-more{font-size:var(--fs-meta);font-weight:600;text-decoration:none;white-space:nowrap}
 .ui-hint{margin:0;padding:11px 14px;border-radius:var(--r-card);background:var(--soft);font-size:var(--fs-meta);color:var(--ink2)}.ui-hint b{color:var(--ink-strong)}
-.ui-bars{display:grid;grid-template-columns:28px minmax(0,1fr);gap:8px}
-.ui-bars .y{display:flex;flex-direction:column;justify-content:space-between;height:190px;font-size:var(--fs-cap);color:var(--sub);text-align:right}
-.ui-bars .bars{height:190px;display:flex;align-items:flex-end;gap:5px;border-bottom:1px solid var(--line3);background:linear-gradient(var(--soft2) 1px,transparent 1px) 0 0/100% 63.3px}
-.ui-bars .bars{position:relative}.ui-bars .col{outline:none;flex:1 1 0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:2px}
-.ui-bars .col span{display:block;width:100%;max-width:36px;align-self:center}   /* 7일처럼 칸이 적으면 막대가 넓어져서 폭 상한 */.ui-bars .col span:first-child{border-radius:var(--r-mark) var(--r-mark) 0 0}
-.ui-bars .t{background:var(--c-tf)}.ui-bars .e{background:var(--c-esc)}.ui-bars .d{background:var(--c-deny)}
-.ui-bars .col:hover span,.ui-bars .col:focus-visible span{filter:brightness(.9)}
-.ui-bars .col:focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:var(--r-mark)}
-.ui-bars .x{display:flex;gap:5px;font-size:var(--fs-cap);color:var(--sub)}.ui-bars .x span{flex:1 1 0;min-width:0;white-space:nowrap;text-align:center}   /* min-width:0 = 30일 칸이 글자 폭보다 좁아도 줄지 않아 화면이 옆으로 밀리는 것 막음 */
 .ui-donut{flex:1 1 auto;display:flex;flex-wrap:wrap;align-items:center;gap:22px;margin:0}
 .ui-donut .ring{position:relative;width:168px;height:168px;flex:none}   /* 11-12: 150 → 168, 고리도 두껍게 */
 .ui-donut .ring svg{width:100%;height:100%;display:block}
@@ -276,19 +267,9 @@ a.ov-item:hover>span:first-child{color:var(--link)}
 @media (max-width:1100px){.ov-facts{flex-basis:100%;padding-top:16px;border-top:1px solid var(--line)}.ov-facts .cell{padding-left:0;border-left:0}}
 .ov-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px}
 .ov-row{display:flex;flex-wrap:wrap;gap:20px}
-.ov-grow{flex:2 1 560px}.ov-side{flex:1 1 320px}.ov-methods{flex:1 1 460px}.ov-half{flex:1 1 420px}
-.ov-kind-h i{width:9px;height:9px;border-radius:var(--r-mark)}
+.ov-side{flex:1 1 320px}.ov-half{flex:1 1 420px}
 .ov-foot{margin:auto 0 0;padding-top:12px;border-top:1px solid var(--line2);font-size:var(--fs-meta);color:var(--sub)}.ov-foot b{color:var(--ink2)}
 .ov-foot a{font-weight:600;text-decoration:none;white-space:nowrap}
-.ov-stack{display:flex;gap:3px;height:14px;border-radius:var(--r-ctl);overflow:hidden}
-.ov-kinds{flex:1 1 auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr;gap:12px}
-.ov-kind{display:flex;flex-direction:column;gap:8px;padding:16px 18px;border-radius:var(--r-ctl);background:var(--soft)}
-a.ov-kind{color:inherit;text-decoration:none}
-a.ov-kind:hover .ov-kind-h b{color:var(--link)}
-a.ov-kind:focus-visible{outline:2px solid var(--link);outline-offset:2px}
-.ov-kind-h{display:flex;align-items:center;gap:8px;font-size:var(--fs-body)}
-.ov-kind .ui-num b{font-size:var(--fs-h);font-weight:700;letter-spacing:-.02em;color:var(--ink-strong)}.ov-kind .ui-num small{font-size:var(--fs-meta);color:var(--sub)}
-.ov-kind>small{margin-top:auto;font-size:var(--fs-meta);line-height:1.5;color:var(--sub)}
 /* 먼저 볼 직원 (11-27): 직원 한 줄 = 순위 · ID · 세션/호출/기기 · 시간 칸 막대 · 멈춘 호출 · 확인 필요. 숫자가 커져도 줄바꿈 없이 */
 .pf-cap{margin:-8px 0 12px}
 .pf-row,.pf-axis{display:grid;grid-template-columns:124px 214px minmax(300px,1fr) 124px 120px;gap:16px;align-items:center}
@@ -321,6 +302,7 @@ a.ov-kind:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 .ck-k.esc{background:var(--esc-bg);color:var(--esc-ink)}.ck-k.deny{background:var(--deny-bg);color:var(--deny-ink)}.ck-k.none{background:var(--soft2);color:var(--ink2)}
 .ck-t b{display:block;color:var(--ink-strong)}.ck-t small{font-size:var(--fs-meta);color:var(--sub);overflow-wrap:anywhere}
 .ck-act{font-size:var(--fs-meta);font-weight:600;color:var(--link)}
+.wait-line{align-self:flex-start;margin-top:12px;font-size:var(--fs-meta);color:var(--ink2);text-decoration:none}.wait-line b{color:var(--ink-strong)}.wait-line:hover{color:var(--link)}
 @media (max-width:1100px){.ck-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:560px){.ck-list{grid-template-columns:1fr}}
 /* ---------- Decisions (dc-*, 11-06 목업 ADecisions). 카드·머리줄은 v3 틀, 글자는 목업 15px대 ---------- */
@@ -718,7 +700,7 @@ a.ss-row:focus-visible{outline:0}a.ss-row:focus-visible::after{outline:2px solid
 .pc-more[open] .cl,.pc-more:not([open]) .op{display:none}
 @media (max-width:1100px){.pc-bottom{grid-template-columns:1fr}}
 @media (max-width:760px){.pc-stats>div{padding:0 16px}}
-@media (max-width:760px){.v3 header.top{padding:12px 16px}.v3 .content{padding:16px}.v3 .card.ov-hero{padding:20px}.ov-kinds{grid-template-columns:1fr}}
+@media (max-width:760px){.v3 header.top{padding:12px 16px}.v3 .content{padding:16px}.v3 .card.ov-hero{padding:20px}}
 @media (max-width:760px){.v3 .filters.dc-filters{margin:-16px -16px 0;padding:12px 16px}.srch{flex:1 1 100%;margin-left:0}.piv{grid-template-columns:1fr}.flow{flex-direction:column}.flow .ar{transform:rotate(90deg)}.m-scroll{padding:24px 20px}.m-top{top:-24px;margin:-24px -20px 0;padding:24px 64px 12px 20px}.m-foot{padding:14px 20px}}
 /* ---------- Users (us-*, 11-07 적용안 AUsers: 관리자 1명 단계). 표·제목은 Policy(pc-*) 것을 같이 쓴다 ---------- */
 .us-info{margin:0;padding:14px 18px;border-radius:var(--r-card);background:var(--info-bg);border:1px solid var(--line);font-size:var(--fs-body);line-height:1.6;color:var(--ink2)}

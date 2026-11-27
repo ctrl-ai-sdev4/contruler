@@ -25,28 +25,6 @@
 </a>
 {%- endmacro %}
 
-{#- 쌓인 막대: buckets = [{t, <key>...}], series = [(key, 클래스)] 위 → 아래 순, every = 축 글자 간격.
-    눈금 4줄(top · 2/3 · 1/3 · 0)이 정수가 되게 top을 3의 배수로 올림 -#}
-{% macro stack_bars(buckets, series, aria, every=1) -%}
-{% set ns = namespace(top=0) %}
-{% for b in buckets %}{% set s = namespace(n=0) %}{% for key, _, _ in series %}{% set s.n = s.n + b[key] %}{% endfor %}
-  {%- if s.n > ns.top %}{% set ns.top = s.n %}{% endif %}{% endfor %}
-{% set top = ((ns.top + 2) // 3 * 3) or 3 %}
-<div class="ui-bars" role="img" aria-label="{{ aria }}">
-  <div class="y" aria-hidden="true"><span>{{ top }}</span><span>{{ top * 2 // 3 }}</span><span>{{ top // 3 }}</span><span>0</span></div>
-  <div class="bars" data-tipbox>
-    {% for b in buckets %}
-    <div class="col" tabindex="0" data-tip="{{ b.t }}" data-hint="{% for key, _, name in series | reverse %}{{ name }} {{ b[key] }}{{ '|' if not loop.last }}{% endfor %}">
-      {%- for key, cls, _ in series if b[key] %}<span class="{{ cls }}" style="height:{{ b[key] / top * 100 }}%"></span>{% endfor -%}
-    </div>
-    {% endfor %}
-    <div class="ui-tip" role="tooltip" hidden></div>
-  </div>
-  <span></span>
-  <div class="x" aria-hidden="true">{% for b in buckets %}<span>{{ b.t if loop.index0 % every == 0 }}</span>{% endfor %}</div>
-</div>
-{%- endmacro %}
-
 {#- 도넛: parts = [{name, n, color, href(없으면 링크 없음), code(영문 코드, 있으면 이름 옆), hint(올렸을 때 덧붙일 줄들, "|"로 구분)}],
     total = 비율의 분모, unit = 건수 단위, big = 가운데 큰 글자 (없으면 total). 조각 사이 틈. 조각이나 범례 줄에 마우스·키보드 포커스를 올리면 .ui-tip 카드가 바로 뜬다 (static/tip.js) -#}
 {% macro donut(parts, total, center, aria, unit="건", big=none) -%}

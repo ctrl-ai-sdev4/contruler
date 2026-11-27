@@ -463,21 +463,9 @@ def test_overview_empty_states_tell_why_and_last_decision(client, rows):
     assert "멈춘 호출이 없습니다" not in page
     rows[:] = [row()]   # 판정은 있고 멈춘 호출 0건
     page = flat()
-    assert page.count("이 기간에 멈춘 호출이 없어요") == 3 and "마지막 판정" in page   # 행동 도넛 · 잡은 방식 · 멈춘 이유
+    assert page.count("이 기간에 멈춘 호출이 없어요") == 2 and "마지막 판정" in page   # 가진 데이터 도넛 · 멈춘 이유
     rows[:] = []   # 기록이 아예 없음
     assert "판정 기록이 아직 없어요" in flat()
-
-
-def test_overview_trend_bars_show_transform_too(client, rows):
-    # 목업 v3: 시간대별 막대 = 차단·승인 요청·변환 (변환은 멈춤 숫자에는 안 넣지만 막대에는 보여줌)
-    from factory import deny, row
-    login(client)
-    rows += [deny(), row("TRANSFORM")]
-    page = client.get("/").text
-    # 올리면 바로 뜨는 카드(.ui-tip): 날짜는 첫 줄, 판정별 건수는 data-hint에 (기본 툴팁 title은 겹쳐 뜨니 쓰지 않는다)
-    assert re.search(r'class="col"[^>]*data-tip="[^"]+" data-hint="차단 1\|승인 요청 0\|변환 1"', page)
-    assert 'class="ui-bars"' in page and 'class="ui-tip"' in page and '/static/tip.js' in page
-    assert '<span class="t"' in page
 
 
 def test_overview_text_does_not_break_inside_korean_words(client):

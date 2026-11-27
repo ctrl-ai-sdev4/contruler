@@ -1268,6 +1268,9 @@ def overview(period: str = "today") -> dict[str, Any]:
             "execution_check": _execution_counts(rows),
             "execution_tracked": any(_tracked(r) for r in _rows()),
             "undecided": und,
+            # 사용자 응답 기록이 없는 승인 요청 (Decisions answer=none과 같은 기준). 응답을 안 받는 모드는 None
+            "waiting": sum(r["decision"] == "ESCALATE" and not r.get("user_decision") for r in rows)
+            if any(_tracked(r) for r in rows) else None,
             "kinds": _check_cards(rows, und),   # 11-27 카드 4장 (위 세 값은 카드에서는 안 쓰고 필터·보고서 기준으로 남김)
             # shortcut: '적용 후 (DE 확인 주기×2) 안의 판정 제외'는 확인 주기가 정해지면 추가 (설계 6.2·11절)
             "policy_version_mismatch": sum(_policy_observation(r,state)=='MISMATCH' for r in rows),

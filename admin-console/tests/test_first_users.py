@@ -80,7 +80,8 @@ def test_card_sits_between_kpis_and_checks(client, rows):
     login(client)
     rows += people()
     page = html.unescape(client.get("/").text)
-    assert page.index("ov-kpis") < page.index("<h2>먼저 볼 직원</h2>") < page.index("<h2>지금 확인할 것</h2>") < page.index("시간대별 멈춘 호출")
+    assert page.index("ov-kpis") < page.index("<h2>먼저 볼 직원</h2>") < page.index("<h2>지금 확인할 것</h2>")
+    assert "시간대별 멈춘 호출" not in page and "ui-bars" not in page   # 11-27: 막대 차트 뺌 (시간 칸 막대가 대신)
     first = re.search(r'<a class="pf-row" href="([^"]+)">([\s\S]*?)</a>', page)
     assert first.group(1) == "/sessions?flag=all&range=today&user_id=emp-a"
     text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", first.group(2))).strip()
