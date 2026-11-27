@@ -27,7 +27,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from console import auth, explain, labels, policy_check, policy_form, review, store
+from console import assist, auth, explain, labels, policy_check, policy_form, review, store
 from console import database
 
 HERE = Path(__file__).resolve().parent
@@ -666,6 +666,16 @@ def policy_rules(request: Request, range: str | None = None, f: str | None = Non
     state = f if f in store.RULE_STATES else None
     return render(request, "policy_rules.html", period=period, health=health, state=state,
                   rules=[r for r in health["rules"] if not state or r["state"] == state], active="policy")
+
+
+@app.get("/policy/assist")
+def policy_assist(request: Request, range: str | None = None):
+    """정책 도우미: 판정 기록을 센 사실표 (설계 2026-11-28 v4). 모델 버튼은 CONSOLE_ASSIST_MODEL이 있을 때만."""
+    require_login(request)
+    period = range if range in store.RULE_PERIODS else "30d"   # 기간을 세션에 기억하지 않는다 (이 화면 기본 30일)
+    return render(request, "policy_assist.html", period=period, facts=assist.facts(period),
+                  model_on=bool(os.environ.get("CONSOLE_ASSIST_MODEL", "").strip()),
+                  csrf=csrf_token(request), active="policy")
 
 
 @app.get("/users")

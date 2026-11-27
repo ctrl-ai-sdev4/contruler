@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{#- 정책 도우미 (설계 2026-11-28 v4). 숫자는 assist.facts — 모델이 근거로 가리키는 것과 같은 표 -#}
+{% block title %}Policy · 정책 도우미{% endblock %}
+{% block shell_class %}v3{% endblock %}
+{% block heading %}Policy{% endblock %}
+{% block subtitle %}판정 기록으로 우리 회사 업무에 맞는 설정 찾기{% endblock %}
+{% block header %}
+<div class="right">
+  {% with view="assist" %}{% include "_pol_tabs.html" %}{% endwith %}
+  <div class="seg" role="group" aria-label="기간">{% for p, name in [("7d", "7일"), ("30d", "30일")] %}<a href="/policy/assist?range={{ p }}" class="{{ 'on' if period == p }}" aria-pressed="{{ 'true' if period == p else 'false' }}">{{ name }}</a>{% endfor %}</div>
+</div>
+{% endblock %}
+{% block content %}
+{% import "_ui.html" as ui %}
+{% set n = "{:,}".format %}
+{% set T, D = facts.tables.T, facts.tables.D %}
+
+<section class="card">
+  {{ ui.card_head("정책 도우미", "판정 기록을 센 표예요. AI 제안은 이 표의 줄만 근거로 써요.") }}
+  <p class="pa-sum">호출 {{ n(facts.calls) }}건 · 업무 {{ n(facts.work) }}건 · 실행 안 됨 {{ n(facts.stopped) }}건</p>
+  <p class="pc-s pa-note">업무 = 허용 · 변환 · 사용자가 승인한 호출. 실행 안 됨 = 차단 · 거부 · 응답 없는 호출.</p>
+</section>
+
+{% if not facts.calls %}
+<section class="card"><p class="empty">이 기간에는 판정 기록이 없어요.</p></section>
+{% else %}
+<section class="card table-card pc-table pr-table">
+  <div class="pc-h"><div><h2>도구</h2><p class="pc-s">업무 호출이 많은 순 · 위 10개 (전체 {{ T | length }}개)</p></div></div>
+  <div class="table-wrap"><table class="pc-tb">
+    <thead><tr><th class="pa-id">줄</th><th>도구</th><th class="r w-n">업무 호출</th><th class="r w-n">멈춤</th><th>행동</th><th class="r w-n">최대 건수</th></tr></thead>
+    <tbody>
+    {% for t in T[:10] %}
+    <tr><td>{{ t.id }}</td><td><b>{{ t.tool }}</b></td><td class="r">{{ n(t.work) }}</td><td class="r">{{ n(t.stopped) }}</td>
+      <td>{% for a in t.actions %}{{ L.ACTION.get(a, a) }}{{ " · " if not loop.last }}{% else %}<span class="pc-mut">모름</span>{% endfor %}
+        {%- if t.action_state == "candidate" %} <span class="pc-mut">(후보)</span>{% endif %}</td>
+      <td class="r">{{ n(t.max_count) if t.max_count is not none else "—" }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
+<section class="card table-card pc-table pr-table">
+  <div class="pc-h"><div><h2>목적지</h2><p class="pc-s">보낸 업무 호출이 많은 순 · 위 10개 (전체 {{ D | length }}개)</p></div></div>
+  {% if D %}
+  <div class="table-wrap"><table class="pc-tb">
+    <thead><tr><th class="pa-id">줄</th><th>도메인</th><th>분류</th><th class="r w-n">보냄</th><th class="r w-n">멈춤</th><th class="r w-n">승인</th><th class="r w-n">거부</th><th class="r w-n">승인한 사람</th></tr></thead>
+    <tbody>
+    {% for d in D[:10] %}
+    <tr><td>{{ d.id }}</td><td><b>{{ d.domain }}</b></td><td>{{ L.DEST_CLASS.get(d.cls, d.cls) }}</td>
+      <td class="r">{{ n(d.sent) }}</td><td class="r">{{ n(d.stopped) }}</td><td class="r">{{ n(d.approved) }}</td><td class="r">{{ n(d.rejected) }}</td><td class="r">{{ d.users }}명</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="empty">이 기간에는 외부로 보낸 호출이 없어요.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}
