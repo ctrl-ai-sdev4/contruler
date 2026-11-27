@@ -449,7 +449,7 @@ def decision_trend(period: str = "today") -> list[dict[str, Any]]:
             bucket[r["decision"]] += 1
             bucket["total"] += 1
     return [{"t": t.strftime("%H시" if hourly else "%m/%d"), "deny": c["DENY"], "escalate": c["ESCALATE"],
-             "transform": c["TRANSFORM"], "total": c["total"]} for t, c in buckets.items()]
+             "transform": c["TRANSFORM"], "allow": c["ALLOW"], "total": c["total"]} for t, c in buckets.items()]
 
 
 def _flows(r: dict[str, Any], session: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -619,6 +619,16 @@ def _execution_check(r: dict[str, Any]) -> str | None:
     if (r["decision"] == "ALLOW" or approved) and _result_unknown(r):
         return "unknown"
     return None
+
+
+def _allow_split(rows) -> dict[str, int] | None:
+    """허용 호출이 실제로 어떻게 끝났나 (Overview 허용 카드). 허용 = 실행 허락일 뿐이라 실행은 따로 센다.
+    실행 기록을 안 받는 모드(파일)는 None."""
+    got = [r.get("execution") for r in rows if r["decision"] == "ALLOW" and _tracked(r)]
+    if not got:
+        return None
+    c = Counter(got)
+    return {"executed": c["EXECUTED"], "not_run": c["NOT_EXECUTED"], "not_reported": c[None], "unknown": c["EXECUTION_UNKNOWN"]}
 
 
 def _execution_counts(rows) -> dict[str, int]:
@@ -1136,6 +1146,7 @@ def overview(period: str = "today") -> dict[str, Any]:
         "scope": {"sessions": len({_session_key(r) for r in rows}), "tools": len({r["tool_name"] for r in rows}),
                   "outside": len({d.lower() for r in rows if r["destination_classes"] and outer_class(r) != "INTERNAL"
                                   for d in r["destination_domains"]})},
+        "allow_exec": _allow_split(rows),
         "tools": tool_rows[:5],
         "tools_other_stopped": sum(t["stopped"] for t in tool_rows[5:]),
         "held_mix": {g: held[g] for g in ("sensitive", "unknown", "normal", "none")},
