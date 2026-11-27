@@ -35,7 +35,8 @@ def test_rule_state_card_with_zero_has_grey_dot(client):
 # ---- 5. 설명문은 '읽는 법'으로 접기 (문구는 그대로)
 def test_notes_fold_under_reading_guide(client):
     login(client)
-    for path, cls in [("/", "ui-donut-note"), ("/decisions/flow?range=30d", "fl-foot"), ("/sessions", "ss-hint")]:
+    # Overview 도넛 읽는 법은 11-27 카드와 함께 빠짐
+    for path, cls in [("/decisions/flow?range=30d", "fl-foot"), ("/sessions", "ss-hint")]:
         page = client.get(path).text
         assert re.search(r'<details class="howto"><summary>읽는 법</summary>\s*<p class="' + cls, page), path
 

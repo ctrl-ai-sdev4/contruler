@@ -115,13 +115,17 @@ def test_open_row_lists_sessions_by_urgency_with_calls_around(rows):
              + chain("emp-a", "d-2", "s-out", "AAADA", execution="EXECUTED")               # 통제 밖 실행: 맨 앞
              + chain("emp-a", "d-1", "s-esc", "AE", execution=None)
              + chain("emp-a", "d-1", "s-esc2", "E", execution=None)
-             + chain("emp-a", "d-1", "s-fine", "AA", execution="EXECUTED"))                 # 멈춘 호출 없음 → 안 보임
+             + chain("emp-a", "d-1", "s-fine", "AA", execution="EXECUTED"))                 # 멈춘 호출 없음 → 맨 뒤
     u = store.users_first("today", now=NOW)["rows"][0]
     o = u["open"]
     flows = [f for d in o["devices"] for f in d["flows"]]
-    assert [f["title"] for f in flows] == ["통제 밖 실행 1번", "멈춘 호출 2건", "멈춘 호출 1건"]   # 확인 필요 → 멈춘 호출 많은 순 → 최근 순, 3개
-    assert [(d["device_id"], d["sessions"], len(d["flows"])) for d in o["devices"]] == [("d-2", 1, 1), ("d-1", 4, 2)]
-    assert o["more"] == 1 and flows[2]["session_ref"] == "s-esc2"                          # s-esc는 4번째
+    assert [(f["kind"], f["title"]) for f in flows] == [("out_of_control", "멈췄는데 실행된 호출 1건"), (None, "멈춘 호출 2건"), (None, "멈춘 호출 1건"),
+                                                       (None, "멈춘 호출 1건")]   # 확인 필요 → 멈춘 호출 많은 순 → 최근 순, 4개까지
+    assert [(d["device_id"], d["sessions"], len(d["flows"])) for d in o["devices"]] == [("d-2", 1, 1), ("d-1", 4, 3)]
+    assert o["more"] == 1 and [f["session_ref"] for f in flows][2:] == ["s-esc2", "s-esc"]                  # s-fine은 5번째
+    rows[:] = chain("emp-a", "d-1", "s-fine", "AA", execution="EXECUTED") + chain("emp-a", "d-1", "s-x", "D", execution="NOT_EXECUTED")
+    fine = store.users_first("today", now=NOW)["rows"][0]["open"]["devices"][0]["flows"][-1]
+    assert (fine["title"], fine["before"], [(n["no"], n["ring"]) for n in fine["nodes"]]) == ("멈춘 호출 없음", 0, [(0, False), (1, False)])   # 마지막 호출들, 테두리 없음
     out = o["devices"][0]["flows"][0]
     assert (out["calls"], out["before"], out["after"]) == (5, 1, 0)                        # 앞뒤 2개씩
     assert [(n["no"], n["decision"], n["ring"]) for n in out["nodes"]] == [(1, "ALLOW", False), (2, "ALLOW", False), (3, "DENY", True), (4, "ALLOW", False)]
@@ -145,11 +149,18 @@ def test_open_row_html(client, rows):
     start = page.index('<details class="pf" open>')
     first = page[start:page.index("</details>", start)]
     words = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", first))
-    assert "기기 d-1 세션 1" in words and "통제 밖 실행 1번" in words and "호출 3개 허용 2 · 차단 1" in words
+    assert "기기 d-1 세션 1" in words and "통제 밖 실행 멈췄는데 실행된 호출 1건" in words and "호출 3개 · 허용 2 · 차단 1" in words
     legend = re.findall(r'<span><i style="[^"]+"></i>([^<]+)</span>', page[page.index("<h2>먼저 볼 직원</h2>"):start])
     assert legend == ["허용", "차단", "승인 요청", "변환"]   # 펼친 흐름의 동그라미 색까지 (막대는 차단·승인 요청만)
-    assert re.search(r'<span class="fl-dot deny ring">3</span><code>tool-2</code><small class="fl-ex rv">실행됨</small>', first)
+    assert re.search(r'<span class="pf-dot deny ring">3</span><code title="tool-2">tool-2</code><small class="pf-ex rv">실행됨</small>', first)
+    assert ".fl-" not in open(store.FIXTURE.parent.parent / "console/templates/_first_users.html").read()   # 데이터 흐름 화면 클래스와 안 겹치게
     focus = [r for r in rows if r["session_id"] == "s-1"][-1]["decision_id"]
     ref = store._session_key(store._clean([rows[0]])[0])
     assert f'href="/sessions?flag=all&range=today&selected={ref}&focus={focus}">세션 보기 →' in first
     assert 'href="/sessions?flag=all&range=today&user_id=emp-a">emp-a 세션 1개 모두 보기 →' in first
+
+
+def test_open_row_title_does_not_claim_sent_without_execution_records(rows):
+    rows += [row(user_id="emp-a", device_id="d-1", session_id="s-1", domains=["gmail.com"], classes=["EXTERNAL"], held_level="CONFIDENTIAL")]
+    flow = store.users_first("today", now=NOW)["rows"][0]["open"]["devices"][0]["flows"][0]
+    assert flow["title"] == "기밀을 가진 채 회사 밖으로 보내려 해 허용된 호출 1건"   # '실제 나간'은 실행 기록이 있어야

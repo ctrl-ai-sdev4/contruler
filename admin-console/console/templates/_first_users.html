@@ -19,22 +19,23 @@
   {%- set o = u.open %}
   {% for d in o.devices %}
   <div class="pf-dev"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><b>기기</b><span class="ui-id">{{ d.device_id }}</span><small>세션 {{ d.sessions }}</small></div>
-  {% if d.flows %}<ol class="fl-list">
-    {% for f in d.flows %}
-    <li class="fl">
-      <div class="fl-h"><b>{{ f.title }}</b><small>{{ f.started_at | kst("%H:%M" if hourly else "%m-%d %H:%M") }} 시작 · 호출 {{ f.calls }}개</small><small>{% for name, n in f.counts %}{{ " · " if not loop.first }}{{ name }} {{ n }}{% endfor %}</small>
+  {% if d.flows %}<ol class="pf-flows">
+    {% for f in d.flows %}{% set pill, tone = L.CHECK_CARDS[f.kind][:2] if f.kind else (("멈춤", "none") if f.counts | selectattr(0, "in", ["차단", "승인 요청"]) | list else (none, none)) %}
+    <li class="pf-fl">
+      <div class="pf-fh">{% if pill %}<span class="ck-k {{ tone }}">{{ pill }}</span>{% endif %}<b>{{ f.title }}</b>
+        <small>{{ f.started_at | kst("%H:%M" if hourly else "%m-%d %H:%M") }} 시작 · 호출 {{ f.calls }}개 · {% for name, n in f.counts %}{{ " · " if not loop.first }}{{ name }} {{ n }}{% endfor %}</small>
         <a class="ui-more" href="/sessions?flag=all&range={{ period }}&selected={{ f.session_ref | urlencode }}&focus={{ f.focus | urlencode }}">세션 보기 →</a></div>
-      <ol class="fl-chain">
-        {% if f.before %}<li class="fl-node first"><span class="fl-dot more">+{{ f.before }}</span><code>앞 호출</code></li>{% endif %}
-        {% for n in f.nodes %}<li class="fl-node{{ " first" if loop.first and not f.before }}"><span class="fl-dot {{ {"ALLOW": "allow", "DENY": "deny", "ESCALATE": "esc", "TRANSFORM": "tf"}[n.decision] }}{{ " ring" if n.ring }}">{{ n.no | call_no }}</span><code>{{ n.tool }}</code>
-          {%- if n.ex %}<small class="fl-ex{{ " rv" if n.ring else (" ok" if n.ex == "실행됨" else "") }}">{{ n.ex }}</small>{% endif %}</li>{% endfor %}
-        {% if f.after %}<li class="fl-node"><span class="fl-dot more">+{{ f.after }}</span><code>뒤 호출</code></li>{% endif %}
+      <ol class="pf-chain">
+        {% if f.before %}<li class="pf-node first"><span class="pf-dot more">+{{ f.before }}</span><code>앞 호출</code></li>{% endif %}
+        {% for n in f.nodes %}<li class="pf-node{{ " first" if loop.first and not f.before }}"><span class="pf-dot {{ {"ALLOW": "allow", "DENY": "deny", "ESCALATE": "esc", "TRANSFORM": "tf"}[n.decision] }}{{ " ring" if n.ring }}">{{ n.no | call_no }}</span><code title="{{ n.tool }}">{{ n.tool }}</code>
+          {%- if n.ex %}<small class="pf-ex{{ " rv" if n.ring else (" ok" if n.ex == "실행됨" else "") }}">{{ n.ex }}</small>{% endif %}</li>{% endfor %}
+        {% if f.after %}<li class="pf-node"><span class="pf-dot more">+{{ f.after }}</span><code>뒤 호출</code></li>{% endif %}
       </ol>
     </li>
     {% endfor %}
   </ol>{% endif %}
   {% endfor %}
-  <div class="fl-more"><span>{% if o.more %}세션 <b>{{ o.more }}개 더</b> · 급한 순 3개까지만 보여요{% endif %}</span><a class="ui-more" href="/sessions?flag=all&range={{ period }}&user_id={{ u.user_id | urlencode }}">{{ u.user_id }} 세션 {{ u.sessions }}개 모두 보기 →</a></div>
+  <div class="pf-more"><span>{% if o.more %}세션 <b>{{ o.more }}개 더</b> · 급한 순 4개까지만 보여요{% endif %}</span><a class="ui-more" href="/sessions?flag=all&range={{ period }}&user_id={{ u.user_id | urlencode }}">{{ u.user_id }} 세션 {{ u.sessions }}개 모두 보기 →</a></div>
   </details>
   {% endfor %}
   {% else %}<div class="empty">이 기간에 멈춘 호출이 있는 직원이 없어요</div>{% endif %}

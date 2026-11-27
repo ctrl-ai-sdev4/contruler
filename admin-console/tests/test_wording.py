@@ -99,15 +99,6 @@ def test_list_shows_action_and_scope(client, rows):
     assert re.search(r'<b class="act-forbid"[^>]*>삭제</b>', client.get("/decisions?decision=stopped").text)
 
 
-def test_held_donut_has_no_warning_colors_and_report_wording(client, rows):
-    # 11-09: 한 조각만 튀면 '무조건 봐야 할 것'처럼 보여 시선이 쏠림 → 경고색 없이 민트·회색 단계
-    from factory import deny, escalate
-    login(client)
-    rows += [deny(held_level="CONFIDENTIAL"), escalate(held_unknown=True), deny()]
-    page = client.get("/").text
-    assert "var(--c-deny)" not in donut_html(page) and "var(--c-esc)" not in donut_html(page)
-
-
 def flat_part(page: str, start: str, end: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page.split(start)[1].split(end)[0]))
 
@@ -190,20 +181,15 @@ def test_destination_scope_names(client):
         assert "거래처" not in page and "외부으로" not in page
 
 
-def donut_html(page: str) -> str:
-    return page.split('aria-label="멈춘 호출이 가진 데이터"')[1].split("</figure>")[0]
-
-
 def test_overview_reasons_in_two_groups(client, rows):
-    # 11-12: 많이 멈춘 이유 = 차단 묶음 / 승인 요청 묶음, 묶음 제목에 판정 건수와 그 판정으로 거른 목록 링크
+    # 11-27 정책 근거별 판정: 승인 요청 묶음 → 차단 묶음, 묶음 제목에 판정 건수, 규칙마다 사유 코드로 거른 목록 링크
     from factory import deny, escalate
     login(client)
     rows += [deny(), deny(), escalate()]
     page = client.get("/").text
-    card = flat_part(page, "많이 멈춘 이유", "지금 확인할 것")
-    assert "차단 2건" in card and "승인 요청 1건" in card
-    assert card.index("차단 2건") < card.index("보내면 안 되는 곳으로 발송") < card.index("승인 요청 1건") < card.index("기밀 데이터를 외부로 발송")
-    assert 'href="/decisions?decision=DENY&amp;range=' in page and 'href="/decisions?decision=ESCALATE&amp;range=' in page
+    card = flat_part(page, "<h2>정책 근거별 판정</h2>", "<h2>세션 상태</h2>")
+    assert card.index("승인 요청 1건") < card.index("기밀 데이터를 외부로 발송") < card.index("차단 2건") < card.index("보내면 안 되는 곳으로 발송")
+    assert 'href="/decisions?reason_code=DESTINATION_DENYLISTED&amp;range=' in page
 
 
 def test_transform_means_agent_resubmits(client):

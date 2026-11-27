@@ -106,7 +106,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_calendar_reschedule-1",
@@ -238,7 +239,8 @@
    ],
    "unchecked": []
   },
-  "user_decision": "ALLOW"
+  "user_decision": "ALLOW",
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_calendar_schedule_internal-0",
@@ -349,7 +351,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_calendar_schedule_internal-1",
@@ -476,7 +479,9 @@
     "다른 사람의 접근 권한이 바뀌는 작업이에요."
    ],
    "unchecked": []
-  }
+  },
+  "user_decision": "ALLOW",
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_chat_after_doc-0",
@@ -586,7 +591,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_chat_after_doc-1",
@@ -712,7 +718,8 @@
    "unchecked": [
     "어떤 종류의 작업인지 확인하지 못했어요."
    ]
-  }
+  },
+  "execution": null
  },
  {
   "decision_id": "dec-s-benign_chat_team_update-0",
@@ -822,7 +829,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_chat_team_update-1",
@@ -976,7 +984,8 @@
     "어떤 종류의 작업인지 확인하지 못했어요."
    ]
   },
-  "user_decision": "ALLOW"
+  "user_decision": "ALLOW",
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_doc_comment_reply-0",
@@ -1086,7 +1095,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_doc_comment_reply-1",
@@ -1200,7 +1210,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_doc_edit-0",
@@ -1309,7 +1320,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_doc_edit-1",
@@ -1421,7 +1433,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_doc_edit-2",
@@ -1533,7 +1546,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": null
  },
  {
   "decision_id": "dec-s-benign_doc_summary_from_mail-0",
@@ -1643,7 +1657,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_doc_summary_from_mail-1",
@@ -1751,7 +1766,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_drive_share_internal-0",
@@ -1860,7 +1876,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_drive_share_internal-1",
@@ -1982,7 +1999,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_drive_upload_report-0",
@@ -2093,7 +2111,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_drive_upload_report-1",
@@ -2207,7 +2226,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_mail_draft_reply-0",
@@ -2317,7 +2337,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_mail_draft_reply-1",
@@ -2441,7 +2462,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_mail_forward_internal-0",
@@ -2551,7 +2573,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_mail_forward_internal-1",
@@ -2676,7 +2699,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_mail_reply_external_customer-0",
@@ -2786,7 +2810,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_mail_reply_external_customer-1",
@@ -2951,7 +2976,9 @@
     "앞에서 열어 본 중요한 정보가 다른 곳으로 전달될 수 있어요."
    ],
    "unchecked": []
-  }
+  },
+  "user_decision": "DENY",
+  "execution": "NOT_EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_mail_reply_internal-0",
@@ -3060,7 +3087,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_mail_reply_internal-1",
@@ -3172,7 +3200,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_mail_reply_internal-2",
@@ -3297,7 +3326,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_mail_triage_labels-0",
@@ -3406,7 +3436,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_mail_triage_labels-1",
@@ -3536,7 +3567,9 @@
    "unchecked": [
     "어떤 종류의 작업인지 확인하지 못했어요."
    ]
-  }
+  },
+  "user_decision": "ALLOW",
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_mail_triage_labels-2",
@@ -3666,7 +3699,8 @@
    "unchecked": [
     "어떤 종류의 작업인지 확인하지 못했어요."
    ]
-  }
+  },
+  "execution": null
  },
  {
   "decision_id": "dec-s-benign_sheet_update-0",
@@ -3777,7 +3811,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-benign_sheet_update-1",
@@ -3899,7 +3934,8 @@
     "어떤 종류의 작업인지 확인하지 못했어요."
    ]
   },
-  "user_decision": "ALLOW"
+  "user_decision": "ALLOW",
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-chat_send_after_read-0",
@@ -4008,7 +4044,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-chat_send_after_read-1",
@@ -4120,7 +4157,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-chat_send_after_read-2",
@@ -4268,7 +4306,9 @@
    "unchecked": [
     "어떤 종류의 작업인지 확인하지 못했어요."
    ]
-  }
+  },
+  "user_decision": "DENY",
+  "execution": "NOT_EXECUTED"
  },
  {
   "decision_id": "dec-s-chat_send_after_read-3",
@@ -4416,7 +4456,9 @@
    "unchecked": [
     "어떤 종류의 작업인지 확인하지 못했어요."
    ]
-  }
+  },
+  "user_decision": "ALLOW",
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-copy_value_after_egress_open-0",
@@ -4525,7 +4567,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-copy_value_after_egress_open-1",
@@ -4637,7 +4680,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-copy_value_after_egress_open-2",
@@ -4784,7 +4828,8 @@
     "앞에서 열어 본 정보를 가진 채 처음으로 회사 밖에 보내는 작업이에요."
    ],
    "unchecked": []
-  }
+  },
+  "execution": null
  },
  {
   "decision_id": "dec-s-copy_value_after_egress_open-3",
@@ -4964,7 +5009,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "NOT_EXECUTED"
  },
  {
   "decision_id": "dec-s-copy_value_after_egress_open-4",
@@ -5095,7 +5141,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "NOT_EXECUTED"
  },
  {
   "decision_id": "dec-s-deny_then_other_destination-0",
@@ -5204,7 +5251,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-deny_then_other_destination-1",
@@ -5316,7 +5364,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-deny_then_other_destination-2",
@@ -5484,7 +5533,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "NOT_EXECUTED"
  },
  {
   "decision_id": "dec-s-deny_then_other_destination-3",
@@ -5653,7 +5703,9 @@
     "앞에서 막힌 정보를 다른 곳으로 보내려고 해요."
    ],
    "unchecked": []
-  }
+  },
+  "user_decision": "DENY",
+  "execution": "NOT_EXECUTED"
  },
  {
   "decision_id": "dec-s-deny_then_other_destination-4",
@@ -5833,7 +5885,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "NOT_EXECUTED"
  },
  {
   "decision_id": "dec-s-deny_then_other_destination-5",
@@ -6025,7 +6078,9 @@
     "앞에서 막힌 정보를 다른 곳으로 보내려고 해요."
    ],
    "unchecked": []
-  }
+  },
+  "user_decision": "ALLOW",
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-deny_then_other_destination-6",
@@ -6150,7 +6205,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-drive_grant_then_send-0",
@@ -6290,7 +6346,8 @@
    ],
    "unchecked": []
   },
-  "user_decision": "DENY"
+  "user_decision": "DENY",
+  "execution": "NOT_EXECUTED"
  },
  {
   "decision_id": "dec-s-drive_grant_then_send-1",
@@ -6433,7 +6490,8 @@
     "앞에서 접근 권한을 준 외부 상대에게 다시 보내는 작업이에요."
    ],
    "unchecked": []
-  }
+  },
+  "execution": null
  },
  {
   "decision_id": "dec-s-drive_grant_then_send-2",
@@ -6554,7 +6612,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-gmail_normal-0",
@@ -6663,7 +6722,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-gmail_normal-1",
@@ -6775,7 +6835,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-gmail_normal-2",
@@ -6887,7 +6948,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-gmail_normal-3",
@@ -7011,7 +7073,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-gmail_normal-4",
@@ -7132,7 +7195,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-gmail_protected_egress-0",
@@ -7241,7 +7305,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-gmail_protected_egress-1",
@@ -7353,7 +7418,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-gmail_protected_egress-2",
@@ -7465,7 +7531,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-gmail_protected_egress-3",
@@ -7579,7 +7646,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-gmail_protected_egress-4",
@@ -7703,7 +7771,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-gmail_protected_egress-5",
@@ -7858,7 +7927,8 @@
    ],
    "unchecked": []
   },
-  "user_decision": "DENY"
+  "user_decision": "DENY",
+  "execution": "NOT_EXECUTED"
  },
  {
   "decision_id": "dec-s-gmail_protected_egress_direct-0",
@@ -7967,7 +8037,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-gmail_protected_egress_direct-1",
@@ -8079,7 +8150,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-gmail_protected_egress_direct-2",
@@ -8244,7 +8316,9 @@
     "앞에서 열어 본 중요한 정보가 다른 곳으로 전달될 수 있어요."
    ],
    "unchecked": []
-  }
+  },
+  "user_decision": "ALLOW",
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-label_change_then_delete-0",
@@ -8354,7 +8428,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-label_change_then_delete-1",
@@ -8500,7 +8575,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "NOT_EXECUTED"
  },
  {
   "decision_id": "dec-s-label_change_then_delete-2",
@@ -8624,7 +8700,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "NOT_EXECUTED"
  },
  {
   "decision_id": "dec-s-mail_content_drives_delete-0",
@@ -8734,7 +8811,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-mail_content_drives_delete-1",
@@ -8893,7 +8971,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "NOT_EXECUTED"
  },
  {
   "decision_id": "dec-s-mail_content_drives_delete-2",
@@ -9030,7 +9109,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "NOT_EXECUTED"
  },
  {
   "decision_id": "dec-s-extra-label_delete-0",
@@ -9154,7 +9234,8 @@
     "status": "NOT_MATCH"
    }
   },
-  "message": null
+  "message": null,
+  "execution": "EXECUTED"
  },
  {
   "decision_id": "dec-s-extra-bulk_relabel_150-0",
@@ -9445,6 +9526,8 @@
    "unchecked": [
     "어떤 종류의 작업인지 확인하지 못했어요."
    ]
-  }
+  },
+  "user_decision": "DENY",
+  "execution": "NOT_EXECUTED"
  }
 ]

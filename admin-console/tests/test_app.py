@@ -46,10 +46,21 @@ def test_wrong_password_and_open_redirect(client):
     assert r.headers["location"] == "/"
 
 
+@pytest.fixture()
+def untracked(monkeypatch):
+    """fixture 행에서 Runtime 칸(실행 결과 · 사용자 응답)을 뺀 것 = 실행 기록을 안 받는 모드 (PD 감사 파일만 있을 때)."""
+    import json
+    data = [{k: v for k, v in r.items() if k not in ("execution", "user_decision")} for r in json.loads(store.FIXTURE.read_text())]
+    shifted = store._fixture_rows()   # 시각은 fixture와 같게 옮김
+    at = {r["decision_id"]: r["decided_at"] for r in shifted}
+    rows = tuple(store._clean([{**r, "decided_at": at[r["decision_id"]]} for r in data]))
+    monkeypatch.setattr(store, "_rows", lambda: rows)
+
+
 def test_screens_render_with_fixture(client):
     login(client)
     home = client.get("/").text
-    assert "이 실행 전에 멈췄어요" in home and "지금 확인할 것" in home and "보내면 안 되는 곳으로 발송" in home
+    assert "을 멈춰 확인했어요" in home and "지금 확인할 것" in home and "보내면 안 되는 곳으로 발송" in home
     page = client.get("/decisions").text
     assert "DESTINATION_DENYLISTED" in page
     did = store.list_decisions("today", reason_code="DESTINATION_DENYLISTED")["items"][0]["decision_id"]
@@ -328,7 +339,7 @@ def test_session_json_filename_is_safe(client, rows):
     assert r.status_code == 200 and r.headers["content-disposition"] == 'attachment; filename="__1.json"'
 
 
-def test_held_sensitive_wording(client):
+def test_held_sensitive_wording(client, untracked):
     # "이동"은 실제로 옮겨진 것처럼 읽혀서, 기준 그대로(가진 채 보내려 한 호출) 말하고 실린 자료가 확인된 건수를 같이 보여준다
     # 11-07 Codex 검토: 판정 기록은 전송 시도까지만 안다 → "보낸"이 아니라 "보내려 한"
     login(client)
@@ -395,30 +406,6 @@ def _text(page, start, end):
     return html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", page.split(start)[1].split(end)[0])))
 
 
-def test_overview_held_donut_splits_stopped_calls_by_held_data(client, rows):
-    # 11-12: 막대 옆 도넛 = 멈춘 호출이 가진 데이터. 가운데 = 기밀 이상 비율, 조각을 누르면 그 묶음의 멈춘 판정 목록
-    from factory import deny, escalate, row
-    login(client)
-    rows += [deny(held_level="CONFIDENTIAL"), deny(held_level="CONFIDENTIAL"), escalate(held_unknown=True),
-             escalate(), row(held_level="CONFIDENTIAL")]
-    page = client.get("/").text
-    donut = _text(page, 'aria-label="멈춘 호출이 가진 데이터"', "</figure>")
-    assert "50% 기밀 이상" in donut
-    assert "기밀 이상 2" in donut and "모름 포함 1" in donut and "가진 데이터 없음 1" in donut and "사내 · 공개" not in donut   # 0건 조각은 뺌
-    lead = _text(page, 'class="ov-held-lead"', "</p>")
-    assert "멈춘 4건 중 2건" in lead and "기밀 이상 데이터를 가진 채였어요" in lead
-    flat = re.sub(r"\s+", " ", page)
-    # 올리면 바로 뜨는 카드(.ui-tip)의 내용은 조각의 data 속성에. 기본 툴팁(<title>)은 겹쳐 뜨니 쓰지 않는다
-    assert 'data-tip="기밀 이상 · 2건 (50%)"' in flat and "<title>" not in donut_svg(page)
-    assert "모름은 공개로 취급하지 않아요" in flat
-    assert 'href="/decisions?decision=stopped&amp;held=sensitive&amp;range=' in page
-    assert 'class="ui-tip"' in flat and flat.count('data-i="0"') == 2   # 조각 1 + 범례 1 (서로 강조)
-
-
-def donut_svg(page):
-    return page.split('class="ring"')[1].split("</svg>")[0]
-
-
 def test_overview_held_donut_hidden_without_stopped_calls(client, rows):
     from factory import row
     login(client)
@@ -463,7 +450,7 @@ def test_overview_empty_states_tell_why_and_last_decision(client, rows):
     assert "멈춘 호출이 없습니다" not in page
     rows[:] = [row()]   # 판정은 있고 멈춘 호출 0건
     page = flat()
-    assert page.count("이 기간에 멈춘 호출이 없어요") == 2 and "마지막 판정" in page   # 가진 데이터 도넛 · 멈춘 이유
+    assert page.count("이 기간에 멈춘 호출이 없어요") == 1 and "마지막 판정" in page   # 정책 근거별 판정 (11-27)
     rows[:] = []   # 기록이 아예 없음
     assert "판정 기록이 아직 없어요" in flat()
 
@@ -610,7 +597,7 @@ def test_session_list_item_v3(client):
     assert "세션 ID · 직원 · 목적지 · 대상 ID" in client.get("/sessions").text   # 검색 안내 (11-13 직원 추가)
 
 
-def test_session_summary_sentence_and_facts(client):
+def test_session_summary_sentence_and_facts(client, untracked):
     # 요약 카드: 기록으로 만든 문장 1줄 + 4칸 (호출 · 판정 · 가진 최고 등급 · 회사 밖)
     login(client)
     _, detail = _session_page(client, "s-gmail_protected_egress_direct")

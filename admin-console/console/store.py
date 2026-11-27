@@ -561,7 +561,9 @@ def _check_cards(rows, und: dict[str, int] | None) -> list[dict[str, Any]]:
         calls = found[kind]
         last = calls[0] if calls else None
         same = [r for r in calls if _session_key(r) == _session_key(last)] if last else []
-        cards.append({"kind": kind, "calls": len(calls), "last": last, "last_session_calls": len(same),
+        by_ses = _by_session(calls)   # 반복 시도: 최근 세션 둘까지 (직원 · 횟수)
+        repeats = [{"user_id": v[0].get("user_id"), "n": len(v)} for v in sorted(by_ses.values(), key=lambda v: max(r["decided_at"] for r in v), reverse=True)[:2]]
+        cards.append({"kind": kind, "calls": len(calls), "last": last, "last_session_calls": len(same), "repeats": repeats,
                       "sessions": len({_session_key(r) for r in calls}),
                       "undecided_failed": failed if kind == "judge_failed" else 0,
                       "n": len({_session_key(r) for r in calls}) if kind == "repeat"
@@ -654,6 +656,31 @@ def _execution_check(r: dict[str, Any]) -> str | None:
     return None
 
 
+def _session_states(rows) -> dict[str, Any]:
+    """Overview '세션 상태' (11-27 목업 최종안): 확인 필요(확인할 호출이 있음) → 아니면 마지막 호출로 기다리는 중 · 끝남.
+    실행 기록이 없는 모드는 응답·실행을 몰라 '끝남'이라 하지 않고 모름 (변환 뒤 다시 요청 없음만 앎)."""
+    out = {"total": 0, "check": 0, "waiting": {"answer": 0, "revise": 0, "report": 0}, "done": {"ok": 0, "user_stop": 0}, "unknown": 0}
+    for calls in _by_session(rows).values():
+        calls = sorted(calls, key=_call_order)
+        last, tracked = calls[-1], _tracked(calls[-1])
+        out["total"] += 1
+        if review.session_checks(calls):
+            out["check"] += 1
+        elif last["decision"] == "TRANSFORM":
+            out["waiting"]["revise"] += 1   # shortcut: 추정. 고친 요청이 같은 세션에 아직 없음 = 수정 요청 대기로 봄
+        elif not tracked:
+            out["unknown"] += 1
+        elif last["decision"] == "ESCALATE" and not last.get("user_decision") and last.get("execution") != "EXECUTED":
+            out["waiting"]["answer"] += 1
+        elif last["decision"] == "ALLOW" and last.get("execution") is None:
+            out["waiting"]["report"] += 1
+        elif last["decision"] == "ESCALATE" and last.get("user_decision") == "DENY":
+            out["done"]["user_stop"] += 1
+        else:
+            out["done"]["ok"] += 1
+    return out
+
+
 def _allow_split(rows) -> dict[str, int] | None:
     """허용 호출이 실제로 어떻게 끝났나 (Overview 허용 카드). 허용 = 실행 허락일 뿐이라 실행은 따로 센다.
     실행 기록을 안 받는 모드(파일)는 None."""
@@ -691,7 +718,7 @@ def users_summary(period: str) -> list[dict[str, Any]]:
 
 
 FIRST_USERS = 5              # Overview '먼저 볼 직원' 줄 수
-OPEN_FLOWS = 3               # 펼친 줄에 보이는 세션 수 (목업 최종안: 급한 순 3개)
+OPEN_FLOWS = 4               # 펼친 줄 세션 수 상한 (11-27 "4개 정도"), 나머지는 Sessions 링크
 BAR_MAX, BAR_MIN = 30, 6     # 시간 칸 막대 높이(px). 최소 6 = 1건도 보이게
 
 
@@ -724,8 +751,8 @@ def _needs(rows) -> int:
 
 
 def _first_open(rows) -> dict[str, Any]:
-    """'먼저 볼 직원' 펼친 줄: 확인 필요 세션 → 멈춘 호출 많은 세션 → 최근 순으로 OPEN_FLOWS개, 기기별로 묶음.
-    흐름 = 가운데 호출(확인할 호출 또는 마지막 멈춘 호출)과 앞뒤 2개씩."""
+    """'먼저 볼 직원' 펼친 줄: 그 직원의 세션 전부를 한 줄씩 (확인 필요 → 멈춘 호출 많은 순 → 최근 순), 기기별로 묶음.
+    흐름 = 가운데 호출(확인할 호출 또는 마지막 멈춘 호출, 테두리)과 앞뒤 2개씩. 멈춘 호출이 없으면 마지막 호출들."""
     ranked = []
     for ref, calls in _by_session(rows).items():
         calls = sorted(calls, key=_call_order)
@@ -733,20 +760,25 @@ def _first_open(rows) -> dict[str, Any]:
         stops = [r for r in calls if r["decision"] in STOPPED]
         if checks:
             kind, found = next(iter(checks.items()))
-            focus, title = found[-1], f"{labels.CHECK_CARDS[kind][0]} {len(found)}번"
+            name = labels.CHECK_UNTRACKED.get(kind) if not _tracked(found[-1]) else None   # '실제 나감'은 실행 기록이 있어야
+            focus, title = found[-1], f"{name or labels.CHECK_CARDS[kind][3]} {len(found)}{'번' if kind == 'repeat' else '건'}"
         elif stops:
+            kind = None
             focus, title = stops[-1], f"멈춘 호출 {len(stops)}건"   # 판정별 수는 아랫줄 counts에
         else:
-            continue
+            kind, focus, title = None, None, "멈춘 호출 없음"
         rank = review.CHECK_KINDS.index(kind) if checks else len(review.CHECK_KINDS)
-        ranked.append(((rank, -len(stops), -max(r["decided_at"] for r in calls).timestamp()), ref, calls, focus, title))
+        ranked.append(((rank, -len(stops), -max(r["decided_at"] for r in calls).timestamp()), ref, calls, focus, title, kind))
     ranked.sort(key=lambda x: x[0])
     flows: dict[str, list] = defaultdict(list)
-    for _, ref, calls, focus, title in ranked[:OPEN_FLOWS]:
-        i = calls.index(focus)
-        lo, hi = max(0, i - 2), min(len(calls), i + 3)
+    for _, ref, calls, focus, title, kind in ranked[:OPEN_FLOWS]:
+        if focus is None:
+            lo, hi = max(0, len(calls) - 5), len(calls)
+        else:
+            i = calls.index(focus)
+            lo, hi = max(0, i - 2), min(len(calls), i + 3)
         flows[calls[0]["device_id"]].append({
-            "session_ref": ref, "title": title, "focus": focus["decision_id"], "started_at": calls[0]["decided_at"],
+            "session_ref": ref, "kind": kind, "title": title, "focus": (focus or calls[-1])["decision_id"], "started_at": calls[0]["decided_at"],
             "calls": len(calls), "before": lo, "after": len(calls) - hi,
             "counts": [(labels.DECISION[d], n) for d in DECISIONS if (n := sum(r["decision"] == d for r in calls))],
             "nodes": [{"no": r["trajectory_index"], "tool": r["tool_name"], "decision": r["decision"], "ring": r is focus,
@@ -1274,6 +1306,10 @@ def overview(period: str = "today") -> dict[str, Any]:
     held = Counter(held_group(r) for r in stopped)
     reasons = Counter((r["reason_code"], r["rule_id"], r["decision"]) for r in stopped)
     sample = {(r["reason_code"], r["rule_id"], r["decision"]): r for r in stopped}
+    who: dict[tuple, Counter] = defaultdict(Counter)   # 규칙마다 걸린 직원 (많은 순, 정책 근거별 판정 카드)
+    for r in stopped:
+        if r.get("user_id"):
+            who[(r["reason_code"], r["rule_id"], r["decision"])][r["user_id"]] += 1
 
     und = undecided(period)
     return {
@@ -1297,12 +1333,14 @@ def overview(period: str = "today") -> dict[str, Any]:
                   "outside": len({d.lower() for r in rows if r["destination_classes"] and outer_class(r) != "INTERNAL"
                                   for d in r["destination_domains"]})},
         "allow_exec": _allow_split(rows),
+        "session_states": _session_states(rows),
         "tools": tool_rows[:5],
         "tools_other_stopped": sum(t["stopped"] for t in tool_rows[5:]),
         "held_mix": {g: held[g] for g in ("sensitive", "unknown", "normal", "none")},
         # 11-12: 차단·승인 요청을 따로 Top 3 (한쪽이 많아도 다른 쪽이 묻히지 않게)
         **{f"reasons_{d.lower()}": [{"reason_code": k[0], "rule_id": k[1], "decision": k[2], "count": n,
-                                     "name": explain.short_name(sample[k])}
+                                     "name": explain.short_name(sample[k]),
+                                     "users": [u for u, _ in sorted(who[k].items(), key=lambda x: (-x[1], x[0]))]}
                                     for k, n in reasons.most_common() if k[2] == d][:3] for d in ("DENY", "ESCALATE")},
         "checks": {
             "held_sensitive_allowed": sum(map(review.held_sensitive_out, rows)),
@@ -1312,9 +1350,6 @@ def overview(period: str = "today") -> dict[str, Any]:
             "execution_check": _execution_counts(rows),
             "execution_tracked": any(_tracked(r) for r in _rows()),
             "undecided": und,
-            # 사용자 응답 기록이 없는 승인 요청 (Decisions answer=none과 같은 기준). 응답을 안 받는 모드는 None
-            "waiting": sum(r["decision"] == "ESCALATE" and not r.get("user_decision") for r in rows)
-            if any(_tracked(r) for r in rows) else None,
             "kinds": _check_cards(rows, und),   # 11-27 카드 4장 (위 세 값은 카드에서는 안 쓰고 필터·보고서 기준으로 남김)
             # shortcut: '적용 후 (DE 확인 주기×2) 안의 판정 제외'는 확인 주기가 정해지면 추가 (설계 6.2·11절)
             "policy_version_mismatch": sum(_policy_observation(r,state)=='MISMATCH' for r in rows),

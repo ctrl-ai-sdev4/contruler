@@ -21,6 +21,8 @@ CHECK_CARDS = {"out_of_control": ("통제 밖 실행", "esc", "건", "멈췄는�
                "sensitive_sent": ("기밀 반출", "esc", "건", "기밀을 가진 채 회사 밖으로 실제 나간 호출", "나간 내용과 받는 곳 확인"),
                "repeat": ("반복 시도", "deny", "세션", "차단 뒤 같은 곳으로 다시 시도", "반복한 세션 확인"),
                "judge_failed": ("판단 실패", "none", "건", "판단을 받지 못해 실행하지 않은 호출", "판단 서비스 상태·오류 확인")}
+# 실행 기록을 안 받는 모드(파일)의 말: '실제 나감'을 모르니 허용된 시도까지만 (11-07 Codex 검토)
+CHECK_UNTRACKED = {"sensitive_sent": "기밀을 가진 채 회사 밖으로 보내려 해 허용된 호출"}
 LEVEL = {"PUBLIC": "공개", "INTERNAL": "사내", "CONFIDENTIAL": "기밀", "SENSITIVE": "민감",
          "RESTRICTED": "제한", "CRITICAL": "최고 기밀"}
 METHOD = {"AUTH": "단일 호출 검사", "TRJ": "세션 흐름 분석", "INV": "필수 보안 조건", "UNC": "근거 부족"}   # 규칙 종류 (개요·판정 목록)
