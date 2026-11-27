@@ -1,5 +1,5 @@
 """Overview '먼저 볼 직원' 요약 줄 (11-27 목업 최종안 4단계): 확인 필요가 많은 직원부터 5명, 시간 칸 막대는 모든 줄 같은 눈금.
-직원 값은 DB 기록에만 있어 파일 모드에서는 카드가 없다. 펼친 흐름은 5단계."""
+직원 값은 DB 기록에만 있어 파일 모드에서는 카드가 없다. 줄을 누르면 기기 → 세션 → 멈춘 호출과 앞뒤 흐름 (11-27)."""
 
 import html
 import re
@@ -82,9 +82,8 @@ def test_card_sits_between_kpis_and_checks(client, rows):
     page = html.unescape(client.get("/").text)
     assert page.index("ov-kpis") < page.index("<h2>먼저 볼 직원</h2>") < page.index("<h2>지금 확인할 것</h2>")
     assert "시간대별 멈춘 호출" not in page and "ui-bars" not in page   # 11-27: 막대 차트 뺌 (시간 칸 막대가 대신)
-    first = re.search(r'<a class="pf-row" href="([^"]+)">([\s\S]*?)</a>', page)
-    assert first.group(1) == "/sessions?flag=all&range=today&user_id=emp-a"
-    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", first.group(2))).strip()
+    first = re.search(r'<details class="pf" open>\s*<summary>([\s\S]*?)</summary>', page)   # 첫 줄은 펼친 채
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", first.group(1))).strip()
     assert text.startswith("1 emp-a 세션 2 · 호출 3 · 기기 2") and text.endswith("멈춘 호출 2 확인 필요 1")
     assert "직원 3명 중 확인 필요 1명 · 1건" in re.sub(r"<[^>]+>", "", page)
     assert 'href="/sessions?flag=by_user&range=today">직원 3명 모두 보기 →' in page
@@ -102,3 +101,55 @@ def test_off_hours_cell_keeps_its_name_when_it_is_now(rows):
     assert got["axis"][0] == "업무 외" and "지금" not in got["axis"]
     cells = got["rows"][0]["cells"]
     assert cells[0]["now"] and not any(c["later"] for c in cells)   # 18시 이후: 아직 오지 않은 업무 시간 칸 없음
+
+
+def chain(user, dev, sid, decisions, **kw):
+    """한 세션의 호출들 (decisions 순서 = 호출 순서)."""
+    make = {"A": row, "D": deny, "E": escalate}
+    return [make[d](user_id=user, device_id=dev, session_id=sid, trajectory_index=i, tool_name=f"tool-{i}", **kw)
+            for i, d in enumerate(decisions)]
+
+
+def test_open_row_lists_sessions_by_urgency_with_calls_around(rows):
+    rows += (chain("emp-a", "d-1", "s-stop", "AAAAADAEAA", execution="NOT_EXECUTED")        # 멈춤만 2건: 확인 필요 아님
+             + chain("emp-a", "d-2", "s-out", "AAADA", execution="EXECUTED")               # 통제 밖 실행: 맨 앞
+             + chain("emp-a", "d-1", "s-esc", "AE", execution=None)
+             + chain("emp-a", "d-1", "s-esc2", "E", execution=None)
+             + chain("emp-a", "d-1", "s-fine", "AA", execution="EXECUTED"))                 # 멈춘 호출 없음 → 안 보임
+    u = store.users_first("today", now=NOW)["rows"][0]
+    o = u["open"]
+    flows = [f for d in o["devices"] for f in d["flows"]]
+    assert [f["title"] for f in flows] == ["통제 밖 실행 1번", "멈춘 호출 2건", "멈춘 호출 1건"]   # 확인 필요 → 멈춘 호출 많은 순 → 최근 순, 3개
+    assert [(d["device_id"], d["sessions"], len(d["flows"])) for d in o["devices"]] == [("d-2", 1, 1), ("d-1", 4, 2)]
+    assert o["more"] == 1 and flows[2]["session_ref"] == "s-esc2"                          # s-esc는 4번째
+    out = o["devices"][0]["flows"][0]
+    assert (out["calls"], out["before"], out["after"]) == (5, 1, 0)                        # 앞뒤 2개씩
+    assert [(n["no"], n["decision"], n["ring"]) for n in out["nodes"]] == [(1, "ALLOW", False), (2, "ALLOW", False), (3, "DENY", True), (4, "ALLOW", False)]
+    assert out["nodes"][2]["ex"] == "실행됨" and out["focus"].startswith("dec-")
+    assert out["counts"] == [("허용", 4), ("차단", 1)]                                     # 0건 판정은 뺌, 허용·차단·승인 요청·변환 순
+    stop = o["devices"][1]["flows"][0]
+    assert (stop["before"], stop["after"], [n["no"] for n in stop["nodes"]]) == (5, 0, [5, 6, 7, 8, 9])   # 가운데 = 마지막 멈춘 호출
+
+
+def test_open_row_without_execution_records_has_no_result_words(rows):
+    rows += chain("emp-a", "d-1", "s-1", "AD")   # execution 칸 없음 = 실행 기록을 안 받는 모드
+    flow = store.users_first("today", now=NOW)["rows"][0]["open"]["devices"][0]["flows"][0]
+    assert [n["ex"] for n in flow["nodes"]] == [None, None]
+
+
+def test_open_row_html(client, rows):
+    login(client)
+    rows += chain("emp-a", "d-1", "s-1", "AAD", execution="EXECUTED") + chain("emp-b", "d-9", "s-9", "E", execution=None)
+    page = html.unescape(client.get("/").text)
+    assert page.count('<details class="pf"') == 2 and page.count('<details class="pf" open>') == 1
+    start = page.index('<details class="pf" open>')
+    first = page[start:page.index("</details>", start)]
+    words = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", first))
+    assert "기기 d-1 세션 1" in words and "통제 밖 실행 1번" in words and "호출 3개 허용 2 · 차단 1" in words
+    legend = re.findall(r'<span><i style="[^"]+"></i>([^<]+)</span>', page[page.index("<h2>먼저 볼 직원</h2>"):start])
+    assert legend == ["허용", "차단", "승인 요청", "변환"]   # 펼친 흐름의 동그라미 색까지 (막대는 차단·승인 요청만)
+    assert re.search(r'<span class="fl-dot deny ring">3</span><code>tool-2</code><small class="fl-ex rv">실행됨</small>', first)
+    focus = [r for r in rows if r["session_id"] == "s-1"][-1]["decision_id"]
+    ref = store._session_key(store._clean([rows[0]])[0])
+    assert f'href="/sessions?flag=all&range=today&selected={ref}&focus={focus}">세션 보기 →' in first
+    assert 'href="/sessions?flag=all&range=today&user_id=emp-a">emp-a 세션 1개 모두 보기 →' in first

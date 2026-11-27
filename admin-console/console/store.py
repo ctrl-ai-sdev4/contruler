@@ -691,6 +691,7 @@ def users_summary(period: str) -> list[dict[str, Any]]:
 
 
 FIRST_USERS = 5              # Overview '먼저 볼 직원' 줄 수
+OPEN_FLOWS = 3               # 펼친 줄에 보이는 세션 수 (목업 최종안: 급한 순 3개)
 BAR_MAX, BAR_MIN = 30, 6     # 시간 칸 막대 높이(px). 최소 6 = 1건도 보이게
 
 
@@ -722,6 +723,48 @@ def _needs(rows) -> int:
     return sum(len({_session_key(r) for r in calls}) if kind == "repeat" else len(calls) for kind, calls in _checks(rows).items())
 
 
+def _first_open(rows) -> dict[str, Any]:
+    """'먼저 볼 직원' 펼친 줄: 확인 필요 세션 → 멈춘 호출 많은 세션 → 최근 순으로 OPEN_FLOWS개, 기기별로 묶음.
+    흐름 = 가운데 호출(확인할 호출 또는 마지막 멈춘 호출)과 앞뒤 2개씩."""
+    ranked = []
+    for ref, calls in _by_session(rows).items():
+        calls = sorted(calls, key=_call_order)
+        checks = review.session_checks(calls)
+        stops = [r for r in calls if r["decision"] in STOPPED]
+        if checks:
+            kind, found = next(iter(checks.items()))
+            focus, title = found[-1], f"{labels.CHECK_CARDS[kind][0]} {len(found)}번"
+        elif stops:
+            focus, title = stops[-1], f"멈춘 호출 {len(stops)}건"   # 판정별 수는 아랫줄 counts에
+        else:
+            continue
+        rank = review.CHECK_KINDS.index(kind) if checks else len(review.CHECK_KINDS)
+        ranked.append(((rank, -len(stops), -max(r["decided_at"] for r in calls).timestamp()), ref, calls, focus, title))
+    ranked.sort(key=lambda x: x[0])
+    flows: dict[str, list] = defaultdict(list)
+    for _, ref, calls, focus, title in ranked[:OPEN_FLOWS]:
+        i = calls.index(focus)
+        lo, hi = max(0, i - 2), min(len(calls), i + 3)
+        flows[calls[0]["device_id"]].append({
+            "session_ref": ref, "title": title, "focus": focus["decision_id"], "started_at": calls[0]["decided_at"],
+            "calls": len(calls), "before": lo, "after": len(calls) - hi,
+            "counts": [(labels.DECISION[d], n) for d in DECISIONS if (n := sum(r["decision"] == d for r in calls))],
+            "nodes": [{"no": r["trajectory_index"], "tool": r["tool_name"], "decision": r["decision"], "ring": r is focus,
+                       "ex": _step_result(r)} for r in calls[lo:hi]]})
+    per_device = Counter(r["device_id"] for r in {_session_key(r): r for r in rows}.values())
+    devices = sorted(per_device, key=lambda d: (d not in flows, list(flows).index(d) if d in flows else 0, d or ""))
+    return {"devices": [{"device_id": d, "sessions": per_device[d], "flows": flows.get(d, [])} for d in devices],
+            "more": max(0, len(ranked) - OPEN_FLOWS)}
+
+
+def _step_result(r: dict[str, Any]) -> str | None:
+    """흐름 칸 아래 글자: 사용자 응답 · 실제 실행. 실행 기록을 안 받는 모드는 None (모르는 걸 '미보고'로 보이지 않게)."""
+    if not _tracked(r):
+        return None
+    answer = {"ALLOW": "사용자 승인 · ", "DENY": "사용자 거부 · "}.get(r.get("user_decision") or "", "")
+    return answer + labels.EXECUTION[r.get("execution")]
+
+
 def users_first(period: str, now: datetime | None = None) -> dict[str, Any]:
     """Overview '먼저 볼 직원': 멈춘 호출이나 확인 필요가 있는 직원을 확인 필요 → 멈춘 호출 많은 순으로 FIRST_USERS명.
     막대는 모든 줄 같은 눈금: 높이 = BAR_MAX × √(건수 ÷ 보이는 줄들의 최대 칸). 큰 값을 눌러 그려 1건도 보이고, 정확한 값은 숫자로."""
@@ -750,6 +793,7 @@ def users_first(period: str, now: datetime | None = None) -> dict[str, Any]:
                        "h": max(BAR_MIN, round(BAR_MAX * (n / peak) ** .5)) if n else 0,
                        "now": hour is not None and i == cell(now), "later": hour is not None and i > 0 and i + 8 > hour}
                       for i, c in enumerate(u["cells"])]
+        u["open"] = _first_open(by_user[u["user_id"]])
     return {"rows": shown, "axis": axis, "profiles": len(users),
             "needs_profiles": sum(bool(u["needs"]) for u in users), "needs": sum(u["needs"] for u in users),
             "rest": {"profiles": len(rest), "stopped": sum(u["stopped"] for u in rest),
