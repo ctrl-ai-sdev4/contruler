@@ -334,8 +334,8 @@ def test_held_sensitive_wording(client):
     login(client)
     text = lambda path: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get(path).text))
     home = text("/")
-    carried = store.overview("today")["checks"]["held_sensitive_carried"]   # 건수는 fixture에 따라 바뀐다
-    assert "기밀을 가진 채 회사 밖으로 보내려 한 호출" in home and f"그중 실린 자료가 확인된 것 {carried}건" in home
+    # 11-27 카드 4장: 실행 기록이 없는 모드(이 fixture)는 '실제 나간'이라 하지 않고 허용된 시도까지만
+    assert "기밀을 가진 채 회사 밖으로 보내려 해 허용된 호출" in home and "실제 나간" not in home
     assert "보낸" not in home
     sessions = text("/sessions?flag=all&selected=s-gmail_normal")
     item = sessions.split("s-gmail_normal", 1)[1].split("허용 5")[0]   # 사내로만 보낸 세션 = 확인 필요 아님, 참고 표시
@@ -485,12 +485,6 @@ def test_overview_text_does_not_break_inside_korean_words(client):
     css = client.get("/static/app.css").text
     assert re.search(r"main\{[^}]*word-break:keep-all", css)
 
-
-def test_overview_checks_have_severity_badges(client):
-    # 목업 v3: 확인할 것 카드마다 오른쪽 위 등급 (높음 · 확인 · 점검)
-    login(client)
-    badges = re.findall(r'<span class="ui-sev [^"]*">([^<]+)</span>', client.get("/").text)
-    assert badges == ["높음"]   # 파일 모드 = 기밀 반출 허용 카드만 (실행 기록·판정 없는 호출은 DB 모드, 11-16)
 
 
 def test_theme_toggle_and_inline_logo(client):
@@ -770,18 +764,6 @@ def test_day_separators_on_decisions_and_sessions(client, rows):
     assert 'class="dc-day"' not in client.get("/decisions?range=today").text
     assert 'class="ss-day"' not in client.get("/sessions?range=today&flag=all").text
 
-
-def test_overview_held_sensitive_card_list_matches_count(client):
-    # 카드 숫자(목적지 있는 허용 호출)와 누른 뒤 목록 건수가 같아야 한다
-    login(client)
-    home = client.get("/").text
-    card = home[home.rindex('<a class="ui-check"', 0, home.index("기밀을 가진 채 회사 밖으로 보내려 한 호출")):]
-    card = card[:card.index("</a>")]
-    href = html.unescape(re.search(r'href="([^"]+)"', card).group(1))
-    assert "/sessions" not in href
-    want = {r["decision_id"] for r in store._rows() if review.held_sensitive_out(r)}
-    got = store.list_decisions("today", **{k: v[0] for k, v in parse_qs(urlparse(href).query).items() if k in ("decision", "held", "dest_top")}, limit=store.MAX_LIMIT)
-    assert {r["decision_id"] for r in got["items"]} == want
 
 
 def _on(client, path):

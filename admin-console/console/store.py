@@ -384,18 +384,21 @@ def list_decisions(period: str = "today", decision: str | None = "stopped", fail
                    q: str | None = None, dest_class: str | None = None, held: str | None = None,
                    check: str | None = None, domain: str | None = None, dest_top: str | None = None,
                    policy_version: str | None = None, user_id: str | None = None, execution: str | None = None,
-                   answer: str | None = None, cursor: str | None = None, limit: int = LIMIT, n: int | None = None) -> dict[str, Any]:
+                   answer: str | None = None, cursor: str | None = None, limit: int = LIMIT, n: int | None = None,
+                   needs: str | None = None) -> dict[str, Any]:
     """n = 화면: 앞에서부터 n개 ('더 보기'는 n을 늘려 이어 붙임). n 없으면 cursor·limit 넘김 (CSV)."""
     rows = _in_period(period)
     check = check if check and ":" in check else None   # '규칙:상태' 모양이 아니면 조건 없음
     rest = dict(fail_closed=fail_closed, reason_code=reason_code, rule_id=rule_id, tool_name=tool_name,
                 session_id=session_id, has_unknown=has_unknown, q=q, dest_class=dest_class, held=held,
                 check=check, domain=domain, dest_top=dest_top, policy_version=policy_version, user_id=user_id, execution=execution, answer=answer)
-    base = [r for r in rows if _match(r, None, **rest)]   # 칩 건수는 decision 조건만 빼고 센다
+    # needs = Overview '지금 확인할 것' 카드에서 옴: 그 종류의 확인할 호출만 (반복 시도는 세션을 봐야 해서 _match 밖)
+    only = {r["decision_id"] for r in _checks(rows)[needs]} if needs in review.CHECK_KINDS else None
+    base = [r for r in rows if _match(r, None, **rest) and (only is None or r["decision_id"] in only)]   # 칩 건수는 decision 조건만 빼고 센다
     c = Counter(r["decision"] for r in base)
     counts = {"all": len(base), "stopped": sum(c[d] for d in STOPPED), **{d: c[d] for d in DECISIONS},
               "fail_closed": sum(r["fail_closed"] for r in base)}
-    matched = [r for r in rows if _match(r, decision, **rest)]
+    matched = [r for r in base if _match(r, decision, **rest)]
     if n is None:
         start = int(cursor) if cursor and cursor.isdigit() else 0
         items, next_cursor = _page(matched, cursor, limit)
@@ -536,8 +539,38 @@ def patterns(decision_id: str, period: str) -> list[dict[str, Any]]:
             for k, v, f in out]
 
 
+def _call_order(r: dict[str, Any]):
+    return (r["trajectory_index"] is None, r["trajectory_index"], r["decided_at"])
+
+
+def _checks(rows) -> dict[str, list[dict[str, Any]]]:
+    """확인할 호출을 종류별로, 최근 것 먼저 (review.session_checks를 세션마다)."""
+    out: dict[str, list] = {k: [] for k in review.CHECK_KINDS}
+    for calls in _by_session(rows).values():
+        for kind, found in review.session_checks(sorted(calls, key=_call_order)).items():
+            out[kind] += found
+    return {k: sorted(v, key=lambda r: r["decided_at"], reverse=True) for k, v in out.items()}
+
+
+def _check_cards(rows, und: dict[str, int] | None) -> list[dict[str, Any]]:
+    """Overview '지금 확인할 것' 카드 4장. n = 카드 큰 숫자 (반복 시도는 세션 수, 나머지는 호출 수).
+    판단 실패에는 판정 없이 실패한 호출(판정 행이 없음, DB 모드)을 더한다."""
+    found, failed = _checks(rows), (und or {}).get("failed", 0)
+    cards = []
+    for kind in review.CHECK_KINDS:
+        calls = found[kind]
+        last = calls[0] if calls else None
+        same = [r for r in calls if _session_key(r) == _session_key(last)] if last else []
+        cards.append({"kind": kind, "calls": len(calls), "last": last, "last_session_calls": len(same),
+                      "sessions": len({_session_key(r) for r in calls}),
+                      "undecided_failed": failed if kind == "judge_failed" else 0,
+                      "n": len({_session_key(r) for r in calls}) if kind == "repeat"
+                      else len(calls) + (failed if kind == "judge_failed" else 0)})
+    return cards
+
+
 def _session(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    rows = sorted(rows, key=lambda r: (r["trajectory_index"] is None, r["trajectory_index"], r["decided_at"]))
+    rows = sorted(rows, key=_call_order)
     known = [r["held_level"] for r in rows if r["held_level"]]
     return {
         "session_id": rows[0]["session_id"],
@@ -1132,6 +1165,7 @@ def overview(period: str = "today") -> dict[str, Any]:
     reasons = Counter((r["reason_code"], r["rule_id"], r["decision"]) for r in stopped)
     sample = {(r["reason_code"], r["rule_id"], r["decision"]): r for r in stopped}
 
+    und = undecided(period)
     return {
         "total": len(rows), "stopped": len(stopped), "stop_split": _stop_split(stopped),
         "stop_rate": len(stopped) / len(rows) if rows else None, "stop_rate_7d": week_rate,
@@ -1167,7 +1201,8 @@ def overview(period: str = "today") -> dict[str, Any]:
             # 실행 기록 확인 필요 (11-16). tracked = 실행 기록을 받는 모드(DB)에서만 카드
             "execution_check": _execution_counts(rows),
             "execution_tracked": any(_tracked(r) for r in _rows()),
-            "undecided": undecided(period),
+            "undecided": und,
+            "kinds": _check_cards(rows, und),   # 11-27 카드 4장 (위 세 값은 카드에서는 안 쓰고 필터·보고서 기준으로 남김)
             # shortcut: '적용 후 (DE 확인 주기×2) 안의 판정 제외'는 확인 주기가 정해지면 추가 (설계 6.2·11절)
             "policy_version_mismatch": sum(_policy_observation(r,state)=='MISMATCH' for r in rows),
         },

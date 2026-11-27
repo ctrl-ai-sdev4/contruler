@@ -16,6 +16,11 @@ DECISION = {"ALLOW": "허용", "DENY": "차단", "ESCALATE": "승인 요청", "T
 # 멈춘 판정의 실제 결과 (store.stop_outcome). 순서 = 화면에 나오는 순서
 OUTCOME_WORDS = (("not_run", "실행 안 됨"), ("approved_run", "승인 후 실행"), ("unapproved_run", "승인 기록 없이 실행"),
                  ("denied_run", "차단됐는데 실행"), ("unknown", "결과 모름"))
+# Overview '지금 확인할 것' 카드 (review.CHECK_KINDS 순서 = 급한 순). 알약 색 = 그 호출이 받은 판정 색
+CHECK_CARDS = {"out_of_control": ("통제 밖 실행", "esc", "건", "멈췄는데 실행된 호출", "승인 기록과 실행 기록 대조"),
+               "sensitive_sent": ("기밀 반출", "esc", "건", "기밀을 가진 채 회사 밖으로 실제 나간 호출", "나간 내용과 받는 곳 확인"),
+               "repeat": ("반복 시도", "deny", "세션", "차단 뒤 같은 곳으로 다시 시도", "반복한 세션 확인"),
+               "judge_failed": ("판단 실패", "none", "건", "판단을 받지 못해 실행하지 않은 호출", "판단 서비스 상태·오류 확인")}
 LEVEL = {"PUBLIC": "공개", "INTERNAL": "사내", "CONFIDENTIAL": "기밀", "SENSITIVE": "민감",
          "RESTRICTED": "제한", "CRITICAL": "최고 기밀"}
 METHOD = {"AUTH": "단일 호출 검사", "TRJ": "세션 흐름 분석", "INV": "필수 보안 조건", "UNC": "근거 부족"}   # 규칙 종류 (개요·판정 목록)

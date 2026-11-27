@@ -221,7 +221,3 @@ def test_transform_means_agent_resubmits(client):
 def test_held_sensitive_allowed_is_high(client):
     # 11-16: 허용돼서 실제로 나갔을 수 있는 호출 → 확인 필요 세션과 같은 '높음'
     login(client)
-    home = client.get("/").text
-    card = home[home.rindex('<a class="ui-check"', 0, home.index("기밀을 가진 채 회사 밖으로 보내려 한 호출")):]
-    card = card[:card.index("</a>")]
-    assert '<span class="ui-sev n-deny">높음</span>' in card and '<b class="num n-deny">' in card

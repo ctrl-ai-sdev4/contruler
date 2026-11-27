@@ -162,22 +162,25 @@
   </section>
 </div>
 
-<section class="card">
-  {{ ui.card_head("지금 확인할 것", "사람이 한 번 봐야 하는 항목 · 누르면 해당 화면으로") }}
-  {% set c = o.checks %}
-  <div class="ov-checks">
-    {% call ui.check(c.held_sensitive_allowed, "n-deny", "높음", "기밀을 가진 채 회사 밖으로 보내려 한 호출", "/decisions?decision=ALLOW&held=sensitive&dest_top=beyond" ~ qp, "판정 보기") -%}
-      기밀 이상 데이터를 가진 채 사내가 아닌 곳으로 보내려 해 허용된 호출 · 그중 실린 자료가 확인된 것 <b>{{ c.held_sensitive_carried }}건</b>
-    {%- endcall %}
-    {#- 실행 기록을 받는 모드(DB)에서만. 멈춘 판정인데 실행됨이 있으면 '높음' (11-16) -#}
-    {% if c.execution_tracked %}{% set ex = c.execution_check %}{% set odd = ex.denied_run + ex.unapproved_run %}{% set tone = "n-deny" if odd else "n-esc" %}
-    {%- call ui.check(ex.total, tone, "높음" if odd else "확인", "실행 기록 확인 필요", "/decisions?decision=&execution=check" ~ qp, "판정 보기") -%}
-      차단됐는데 실행 {{ ex.denied_run }} · 승인 기록 없이 실행 {{ ex.unapproved_run }} · 승인했는데 실행 안 됨 {{ ex.approved_not_run }} · 결과 모름 {{ ex.unknown }}
-    {%- endcall %}{% endif %}
-    {#- 판정 행이 없어 위 숫자들에 안 잡히는 호출. DB 모드에서만 (11-16) -#}
-    {% if c.undecided is not none %}{% call ui.check(c.undecided.total, "n-esc", "확인", "판정 없이 끝난 호출", "/sessions?flag=undecided" ~ qp, "세션 보기") -%}
-      실행 안 됨 {{ c.undecided.not_executed }}건 · 실행 여부 모름 {{ c.undecided.unknown }}건{% if c.undecided.failed %} · 판정 실패 {{ c.undecided.failed }}건{% endif %} — Contruler 판정이 나오기 전에 끝난 호출, 정책 차단 아님
-    {%- endcall %}{% endif %}
+<section class="card" aria-label="지금 확인할 것">
+  {#- 11-27: 급한 순 4종류 (review.CHECK_KINDS). 숫자 = 누른 뒤 목록 건수. 0건이어도 자리는 둔다 (없음도 정보) -#}
+  {{ ui.card_head("지금 확인할 것", label ~ " · 급한 순 · 누르면 그 호출 목록 · 승인·거부는 사용자 CLI에서 (Console에서 하지 않음)") }}
+  <div class="ck-list">
+    {% for k in o.checks.kinds %}{% set pill, tone, unit, title, todo = L.CHECK_CARDS[k.kind] %}{% set r = k.last %}
+    {#- 판정 행 없이 실패한 호출만 있으면 판정 목록에 없다 → 세션(판정 없는 호출)으로 -#}
+    <a class="ck" href="{{ ("/sessions?flag=undecided" ~ qp) if (k.undecided_failed and not k.calls) else ("/decisions?decision=&needs=" ~ k.kind ~ qp) }}">
+      <span class="ck-n">{{ "{:,}".format(k.n) }}<small>{{ unit }}</small></span>
+      <span class="ck-k {{ tone }}">{{ pill }}</span>
+      {#- 실행 기록이 없는 모드는 '실제로 나감'을 모른다 → 허용된 시도까지만 말한다 (11-07 Codex 검토) -#}
+      <span class="ck-t"><b>{{ "기밀을 가진 채 회사 밖으로 보내려 해 허용된 호출" if k.kind == "sensitive_sent" and not o.checks.execution_tracked else title }}</b><small>
+        {%- if r %}{% if r.user_id %}<span class="ui-id">{{ r.user_id }}</span> · {% endif %}
+          {%- if k.kind == "repeat" %}{{ r.tool_name }} · 다시 시도 {{ k.last_session_calls }}번{% if k.sessions > 1 %} · 외 {{ k.sessions - 1 }}세션{% endif %}
+          {%- else %}{% if r.trajectory_index is not none %}#{{ r.trajectory_index }} {% endif %}{{ r.tool_name }} · {{ r.decided_at | kst("%H:%M" if hourly else "%m-%d %H:%M") }}{% if k.calls > 1 %} · 외 {{ k.calls - 1 }}건{% endif %}{% endif %}
+          {%- if k.undecided_failed %} · 판정 없이 실패 {{ k.undecided_failed }}건{% endif %}
+        {%- elif k.undecided_failed %}판정 없이 실패 {{ k.undecided_failed }}건 · 판정 없는 호출 세션에서 확인
+        {%- else %}이 기간에 없어요{% endif %}</small></span>
+      <span class="ck-act">할 일 · {{ todo }} →</span></a>
+    {% endfor %}
   </div>
 </section>
 {% endblock %}

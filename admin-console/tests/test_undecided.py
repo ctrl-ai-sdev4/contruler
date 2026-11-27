@@ -32,11 +32,7 @@ def test_db_mode_reads_counts_for_period(monkeypatch):
 def test_overview_card_shows_split_and_links_sessions(client, rows, monkeypatch):
     login(client)
     monkeypatch.setattr(store, "undecided", lambda period: {"not_executed": 2, "unknown": 1, "total": 3})
-    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/").text))
-    assert "판정 없이 끝난 호출" in text
-    assert "실행 안 됨 2건 · 실행 여부 모름 1건" in text and "정책 차단 아님" in text
     page = client.get("/").text
-    assert 'href="/runtime"' not in page.split("지금 확인할 것")[1]
     # 전체 판정 카드: 판정 없는 호출이 있을 때만 따로 셌다고 알린다
     kpi = page[page.index('<a class="card ui-kpi'):]
     assert "판정 없이 끝난 호출 3건은 따로 셈" in kpi[:kpi.index("</a>")]
@@ -125,11 +121,6 @@ def test_session_filter_chip_hidden_in_file_mode(client, rows, monkeypatch):
     assert "판정 없는 호출" not in client.get("/sessions?flag=all").text
 
 
-def test_overview_card_links_filter(client, rows, monkeypatch):
-    login(client)
-    monkeypatch.setattr(store, "undecided", lambda period: {"not_executed": 1, "unknown": 0, "total": 1})
-    assert re.search(r'href="/sessions\?flag=undecided[^"]*">[\s\S]{0,400}?판정 없이 끝난 호출', client.get("/").text)
-
 
 # ---- 판정 없는 호출만 있는 세션도 목록·상세·JSON에 (11-16)
 def _only(monkeypatch, a):
@@ -202,7 +193,7 @@ def test_failed_evaluation_counts_and_card(client, rows, monkeypatch):
     login(client)
     monkeypatch.setattr(store, "undecided", lambda period: {"not_executed": 2, "unknown": 1, "failed": 4, "total": 7})
     text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/").text))
-    assert "실행 안 됨 2건 · 실행 여부 모름 1건 · 판정 실패 4건" in text
+    assert "판정 없이 실패 4건" in text   # 11-27: 판단 실패 카드에 합침
 
 
 def test_session_timeline_shows_failed_evaluation(client, rows, monkeypatch):
