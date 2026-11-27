@@ -96,6 +96,9 @@ python -m pytest                               # 환경변수 없이도 돈다 (
 | `CONSOLE_SECRET` | 예 | 쿠키·CSRF 서명 키, 32자 이상. 없으면 서버가 켜지지 않는다 |
 | `CONSOLE_DATA_DIR` | 아니오 | 정책 버전·적용 기록 JSON 폴더 (기본 `fixtures/`). 초안을 올리면 여기에 쓴다 |
 | `CONSOLE_INSECURE_COOKIE` | 아니오 | `1`이면 http에서도 쿠키를 보낸다. 로컬 전용 |
+| `CONSOLE_ASSIST_MODEL` | 아니오 | Policy '정책 도우미'가 쓰는 Bedrock 모델 ID (예 `global.anthropic.claude-haiku-4-5-20251001-v1:0`). 없으면 AI 버튼이 숨고 사실표만 보인다 |
+
+정책 도우미의 AWS 리전 · 자격 증명은 AWS 기본 설정을 그대로 쓴다 (`aws configure`로 만든 프로필, 또는 환경 변수 `AWS_REGION` · `AWS_PROFILE`). 저장소에는 넣지 않는다. 예: macOS / Linux `export AWS_REGION=ap-northeast-2`, Windows PowerShell `$env:AWS_REGION = "ap-northeast-2"`. 그 계정에 해당 모델의 `bedrock:InvokeModel` 권한이 있어야 한다.
 
 ## 배포
 

@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any
 
-from console import labels, review, store
+from console import assist_model, labels, review, store
 
 MIN_USERS = 2      # 푸는 제안: 승인한 서로 다른 사용자 수
 MIN_APPROVED = 3   # 푸는 제안: 승인 건수
@@ -142,3 +142,29 @@ def facts(period: str) -> dict[str, Any]:
 def payload(f: dict[str, Any]) -> dict[str, Any]:
     """모델 입력: 사실표만. 원본 행(ID, 인자)은 보내지 않는다."""
     return {k: v for k, v in f.items() if k != "rows"}
+
+
+def line_ids(f: dict[str, Any]) -> set[str]:
+    return {line["id"] for lines in f["tables"].values() for line in lines}
+
+
+def _cited(item: Any, ids: set[str]) -> list[str] | None:
+    """모델이 적은 근거 줄. 비었거나 사실표에 없는 줄이 하나라도 있으면 None."""
+    ev = item.get("evidence") if isinstance(item, dict) else None
+    if not isinstance(ev, list) or not ev or not all(isinstance(e, str) and e in ids for e in ev):
+        return None
+    return ev
+
+
+def summarize(f: dict[str, Any]) -> list[dict[str, Any]]:
+    """업무 요약 문장 (모델). 근거 줄이 없거나 사실표에 없는 줄을 가리킨 문장은 버린다. 6개까지."""
+    out = assist_model.ask(assist_model.SUMMARY, payload(f)).get("summary")
+    if not isinstance(out, list):
+        raise assist_model.ModelError("summary가 목록이 아님")
+    ids, keep = line_ids(f), []
+    for s in out:
+        ev = _cited(s, ids)
+        text = s.get("text") if isinstance(s, dict) else None
+        if ev and isinstance(text, str) and text.strip():
+            keep.append({"text": text.strip()[:300], "evidence": ev})
+    return keep[:6]

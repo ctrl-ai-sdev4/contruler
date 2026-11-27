@@ -1130,3 +1130,10 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 /* 줄 ID = AI 제안의 근거 표시. "근거: T1, T2"도 같은 칩으로 */
 .pa-ref{display:inline-block;min-width:2.4em;padding:1px 6px;border-radius:var(--r-mark);background:var(--held-bg);font-size:var(--fs-meta);font-weight:700;color:var(--held-ink);text-align:center;font-variant-numeric:tabular-nums}
 .v3 .pc-tb th.pa-id{width:64px}
+/* 정책 도우미 AI 요약 (11-28): 근거 줄 칩 · 문장 입력 */
+.pa-start{display:flex;align-items:center;gap:12px}
+.pa-lines{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:8px;font-size:var(--fs-body);color:var(--ink)}
+.pa-ask{display:flex;flex-direction:column;gap:8px;max-width:720px}
+.pa-ask label{font-size:var(--fs-meta);color:var(--sub)}
+.pa-ask textarea{font:inherit;padding:10px 12px;border:1px solid var(--line3);border-radius:var(--r-ctl);color:var(--ink);background:var(--card);resize:vertical}
+.pa-ask .btn{align-self:flex-start}

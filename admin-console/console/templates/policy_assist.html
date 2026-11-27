@@ -37,6 +37,30 @@
 {% if not facts.calls %}
 <section class="card"><p class="empty">이 기간에는 판정 기록이 없어요.</p></section>
 {% else %}
+{#- AI 업무 요약 (Task 3). 모델 답은 assist.summarize가 근거 줄을 확인한 것만 온다 -#}
+{% if model_failed %}<p class="pr-note" role="status">지금은 제안을 만들 수 없어요. 아래 표는 그대로 볼 수 있어요.</p>{% endif %}
+{% if summary is defined %}
+{% set by = {} %}{% for k, ls in facts.tables.items() %}{% for l in ls %}{% set _ = by.update({l.id: l}) %}{% endfor %}{% endfor %}
+<section class="card pa-ai">
+  {{ ui.card_head("AI가 본 우리 업무", "문장마다 근거가 된 표의 줄이 붙어 있어요") }}
+  {% if summary %}<ul class="pa-lines">{% for s in summary %}
+    <li>{{ s.text }}{% for e in s.evidence %} <span class="pa-ref" title="{{ by[e].tool or by[e].domain or by[e].rule or by[e].requirement or by[e].setting or by[e].kind or by[e].level }}">{{ e }}</span>{% endfor %}</li>
+  {% endfor %}</ul>
+  {% else %}<p class="pc-s">근거를 댈 수 있는 문장이 없었어요.</p>{% endif %}
+  <form method="post" action="/policy/assist/proposals" class="pa-ask">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="range" value="{{ period }}">
+    <input type="hidden" name="summary" value="{{ summary | tojson | forceescape }}">
+    <label for="pa-text">빠진 업무가 있으면 적어 주세요</label>
+    <textarea id="pa-text" name="text" maxlength="500" rows="2" placeholder="예: 분기 말에 오래된 메일을 한꺼번에 지워요"></textarea>
+    <button class="btn primary" type="submit">제안 받기</button>
+  </form>
+</section>
+{% elif model_on %}
+<form method="post" action="/policy/assist/summary" class="pa-start">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="range" value="{{ period }}">
+  <button class="btn primary" type="submit">업무 파악</button><span class="pc-s">AI가 아래 표를 읽고 우리 회사 업무를 요약해요</span>
+</form>
+{% endif %}
 <section class="card table-card pc-table pr-table">
   <div class="pc-h"><div><h2>도구</h2><p class="pc-s">업무 호출이 많은 순 · 위 10개 (전체 {{ T | length }}개)</p></div></div>
   <div class="table-wrap"><table class="pc-tb">

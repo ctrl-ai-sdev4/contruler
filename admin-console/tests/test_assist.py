@@ -64,3 +64,67 @@ def test_payload_has_no_ids(rows):
 def test_empty_period(rows):
     t = assist.facts("30d")
     assert t["calls"] == 0 and t["tables"]["T"] == []
+
+
+# ---------- Task 3: 모델 호출과 업무 요약 ----------
+
+import pytest  # noqa: E402
+
+from console import assist_model  # noqa: E402
+
+
+def test_parse_strips_code_fence():
+    assert assist_model.parse('```json\n{"a": 1}\n```') == {"a": 1}
+
+
+@pytest.mark.parametrize("bad", ["", "죄송하지만", "[1, 2]", "{broken"])
+def test_parse_rejects_non_object(bad):
+    with pytest.raises(assist_model.ModelError):
+        assist_model.parse(bad)
+
+
+def test_summary_drops_sentences_with_unknown_evidence(rows, answers):
+    rows += [f.row(mcp_server_id="gw")]
+    answers[0].append({"summary": [{"text": "메일을 보내요.", "evidence": ["T1"]},
+                                   {"text": "지어낸 말", "evidence": ["T99"]},
+                                   {"text": "근거 없음", "evidence": []}]})
+    assert assist.summarize(assist.facts("30d")) == [{"text": "메일을 보내요.", "evidence": ["T1"]}]
+
+
+def test_summary_keeps_at_most_six(rows, answers):
+    rows += [f.row(mcp_server_id="gw")]
+    answers[0].append({"summary": [{"text": f"문장 {i}", "evidence": ["T1"]} for i in range(9)]})
+    assert len(assist.summarize(assist.facts("30d"))) == 6
+
+
+def test_summary_sends_payload_without_rows(rows, answers):
+    rows += [f.row(user_id="emp-9")]
+    answers[0].append({"summary": []})
+    assist.summarize(assist.facts("30d"))
+    sent = answers[1][0][1]
+    assert "rows" not in sent and "emp-9" not in json.dumps(sent, default=str)
+
+
+def test_summary_bad_shape_is_model_error(rows, answers):
+    rows += [f.row()]
+    answers[0].append({"summary": "문장 하나"})
+    with pytest.raises(assist_model.ModelError):
+        assist.summarize(assist.facts("30d"))
+
+
+def test_ask_turns_boto_error_into_model_error(monkeypatch):
+    """boto3가 없거나 호출이 실패해도 ModelError 하나로 나온다 (화면은 이것만 잡는다)."""
+    import builtins
+    real = builtins.__import__
+    monkeypatch.setenv("CONSOLE_ASSIST_MODEL", "test-model")
+    monkeypatch.setattr(builtins, "__import__",
+                        lambda name, *a, **k: (_ for _ in ()).throw(ImportError(name)) if name.startswith("boto") else real(name, *a, **k))
+    with pytest.raises(assist_model.ModelError):
+        assist_model.ask("s", {"a": 1})
+
+
+def test_enabled_reads_env(monkeypatch):
+    monkeypatch.setenv("CONSOLE_ASSIST_MODEL", " ")
+    assert assist_model.enabled() is False
+    monkeypatch.setenv("CONSOLE_ASSIST_MODEL", "m")
+    assert assist_model.enabled() is True

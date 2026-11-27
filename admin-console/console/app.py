@@ -27,7 +27,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from console import assist, auth, explain, labels, policy_check, policy_form, review, store
+from console import assist, assist_model, auth, explain, labels, policy_check, policy_form, review, store
 from console import database
 
 HERE = Path(__file__).resolve().parent
@@ -668,14 +668,33 @@ def policy_rules(request: Request, range: str | None = None, f: str | None = Non
                   rules=[r for r in health["rules"] if not state or r["state"] == state], active="policy")
 
 
+def _assist_page(request: Request, period: str | None, facts: dict | None = None, **ctx) -> HTMLResponse:
+    period = period if period in store.RULE_PERIODS else "30d"   # 기간을 세션에 기억하지 않는다 (이 화면 기본 30일)
+    return render(request, "policy_assist.html", period=period, facts=facts or assist.facts(period),
+                  model_on=assist_model.enabled(), csrf=csrf_token(request), active="policy", **ctx)
+
+
 @app.get("/policy/assist")
 def policy_assist(request: Request, range: str | None = None):
     """정책 도우미: 판정 기록을 센 사실표 (설계 2026-11-28 v4). 모델 버튼은 CONSOLE_ASSIST_MODEL이 있을 때만."""
     require_login(request)
-    period = range if range in store.RULE_PERIODS else "30d"   # 기간을 세션에 기억하지 않는다 (이 화면 기본 30일)
-    return render(request, "policy_assist.html", period=period, facts=assist.facts(period),
-                  model_on=bool(os.environ.get("CONSOLE_ASSIST_MODEL", "").strip()),
-                  csrf=csrf_token(request), active="policy")
+    return _assist_page(request, range)
+
+
+@app.post("/policy/assist/summary")
+def policy_assist_summary(request: Request, range: str = Form("30d"), csrf: str = Form("")):
+    """업무 요약 (모델 1회). 모델을 부르는 주소는 전부 POST + CSRF (링크 미리 읽기로 비용이 나가지 않게)."""
+    require_login(request)
+    check_csrf(request, csrf)
+    if not assist_model.enabled():
+        raise HTTPException(409, "정책 도우미 모델이 설정되지 않았습니다.")
+    period = range if range in store.RULE_PERIODS else "30d"
+    facts = assist.facts(period)
+    try:
+        summary = assist.summarize(facts)
+    except assist_model.ModelError:
+        return _assist_page(request, period, facts, model_failed=True)
+    return _assist_page(request, period, facts, summary=summary)
 
 
 @app.get("/users")
