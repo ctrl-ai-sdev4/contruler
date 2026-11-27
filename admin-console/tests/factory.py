@@ -37,6 +37,11 @@ def unknown(**kw):
     return row("ESCALATE", reason_code="ACTION_UNKNOWN", rule_id="AUTH-HB-020", status="INDETERMINATE", **kw)
 
 
+def esc(user_decision=None, user="u1", **kw):
+    """사용자 응답이 붙은 확인 요청. user_decision: "ALLOW" 승인, "DENY" 거부, None 응답 없음."""
+    return escalate(user_decision=user_decision, user_id=user, **kw)
+
+
 T0 = datetime(2026, 10, 22, tzinfo=timezone.utc)
 
 
