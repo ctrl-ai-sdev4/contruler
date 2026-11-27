@@ -113,20 +113,29 @@
     {% if o.stopped %}
     {% set groups = [("ESCALATE", "승인 요청", "var(--c-esc)", o.reasons_escalate, [1, 0.65, 0.38]), ("DENY", "차단", "var(--c-deny)", o.reasons_deny, [1, 0.55, 0.32])] %}
     {% set ns = namespace(at=0) %}
-    <figure class="ui-donut" aria-label="정책 근거별 판정: 승인 요청 {{ t.ESCALATE }}건, 차단 {{ t.DENY }}건">
+    {#- 마우스 올림 카드(tip.js): 걸린 직원 많은 순 3명 · 세션 수 · 최근 시각 · 주로 쓴 도구. 조각과 범례 줄은 같은 data-i -#}
+    {% macro hint(r) -%}
+      {{ r.rule_id or "규칙 없음" }}
+      {%- if r.user_counts %}|직원 {{ r.user_counts | length }}명: {% for u, n in r.user_counts[:3] %}{{ " · " if not loop.first }}{{ u }} {{ n }}건{% endfor %}{% if r.user_counts | length > 3 %} 외 {{ r.user_counts | length - 3 }}명{% endif %}{% endif -%}
+      |세션 {{ r.sessions }}개 · 최근 {{ r.last | kst("%H:%M" if hourly else "%m-%d %H:%M") }} · 주로 {{ r.tool }}|누르면 이 사유의 판정 목록
+    {%- endmacro %}
+    {% set ix = namespace(i=0) %}
+    <figure class="ui-donut" data-tipbox aria-label="정책 근거별 판정: 승인 요청 {{ t.ESCALATE }}건, 차단 {{ t.DENY }}건">
       <div class="ring"><svg viewBox="0 0 42 42" aria-hidden="true">
         <circle class="track" cx="21" cy="21" r="15.915" pathLength="100"/>
         {% for d, name, color, items, fade in groups %}{% for r in items %}{% set len = r.count / o.stopped * 100 %}
-        <circle cx="21" cy="21" r="15.915" pathLength="100" stroke="{{ color }}" stroke-opacity="{{ fade[loop.index0] }}" stroke-dasharray="{{ [len - 0.8, 0.01] | max }} {{ 100 - [len - 0.8, 0.01] | max }}" stroke-dashoffset="{{ 25 - ns.at }}"/>
-        {% set ns.at = ns.at + len %}{% endfor %}{% endfor %}
+        <circle data-i="{{ ix.i }}" data-tip="{{ r.name }} · {{ r.count }}건 ({{ "{:.0f}".format(len) }}%)" data-hint="{{ hint(r) }}" tabindex="0" cx="21" cy="21" r="15.915" pathLength="100" stroke="{{ color }}" stroke-opacity="{{ fade[loop.index0] }}" stroke-dasharray="{{ [len - 0.8, 0.01] | max }} {{ 100 - [len - 0.8, 0.01] | max }}" stroke-dashoffset="{{ 25 - ns.at }}"/>
+        {% set ns.at = ns.at + len %}{% set ix.i = ix.i + 1 %}{% endfor %}{% endfor %}
       </svg><span><b>{{ "{:,}".format(o.stopped) }}</b>멈춘 호출</span></div>
+      {% set ix.i = 0 %}
       <figcaption><ul class="gr-list">
         {% for d, name, color, items, fade in groups if t[d] %}
         <li class="gr-h">{{ name }} {{ "{:,}".format(t[d]) }}건</li>
-        {% for r in items %}<li><a href="/decisions?reason_code={{ r.reason_code | urlencode }}{{ qp }}" title="{{ r.reason_code }}"><i style="background:{{ color }};opacity:{{ fade[loop.index0] }}"></i><span>{{ r.name }}</span><b>{{ r.count }}</b>
+        {% for r in items %}<li><a data-i="{{ ix.i }}" href="/decisions?reason_code={{ r.reason_code | urlencode }}{{ qp }}">{% set ix.i = ix.i + 1 %}<i style="background:{{ color }};opacity:{{ fade[loop.index0] }}"></i><span>{{ r.name }}</span><b>{{ r.count }}</b>
           <small>{{ r.rule_id or "—" }}{% if r.users %} · {{ r.users[:2] | join(", ") }}{% if r.users | length > 2 %} 외 {{ r.users | length - 2 }}명{% endif %}{% endif %}</small></a></li>{% endfor %}
         {% endfor %}
       </ul></figcaption>
+      <div class="ui-tip" role="tooltip" hidden></div>
     </figure>
     {% set m = o.methods %}
     <p class="gr-note">잡은 방식{% for code, n in m | dictsort(by="value", reverse=true) if code != "NONE" %} · {{ L.METHOD[code] }}({{ code }}) {{ n }}{% endfor %}{% if m.NONE %} · 규칙 없이 막힌 시스템 오류 {{ m.NONE }}{% endif %}</p>

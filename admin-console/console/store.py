@@ -1306,10 +1306,14 @@ def overview(period: str = "today") -> dict[str, Any]:
     held = Counter(held_group(r) for r in stopped)
     reasons = Counter((r["reason_code"], r["rule_id"], r["decision"]) for r in stopped)
     sample = {(r["reason_code"], r["rule_id"], r["decision"]): r for r in stopped}
-    who: dict[tuple, Counter] = defaultdict(Counter)   # 규칙마다 걸린 직원 (많은 순, 정책 근거별 판정 카드)
+    # 규칙마다 걸린 직원 · 세션 · 도구 · 최근 시각 (정책 근거별 판정 카드와 마우스 올림 카드)
+    who: dict[tuple, Counter] = defaultdict(Counter)
+    by_reason: dict[tuple, list] = defaultdict(list)
     for r in stopped:
+        k = (r["reason_code"], r["rule_id"], r["decision"])
+        by_reason[k].append(r)
         if r.get("user_id"):
-            who[(r["reason_code"], r["rule_id"], r["decision"])][r["user_id"]] += 1
+            who[k][r["user_id"]] += 1
 
     und = undecided(period)
     return {
@@ -1340,7 +1344,11 @@ def overview(period: str = "today") -> dict[str, Any]:
         # 11-12: 차단·승인 요청을 따로 Top 3 (한쪽이 많아도 다른 쪽이 묻히지 않게)
         **{f"reasons_{d.lower()}": [{"reason_code": k[0], "rule_id": k[1], "decision": k[2], "count": n,
                                      "name": explain.short_name(sample[k]),
-                                     "users": [u for u, _ in sorted(who[k].items(), key=lambda x: (-x[1], x[0]))]}
+                                     "users": [u for u, _ in sorted(who[k].items(), key=lambda x: (-x[1], x[0]))],
+                                     "user_counts": sorted(who[k].items(), key=lambda x: (-x[1], x[0])),
+                                     "sessions": len({_session_key(r) for r in by_reason[k]}),
+                                     "last": max(r["decided_at"] for r in by_reason[k]),
+                                     "tool": Counter(r["tool_name"] for r in by_reason[k]).most_common(1)[0][0]}
                                     for k, n in reasons.most_common() if k[2] == d][:3] for d in ("DENY", "ESCALATE")},
         "checks": {
             "held_sensitive_allowed": sum(map(review.held_sensitive_out, rows)),
