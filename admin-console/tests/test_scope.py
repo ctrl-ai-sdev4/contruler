@@ -22,11 +22,10 @@ def test_overview_shows_scope_between_lead_and_proof(client):
     login(client)
     page = client.get("/?range=7d").text
     side = page[page.index('class="ov-facts"'):page.index("ov-kpis")]
-    names = ["에이전트 세션", "직원", "회사 밖 목적지"]
+    # 범위 3줄 다음에 신뢰 지표 3줄 (11-27 뺐다가 사용자 요청으로 다시 넣음)
+    names = ["에이전트 세션", "직원", "회사 밖 목적지", "판정 근거 남김", "정책 버전 추적", "시스템 오류로 막은 호출"]
     assert [side.index(n) for n in names] == sorted(side.index(n) for n in names)
-    assert side.count('class="cell"') == 3   # 11-27: 신뢰 지표 3칸은 뺌 (정책 버전은 머리줄, 시스템 오류는 차단 카드에 있음)
-    for gone in ("판정 근거 남김", "정책 버전 추적", "시스템 오류로 막은 호출"):
-        assert gone not in side
+    assert side.count('class="cell"') == 6
     s = store.overview("7d")["scope"]
     for n, unit in ((s["sessions"], "개"), (s["outside"], "곳")):
         assert re.search(rf"<b>{n:,}{unit}</b>", side)

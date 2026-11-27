@@ -50,12 +50,17 @@
     <p class="ov-note">정책 규칙 기준으로 멈춘 호출 · 판정마다 근거가 기록에 남아요</p>
     {% else %}<p class="ov-lead">이 기간에 판정이 없어요</p><p class="ov-sub">{{ last_note }}</p>{% endif %}
   </div>
-  {#- 오른쪽 = 판정 범위 3줄. 신뢰 지표 3칸은 뺌 (11-27): 정책 버전 = 머리줄, 시스템 오류 = 차단 카드 -#}
+  {#- 가운데 = 판정 범위 3줄, 오른쪽 = 신뢰 지표 3줄. 같은 줄 높이를 나눠 써서 가로선이 이어진다 (11-12 "비어 보임").
+      11-27 신뢰 지표를 뺐다가 사용자 요청으로 다시 넣음 -#}
   <div class="ov-facts">
     {% set sc = o.scope %}{# 판정이 없어도 칸은 두고 값만 "—" (11-13) #}
     <div class="cell"><a class="ov-item" href="/sessions?range={{ period }}"><span>에이전트 세션</span><b>{{ ("{:,}개".format(sc.sessions)) if o.total else "—" }}</b></a></div>
     <div class="cell"><a class="ov-item" href="/sessions?flag=by_user&range={{ period }}"><span>직원</span><b>{{ ("{:,}명".format(sc.profiles)) if sc.profiles else "—" }}</b></a></div>
     <div class="cell"><a class="ov-item" href="/decisions/flow?range={{ period }}"><span>회사 밖 목적지</span><b>{{ ("{:,}곳".format(sc.outside)) if o.total else "—" }}</b></a></div>
+    <div class="cell"><div class="ov-item"><span class="dot k-allow">판정 근거 남김</span><b>{{ o.evidence_rate | pct if o.evidence_rate is not none else "—" }}</b><small>판정마다 규칙·근거</small></div></div>
+    <div class="cell"><div class="ov-item"><span class="dot k-blue">정책 버전 추적</span><b>{{ o.state.active_label or "—" }}</b>
+      <small>{% if o.checks.policy_version_mismatch %}<span class="warn">다른 버전 판정 {{ o.checks.policy_version_mismatch }}건</span>{% else %}판정마다 버전 기록{% endif %}</small></div></div>
+    <div class="cell"><a class="ov-item" href="/decisions?decision=&fail_closed=1{{ qp }}"><span class="dot k-esc">시스템 오류로 막은 호출</span><b>{{ t.fail_closed }}건</b><small>판정 중 오류가 나면 실행 안 함</small></a></div>
   </div>
 </section>
 

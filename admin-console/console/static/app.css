@@ -256,15 +256,19 @@ a.ui-donut-li:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 .ov-split dt{order:2;font-size:var(--fs-meta);color:var(--ink2)}
 .ov-split dd{margin:0;font-size:var(--fs-title);font-weight:700;color:var(--ink-strong);font-variant-numeric:tabular-nums}
 .ov-note{margin:4px 0 0;font-size:var(--fs-meta);color:var(--sub)}
-/* 판정 범위 3줄: 카드 대신 조용한 목록 (11-08, 범위는 11-12, 3줄만 11-27). 이름 · 값 한 줄 */
-.ov-facts{flex:0 1 280px;min-width:0;display:grid}
+/* 판정 범위 3줄 + 신뢰 지표 3줄: 카드 대신 조용한 목록 (11-08, 범위는 11-12, 11-27 뺐다가 다시). 이름 · 값 한 줄, 설명은 아래 */
+.ov-facts{flex:0 1 560px;min-width:0;display:grid;grid-auto-flow:column;grid-template-rows:repeat(3,auto);grid-template-columns:minmax(0,220fr) minmax(0,300fr)}
 .ov-facts .cell{display:flex;min-width:0;padding-left:28px;border-left:1px solid var(--line)}
+.ov-facts .cell:nth-child(-n+3){padding-right:28px}
 .ov-item{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;align-content:center;gap:0 12px;padding:8px 0;color:var(--ink);text-decoration:none}
-.ov-facts .cell+.cell .ov-item{border-top:1px solid var(--line2)}
+.ov-facts .cell:not(:nth-child(3n+1)) .ov-item{border-top:1px solid var(--line2)}
 .ov-item>span:first-child{font-size:var(--fs-meta);color:var(--ink2)}
 a.ov-item:hover>span:first-child{color:var(--link)}
 .ov-item b{font-size:var(--fs-title);font-weight:700;color:var(--ink-strong);font-variant-numeric:tabular-nums}
-@media (max-width:1100px){.ov-facts{flex-basis:100%;padding-top:16px;border-top:1px solid var(--line)}.ov-facts .cell{padding-left:0;border-left:0}}
+.ov-item small{grid-column:1/-1;font-size:var(--fs-cap);color:var(--sub)}
+.ov-item .warn{color:var(--deny-ink);font-weight:600}
+@media (max-width:1100px){.ov-facts{flex-basis:100%;padding-top:16px;border-top:1px solid var(--line)}.ov-facts .cell:nth-child(-n+3){padding-left:0;border-left:0}}
+@media (max-width:560px){.ov-facts{grid-auto-flow:row;grid-template-rows:none;grid-template-columns:minmax(0,1fr)}.ov-facts .cell{padding:0;border-left:0}.ov-facts .cell:nth-child(4) .ov-item{border-top:1px solid var(--line2)}}
 .ov-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px}
 .ov-row{display:flex;flex-wrap:wrap;gap:20px}
 .ov-side{flex:1 1 320px}.ov-half{flex:1 1 420px}
