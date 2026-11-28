@@ -56,3 +56,22 @@ def apply(no, to, days):
     """적용 기록 1개 (policy_applies.json 한 항목). T0에서 days일 뒤."""
     return {"id": no, "to_version": to, "applied_at": (T0 + timedelta(days=days)).isoformat(),
             "applied_by": "admin@sample.test", "note": f"적용 {to}"}
+
+
+# ---------- 정책 도우미 제안 (모델 답 모양) ----------
+
+def env(value):
+    """설정 항목 봉투 (Core 파일과 같은 모양)."""
+    return {"status": "AVAILABLE", "source": "enterprise", "value": value}
+
+
+def tool_proposal(allow, **kw):
+    """모델 답의 제안 하나: 도구 허용 목록 (조이기)."""
+    return {"id": "p1", "title": "업무 도구만 허용", "evidence": ["T1"], "reason": "r",
+            "changes": {"tool_policy": env({"allow": allow, "allow_enforced": True})}, **kw}
+
+
+def dest_allow(domain):
+    """모델 답의 제안 하나: 등록된 외부 목적지 (풀기)."""
+    return {"id": "p2", "title": "등록된 외부", "evidence": ["D1"], "reason": "r",
+            "changes": {"destination_policy": env({"allow": [domain]})}}
