@@ -92,6 +92,9 @@ Settings you may change and what to look at:
   write that need as one short Korean sentence in "unexpressible".
 - secret_policy: if it is "off", propose turning it on with values that fit the work (which categories are secret, which destinations count as leaving).
 - resource_policy: only from admin_text.
+- approval_requirements: Core requirements cannot be edited, only switched off as a whole, NEXT TO value:
+  {"status": ..., "source": "enterprise", "value": [], "relax": {"disable": ["CORE-APR-..."], "reason": "..."}}.
+  Switch one off only when its A line meets approval_rule. A company may add its own requirements to value (tightening).
 Rules:
 - Cite in "evidence" the line ids you based each proposal on. Use only ids in facts. For turning a setting on, cite its S line.
 - Loosen something only from lines that meet approval_rule (approved >= min_approved, users >= min_users, rejected = 0).

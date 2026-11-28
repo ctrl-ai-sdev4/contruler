@@ -180,7 +180,7 @@ def summarize(f: dict[str, Any]) -> list[dict[str, Any]]:
 # ---------- 설정 제안 (설계 5.3 · 5.4) ----------
 
 SETTINGS = ("tool_policy", "operation_policy", "limits", "privilege_policy", "destination_policy",
-            "data_movement_controls", "secret_policy", "resource_policy")
+            "data_movement_controls", "secret_policy", "resource_policy", "approval_requirements")
 _TOOL_SETTINGS = ("tool_policy", "operation_policy")
 
 
@@ -258,6 +258,9 @@ def is_relax(setting: str, before: dict[str, Any] | None, after: dict[str, Any])
     if (after or {}).get("relax") and after.get("relax") != (before or {}).get("relax"):
         return True
     b, a = _value(before), _value(after)
+    if setting == "approval_requirements":   # 회사는 Core 요건을 relax.disable로 끄기만 할 수 있다 (PD ADR-058)
+        ids = lambda item: {r.get("id") for r in (item or {}).get("value") or [] if isinstance(r, dict)}
+        return bool(ids(before) - ids(after))
     on = lambda v: v.get("allow_enforced") is True
     if setting == "tool_policy":
         return (on(b) and not on(a)) or (on(b) and on(a) and _grows(b.get("allow"), a.get("allow")))
@@ -351,7 +354,7 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpre
             unexpressible.append(PARTNER_NOTE)
         return None, None
     evidence = _cited(p, line_ids(f))
-    if not evidence or not all(isinstance(i, dict) and isinstance(i.get("value"), dict) for i in p["changes"].values()):
+    if not evidence or not all(isinstance(i, dict) and isinstance(i.get("value"), (dict, list)) for i in p["changes"].values()):
         return None, None
     changes = copy.deepcopy(p["changes"])
     tools = {t["tool"] for t in f["tables"]["T"]}
@@ -479,6 +482,15 @@ def impact(setting: str, value: dict[str, Any] | None, rows: list[dict[str, Any]
         out["note"] = "권한 변경 종류는 기록에 없어 전체 건수예요"
     elif setting == "resource_policy":
         out["note"] = "자원 ID는 세지 않았어요"
+    elif setting == "approval_requirements":
+        kept = {r.get("id") for r in (value or {}).get("value") or [] if isinstance(r, dict)}
+        old = {r.get("id") for r in (before or policy_check.effective({"policy": {}})["approval_requirements"]).get("value") or []
+               if isinstance(r, dict)}
+        # 풀림 = 걸린 요건이 전부 꺼진 호출 (하나라도 남으면 여전히 승인 요청)
+        released = [r for r in rows if _halted(r) and r.get("rule_id") == "AUTH-HB-080" and _requirements(r)
+                    and not set(_requirements(r)) & kept]
+        if kept - old:
+            out["note"] = "새로 승인을 묻게 될 건수는 세지 못했어요"   # 새 요건의 조건은 기록 칸으로 맞출 수 없다
     out["released"] = len(released)
     out["released_rejected"] = sum(1 for r in released if r.get("user_decision") == "DENY")
     return out

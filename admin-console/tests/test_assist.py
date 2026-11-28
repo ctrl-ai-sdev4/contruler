@@ -666,3 +666,47 @@ def test_invariant_rules_are_not_rule_targets(rows):
     inv = lambda ans, u: f.escalate(rule_id="INV-010", code="INVARIANT_VIOLATED", user_decision=ans, user_id=u)
     rows += [inv("ALLOW", "u1"), inv("DENY", "u2"), trj("ALLOW", "u1"), trj("DENY", "u2")]
     assert [t["line"]["rule"] for t in assist.targets(assist.facts("30d"), set())] == ["TRJ-080"]
+
+
+# ---------- Task 9: 승인 요건 끄기 ----------
+
+def apr(ans, user, ids=("CORE-APR-EXEC",)):
+    return f.escalate(rule_id="AUTH-HB-080", code="APPROVAL_REQUIRED", user_decision=ans, user_id=user,
+                      rule_results={"AUTH-HB-080": {"status": "MATCH", "requirement_ids": list(ids)}})
+
+
+def disable(ids, evidence="A1"):
+    return {"id": "pa", "title": "실행 승인 끄기", "evidence": [evidence], "reason": "r",
+            "changes": {"approval_requirements": {**env([]), "relax": {"disable": list(ids), "reason": "늘 승인됨"}}}}
+
+
+def test_disable_releases_calls_held_only_by_that_requirement():
+    rows = [apr("ALLOW", "u1"), apr("DENY", "u2"), apr("ALLOW", "u1", ("CORE-APR-EXEC", "CORE-APR-BULK"))]
+    after = policy_check.effective({"policy": {"approval_requirements": disable(["CORE-APR-EXEC"])["changes"]["approval_requirements"]}})
+    i = assist.impact("approval_requirements", after["approval_requirements"], rows, None, policy=after)
+    assert (i["released"], i["released_rejected"]) == (2, 1)
+
+
+def test_disable_proposal_kept_when_always_approved(rows, policy, answers):
+    policy([], [])
+    rows += [apr("ALLOW", u) for u in ("u1", "u2", "u1")]
+    answers[0].append({"proposals": [disable(["CORE-APR-EXEC"])]})
+    p = assist.propose(assist.facts("30d"), [], "")["proposals"][0]
+    assert (p["kind"], p["setting"], p["impact"]["released"]) == ("relax", "approval_requirements", 3)
+
+
+def test_disable_proposal_dropped_when_rejections_exist(rows, policy, answers):
+    policy([], [])
+    rows += [apr("ALLOW", u) for u in ("u1", "u2", "u1")] + [apr("DENY", "u3")]
+    answers[0].append({"proposals": [disable(["CORE-APR-EXEC"])]})
+    assert assist.propose(assist.facts("30d"), [], "")["proposals"] == []
+
+
+def test_new_company_requirement_is_tighten_with_note(rows, policy, answers):
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")]
+    new = {"id": "ENT-APR-SEND", "side_effect": [{"dimension": "state_change_candidates", "includes_any": ["DELETE_STATE"]}]}
+    answers[0].append({"proposals": [{"id": "pn", "title": "외부 전송도 승인", "evidence": ["T1"], "reason": "r",
+                                      "changes": {"approval_requirements": env([new])}}]})
+    out = assist.propose(assist.facts("30d"), [], "")
+    assert out["proposals"] and out["proposals"][0]["kind"] == "tighten" and out["proposals"][0]["impact"]["note"]
