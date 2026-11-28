@@ -81,7 +81,7 @@ Settings you may change and what to look at:
 - tool_policy: allow only tools used for work (allow + allow_enforced true). Rare and high-impact tools (delete, run code or scripts, share, change access) go to "review", not to allow.
 - operation_policy: per server, allow only the actions used for work.
 - limits: per-request limits from the largest counts actually used. Raise a limit only if calls hit it and were always approved.
-- privilege_policy: keep unused access changes behind approval; allow kinds that were always approved.
+- privilege_policy: keep unused access changes behind approval. Never loosen it (records do not say which kind was held).
 - destination_policy: deny domains that employees repeatedly rejected. If work sends externally only to a few known domains,
   propose registering them in allow with allow_enforced true, so unregistered destinations are blocked. Registering alone
   (allow_enforced false) only changes the class to TRUSTED_EXTERNAL and releases nothing.
@@ -98,6 +98,7 @@ Settings you may change and what to look at:
 Rules:
 - Cite in "evidence" the line ids you based each proposal on. Use only ids in facts. For turning a setting on, cite its S line.
 - Loosen something only from lines that meet approval_rule (approved >= min_approved, users >= min_users, rejected = 0).
+- Never loosen privilege_policy or resource_policy: the records cannot show which calls it would release. Put such a need in "unexpressible".
 - Never remove a deny the company already has.
 - Tool names must be ones in T, or "server/*" for a server in T.
 - If a need cannot be expressed with these settings (for example "outside the allowlist, ask instead of block"), put one short Korean sentence in "unexpressible".
@@ -148,6 +149,7 @@ Rules:
 - Loosening (allow more, ask less, switch an approval requirement off) must also cite fact lines that meet approval_rule;
   the request alone is never enough. If no line meets it, put the need in "unexpressible" instead.
 - Never remove a deny the company already has. Do not relax the TRUSTED_EXTERNAL column of data_movement_controls.
+- Never loosen privilege_policy or resource_policy: the records cannot show which calls it would release. Put such a need in "unexpressible".
 - Tools: use names from T or "server/*". A tool the request names but T lacks goes in "from_text".
 - approval_requirements: Core requirements cannot be edited, only switched off as a whole, NEXT TO value:
   {"status": ..., "source": "enterprise", "value": [], "relax": {"disable": ["CORE-APR-..."], "reason": "..."}}.

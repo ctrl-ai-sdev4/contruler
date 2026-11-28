@@ -343,19 +343,45 @@ PARTNER_NOTE = ("파트너 도메인에 매번 묻지 않게 하려면 데이터
 REQUEST_LINE = "Q1"   # 자연어 경로: 관리자 문장 자체를 근거 줄로 (조이기만 세울 수 있다, 승인 수가 없으므로)
 
 
-def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpressible: list[str]):
+def _title(p: Any) -> str:
+    t = p.get("title") if isinstance(p, dict) else None
+    return t.strip()[:120] if isinstance(t, str) and t.strip() else "제목 없는 제안"
+
+
+UNCOUNTABLE_RELAX = ("privilege_policy", "resource_policy")   # 권한 변경 종류 · 자원 ID가 기록에 없다 (11-28)
+
+
+def _gate(effect: dict[str, Any]) -> str | None:
+    """풀기 관문 (승인 3 · 사람 2 · 거부 0). 실제로 풀릴 호출(impact)에서 센다 (11-28 검토: 근거 줄 합계는 같은 호출이
+    여러 표에 겹치고 다른 호출의 승인이 섞인다). 못 넘으면 화면에 보일 이유 한 줄."""
+    if not effect["released"]:
+        return "지난 기록에서 풀리는 호출이 없어 기준을 확인할 수 없어요"
+    if effect["released_rejected"]:
+        return f"직원이 거부한 호출 {effect['released_rejected']}건이 풀려요"
+    if effect["released_users"] < MIN_USERS:
+        return f"풀리는 호출을 승인한 사람이 {effect['released_users']}명뿐이에요"
+    if effect["released_approved"] < MIN_APPROVED:
+        return f"풀리는 호출 중 승인이 {effect['released_approved']}번뿐이에요"
+    return None
+
+
+def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpressible: list[str],
+           dropped: list[dict[str, str]]):
     """제안 하나 확인 (설계 5.4). (통과한 제안, None) · (None, PD 오류 문장) · (None, None = 버림).
-    버린 이유는 서버 로그에 한 줄씩 남긴다 (지시문을 다듬을 때 쓴다, ID 없음)."""
-    def drop(why: str):
+    버린 제안은 dropped에 제목 · 이유를 쌓는다 (화면 '검산에서 빠진 제안', 11-28). 서버 로그에도 한 줄 (ID 없음).
+    이미 unexpressible로 알린 것(listed=False)은 dropped에 다시 넣지 않는다."""
+    def drop(why: str, listed: bool = True):
         names = "+".join(p["changes"]) if isinstance(p, dict) and isinstance(p.get("changes"), dict) else "?"
         log.info("dropped %s: %s", names, why)
+        if listed:
+            dropped.append({"title": _title(p), "why": why})
         return None, None
     if not isinstance(p, dict) or not isinstance(p.get("changes"), dict) or not p["changes"]:
-        return drop("모양이 맞지 않음")
+        return drop("AI 답 모양이 맞지 않아요")
     outside = [k for k in p["changes"] if k not in SETTINGS]
     if outside:
         unexpressible.extend(f"{k}: 지금은 제안하지 않는 설정" for k in outside)
-        return drop("제안하지 않는 설정")
+        return drop("제안하지 않는 설정이에요", listed=False)
     dmc = p["changes"].get("data_movement_controls")
     relax = dmc.get("relax") if isinstance(dmc, dict) else None
     cells = relax.get("cells") if isinstance(relax, dict) else None
@@ -363,20 +389,21 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpre
     if len(p["changes"]) > 1 or trusted_relax:   # 등록된 외부 칸 완화는 지금 PD에서 최고 등급까지 열림
         if set(p["changes"]) == PARTNER or trusted_relax:
             unexpressible.append(PARTNER_NOTE)
-        return drop("설정 두 개 이상 또는 등록된 외부 칸 완화")
+            return drop("등록된 외부 칸 완화는 지금 설정으로 못 해요", listed=False)
+        return drop("설정 두 개를 한 번에 바꾸려 했어요")
     evidence = _cited(p, line_ids(f) | ({REQUEST_LINE} if text.strip() else set()))
     if not evidence or not all(isinstance(i, dict) and isinstance(i.get("value"), (dict, list)) for i in p["changes"].values()):
-        return drop("근거 줄이 없거나 사실표에 없음, 또는 값 모양이 틀림")
+        return drop("근거로 든 줄이 기록 표에 없어요")
     changes = copy.deepcopy(p["changes"])
     tools = {t["tool"] for t in f["tables"]["T"]}
     for setting, item in changes.items():
         if setting in _TOOL_SETTINGS:
             if not any("/" in t for t in tools):   # 파일 모드 기록: 서버 이름이 없어 도구 패턴을 맞출 수 없다
-                return drop("파일 모드 기록이라 도구 제안 불가")
+                return drop("기록에 서버 이름이 없어 도구를 맞출 수 없어요")
             spoken = {t for t in p.get("from_text") or [] if isinstance(t, str)} if text.strip() else set()
             servers = {t.rpartition("/")[0] for t in tools if "/" in t}
             if not _filter_tools(setting, item["value"], tools, servers, spoken):
-                return drop("기록에 없는 도구만 남음")
+                return drop("기록에 없는 도구만 들어 있었어요")
     merged = merge(active, changes)
     try:
         policy_check.check(json.dumps(merged, ensure_ascii=False).encode(), enterprise_version="assist-draft")
@@ -384,21 +411,20 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpre
         return None, str(exc)
     before, after = policy_check.effective(active), policy_check.effective(merged)
     if all(before.get(k) == after.get(k) for k in changes):
-        return drop("바뀌는 것이 없음")
+        return drop("지금 설정과 같아요")
     kind = "relax" if any(is_relax(k, before.get(k), after.get(k)) for k in changes) else "tighten"
+    (setting,) = changes
+    if kind == "relax" and setting in UNCOUNTABLE_RELAX:
+        unexpressible.append(f"'{_title(p)[:60]}': {labels.SETTING.get(setting, setting)} 풀기는 기록에 종류가 없어 영향을 셀 수 없어요")
+        return drop("셀 수 없는 풀기", listed=False)
+    effect = impact(setting, after.get(setting), f["rows"], before.get(setting), policy=after)
     if kind == "relax":
-        by = {line["id"]: line for lines in f["tables"].values() for line in lines}
-        lines = [by[e] for e in evidence if e in by] or [{}]   # 관리자 문장(Q1)만으로는 풀기 관문을 못 넘는다
-        if (sum(x.get("approved", 0) for x in lines) < MIN_APPROVED or max(x.get("users", 0) for x in lines) < MIN_USERS
-                or sum(x.get("rejected", 0) for x in lines)):
+        why = _gate(effect)
+        if why:
             if text.strip():   # 관리자가 문장으로 요청한 풀기: 조용히 버리지 않고 이유를 알린다
                 unexpressible.append(f"'{str(p.get('title') or '요청')[:60]}'은(는) 기록 기준(직원 {MIN_USERS}명 이상이 "
                                      f"{MIN_APPROVED}번 이상 승인, 거부 0건)을 넘지 않아 제안하지 않았어요")
-            return drop("풀기 관문 미달 (승인 3 · 사람 2 · 거부 0)")
-    (setting,) = changes
-    effect = impact(setting, after.get(setting), f["rows"], before.get(setting), policy=after)
-    if kind == "relax" and effect["released_rejected"]:   # 직원이 거부했던 호출이 풀리면 버린다
-        return drop("거부됐던 호출이 풀림")
+            return drop(why, listed=not text.strip())
     off = {s["setting"] for s in f["tables"]["S"] if s["state"] == "off"}
     title, reason = p.get("title"), p.get("reason")
     return {"id": str(p.get("id")), "kind": kind, "setting": setting, "changes": changes,
@@ -430,6 +456,12 @@ def _control(dmc: dict[str, Any], cls: str | None, level: str | None) -> int:
                 and levels.index(level) >= levels.index(m["min_level"])), default=0)
 
 
+def _only(r: dict[str, Any], rule: str) -> bool:
+    """그 규칙 하나로 멈춘 호출 (11-28): 다른 규칙도 걸려 있으면(MATCH · INDETERMINATE) 하나를 풀어도 계속 멈춘다."""
+    return _halted(r) and r.get("rule_id") == rule and not any(
+        k != rule and (v or {}).get("status") in ("MATCH", "INDETERMINATE") for k, v in (r.get("rule_results") or {}).items())
+
+
 def impact(setting: str, value: dict[str, Any] | None, rows: list[dict[str, Any]], before: dict[str, Any] | None,
            policy: dict[str, Any] | None = None) -> dict[str, Any]:
     """기록 기준 추정: 새 설정 항목(value)을 적용했다면 달라졌을 호출 수. PD 재실행이 아니라 이름 · 값 맞춤이다.
@@ -444,12 +476,15 @@ def impact(setting: str, value: dict[str, Any] | None, rows: list[dict[str, Any]
         allow, deny, enforced = v.get("allow") or [], v.get("deny") or [], v.get("allow_enforced") is True
         out["blocked_work"] = sum(1 for row in rows if is_work(row) and (
             match(deny, row) or (enforced and not any(store._tool_match(p, tool_key(row)) for p in allow))))   # 사용자가 쓴 조건
+        released = [r for r in rows if _only(r, "AUTH-HB-010") and not match(deny, r) and (not enforced or match(allow, r))]
     elif setting == "operation_policy":
+        stops = lambda acts, r: any(acts & set(x.get("deny") or []) or (x.get("allow_enforced") and acts - set(x.get("allow") or []))
+                                    for x in v.get("rules") or [] if match(x.get("tools") or [], r))
+        released = [r for r in rows if _only(r, "AUTH-HB-020") and r.get("actions") and not stops(set(r["actions"]), r)]   # 행동을 모르면 안 셈
         for r in filter(is_work, rows):
             rules = [x for x in v.get("rules") or [] if match(x.get("tools") or [], r)]
             acts = set(r.get("actions") or [])
-            if acts and any(acts & set(x.get("deny") or []) or (x.get("allow_enforced") and acts - set(x.get("allow") or []))
-                            for x in rules):
+            if acts and stops(acts, r):
                 out["blocked_work"] += 1
             elif not acts and any(x.get("allow_enforced") or set(x.get("deny") or []) - {"DELETE"} for x in rules):
                 out["more_asks"] += 1   # 행동을 모르면 PD가 판단 보류 → 확인 요청이 늘 수 있음
@@ -489,8 +524,9 @@ def impact(setting: str, value: dict[str, Any] | None, rows: list[dict[str, Any]
         cats = set(v.get("categories") or [])
         dests = set(v.get("destinations") or ["TRUSTED_EXTERNAL", "EXTERNAL", "UNKNOWN"])
         # shortcut: 이 호출이 돌려받은 범주로 셈 (PD는 세션의 앞 호출들), 세션을 다시 엮게 되면 앞 호출로 바꾼다
-        out["blocked_work"] = sum(1 for r in rows if is_work(r) and set(r["destination_classes"]) & dests
-                                  and any(cats & set(x.get("categories") or []) for x in r.get("returned") or []))
+        hits = lambda r: set(r["destination_classes"]) & dests and any(cats & set(x.get("categories") or []) for x in r.get("returned") or [])
+        out["blocked_work"] = sum(1 for r in rows if is_work(r) and hits(r))
+        released = [r for r in rows if _only(r, "AUTH-HB-090") and not hits(r)]
     elif setting == "privilege_policy":
         out["blocked_work"] = sum(1 for r in rows if is_work(r) and "CORE-APR-ACCESS" in _requirements(r))
         out["note"] = "권한 변경 종류는 기록에 없어 전체 건수예요"
@@ -507,6 +543,9 @@ def impact(setting: str, value: dict[str, Any] | None, rows: list[dict[str, Any]
             out["note"] = "새로 승인을 묻게 될 건수는 세지 못했어요"   # 새 요건의 조건은 기록 칸으로 맞출 수 없다
     out["released"] = len(released)
     out["released_rejected"] = sum(1 for r in released if r.get("user_decision") == "DENY")
+    approved = [r for r in released if r.get("user_decision") == "ALLOW"]
+    out["released_approved"] = len(approved)
+    out["released_users"] = len({r["user_id"] for r in approved if r.get("user_id")})   # ID 없는 기록(파일 모드)은 사람으로 안 센다
     return out
 
 
@@ -525,25 +564,23 @@ def propose(f: dict[str, Any], summary: list[dict[str, Any]], text: str = "") ->
     answer = assist_model.ask(prompt, user)
     raw = answer.get("proposals") if isinstance(answer.get("proposals"), list) else []
     unexpressible = [u.strip()[:200] for u in answer.get("unexpressible") or [] if isinstance(u, str) and u.strip()][:10]
-    kept, failed, dropped = [], {}, 0
+    kept, failed, dropped = [], {}, []
     for p in raw:
-        ok, err = _check(p, f, text, active, unexpressible)
+        ok, err = _check(p, f, text, active, unexpressible, dropped)
         if ok:
             kept.append(ok)
         elif err and isinstance(p, dict):
-            failed[str(p.get("id"))] = err
-        else:
-            dropped += 1
+            failed[str(p.get("id"))] = (err, p)
     if failed:   # PD 검증 실패만 한 번 더 묻는다. 돌아온 답에서 그 id들만 본다
-        again = assist_model.ask(prompt, {**user, "errors": [{"id": k, "error": v} for k, v in failed.items()]})
+        again = assist_model.ask(prompt, {**user, "errors": [{"id": k, "error": v} for k, (v, _) in failed.items()]})
         retried = {str(p.get("id")): p for p in again.get("proposals") or [] if isinstance(p, dict)}
-        for pid in failed:
-            ok, _ = _check(retried[pid], f, text, active, unexpressible) if pid in retried else (None, None)
+        for pid, (err, first) in failed.items():
+            ok, again_err = _check(retried[pid], f, text, active, unexpressible, dropped) if pid in retried else (None, "답 없음")
             if ok:
                 kept.append(ok)
-            else:
-                log.info("dropped %s: PD 검증 실패 뒤 다시 물어도 통과 못 함 (%s)", pid, failed[pid][:200])
-                dropped += 1
+            elif again_err:   # 다시 물어도 PD 검증 실패 (다른 이유로 버렸으면 _check가 이미 dropped에 넣었다)
+                log.info("dropped %s: PD 검증 실패 뒤 다시 물어도 통과 못 함 (%s)", pid, err[:200])
+                dropped.append({"title": _title(first), "why": "정책 엔진 검증을 통과하지 못했어요"})
     ids = line_ids(f)
     review = [{"tool": r["tool"], "evidence": _cited(r, ids), "why": str(r.get("why") or "")[:200]}
               for r in answer.get("review") or [] if isinstance(r, dict) and isinstance(r.get("tool"), str) and _cited(r, ids)]
@@ -585,10 +622,15 @@ def draft(f: dict[str, Any], chosen: list[Any], add_tools: list[str]) -> dict[st
     before, after = policy_check.effective(active), policy_check.effective(config)
     keys = [k for k in SETTINGS if before.get(k) != after.get(k)]
     has_relax = any(is_relax(k, before.get(k), after.get(k)) for k in keys)   # 사용자가 쓴 줄 (11-28)
+    effect = {k: impact(k, after.get(k), f["rows"], before.get(k), policy=after) for k in keys}
+    for k in keys:   # 11-28 검토: 숨은 칸에서 온 풀기도 제안 때와 같은 관문을 다시 넘어야 한다
+        why = _gate(effect[k]) if is_relax(k, before.get(k), after.get(k)) else None
+        if why:
+            raise ValueError(f"{labels.SETTING.get(k, k)}: {why}")
     titles = [str(p.get("title") or "")[:60] for p in chosen if isinstance(p, dict)]
     return {"config": config, "has_relax": has_relax,
             "lines": {k: _changed_lines(k, _value(before.get(k)) or None, _value(after.get(k))) for k in keys},
-            "impact": {k: impact(k, after.get(k), f["rows"], before.get(k), policy=after) for k in keys},
+            "impact": effect,
             "note": ("AI 제안 · " + ", ".join(t for t in titles if t))[:store.NOTE_MAX]}
 
 

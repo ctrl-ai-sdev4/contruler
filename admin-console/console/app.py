@@ -600,7 +600,7 @@ def _policy_page(request: Request, v: int | None, all: str | None, status_code: 
                   core_move=policy_form.core_thresholds(),
                   apply_enabled=database.enabled() and os.environ.get('CONSOLE_POLICY_APPLY_ENABLED')=='1',
                   query=dict(request.query_params), csrf=csrf_token(request), error=error,
-                  max_kb=policy_check.MAX_BYTES // 1024, note_max=store.NOTE_MAX)
+                  max_kb=policy_check.MAX_BYTES // 1024, note_max=store.NOTE_MAX, assist_on=assist_model.enabled())
 
 
 @app.get("/policy")
@@ -681,9 +681,10 @@ def policy_assist(request: Request, range: str | None = None):
     return _assist_page(request, range)
 
 
-@app.post("/policy/assist/summary")
-def policy_assist_summary(request: Request, range: str = Form("30d"), csrf: str = Form("")):
-    """업무 요약 (모델 1회). 모델을 부르는 주소는 전부 POST + CSRF (링크 미리 읽기로 비용이 나가지 않게)."""
+@app.post("/policy/assist/analyze")
+def policy_assist_analyze(request: Request, range: str = Form("30d"), csrf: str = Form("")):
+    """기록 분석 버튼 하나 = 업무 요약 → 설정 제안 (모델 2~3회, 11-28 사용자). 요약이 실패하면 제안을 부르지 않는다.
+    모델을 부르는 주소는 전부 POST + CSRF (링크 미리 읽기로 비용이 나가지 않게)."""
     require_login(request)
     check_csrf(request, csrf)
     if not assist_model.enabled():
@@ -691,10 +692,10 @@ def policy_assist_summary(request: Request, range: str = Form("30d"), csrf: str 
     period = range if range in store.RULE_PERIODS else "30d"
     facts = assist.facts(period)
     try:
-        summary = assist.summarize(facts)
+        summary = assist.summarize(facts)   # 근거 줄을 확인한 문장만 온다
     except assist_model.ModelError:
         return _assist_page(request, period, facts, model_failed=True)
-    return _assist_page(request, period, facts, summary=summary)
+    return _assist_proposals(request, period, summary, "", facts)
 
 
 def _json_list(raw: str) -> list:
@@ -707,9 +708,9 @@ def _json_list(raw: str) -> list:
     return value
 
 
-def _assist_proposals(request: Request, period: str, sentences: list, text: str) -> HTMLResponse:
+def _assist_proposals(request: Request, period: str, sentences: list, text: str, facts: dict | None = None) -> HTMLResponse:
     """두 경로 공통: 제안 → 같은 검사 → 같은 화면 (11-28 사용자)."""
-    facts = assist.facts(period)
+    facts = facts or assist.facts(period)
     try:
         result = assist.propose(facts, sentences, text)
     except assist_model.ModelError:
@@ -717,20 +718,6 @@ def _assist_proposals(request: Request, period: str, sentences: list, text: str)
     used = {e for x in result["proposals"] for e in x["evidence"]}
     return _assist_page(request, period, facts, summary=sentences, text=text, result=result,
                         stuck=assist.targets(facts, used))   # 고객 화면: 건수와 한 줄 이유만 (조건은 보고서에)
-
-
-@app.post("/policy/assist/proposals")
-def policy_assist_proposals(request: Request, range: str = Form("30d"), summary: str = Form("[]"), csrf: str = Form("")):
-    """기록 분석 경로: 설정 제안 (모델 1~2회). 요약은 숨은 칸에서 오므로 근거 줄을 다시 확인한 것만 쓴다."""
-    require_login(request)
-    check_csrf(request, csrf)
-    if not assist_model.enabled():
-        raise HTTPException(409, "정책 도우미 모델이 설정되지 않았습니다.")
-    period = range if range in store.RULE_PERIODS else "30d"
-    ids = assist.line_ids(assist.facts(period))
-    sentences = [{"text": str(s.get("text"))[:300], "evidence": s["evidence"]} for s in _json_list(summary)
-                 if isinstance(s, dict) and assist._cited(s, ids)]
-    return _assist_proposals(request, period, sentences, "")
 
 
 @app.post("/policy/assist/request")

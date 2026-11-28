@@ -147,13 +147,13 @@ def test_valid_tighten_proposal_survives(gw, answers):
     answers[0].append({"proposals": [tool_proposal(["gw/send_gmail_message"])]})
     out = assist.propose(assist.facts("30d"), [], "")
     p = out["proposals"][0]
-    assert (p["kind"], p["setting"], out["dropped"]) == ("tighten", "tool_policy", 0) and p["lines"]
+    assert (p["kind"], p["setting"], out["dropped"]) == ("tighten", "tool_policy", []) and p["lines"]
 
 
 def test_unknown_evidence_dropped(gw, answers):
     answers[0].append({"proposals": [tool_proposal(["gw/send_gmail_message"], evidence=["T42"])]})
     out = assist.propose(assist.facts("30d"), [], "")
-    assert out["proposals"] == [] and out["dropped"] == 1
+    assert out["proposals"] == [] and out["dropped"] == [{"title": "업무 도구만 허용", "why": "근거로 든 줄이 기록 표에 없어요"}]
 
 
 def test_unused_tool_removed_unless_from_text(gw, answers):
@@ -181,7 +181,7 @@ def test_two_settings_in_one_proposal_dropped(gw, answers):
     p["changes"]["secret_policy"] = f.env({"categories": ["CREDENTIAL"]})
     answers[0].append({"proposals": [p]})
     out = assist.propose(assist.facts("30d"), [], "")
-    assert out["proposals"] == [] and out["dropped"] == 1
+    assert out["proposals"] == [] and [d["why"] for d in out["dropped"]] == ["설정 두 개를 한 번에 바꾸려 했어요"]
 
 
 def test_existing_deny_is_kept(rows, policy, answers):
@@ -205,29 +205,60 @@ def test_two_failures_drop_only_that_proposal(gw, answers):
     bad = tool_proposal(["gw/send_gmail_message"]); bad["changes"]["tool_policy"]["value"]["nope"] = 1
     answers[0].extend([{"proposals": [bad]}, {"proposals": [bad]}])
     out = assist.propose(assist.facts("30d"), [], "")
-    assert out["proposals"] == [] and out["dropped"] == 1 and len(answers[1]) == 2
+    assert out["proposals"] == [] and [d["why"] for d in out["dropped"]] == ["정책 엔진 검증을 통과하지 못했어요"] and len(answers[1]) == 2
+
+
+def _apr(ans, user, ids=("CORE-APR-EXEC",)):
+    return f.escalate(rule_id="AUTH-HB-080", code="APPROVAL_REQUIRED", user_decision=ans, user_id=user,
+                      rule_results={"AUTH-HB-080": {"status": "MATCH", "requirement_ids": list(ids)}})
+
+
+def _disable(evidence=("A1",), **kw):
+    return {"id": "pa", "title": "실행 승인 끄기", "evidence": list(evidence), "reason": "r",
+            "changes": {"approval_requirements": {**f.env([]), "relax": {"disable": ["CORE-APR-EXEC"], "reason": "늘 승인됨"}}}, **kw}
 
 
 def test_relax_needs_approvals_and_no_rejection(rows, policy, answers):
     policy([], [])
-    rows += [esc("ALLOW", u, domains=["partner.test"], classes=["EXTERNAL"]) for u in ("u1", "u2", "u1")]
-    answers[0].extend([{"proposals": [dest_allow("partner.test")]}] * 2)
+    rows += [_apr("ALLOW", u) for u in ("u1", "u2", "u1")]
+    answers[0].extend([{"proposals": [_disable()]}] * 2)
     assert assist.propose(assist.facts("30d"), [], "")["proposals"][0]["kind"] == "relax"
-    rows.append(esc("DENY", "u3", domains=["partner.test"], classes=["EXTERNAL"]))
-    assert assist.propose(assist.facts("30d"), [], "")["proposals"] == []
+    rows.append(_apr("DENY", "u3"))
+    out = assist.propose(assist.facts("30d"), [], "")
+    assert out["proposals"] == [] and out["dropped"] == [{"title": "실행 승인 끄기", "why": "직원이 거부한 호출 1건이 풀려요"}]
 
 
 def test_relax_with_one_approver_dropped(rows, policy, answers):
     policy([], [])
-    rows += [esc("ALLOW", "u1", domains=["partner.test"], classes=["EXTERNAL"]) for _ in range(5)]
+    rows += [_apr("ALLOW", "u1") for _ in range(5)]
+    answers[0].append({"proposals": [_disable()]})
+    out = assist.propose(assist.facts("30d"), [], "")
+    assert out["proposals"] == [] and [d["why"] for d in out["dropped"]] == ["풀리는 호출을 승인한 사람이 1명뿐이에요"]
+
+
+def test_relax_counts_released_calls_not_cited_lines(rows, policy, answers):
+    """11-28 검토: 근거 줄 합계로 세면 다른 호출의 승인이 섞인다. 실제로 풀릴 호출(승인 2건)만 세면 관문을 못 넘는다."""
+    policy([], [])
+    rows += [_apr("ALLOW", "u1"), _apr("ALLOW", "u2")]
+    rows += [esc("ALLOW", u, domains=["partner.test"], classes=["EXTERNAL"]) for u in ("u1", "u2")]
+    answers[0].append({"proposals": [_disable(evidence=("A1", "D1", "M1"))]})
+    out = assist.propose(assist.facts("30d"), [], "")
+    assert out["proposals"] == [] and [d["why"] for d in out["dropped"]] == ["풀리는 호출 중 승인이 2번뿐이에요"]
+
+
+def test_relax_that_releases_nothing_is_dropped(rows, policy, answers):
+    """등록만으로는 통제표 칸이 안 풀린다 (11-28). 풀리는 호출이 없으면 기준을 확인할 수 없어 버린다."""
+    policy([], [])
+    rows += [esc("ALLOW", u, domains=["partner.test"], classes=["EXTERNAL"]) for u in ("u1", "u2", "u1")]
     answers[0].append({"proposals": [dest_allow("partner.test")]})
-    assert assist.propose(assist.facts("30d"), [], "")["proposals"] == []
+    out = assist.propose(assist.facts("30d"), [], "")
+    assert out["proposals"] == [] and [d["why"] for d in out["dropped"]] == ["지난 기록에서 풀리는 호출이 없어 기준을 확인할 수 없어요"]
 
 
 def test_kind_is_computed_not_read(rows, policy, answers):
     policy([], [])
-    rows += [esc("ALLOW", u, domains=["partner.test"], classes=["EXTERNAL"]) for u in ("u1", "u2", "u1")]
-    answers[0].append({"proposals": [{**dest_allow("partner.test"), "kind": "tighten"}]})
+    rows += [_apr("ALLOW", u) for u in ("u1", "u2", "u1")]
+    answers[0].append({"proposals": [_disable(kind="tighten")]})
     assert assist.propose(assist.facts("30d"), [], "")["proposals"][0]["kind"] == "relax"
 
 
@@ -447,16 +478,17 @@ def test_odd_relax_shapes_do_not_crash(gw, answers, dmc):
 def two(rows, policy, answers):
     """조이기 하나(도구 허용)와 풀기 하나(등록된 외부)를 propose로 얻는다."""
     policy([], [])
-    rows += [f.row(mcp_server_id="gw")] + [esc("ALLOW", u, domains=["partner.test"], classes=["EXTERNAL"], rule_id="TRJ-080")
-                                           for u in ("u1", "u2", "u1")]
-    answers[0].append({"proposals": [tool_proposal(["gw/send_gmail_message"]), dest_allow("partner.test")]})
-    return assist.propose(assist.facts("30d"), [], "")["proposals"]
+    rows += [f.row(mcp_server_id="gw")] + [_apr("ALLOW", u) for u in ("u1", "u2", "u1")]
+    answers[0].append({"proposals": [tool_proposal(["gw/send_gmail_message"]), _disable()]})
+    out = assist.propose(assist.facts("30d"), [], "")["proposals"]
+    assert len(out) == 2
+    return out
 
 
 def test_draft_merges_picked_only_and_marks_relax(two):
     a, b = two
     d = assist.draft(assist.facts("30d"), [a], [])
-    assert "tool_policy" in d["config"]["policy"] and "destination_policy" not in d["config"]["policy"]
+    assert "tool_policy" in d["config"]["policy"] and "approval_requirements" not in d["config"]["policy"]
     assert d["has_relax"] is False and d["note"].startswith("AI 제안 · ")
     assert assist.draft(assist.facts("30d"), [a, b], [])["has_relax"] is True
 
@@ -465,7 +497,14 @@ def test_draft_recomputes_kind_ignoring_hidden_labels(two):
     """숨은 칸의 kind · impact는 읽지 않는다: 풀기를 조이기라고 고쳐 와도 '완화 포함'이 된다."""
     b = {**two[1], "kind": "tighten", "impact": {"released": 0}}
     d = assist.draft(assist.facts("30d"), [b], [])
-    assert d["has_relax"] is True and d["impact"]["destination_policy"]["released"] == 0
+    assert d["has_relax"] is True and d["impact"]["approval_requirements"]["released"] == 3
+
+
+def test_draft_rechecks_relax_gate(two, rows):
+    """11-28 검토: 미리보기에서도 풀기 관문을 다시 본다. 그사이 거부가 생기면 초안을 만들지 않는다."""
+    rows.append(_apr("DENY", "u3"))
+    with pytest.raises(ValueError, match="직원이 거부한 호출 1건이 풀려요"):
+        assist.draft(assist.facts("30d"), [two[1]], [])
 
 
 def test_draft_add_tool_calls_no_model(two, answers):
@@ -794,3 +833,64 @@ def test_request_relax_blocked_by_gate_is_explained(rows, policy, answers):
 
 def test_request_prompt_explains_approval_disable():
     assert "relax" in assist_model.REQUEST and "disable" in assist_model.REQUEST
+
+
+# ---------- 11-28: 도구 · 행동 · 비밀정보 풀기도 풀리는 호출을 센다, 권한 · 자원 풀기는 못 고쳐요 ----------
+
+def held(rule, code, ans=None, user="u1", **kw):
+    """그 규칙 하나로 멈춘 확인 요청."""
+    return f.escalate(rule_id=rule, code=code, user_decision=ans, user_id=user, mcp_server_id="gw", **kw)
+
+
+def test_tool_allow_add_releases_calls_held_only_by_allowlist():
+    v = {"allow": ["gw/send_gmail_message", "gw/run_x"], "allow_enforced": True}
+    rows = [held("AUTH-HB-010", "TOOL_NOT_ALLOWLISTED", "ALLOW", tool_name="run_x"),
+            held("AUTH-HB-010", "TOOL_NOT_ALLOWLISTED", "ALLOW", tool_name="other")]
+    i = assist.impact("tool_policy", {"value": v}, rows, None)
+    assert (i["released"], i["released_approved"]) == (1, 1)
+
+
+def test_call_held_by_another_rule_too_is_not_released():
+    """그 규칙만으로 멈춘 호출만 센다: 다른 규칙도 걸려 있으면 하나를 풀어도 계속 멈춘다."""
+    r = held("AUTH-HB-010", "TOOL_NOT_ALLOWLISTED", "ALLOW", tool_name="run_x")
+    r["rule_results"]["AUTH-HB-080"] = {"status": "MATCH", "requirement_ids": ["CORE-APR-EXEC"]}
+    i = assist.impact("tool_policy", {"value": {"allow": ["gw/run_x"], "allow_enforced": True}}, [r], None)
+    assert i["released"] == 0
+
+
+def test_operation_allow_releases_known_actions_only():
+    v = {"rules": [{"tools": ["gw/*"], "allow": ["READ", "DELETE"], "allow_enforced": True}]}
+    known = held("AUTH-HB-020", "ACTION_NOT_ALLOWLISTED", "ALLOW", actions=["DELETE"])
+    unknown = held("AUTH-HB-020", "ACTION_UNKNOWN", "ALLOW", actions=[])
+    still = held("AUTH-HB-020", "ACTION_NOT_ALLOWLISTED", "ALLOW", actions=["SHARE"])
+    assert assist.impact("operation_policy", {"value": v}, [known, unknown, still], None)["released"] == 1
+
+
+def test_secret_policy_narrowing_releases_calls():
+    r = held("AUTH-HB-090", "SECRET_EGRESS", "ALLOW", classes=["EXTERNAL"], domains=["x.test"],
+             returned=[{"index": 0, "level": None, "categories": ["CREDENTIAL"], "count": None, "read": True}])
+    assert assist.impact("secret_policy", {"value": {"categories": ["API_KEY"]}}, [r], None)["released"] == 1
+    assert assist.impact("secret_policy", {"value": {"categories": ["CREDENTIAL"]}}, [r], None)["released"] == 0
+
+
+def test_tool_allow_relax_proposal_passes_gate(rows, policy, answers):
+    policy([f.version(1, "ent-1", tool_policy=f.env({"allow": ["gw/send_gmail_message"], "allow_enforced": True}))], [f.apply(1, 1, 1)])
+    rows += [f.row(mcp_server_id="gw")] + [held("AUTH-HB-010", "TOOL_NOT_ALLOWLISTED", "ALLOW", u, tool_name="run_x") for u in ("u1", "u2", "u1")]
+    answers[0].append({"proposals": [tool_proposal(["gw/send_gmail_message", "gw/run_x"])]})
+    p = assist.propose(assist.facts("30d"), [], "")["proposals"][0]
+    assert (p["kind"], p["impact"]["released"], p["impact"]["released_users"]) == ("relax", 3, 2)
+
+
+def test_privilege_relax_goes_to_unexpressible(rows, policy, answers):
+    """권한 변경 종류는 기록에 없어 풀리는 호출을 셀 수 없다 → 빠진 제안이 아니라 '못 고쳐요'로 (11-28)."""
+    policy([f.version(1, "ent-1", privilege_policy=f.env({"allowed_access_changes": []}))], [f.apply(1, 1, 1)])
+    rows += [f.row(mcp_server_id="gw")]
+    answers[0].append({"proposals": [{"id": "pv", "title": "공유 허용", "evidence": ["S6"], "reason": "r",
+                                      "changes": {"privilege_policy": f.env({"allowed_access_changes": ["GRANT_ACCESS"]})}}]})
+    out = assist.propose(assist.facts("30d"), [], "")
+    assert out["proposals"] == [] and out["dropped"] == [] and any("권한 변경" in u for u in out["unexpressible"])
+
+
+def test_prompts_forbid_uncountable_relax():
+    for p in (assist_model.PROPOSALS, assist_model.REQUEST):
+        assert "Never loosen privilege_policy or resource_policy" in p
