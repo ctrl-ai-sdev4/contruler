@@ -34,8 +34,8 @@
   /* 글꼴: OS 기본 하나만 (코드·규칙 ID도 같은 글씨) */
   --font-sans:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;
   --font-mono:var(--font-sans)}
-/* 화면 글자 한 단계 키움 (11-26 "눈에 안 들어옴"). 인쇄(보고서 PDF)는 위 기본값 그대로 → 쪽수 안 바뀜 */
-@media screen{:root{--fs-cap:13px;--fs-meta:14px;--fs-body:16px;--fs-title:18px;--fs-h:22px;--fs-num:32px;--fs-hero:44px}}
+/* 화면 글자 키움 (11-26 "눈에 안 들어옴" → 11-28 "아직도 작아", 모든 화면 두 단계). 인쇄(보고서 PDF)는 위 기본값 그대로 → 쪽수 안 바뀜 */
+@media screen{:root{--fs-cap:15px;--fs-meta:16px;--fs-body:18px;--fs-title:20px;--fs-h:24px;--fs-num:34px;--fs-hero:48px}}
 /* 다크 모드: _theme.html이 data-theme을 정함. 인쇄는 항상 라이트 */
 @media screen{:root[data-theme=dark]{color-scheme:dark;
   /* 면·선·글자는 푸른 기 없는 검정 (11-07). 상태색·차트색·민트·링크는 그대로 */
