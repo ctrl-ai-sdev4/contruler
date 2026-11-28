@@ -348,6 +348,13 @@ def _title(p: Any) -> str:
     return t.strip()[:120] if isinstance(t, str) and t.strip() else "제목 없는 제안"
 
 
+def _meaning(item: Any) -> Any:
+    """설정 항목에서 뜻이 있는 칸만 (출처 표시 source · version · floor · 메모 '_' 칸 빼고). 11-28 실제 DB: 출처만 달라도 '바뀜'으로 봤다."""
+    if not isinstance(item, dict):
+        return item
+    return {k: v for k, v in item.items() if k not in ("source", "version", "floor") and not k.startswith("_")}
+
+
 UNCOUNTABLE_RELAX = ("privilege_policy", "resource_policy")   # 권한 변경 종류 · 자원 ID가 기록에 없다 (11-28)
 
 
@@ -410,7 +417,8 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpre
     except policy_check.PolicyError as exc:
         return None, str(exc)
     before, after = policy_check.effective(active), policy_check.effective(merged)
-    if all(before.get(k) == after.get(k) for k in changes):
+    same = lambda x, y: _meaning(x) == _meaning(y)
+    if all(same(before.get(k), after.get(k)) for k in changes):
         return drop("지금 설정과 같아요")
     kind = "relax" if any(is_relax(k, before.get(k), after.get(k)) for k in changes) else "tighten"
     (setting,) = changes

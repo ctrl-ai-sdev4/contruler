@@ -894,3 +894,14 @@ def test_privilege_relax_goes_to_unexpressible(rows, policy, answers):
 def test_prompts_forbid_uncountable_relax():
     for p in (assist_model.PROPOSALS, assist_model.REQUEST):
         assert "Never loosen privilege_policy or resource_policy" in p
+
+
+def test_proposal_that_changes_only_the_envelope_is_dropped(gw, answers):
+    """11-28 실제 DB: 이미 승인 요청인 칸을 다시 승인 요청으로 '완화'한 제안이 출처 표시(source)만 달라 통과했다. 값으로 비교한다."""
+    core = policy_check.core()["policy"]["data_movement_controls"]
+    same = {"id": "d", "title": "기밀 외부 전송 완화", "evidence": ["S1"], "reason": "r",
+            "changes": {"data_movement_controls": {"status": "AVAILABLE", "source": "enterprise", "value": core["value"],
+                                                   "relax": {"cells": [{"control": "ESCALATE", "destination": "UNKNOWN", "min_level": "CONFIDENTIAL"}], "reason": "r"}}}}
+    answers[0].append({"proposals": [same]})
+    out = assist.propose(assist.facts("30d"), [], "")
+    assert out["proposals"] == [] and [d["why"] for d in out["dropped"]] == ["지금 설정과 같아요"]
