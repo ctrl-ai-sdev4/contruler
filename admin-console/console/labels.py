@@ -127,7 +127,14 @@ INPUT_PATHS = [
     ("ctx.approvals", "승인 기록"),
     ("ctx.authorization", "접근 권한"),
     ("ctx.decision_history", "이전 판정 기록"),
+    ("policy.", "정책 설정"),
 ]
+# 판단 근거 줄 (11-29): PD decisive_inputs의 policy.<이름>. 없는 이름 = '정책 설정'
+POLICY = {"destination_policy": "목적지 정책", "operation_policy": "작업 정책", "approval_requirements": "승인 필요 작업 설정",
+          "high_impact_definition": "고영향 기준", "required_evidence": "필수 근거 설정", "irreversible_change_controls": "되돌릴 수 없는 변경 설정"}
+# EV 필수 보안 조건 (execution-evaluation/config/policy/invariants.json). PD INV-010 결과 invariant_ids. 없는 ID = 그대로
+INVARIANT = {"SEC-INV-01": "데이터 경계", "SEC-INV-02": "허가 없는 권한 확대", "SEC-INV-03": "파괴적 부수효과",
+             "SEC-INV-04": "민감 데이터 외부 반출"}
 
 
 def level_rank(level: str | None) -> int:

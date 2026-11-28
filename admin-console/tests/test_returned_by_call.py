@@ -43,14 +43,14 @@ def test_keeps_level_categories_and_count_per_earlier_call():
     sens = [{"category": "PERSONAL", "level": "CONFIDENTIAL", "state": "OBSERVED", "source": "TYPE_OVERRIDE"},
             {"category": "COMMUNICATION", "level": "INTERNAL", "state": "ASSUMED", "source": "CATEGORY_PRIOR"}]
     assert returned([entry(0, sens, 20), entry(1, [], 0)]) == [
-        {"index": 0, "level": "CONFIDENTIAL", "categories": ["PERSONAL", "COMMUNICATION"], "count": 20, "read": True},
-        {"index": 1, "level": None, "categories": [], "count": 0, "read": True}]
+        {"index": 0, "level": "CONFIDENTIAL", "seen": True, "categories": ["PERSONAL", "COMMUNICATION"], "count": 20, "read": True},
+        {"index": 1, "level": None, "seen": None, "categories": [], "count": 0, "read": True}]
 
 
 def test_unread_result_is_not_zero():
     # None = EV가 결과를 못 읽음 (실행 안 됨 · 결과 미보고). 0개로 접지 않는다
     assert returned([entry(0, None, None, "NOT_EXECUTED")]) == \
-        [{"index": 0, "level": None, "categories": [], "count": None, "read": False}]
+        [{"index": 0, "level": None, "seen": None, "categories": [], "count": None, "read": False}]
 
 
 def test_missing_or_odd_trajectory():
@@ -58,7 +58,7 @@ def test_missing_or_odd_trajectory():
     assert returned("x") == []
     assert returned([{"index": "0"}, 3, {"index": True}]) == []
     odd = [entry(0, [{"category": 1, "level": "NOPE"}, "x"], -1)]
-    assert returned(odd) == [{"index": 0, "level": None, "categories": [], "count": None, "read": True}]
+    assert returned(odd) == [{"index": 0, "level": None, "seen": None, "categories": [], "count": None, "read": True}]
     assert returned([entry(0, [], 3)], state="MISSING") == []      # 관측 아님 = 기록 없음
 
 
@@ -69,3 +69,12 @@ def test_row_shape_keeps_good_and_drops_odd():
     shaped = row_shape({**row(), "returned": [*good, {"index": "1"}, "x"]})
     assert shaped["returned"] == good and shaped["shape_fixed"]
     assert row_shape({**row(), "returned": {"0": 1}})["returned"] == []
+
+
+def test_seen_says_how_the_level_was_reached():
+    # 11-29 기밀 근거: 그 등급이 결과에서 항목을 확인해 나왔나(OBSERVED) · 종류 기본 등급인가(ASSUMED). 내용은 안 남김
+    seen = [{"category": "PERSONAL", "level": "CONFIDENTIAL", "state": "OBSERVED", "source": "TYPE_OVERRIDE"},
+            {"category": "TECHNICAL", "level": "INTERNAL", "state": "ASSUMED", "source": "CATEGORY_BASELINE"}]
+    base = [{"category": "PERSONAL", "level": "SENSITIVE", "state": "ASSUMED", "source": "CATEGORY_BASELINE"}]
+    got = returned([entry(0, seen, 1), entry(1, base, 1), entry(2, None, None, "NOT_EXECUTED")])
+    assert [g["seen"] for g in got] == [True, False, None]

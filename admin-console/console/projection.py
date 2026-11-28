@@ -40,7 +40,11 @@ def returned_by_call(value):
         items=[s for s in sens if isinstance(s,dict)] if isinstance(sens,list) else []
         levels=[s['level'] for s in items if s.get('level') in LEVELS]
         n=e.get('returned_cardinality')
-        out.append({'index':e['index'],'level':max(levels,key=LEVELS.index) if levels else None,
+        top=max(levels,key=LEVELS.index) if levels else None
+        # seen (11-29 기밀 근거): 그 등급이 항목 확인(OBSERVED)으로 나왔나 · 종류 기본 등급(ASSUMED)인가. 모르면 None
+        states={s.get('state') for s in items if s.get('level')==top} if top else set()
+        seen=True if 'OBSERVED' in states else False if 'ASSUMED' in states else None
+        out.append({'index':e['index'],'level':top,'seen':seen,
                     'categories':list(dict.fromkeys(s['category'] for s in items if isinstance(s.get('category'),str))),
                     'count':n if _index(n) and n>=0 else None,'read':isinstance(sens,list)})
     return out
@@ -50,6 +54,10 @@ def _returned_shape(value):
     """row_shape side of returned_by_call: keep well-formed entries only."""
     ok=lambda e: isinstance(e,dict) and _index(e.get('index')) and isinstance(e.get('categories'),list) and isinstance(e.get('read'),bool)  # noqa: E731
     return [e for e in value if ok(e)] if isinstance(value,list) else []
+
+
+# EV state.SIDE_EFFECT_DIMENSIONS (taxonomy/side_effect.json). Same six keys EV sends as side_effect.<dim>_candidates
+SIDE_EFFECT_DIMS=('state_change','access_change','config_change','execution_effect','automation_effect','reversibility')
 
 
 def dest_classes(classes, domains):
@@ -104,6 +112,11 @@ def row_shape(row):
     if got is not None:
         out['returned']=_returned_shape(got)
         if not isinstance(got,list) or len(out['returned'])!=len(got): fixed=True
+    got=row.get('tool_traits')
+    if got is not None:   # rows projected before 11-28 have no key
+        out['tool_traits']={k:texts(v) for k,v in got.items() if isinstance(k,str) and isinstance(v,list)} if isinstance(got,dict) else {}
+        out['tool_traits']={k:v for k,v in out['tool_traits'].items() if v}
+        if not isinstance(got,dict) or len(out['tool_traits'])!=len(got): fixed=True
     out['target_count']=scope_count(row.get('target_count'))
     out['destination_classes']=dest_classes(row.get('destination_classes'),out['destination_domains'])
     if fixed: out['shape_fixed']=True
@@ -146,12 +159,18 @@ def normalize(record,result,owner,context=None,active_pin=None):
     actions=action_names(action)
     static=fields.get('schema.static_action',{}).get('value') or []
     candidates=sorted({v['category'] for v in static if isinstance(v,dict) and isinstance(v.get('category'),str)}) if isinstance(static,list) else []
+    # 도구 특성 (11-28): EV 프로필의 부수효과 후보. NO_EVIDENCE 차원은 빼서 '모름'과 NONE을 섞지 않음
+    traits={}
+    for dim in SIDE_EFFECT_DIMS:
+        f=fields.get(f'side_effect.{dim}_candidates',{})
+        if f.get('state')!='NO_EVIDENCE' and isinstance(f.get('value'),list) and strings(f['value']):
+            traits[dim]=strings(f['value'])
     binding=(context or {}).get('policy_binding') or {}
     identity={k:owner[k] for k in ('company_id','user_id','device_id')}
     summary={'target_ids':target_ids,'target_count':scope_count(observed('observed.actual_scope')),
              'destination_domains':strings(observed('observed.destination')),'destination_classes':classes,
              'carried_ids':strings(observed('provenance.CARRIES')),'carries_from':carries_from(observed('provenance.carries_origin')),
-             'returned':returned_by_call(observed('state.trajectory')),
+             'returned':returned_by_call(observed('state.trajectory')),'tool_traits':traits,
              'held_level':level,'held_unknown':held_unknown,
              'rule_results':rules,'message':result.get('message'),'actions':actions,'action_candidates':candidates,
              'source_connection_id':(active_pin or {}).get('source_connection_id'),
