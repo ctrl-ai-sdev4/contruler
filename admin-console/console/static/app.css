@@ -1137,3 +1137,14 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 .pa-ask label{font-size:var(--fs-meta);color:var(--sub)}
 .pa-ask textarea{font:inherit;padding:10px 12px;border:1px solid var(--line3);border-radius:var(--r-ctl);color:var(--ink);background:var(--card);resize:vertical}
 .pa-ask .btn{align-self:flex-start}
+/* 정책 도우미 제안 목록 · 미리보기 (11-28, Task 6) */
+.pa-group{margin:8px 0 0;font-size:var(--fs-meta);font-weight:700;color:var(--sub)}
+.pa-prop{display:flex;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid var(--line2)}
+.pa-prop input{margin-top:4px}
+.pa-prop details{flex:1;min-width:0}
+.pa-prop summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
+.pa-eff{margin-left:auto;font-size:var(--fs-meta);color:var(--ink2);font-variant-numeric:tabular-nums}
+.pa-set{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;padding:10px 0;border-bottom:1px solid var(--line2)}
+.pa-set .pc-say{flex-basis:100%;margin:0}
+.pa-flag{padding:2px 8px;border-radius:var(--r-mark);background:var(--held-bg);color:var(--held-ink);font-size:var(--fs-meta);font-weight:700}
+.pa-prop summary{color:var(--ink)}.pa-props form{display:flex;flex-direction:column;gap:6px}.pa-props form>.btn{align-self:flex-start;margin-top:6px}

@@ -39,27 +39,84 @@
 {% else %}
 {#- AI 업무 요약 (Task 3). 모델 답은 assist.summarize가 근거 줄을 확인한 것만 온다 -#}
 {% if model_failed %}<p class="pr-note" role="status">지금은 제안을 만들 수 없어요. 아래 표는 그대로 볼 수 있어요.</p>{% endif %}
-{% if summary is defined %}
 {% set by = {} %}{% for k, ls in facts.tables.items() %}{% for l in ls %}{% set _ = by.update({l.id: l}) %}{% endfor %}{% endfor %}
+{% macro ref(e) %}<span class="pa-ref" title="{{ by[e].tool or by[e].domain or by[e].rule or by[e].requirement or by[e].setting or by[e].kind or by[e].level }}">{{ e }}</span>{% endmacro %}
+{#- 영향 한 줄 (assist.impact, 기록 기준 추정) -#}
+{% macro effect(i, relax) -%}
+{%- set parts = [] -%}
+{%- if relax %}{% set _ = parts.append("풀림 %d건 · 거부 %d건" % (i.released, i.released_rejected)) %}{% endif -%}
+{%- if i.blocked_work %}{% set _ = parts.append("새로 막힘 %d건" % i.blocked_work) %}{% endif -%}
+{%- if i.more_asks %}{% set _ = parts.append("확인 요청이 늘 수 있음 %d건" % i.more_asks) %}{% endif -%}
+{{ parts | join(" · ") if parts else "지금 업무에는 영향 없음" }}{% if i.note %} · {{ i.note }}{% endif %}
+{%- endmacro %}
+{% if summary is defined %}
 <section class="card pa-ai">
   {{ ui.card_head("AI가 본 우리 업무", "문장마다 근거가 된 표의 줄이 붙어 있어요") }}
   {% if summary %}<ul class="pa-lines">{% for s in summary %}
-    <li>{{ s.text }}{% for e in s.evidence %} <span class="pa-ref" title="{{ by[e].tool or by[e].domain or by[e].rule or by[e].requirement or by[e].setting or by[e].kind or by[e].level }}">{{ e }}</span>{% endfor %}</li>
+    <li>{{ s.text }}{% for e in s.evidence %} {{ ref(e) }}{% endfor %}</li>
   {% endfor %}</ul>
   {% else %}<p class="pc-s">근거를 댈 수 있는 문장이 없었어요.</p>{% endif %}
   <form method="post" action="/policy/assist/proposals" class="pa-ask">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="range" value="{{ period }}">
     <input type="hidden" name="summary" value="{{ summary | tojson | forceescape }}">
     <label for="pa-text">빠진 업무가 있으면 적어 주세요</label>
-    <textarea id="pa-text" name="text" maxlength="500" rows="2" placeholder="예: 분기 말에 오래된 메일을 한꺼번에 지워요"></textarea>
+    <textarea id="pa-text" name="text" maxlength="500" rows="2" placeholder="예: 분기 말에 오래된 메일을 한꺼번에 지워요">{{ text or "" }}</textarea>
     <button class="btn primary" type="submit">제안 받기</button>
   </form>
 </section>
-{% elif model_on %}
+{% elif model_on and result is not defined and preview is not defined %}
 <form method="post" action="/policy/assist/summary" class="pa-start">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="range" value="{{ period }}">
   <button class="btn primary" type="submit">업무 파악</button><span class="pc-s">AI가 아래 표를 읽고 우리 회사 업무를 요약해요</span>
 </form>
+{% endif %}
+
+{#- AI 설정 제안 (Task 6). 숫자 · 조이기/풀기 · 바뀌는 설정은 코드 계산. 제안 JSON은 숨은 칸으로 미리보기에 넘기고, 서버가 다시 검증한다 -#}
+{% if result is defined %}
+<section class="card pa-props">
+  {{ ui.card_head("AI 제안 " ~ (result.proposals | length) ~ "개", "기록 " ~ ("7일" if period == "7d" else "30일") ~ " 기준 추정") }}
+  <form method="post" action="/policy/assist/draft">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="range" value="{{ period }}">
+    <input type="hidden" name="proposals" value="{{ result.proposals | tojson | forceescape }}">
+    {% for kind, name in [("tighten", "조이기"), ("relax", "풀기")] %}
+    <h3 class="pa-group">{{ name }}</h3>
+    {% for p in result.proposals if p.kind == kind %}
+    <div class="pa-prop">
+      <input type="checkbox" name="pick" value="{{ p.id }}" id="pick-{{ loop.index }}-{{ kind }}" aria-label="{{ p.title }}"{{ " checked" if kind == "tighten" }}>
+      <details><summary><b>{{ p.title }}</b>{% if p.turn_on %} <span class="pc-s">꺼진 설정 켜기</span>{% endif %}<span class="pa-eff">{{ effect(p.impact, kind == "relax") }}</span></summary>
+        <ul class="pc-say">{% for l in p.lines %}<li>{{ l }}</li>{% endfor %}</ul>
+        {% if p.reason %}<p class="pc-s">AI가 적은 이유: {{ p.reason }}</p>{% endif %}
+        <p class="pc-s">근거 {% for e in p.evidence %}{{ ref(e) }} {% endfor %}</p>
+      </details>
+    </div>
+    {% else %}<p class="pc-s">없음</p>{% endfor %}
+    {% endfor %}
+    {% if result.review %}<h3 class="pa-group">넣기 전에 확인하세요</h3>
+    {% for r in result.review %}<label class="pa-prop"><input type="checkbox" name="add_tool" value="{{ r.tool }}"> <span><b>{{ r.tool }}</b> <span class="pc-s">{{ r.why }} · 허용 목록에 넣기</span></span></label>{% endfor %}{% endif %}
+    {% if result.unexpressible %}<h3 class="pa-group">지금 설정으로는 못 고쳐요</h3>
+    <ul class="pa-lines">{% for u in result.unexpressible %}<li>{{ u }}</li>{% endfor %}</ul>{% endif %}
+    <p class="pc-s">AI 제안은 틀릴 수 있어요. 적용 전에 확인하세요.{% if result.dropped %} 검사에서 빠진 제안 {{ result.dropped }}개.{% endif %}</p>
+    <button class="btn primary" type="submit">고른 제안으로 초안 보기</button>
+  </form>
+</section>
+{% endif %}
+
+{#- 초안 미리보기: 저장만 (적용은 기존 버전 줄에서 사람이) -#}
+{% if preview is defined %}
+<section class="card pa-preview">
+  {% call ui.card_head("초안 미리보기", "기록 기준 추정 · 저장하면 초안 버전이 돼요. 적용은 하지 않아요") %}{% if preview.has_relax %}<span class="pa-flag">완화 포함</span>{% endif %}{% endcall %}
+  {% for k, ls in preview.lines.items() %}
+  <div class="pa-set"><b>{{ L.SETTING.get(k, k) }}</b><span class="pa-eff">{{ effect(preview.impact[k], preview.impact[k].released) }}</span>
+    <ul class="pc-say">{% for l in ls %}<li>{{ l }}</li>{% endfor %}</ul></div>
+  {% endfor %}
+  <form method="post" action="/policy/assist/save" class="pa-start">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="config" value="{{ preview.config | tojson | forceescape }}">
+    <input type="hidden" name="note" value="{{ preview.note }}">
+    <button class="btn primary" type="submit">초안으로 저장</button>
+    <a class="btn" href="/policy/assist?range={{ period }}">닫기</a>
+  </form>
+</section>
 {% endif %}
 <section class="card table-card pc-table pr-table">
   <div class="pc-h"><div><h2>도구</h2><p class="pc-s">업무 호출이 많은 순 · 위 10개 (전체 {{ T | length }}개)</p></div></div>

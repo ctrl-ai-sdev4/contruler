@@ -697,6 +697,68 @@ def policy_assist_summary(request: Request, range: str = Form("30d"), csrf: str 
     return _assist_page(request, period, facts, summary=summary)
 
 
+def _json_list(raw: str) -> list:
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        raise HTTPException(400, "요청 값을 읽을 수 없습니다.") from None
+    if not isinstance(value, list):
+        raise HTTPException(400, "요청 값을 읽을 수 없습니다.")
+    return value
+
+
+@app.post("/policy/assist/proposals")
+def policy_assist_proposals(request: Request, range: str = Form("30d"), summary: str = Form("[]"), text: str = Form(""),
+                            csrf: str = Form("")):
+    """설정 제안 목록 (모델 1~2회). 요약은 숨은 칸에서 오므로 근거 줄을 다시 확인한 것만 쓴다."""
+    require_login(request)
+    check_csrf(request, csrf)
+    if not assist_model.enabled():
+        raise HTTPException(409, "정책 도우미 모델이 설정되지 않았습니다.")
+    if len(text) > assist.TEXT_MAX:
+        raise HTTPException(400, f"문장은 {assist.TEXT_MAX}자까지입니다.")
+    period = range if range in store.RULE_PERIODS else "30d"
+    facts = assist.facts(period)
+    ids = assist.line_ids(facts)
+    sentences = [{"text": str(s.get("text"))[:300], "evidence": s["evidence"]} for s in _json_list(summary)
+                 if isinstance(s, dict) and assist._cited(s, ids)]
+    try:
+        result = assist.propose(facts, sentences, text.strip())
+    except assist_model.ModelError:
+        return _assist_page(request, period, facts, model_failed=True, summary=sentences, text=text)
+    return _assist_page(request, period, facts, summary=sentences, text=text, result=result)
+
+
+@app.post("/policy/assist/draft")
+async def policy_assist_draft(request: Request):
+    """고른 제안 → 초안 미리보기 (모델 없음). 숨은 칸은 믿지 않고 assist.draft가 다시 검증 · 계산한다."""
+    require_login(request)
+    form = await request.form()
+    check_csrf(request, str(form.get("csrf", "")))
+    period = str(form.get("range", "30d"))
+    period = period if period in store.RULE_PERIODS else "30d"
+    picks = set(map(str, form.getlist("pick")))
+    chosen = [p for p in _json_list(str(form.get("proposals", "[]"))) if isinstance(p, dict) and str(p.get("id")) in picks]
+    facts = assist.facts(period)
+    try:
+        preview = assist.draft(facts, chosen, [str(t) for t in form.getlist("add_tool")])
+    except (ValueError, policy_check.PolicyError) as exc:   # PolicyError도 ValueError지만 뜻을 드러내려고 둘 다
+        raise HTTPException(400, f"초안을 만들 수 없습니다: {exc}") from None
+    return _assist_page(request, period, facts, preview=preview)
+
+
+@app.post("/policy/assist/save")
+def policy_assist_save(request: Request, config: str = Form(""), note: str = Form(""), csrf: str = Form("")):
+    """초안으로 저장만 (적용 안 함). 기존 버전 저장과 같은 길: store.create_version이 PD 검증을 다시 한다."""
+    user = require_login(request)
+    check_csrf(request, csrf)
+    try:
+        v = store.create_version(config.encode(), note=note.strip(), by=user)
+    except policy_check.PolicyError as exc:
+        raise HTTPException(400, f"저장하지 않았습니다: {exc}") from None
+    return RedirectResponse(f"/policy?v={v['version_no']}", status_code=303)
+
+
 @app.get("/users")
 def users(request: Request, tab: str = "accounts"):
     """1차: 서버 설정 관리자 계정 1개만 보여 준다. 초대·역할은 계정 기능(Cognito)을 붙일 때 (11-07)."""

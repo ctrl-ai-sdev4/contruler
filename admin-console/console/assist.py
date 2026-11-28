@@ -517,3 +517,38 @@ def propose(f: dict[str, Any], summary: list[dict[str, Any]], text: str) -> dict
             p["id"] += "+"
         seen.add(p["id"])
     return {"proposals": kept, "review": review[:10], "unexpressible": unexpressible, "dropped": dropped}
+
+
+# ---------- 골라 담기 (Task 6) ----------
+
+TEXT_MAX = 500
+
+
+def draft(f: dict[str, Any], chosen: list[Any], add_tools: list[str]) -> dict[str, Any]:
+    """고른 제안을 지금 적용 중 설정에 차례로 합친 초안 미리보기. 모델을 부르지 않는다.
+    제안은 브라우저 숨은 칸에서 왔으므로 믿지 않는다 (11-28 사용자): 설정 종류 확인 + PD 검증을 다시 하고,
+    조이기/풀기 · 영향 · 바뀌는 설정은 설정 값으로 다시 계산한다. 숨은 칸의 kind · impact는 읽지 않는다."""
+    if not chosen and not add_tools:
+        raise ValueError("고른 제안이 없어요")
+    active = store._active_config()
+    merged = active
+    for p in chosen:
+        changes = p.get("changes") if isinstance(p, dict) else None
+        if not isinstance(changes, dict) or not changes or any(
+                k not in SETTINGS or not isinstance(v, dict) for k, v in changes.items()):
+            raise ValueError("제안 모양이 맞지 않아요")
+        merged = merge(merged, changes)   # 앞서 고른 제안의 금지도 merge가 다시 넣는다
+    if add_tools:
+        tool = (merged.get("policy") or {}).get("tool_policy")
+        if not isinstance(tool, dict) or not isinstance(tool.get("value"), dict):
+            raise ValueError("도구를 더하려면 도구 허용 제안을 같이 골라야 해요")
+        tool["value"]["allow"] = _union(tool["value"].get("allow"), [t for t in add_tools if isinstance(t, str)])
+    config, _ = policy_check.check(json.dumps(merged, ensure_ascii=False).encode(), enterprise_version="assist-draft")
+    before, after = policy_check.effective(active), policy_check.effective(config)
+    keys = [k for k in SETTINGS if before.get(k) != after.get(k)]
+    has_relax = any(is_relax(k, before.get(k), after.get(k)) for k in keys)   # 사용자가 쓴 줄 (11-28)
+    titles = [str(p.get("title") or "")[:60] for p in chosen if isinstance(p, dict)]
+    return {"config": config, "has_relax": has_relax,
+            "lines": {k: _changed_lines(k, _value(before.get(k)) or None, _value(after.get(k))) for k in keys},
+            "impact": {k: impact(k, after.get(k), f["rows"], before.get(k), policy=after) for k in keys},
+            "note": ("AI 제안 · " + ", ".join(t for t in titles if t))[:store.NOTE_MAX]}

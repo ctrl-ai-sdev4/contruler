@@ -439,3 +439,55 @@ def test_odd_relax_shapes_do_not_crash(gw, answers, dmc):
     answers[0].append({"proposals": [{"id": "p", "title": "t", "evidence": ["T1"], "reason": "r",
                                       "changes": {"data_movement_controls": dmc}}]})
     assert assist.propose(assist.facts("30d"), [], "")["proposals"] == []
+
+
+# ---------- Task 6: 골라 담기 (draft) ----------
+
+@pytest.fixture()
+def two(rows, policy, answers):
+    """조이기 하나(도구 허용)와 풀기 하나(등록된 외부)를 propose로 얻는다."""
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")] + [esc("ALLOW", u, domains=["partner.test"], classes=["EXTERNAL"], rule_id="TRJ-080")
+                                           for u in ("u1", "u2", "u1")]
+    answers[0].append({"proposals": [tool_proposal(["gw/send_gmail_message"]), dest_allow("partner.test")]})
+    return assist.propose(assist.facts("30d"), [], "")["proposals"]
+
+
+def test_draft_merges_picked_only_and_marks_relax(two):
+    a, b = two
+    d = assist.draft(assist.facts("30d"), [a], [])
+    assert "tool_policy" in d["config"]["policy"] and "destination_policy" not in d["config"]["policy"]
+    assert d["has_relax"] is False and d["note"].startswith("AI 제안 · ")
+    assert assist.draft(assist.facts("30d"), [a, b], [])["has_relax"] is True
+
+
+def test_draft_recomputes_kind_ignoring_hidden_labels(two):
+    """숨은 칸의 kind · impact는 읽지 않는다: 풀기를 조이기라고 고쳐 와도 '완화 포함'이 된다."""
+    b = {**two[1], "kind": "tighten", "impact": {"released": 0}}
+    d = assist.draft(assist.facts("30d"), [b], [])
+    assert d["has_relax"] is True and d["impact"]["destination_policy"]["released"] == 0
+
+
+def test_draft_add_tool_calls_no_model(two, answers):
+    n = len(answers[1])
+    d = assist.draft(assist.facts("30d"), [two[0]], ["gw/run_script_function"])
+    assert "gw/run_script_function" in d["config"]["policy"]["tool_policy"]["value"]["allow"] and len(answers[1]) == n
+
+
+def test_draft_rejects_nothing_and_unknown_setting(two):
+    with pytest.raises(ValueError):
+        assist.draft(assist.facts("30d"), [], [])
+    with pytest.raises(ValueError):
+        assist.draft(assist.facts("30d"), [{"changes": {"retry_controls": f.env({})}}], [])
+
+
+def test_draft_rejects_invalid_config(two):
+    bad = tool_proposal(["gw/send_gmail_message"]); bad["changes"]["tool_policy"]["value"]["nope"] = 1
+    with pytest.raises(policy_check.PolicyError):
+        assist.draft(assist.facts("30d"), [bad], [])
+
+
+def test_secret_policy_has_sentences():
+    from console import explain
+    assert explain.setting_lines("secret_policy", {"categories": ["CREDENTIAL"]}) == [
+        "비밀로 볼 데이터: CREDENTIAL", "반출로 볼 목적지: 등록된 외부, 외부, 모름 (기본)"]

@@ -88,3 +88,90 @@ def test_summary_without_model_is_not_called(logged_in, rows, monkeypatch):
     rows += [f.row()]
     r = post(logged_in, "/policy/assist/summary", range="30d")
     assert r.status_code == 409
+
+
+# ---------- Task 6: 제안 목록 · 미리보기 · 저장 ----------
+
+import json  # noqa: E402
+import re  # noqa: E402
+
+from factory import dest_allow, env, esc, tool_proposal  # noqa: E402
+
+from console import store  # noqa: E402
+
+
+def setup_two(rows, policy, answers):
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")] + [esc("ALLOW", u, domains=["partner.test"], classes=["EXTERNAL"], rule_id="TRJ-080")
+                                           for u in ("u1", "u2", "u1")]
+    answers[0].append({"proposals": [tool_proposal(["gw/send_gmail_message"]), dest_allow("partner.test")],
+                       "review": [{"tool": "gw/run_script_function", "evidence": ["T1"], "why": "코드 실행"}],
+                       "unexpressible": ["밤 10시 이후 차단"]})
+
+
+def test_proposals_page_groups_and_defaults(logged_in, rows, policy, answers):
+    setup_two(rows, policy, answers)
+    html = post(logged_in, "/policy/assist/proposals", range="30d", summary="[]", text="").text
+    assert html.index("조이기") < html.index("풀기")
+    assert re.search(r'name="pick" value="p1"[^>]*checked', html) and not re.search(r'name="pick" value="p2"[^>]*checked', html)
+    assert "새로 막힘 3건" in html   # 서버 이름 없는 승인 호출 3건이 gw/ 허용 목록에 안 맞음
+    assert "풀림 0건 · 거부 0건" in html and "밤 10시 이후 차단" in html and "gw/run_script_function" in html
+    assert "AI 제안은 틀릴 수 있어요" in html and 'name="proposals"' in html
+
+
+def test_text_over_limit_rejected(logged_in, rows, answers):
+    assert post(logged_in, "/policy/assist/proposals", range="30d", summary="[]", text="가" * 501).status_code == 400
+
+
+def test_proposals_model_failure_keeps_fact_table(logged_in, rows, answers):
+    rows += [f.row(mcp_server_id="gw")]
+    answers[0].append(assist_model.ModelError("boom"))
+    r = post(logged_in, "/policy/assist/proposals", range="30d", summary="[]", text="")
+    assert r.status_code == 200 and "지금은 제안을 만들 수 없어요" in r.text and "gw/send_gmail_message" in r.text
+
+
+def test_draft_page_shows_preview_without_apply(logged_in, rows, policy, answers):
+    setup_two(rows, policy, answers)
+    props = json.dumps([tool_proposal(["gw/send_gmail_message"]), dest_allow("partner.test")], ensure_ascii=False)
+    html = post(logged_in, "/policy/assist/draft", range="30d", proposals=props, pick=["p1", "p2"]).text
+    assert "완화 포함" in html and "초안으로 저장" in html and 'action="/policy/apply"' not in html
+    assert 'name="config"' in html and "허용 목록: gw/send_gmail_message" in html
+
+
+def test_draft_with_nothing_picked(logged_in, rows, policy):
+    policy([], [])
+    assert post(logged_in, "/policy/assist/draft", range="30d", proposals="[]").status_code == 400
+
+
+@pytest.mark.parametrize("bad", ["{broken", "[1]", '[{"id": "p1", "changes": {"tool_policy": {"value": {"nope": 1}}}}]'])
+def test_draft_rejects_tampered_field(logged_in, rows, policy, bad):
+    policy([], [])
+    assert post(logged_in, "/policy/assist/draft", range="30d", proposals=bad, pick="p1").status_code == 400
+
+
+def test_save_creates_draft_version_and_does_not_apply(logged_in, rows, policy):
+    policy([], [])
+    cfg = {"policy": {"tool_policy": env({"deny": ["shell/*"]})}}
+    r = post(logged_in, "/policy/assist/save", config=json.dumps(cfg), note="AI 제안 · 테스트", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/policy?v=1")
+    assert len(store.list_versions()) == 1 and store.policy_state()["active_version"] is None
+
+
+def test_save_rejects_invalid_config(logged_in, rows, policy):
+    policy([], [])
+    r = post(logged_in, "/policy/assist/save", config='{"policy": {"tool_policy": {"value": {"nope": 1}}}}', note="x")
+    assert r.status_code == 400 and store.list_versions() == []
+
+
+@pytest.mark.parametrize("path", ["/policy/assist/summary", "/policy/assist/proposals", "/policy/assist/draft", "/policy/assist/save"])
+def test_posts_need_login_and_csrf(client, path):
+    assert client.post(path, data={}, follow_redirects=False).status_code in (303, 401)
+    login(client)
+    assert client.post(path, data={"csrf": "wrong"}).status_code == 403
+
+
+def test_preview_hides_summary_button(logged_in, rows, policy, answers):
+    setup_two(rows, policy, answers)
+    props = json.dumps([tool_proposal(["gw/send_gmail_message"])], ensure_ascii=False)
+    html = post(logged_in, "/policy/assist/draft", range="30d", proposals=props, pick="p1").text
+    assert 'action="/policy/assist/summary"' not in html

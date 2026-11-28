@@ -164,6 +164,11 @@ def setting_lines(key: str, value: Any) -> list[str] | None:
                              else f"{acts(r['allow'])} 허용")
             out.append(f"{', '.join(r.get('tools') or ['모든'])} 도구: {' · '.join(parts) or '제한 없음'}")
         return out
+    if key == "secret_policy" and isinstance(value, dict):   # AUTH-HB-090 기본 목적지 (PD hb_090.rego)
+        dests = value.get("destinations")
+        return [f"비밀로 볼 데이터: {', '.join(value.get('categories') or []) or '없음'}",
+                f"반출로 볼 목적지: {', '.join(labels.DEST_CLASS.get(d, d) for d in dests)}" if dests
+                else "반출로 볼 목적지: 등록된 외부, 외부, 모름 (기본)"]
     if key == "tool_policy" and isinstance(value, dict):
         names = lambda xs: ", ".join(xs) if xs else "없음"
         return [f"금지 도구: {names(value.get('deny'))}", f"허용 목록: {names(value.get('allow'))}",
