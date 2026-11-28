@@ -28,8 +28,8 @@ def deny(code="DESTINATION_DENYLISTED", **kw):
     return row("DENY", reason_code=code, rule_id="AUTH-HB-050", **kw)
 
 
-def escalate(code="HELD_DATA_MOVEMENT_CONTROLLED", **kw):
-    return row("ESCALATE", reason_code=code, rule_id="TRJ-010", **kw)
+def escalate(code="HELD_DATA_MOVEMENT_CONTROLLED", rule_id="TRJ-010", **kw):
+    return row("ESCALATE", reason_code=code, rule_id=rule_id, **kw)
 
 
 def unknown(**kw):

@@ -281,7 +281,8 @@ def test_proposal_input_has_no_ids_and_has_schema(gw, answers):
     ("limits", {"value": {"per_request": [{"actions": ["*"], "max_targets": 50}]}}, {"value": {"per_request": [{"actions": ["*"], "max_targets": 20}]}}, False),
     ("privilege_policy", {"value": {"allowed_access_changes": []}}, {"value": {"allowed_access_changes": ["GRANT_ACCESS"]}}, True),
     ("destination_policy", {"value": {"org_boundary": {"domains": []}}}, {"value": {"org_boundary": {"domains": ["corp.test"]}}}, True),
-    ("data_movement_controls", {"value": {"matrix": []}}, {"value": {"matrix": [], "relax": {"cells": [], "reason": "r"}}}, True),
+    # relax는 항목 최상위 (value 옆). PD 스키마 policy.<설정>.relax
+    ("data_movement_controls", {"value": {"matrix": []}}, {"value": {"matrix": []}, "relax": {"cells": [], "reason": "r"}}, True),
     ("data_movement_controls", {"value": {"matrix": [{"min_level": "SENSITIVE", "destination": "EXTERNAL", "control": "DENY"}]}},
      {"value": {"matrix": [{"min_level": "SENSITIVE", "destination": "EXTERNAL", "control": "ESCALATE"}]}}, True),
     ("secret_policy", {"value": {"categories": ["CREDENTIAL", "TOKEN"]}}, {"value": {"categories": ["CREDENTIAL"]}}, True),
@@ -295,3 +296,146 @@ def test_turn_on_lines_show_new_values_only(gw, answers):
     answers[0].append({"proposals": [tool_proposal(["gw/send_gmail_message"])]})
     lines = assist.propose(assist.facts("30d"), [], "")["proposals"][0]["lines"]
     assert "허용 목록: gw/send_gmail_message" in lines and not any("→" in x for x in lines)
+
+
+# ---------- Task 5: 영향 검산 ----------
+
+from factory import env  # noqa: E402
+
+from console import policy_check  # noqa: E402
+
+TRUSTED_OPEN = {"policy": {"destination_policy": env({"allow": ["partner.test"]}),
+                           "data_movement_controls": {**env({}), "relax": {"cells": [
+                               {"min_level": "CONFIDENTIAL", "destination": "TRUSTED_EXTERNAL", "control": "NONE"}], "reason": "파트너"}}}}
+
+
+def test_tool_allowlist_learner_example():
+    """사용자가 손으로 센 4건: 새로 막히는 업무는 2번(notion-fetch) 1건."""
+    rows = [f.row(mcp_server_id="notion", tool_name="notion-search"),
+            f.row(mcp_server_id="notion", tool_name="notion-fetch"),
+            esc("ALLOW", mcp_server_id="google_workspace", tool_name="send_gmail_message"),
+            esc("DENY", tool_name="terminal")]
+    v = env({"allow": ["notion/notion-search", "google_workspace/*"], "allow_enforced": True})
+    assert assist.impact("tool_policy", v, rows, None)["blocked_work"] == 1
+
+
+def test_tool_deny_blocks_matching_work():
+    rows = [f.row(mcp_server_id="gw"), f.row(mcp_server_id="other")]
+    assert assist.impact("tool_policy", env({"deny": ["gw/*"]}), rows, None)["blocked_work"] == 1
+
+
+def test_operation_allowlist_counts_unknown_action_as_more_asks():
+    rows = [f.row(mcp_server_id="gw", actions=["DELETE"]), f.row(mcp_server_id="gw", actions=[]),
+            f.row(mcp_server_id="gw", actions=["READ"])]
+    v = env({"rules": [{"tools": ["gw/*"], "allow": ["READ"], "allow_enforced": True}]})
+    i = assist.impact("operation_policy", v, rows, None)
+    assert (i["blocked_work"], i["more_asks"]) == (1, 1)
+
+
+def test_delete_only_deny_adds_no_asks():
+    rows = [f.row(mcp_server_id="gw", actions=[])]
+    i = assist.impact("operation_policy", env({"rules": [{"tools": ["gw/*"], "deny": ["DELETE"]}]}), rows, None)
+    assert i["more_asks"] == 0
+
+
+def test_destination_deny_blocks_work():
+    rows = [f.row(domains=["rival.test"], classes=["EXTERNAL"]), f.row(domains=["ok.test"], classes=["EXTERNAL"])]
+    assert assist.impact("destination_policy", env({"deny": ["rival.test"]}), rows, None)["blocked_work"] == 1
+
+
+def stop080(ans, domain="mail.partner.test", level="CONFIDENTIAL"):
+    return f.escalate(rule_id="TRJ-080", user_decision=ans, user_id="u1", domains=[domain], classes=["UNKNOWN"], held_level=level)
+
+
+def test_destination_allow_alone_releases_nothing_under_core():
+    """Core 통제표는 등록된 외부도 기밀 이상 승인 요청: 등록만으로는 풀리는 호출이 없다 (ADR-017 F6)."""
+    i = assist.impact("destination_policy", env({"allow": ["partner.test"]}), [stop080("ALLOW"), stop080(None)], None)
+    assert i["released"] == 0
+
+
+def test_destination_allow_with_opened_column_releases_and_flags_rejected():
+    after = policy_check.effective(TRUSTED_OPEN)
+    rows = [stop080("ALLOW"), stop080("DENY"), stop080(None), stop080("ALLOW", domain="other.test")]
+    i = assist.impact("destination_policy", after["destination_policy"], rows, None, policy=after)
+    assert (i["released"], i["released_rejected"]) == (3, 1)
+
+
+def test_secret_policy_counts_secret_read_then_external():
+    hit = f.row(classes=["EXTERNAL"], domains=["x.test"], returned=[{"index": 0, "level": None, "categories": ["CREDENTIAL"], "count": None, "read": True}])
+    miss = f.row(classes=["INTERNAL"], domains=["corp.test"], returned=hit["returned"])
+    assert assist.impact("secret_policy", env({"categories": ["CREDENTIAL"]}), [hit, miss, f.row()], None)["blocked_work"] == 1
+
+
+def test_limit_blocks_larger_requests_and_releases_held_ones():
+    rows = [f.row(target_count=120), f.row(target_count=10), f.row(target_count=None),
+            f.escalate(rule_id="AUTH-HB-040", target_count=40, user_decision="ALLOW", user_id="u1")]
+    v = env({"per_request": [{"actions": ["*"], "max_targets": 50, "kind": "ADJUSTABLE"}]})
+    i = assist.impact("limits", v, rows, None)
+    assert (i["blocked_work"], i["released"]) == (1, 1)
+
+
+def test_privilege_and_resource_have_notes():
+    hb = {"AUTH-HB-080": {"status": "MATCH", "requirement_ids": ["CORE-APR-ACCESS"]}}
+    rows = [f.row(rule_results=hb), f.row()]
+    assert assist.impact("privilege_policy", env({"allowed_access_changes": []}), rows, None)["blocked_work"] == 1
+    assert assist.impact("resource_policy", env({"deny_resources": ["r"]}), rows, None)["note"]
+
+
+def test_propose_attaches_impact(gw, answers):
+    answers[0].append({"proposals": [tool_proposal(["gw/other"], from_text=["gw/other"])]})
+    p = assist.propose(assist.facts("30d"), [], "다른 도구만 써요")["proposals"][0]
+    assert p["impact"]["blocked_work"] == 1
+
+
+def bundle(domain="partner.test"):
+    return {"id": "pb", "title": "파트너에게는 묻지 않기", "evidence": ["D1"], "reason": "r",
+            "changes": {"destination_policy": env({"allow": [domain]}),
+                        "data_movement_controls": TRUSTED_OPEN["policy"]["data_movement_controls"]}}
+
+
+def test_partner_bundle_goes_to_unexpressible(rows, policy, answers):
+    """지금 PD는 등록된 외부 칸을 최고 등급까지 한꺼번에만 연다 → 묶음은 받지 않고 이유를 남긴다 (11-28 사용자)."""
+    policy([], [])
+    rows += [esc("ALLOW", u, domains=["partner.test"], classes=["UNKNOWN"], held_level="CRITICAL", rule_id="TRJ-080")
+             for u in ("u1", "u2", "u1")]
+    answers[0].append({"proposals": [bundle()]})
+    out = assist.propose(assist.facts("30d"), [], "")
+    assert out["proposals"] == [] and any("등급" in u for u in out["unexpressible"])
+
+
+def test_destination_allowlist_enforced_blocks_unregistered_work():
+    rows = [f.row(domains=["mail.partner.test"], classes=["EXTERNAL"]), f.row(domains=["stranger.test"], classes=["EXTERNAL"]),
+            f.row(domains=["corp.test"], classes=["INTERNAL"]), f.row()]
+    v = env({"allow": ["partner.test"], "allow_enforced": True, "org_boundary": {"domains": ["corp.test"], "source": "CONFIGURED"}})
+    assert assist.impact("destination_policy", v, rows, None)["blocked_work"] == 1
+
+
+def test_other_two_setting_pairs_still_dropped(gw, answers):
+    p = tool_proposal(["gw/send_gmail_message"])
+    p["changes"]["destination_policy"] = env({"allow": ["x.test"]})
+    answers[0].append({"proposals": [p]})
+    assert assist.propose(assist.facts("30d"), [], "")["proposals"] == []
+
+
+def test_schema_sent_to_model_includes_relax(gw, answers):
+    answers[0].append({"proposals": []})
+    assist.propose(assist.facts("30d"), [], "")
+    assert "data_movement_controls.relax" in answers[1][0][1]["schema"]
+
+
+def test_trusted_column_relax_alone_goes_to_unexpressible(rows, policy, answers):
+    """등록된 외부 칸만 따로 풀어도 최고 등급까지 열린다 → 코드에서도 막는다 (11-28 사용자)."""
+    policy([], [])
+    rows += [esc("ALLOW", u, domains=["partner.test"], classes=["UNKNOWN"], held_level="CONFIDENTIAL", rule_id="TRJ-080")
+             for u in ("u1", "u2", "u1")]
+    answers[0].append({"proposals": [{"id": "pr", "title": "t", "evidence": ["D1"], "reason": "r",
+                                      "changes": {"data_movement_controls": TRUSTED_OPEN["policy"]["data_movement_controls"]}}]})
+    out = assist.propose(assist.facts("30d"), [], "")
+    assert out["proposals"] == [] and assist.PARTNER_NOTE in out["unexpressible"]
+
+
+@pytest.mark.parametrize("dmc", [[1], {"relax": "x"}, {"relax": {"cells": "x"}}, {"relax": {"cells": [1]}}])
+def test_odd_relax_shapes_do_not_crash(gw, answers, dmc):
+    answers[0].append({"proposals": [{"id": "p", "title": "t", "evidence": ["T1"], "reason": "r",
+                                      "changes": {"data_movement_controls": dmc}}]})
+    assert assist.propose(assist.facts("30d"), [], "")["proposals"] == []

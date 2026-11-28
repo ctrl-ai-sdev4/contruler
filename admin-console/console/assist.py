@@ -200,6 +200,10 @@ def _schema() -> dict[str, Any]:
     for k in SETTINGS:
         out[k] = defs[f"{k}_value"]
         refs(out[k])
+        relax = s["properties"]["policy"]["properties"][k]["properties"].get("relax")
+        if relax:   # 완화는 value 안이 아니라 옆 칸 (policy.<설정>.relax)
+            out[f"{k}.relax"] = relax
+            refs(relax)
     return out
 
 
@@ -247,9 +251,9 @@ def is_relax(setting: str, before: dict[str, Any] | None, after: dict[str, Any])
     """설정 한 항목의 변화가 '풀기'인지 (설계 5.4-5). before가 None이면 Core 값과 비교한다."""
     if before is None:
         before = policy_check.core()["policy"].get(setting)
-    b, a = _value(before), _value(after)
-    if "relax" in a and a.get("relax") != b.get("relax"):
+    if (after or {}).get("relax") and after.get("relax") != (before or {}).get("relax"):
         return True
+    b, a = _value(before), _value(after)
     on = lambda v: v.get("allow_enforced") is True
     if setting == "tool_policy":
         return (on(b) and not on(a)) or (on(b) and on(a) and _grows(b.get("allow"), a.get("allow")))
@@ -321,48 +325,159 @@ def _filter_tools(setting: str, value: dict[str, Any], tools, servers, spoken) -
     return True
 
 
+PARTNER = {"destination_policy", "data_movement_controls"}
+PARTNER_NOTE = ("파트너 도메인에 매번 묻지 않게 하려면 데이터 등급별로 풀어야 하는데, "
+                "지금 설정은 최고 등급까지 한꺼번에만 열 수 있어요")   # PD 개선 후보 (11-28 사용자: 묶음 제안 안 함)
+
+
 def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpressible: list[str]):
     """제안 하나 확인 (설계 5.4). (통과한 제안, None) · (None, PD 오류 문장) · (None, None = 버림)."""
-    if not isinstance(p, dict) or not isinstance(p.get("changes"), dict) or len(p["changes"]) != 1:
+    if not isinstance(p, dict) or not isinstance(p.get("changes"), dict) or not p["changes"]:
         return None, None
-    (setting, item), = p["changes"].items()
-    if setting not in SETTINGS:
-        unexpressible.append(f"{setting}: 지금은 제안하지 않는 설정")
+    outside = [k for k in p["changes"] if k not in SETTINGS]
+    if outside:
+        unexpressible.extend(f"{k}: 지금은 제안하지 않는 설정" for k in outside)
+        return None, None
+    dmc = p["changes"].get("data_movement_controls")
+    relax = dmc.get("relax") if isinstance(dmc, dict) else None
+    cells = relax.get("cells") if isinstance(relax, dict) else None
+    trusted_relax = isinstance(cells, list) and any(isinstance(c, dict) and c.get("destination") == "TRUSTED_EXTERNAL" for c in cells)
+    if len(p["changes"]) > 1 or trusted_relax:   # 등록된 외부 칸 완화는 지금 PD에서 최고 등급까지 열림
+        if set(p["changes"]) == PARTNER or trusted_relax:
+            unexpressible.append(PARTNER_NOTE)
         return None, None
     evidence = _cited(p, line_ids(f))
-    if not evidence or not isinstance(item, dict) or not isinstance(item.get("value"), dict):
+    if not evidence or not all(isinstance(i, dict) and isinstance(i.get("value"), dict) for i in p["changes"].values()):
         return None, None
-    item = copy.deepcopy(item)
+    changes = copy.deepcopy(p["changes"])
     tools = {t["tool"] for t in f["tables"]["T"]}
-    if setting in _TOOL_SETTINGS:
-        if not any("/" in t for t in tools):   # 파일 모드 기록: 서버 이름이 없어 도구 패턴을 맞출 수 없다
-            return None, None
-        spoken = {t for t in p.get("from_text") or [] if isinstance(t, str)} if text.strip() else set()
-        servers = {t.rpartition("/")[0] for t in tools if "/" in t}
-        if not _filter_tools(setting, item["value"], tools, servers, spoken):
-            return None, None
-    merged = merge(active, {setting: item})
+    for setting, item in changes.items():
+        if setting in _TOOL_SETTINGS:
+            if not any("/" in t for t in tools):   # 파일 모드 기록: 서버 이름이 없어 도구 패턴을 맞출 수 없다
+                return None, None
+            spoken = {t for t in p.get("from_text") or [] if isinstance(t, str)} if text.strip() else set()
+            servers = {t.rpartition("/")[0] for t in tools if "/" in t}
+            if not _filter_tools(setting, item["value"], tools, servers, spoken):
+                return None, None
+    merged = merge(active, changes)
     try:
         policy_check.check(json.dumps(merged, ensure_ascii=False).encode(), enterprise_version="assist-draft")
     except policy_check.PolicyError as exc:
         return None, str(exc)
-    before, after = policy_check.effective(active).get(setting), policy_check.effective(merged).get(setting)
-    if before == after:
+    before, after = policy_check.effective(active), policy_check.effective(merged)
+    if all(before.get(k) == after.get(k) for k in changes):
         return None, None
-    kind = "relax" if is_relax(setting, before, after) else "tighten"
+    kind = "relax" if any(is_relax(k, before.get(k), after.get(k)) for k in changes) else "tighten"
     if kind == "relax":
         by = {line["id"]: line for lines in f["tables"].values() for line in lines}
         lines = [by[e] for e in evidence]
         if (sum(x.get("approved", 0) for x in lines) < MIN_APPROVED or max(x.get("users", 0) for x in lines) < MIN_USERS
                 or sum(x.get("rejected", 0) for x in lines)):
             return None, None
+    (setting,) = changes
+    effect = impact(setting, after.get(setting), f["rows"], before.get(setting), policy=after)
+    if kind == "relax" and effect["released_rejected"]:   # 직원이 거부했던 호출이 풀리면 버린다
+        return None, None
     off = {s["setting"] for s in f["tables"]["S"] if s["state"] == "off"}
     title, reason = p.get("title"), p.get("reason")
-    return {"id": str(p.get("id")), "kind": kind, "setting": setting, "changes": {setting: item},
+    return {"id": str(p.get("id")), "kind": kind, "setting": setting, "changes": changes,
             "evidence": evidence, "title": title.strip()[:120] if isinstance(title, str) and title.strip() else setting,
             "reason": reason.strip()[:500] if isinstance(reason, str) else "",
-            "lines": _changed_lines(setting, _value(before) or None, _value(after)),
-            "turn_on": setting in off}, None
+            "lines": [x for k in changes for x in _changed_lines(k, _value(before.get(k)) or None, _value(after.get(k)))],
+            "impact": effect, "turn_on": any(k in off for k in changes)}, None
+
+
+# ---------- 영향 검산 (설계 5.4-4, Task 5) ----------
+
+_RANK = {"NONE": 0, "ESCALATE": 1, "DENY": 2}
+_HOLD_RULES = ("TRJ-010", "TRJ-080")   # 통제표로 멈추는 규칙
+
+
+def _dom(domain: str, patterns: list[str]) -> bool:
+    """PD lib/destination과 같은 맞춤: 같거나 하위 도메인."""
+    d = domain.lower()
+    return any(d == p.lower() or d.endswith("." + p.lower()) for p in patterns)
+
+
+def _control(dmc: dict[str, Any], cls: str | None, level: str | None) -> int:
+    """통제표에서 (목적지 분류, 데이터 등급)의 통제 수준. PD TRJ-010 control_for와 같게 '이상' 줄 중 가장 센 것."""
+    levels = dmc.get("levels") or labels.LEVELS
+    if level not in levels:
+        return 0
+    return max((_RANK.get(m.get("control"), 0) for m in dmc.get("matrix") or []
+                if m.get("destination") == cls and m.get("min_level") in levels
+                and levels.index(level) >= levels.index(m["min_level"])), default=0)
+
+
+def impact(setting: str, value: dict[str, Any] | None, rows: list[dict[str, Any]], before: dict[str, Any] | None,
+           policy: dict[str, Any] | None = None) -> dict[str, Any]:
+    """기록 기준 추정: 새 설정 항목(value)을 적용했다면 달라졌을 호출 수. PD 재실행이 아니라 이름 · 값 맞춤이다.
+    policy = 합친 뒤 유효 설정 (다른 설정을 같이 봐야 할 때: 목적지 → 통제표). 없으면 Core."""
+    v, b = _value(value), _value(before)
+    policy = policy or policy_check.effective({"policy": {}})
+    out = {"blocked_work": 0, "more_asks": 0, "released": 0, "released_rejected": 0, "note": None}
+    released: list[dict[str, Any]] = []
+    match = lambda patterns, r: any(store._tool_match(p, tool_key(r)) for p in patterns)
+
+    if setting == "tool_policy":
+        allow, deny, enforced = v.get("allow") or [], v.get("deny") or [], v.get("allow_enforced") is True
+        out["blocked_work"] = sum(1 for row in rows if is_work(row) and (
+            match(deny, row) or (enforced and not any(store._tool_match(p, tool_key(row)) for p in allow))))   # 사용자가 쓴 조건
+    elif setting == "operation_policy":
+        for r in filter(is_work, rows):
+            rules = [x for x in v.get("rules") or [] if match(x.get("tools") or [], r)]
+            acts = set(r.get("actions") or [])
+            if acts and any(acts & set(x.get("deny") or []) or (x.get("allow_enforced") and acts - set(x.get("allow") or []))
+                            for x in rules):
+                out["blocked_work"] += 1
+            elif not acts and any(x.get("allow_enforced") or set(x.get("deny") or []) - {"DELETE"} for x in rules):
+                out["more_asks"] += 1   # 행동을 모르면 PD가 판단 보류 → 확인 요청이 늘 수 있음
+    elif setting == "limits":
+        caps = [x["max_targets"] for x in v.get("per_request") or [] if isinstance(x.get("max_targets"), int)]
+        if caps:
+            cap = min(caps)   # shortcut: 행동별 줄을 가리지 않고 가장 작은 한도로 셈, 행동별 한도가 생기면 actions로 맞춘다
+            out["blocked_work"] = sum(1 for r in rows if is_work(r) and r.get("target_count") is not None and r["target_count"] > cap)
+            released = [r for r in rows if _halted(r) and r.get("rule_id") in ("AUTH-HB-040", "TRJ-060")
+                        and r.get("target_count") is not None and r["target_count"] <= cap]
+    elif setting == "destination_policy":
+        new_deny = [d for d in v.get("deny") or [] if d not in (b.get("deny") or [])]
+        org = (v.get("org_boundary") or {}).get("domains") or []
+        known = (v.get("allow") or []) + org
+        fenced = v.get("allow_enforced") is True and b.get("allow_enforced") is not True   # 등록한 곳으로만 보내기를 새로 켬
+        out["blocked_work"] = sum(1 for r in rows if is_work(r) and (
+            any(_dom(d, new_deny) for d in r["destination_domains"])
+            or (fenced and any(not _dom(d, known) for d in r["destination_domains"]))))
+        dmc = _value(policy.get("data_movement_controls"))
+        for r in rows:   # 풀림 = 분류가 바뀐 뒤 통제표 칸이 실제로 약해진 호출만 (11-28 사용자: 등록만으로는 안 풀림)
+            ds = r["destination_domains"]
+            if not (_halted(r) and r.get("rule_id") in _HOLD_RULES and ds and all(_dom(d, known) for d in ds)):
+                continue
+            new_cls = "INTERNAL" if all(_dom(d, org) for d in ds) else "TRUSTED_EXTERNAL"
+            if _control(dmc, new_cls, r.get("held_level")) < _control(dmc, store.outer_class(r), r.get("held_level")):
+                released.append(r)
+    elif setting == "data_movement_controls":
+        old = b or _value(policy_check.effective({"policy": {}})["data_movement_controls"])
+        for r in rows:
+            cls, lvl = store.outer_class(r), r.get("held_level")
+            new_c, old_c = _control(v, cls, lvl), _control(old, cls, lvl)
+            if is_work(r) and new_c == _RANK["DENY"] > old_c:
+                out["blocked_work"] += 1
+            if _halted(r) and r.get("rule_id") in _HOLD_RULES and new_c < old_c:
+                released.append(r)
+    elif setting == "secret_policy":
+        cats = set(v.get("categories") or [])
+        dests = set(v.get("destinations") or ["TRUSTED_EXTERNAL", "EXTERNAL", "UNKNOWN"])
+        # shortcut: 이 호출이 돌려받은 범주로 셈 (PD는 세션의 앞 호출들), 세션을 다시 엮게 되면 앞 호출로 바꾼다
+        out["blocked_work"] = sum(1 for r in rows if is_work(r) and set(r["destination_classes"]) & dests
+                                  and any(cats & set(x.get("categories") or []) for x in r.get("returned") or []))
+    elif setting == "privilege_policy":
+        out["blocked_work"] = sum(1 for r in rows if is_work(r) and "CORE-APR-ACCESS" in _requirements(r))
+        out["note"] = "권한 변경 종류는 기록에 없어 전체 건수예요"
+    elif setting == "resource_policy":
+        out["note"] = "자원 ID는 세지 않았어요"
+    out["released"] = len(released)
+    out["released_rejected"] = sum(1 for r in released if r.get("user_decision") == "DENY")
+    return out
 
 
 def propose(f: dict[str, Any], summary: list[dict[str, Any]], text: str) -> dict[str, Any]:

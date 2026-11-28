@@ -82,8 +82,14 @@ Settings you may change and what to look at:
 - operation_policy: per server, allow only the actions used for work.
 - limits: per-request limits from the largest counts actually used. Raise a limit only if calls hit it and were always approved.
 - privilege_policy: keep unused access changes behind approval; allow kinds that were always approved.
-- destination_policy: deny domains that employees repeatedly rejected; register as allowed domains that were repeatedly approved.
-- data_movement_controls: deny level x destination cells that were repeatedly rejected; relax cells that were always approved (relax.reason is required).
+- destination_policy: deny domains that employees repeatedly rejected. If work sends externally only to a few known domains,
+  propose registering them in allow with allow_enforced true, so unregistered destinations are blocked. Registering alone
+  (allow_enforced false) only changes the class to TRUSTED_EXTERNAL and releases nothing.
+- data_movement_controls: deny level x destination cells that were repeatedly rejected. A relaxation goes NEXT TO value, not inside it:
+  {"status": ..., "source": "enterprise", "value": {...}, "relax": {"cells": [...], "reason": "..."}} (schema key "data_movement_controls.relax").
+- Do not propose relaxing the TRUSTED_EXTERNAL column of data_movement_controls, and never combine settings in one proposal:
+  relaxing opens every level up to the highest (credentials included). If the work needs fewer approvals for a partner,
+  write that need as one short Korean sentence in "unexpressible".
 - secret_policy: if it is "off", propose turning it on with values that fit the work (which categories are secret, which destinations count as leaving).
 - resource_policy: only from admin_text.
 Rules:
