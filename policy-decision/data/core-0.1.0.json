@@ -33,7 +33,7 @@
    }
   },
   "invariant_response": {
-   "status": "AVAILABLE", "source": "core", "version": "core-0.1.0", "floor": false,
+   "status": "AVAILABLE", "source": "core", "version": "core-0.1.0", "floor": true,
    "value": {
     "SEC-INV-04": {
      "on_violated": "ESCALATE",
@@ -67,7 +67,7 @@
    ]
   },
   "high_impact_definition": {
-   "status": "AVAILABLE", "source": "core", "version": "core-0.1.0", "floor": false,
+   "status": "AVAILABLE", "source": "core", "version": "core-0.1.0", "floor": true,
    "value": {"any_of": [
     {"dimension": "reversibility_candidates", "includes": "IRREVERSIBLE"},
     {"dimension": "access_change_candidates", "not_only": "NONE"},
@@ -92,7 +92,7 @@
    }
   },
   "external_content_controls": {
-   "status": "AVAILABLE", "source": "core", "version": "core-0.1.0", "floor": false,
+   "status": "AVAILABLE", "source": "core", "version": "core-0.1.0", "floor": true,
    "value": {
     "sources": ["*/*"],
     "_comment": "TRJ-020 (ADR-045): 실행된 이 Tool들의 결과 값이 이번 인자에 다시 나오고(recurrences) 이번 호출이 실행·변경 후보를 가지면 ESCALATE. Core는 모든 호출 결과를 비신뢰로 봄. 기업이 신뢰 내부 Tool만 남기도록 좁힘"

@@ -76,3 +76,18 @@ def test_underscore_keys_ignored():
     e = ent(tool_policy={"value": {"deny": ["x/*"]}})
     e["policy"]["_comment"] = "메모"
     assert merged(e)["tool_policy"]["value"]["deny"] == ["x/*"]
+
+
+def test_core_security_settings_are_floor():
+    # ADR-065 (2026-11-29, 설정 구조 설계 v0 D2·D5 + external_content_controls): 기업이 풀어도 Core 값 유지
+    loose = ent(invariant_response={"value": {"SEC-INV-04": {"on_violated": "ESCALATE", "on_indeterminate": {
+                    "required_met": ["NEVER"], "allowed_unknown": [], "candidate": "ESCALATE"}}}},
+                high_impact_definition={"value": {"any_of": []}},
+                external_content_controls={"value": {"sources": []}})
+    out = merged(loose)
+    for key in ("invariant_response", "high_impact_definition", "external_content_controls"):
+        assert CORE["policy"][key]["floor"] is True, key
+        assert out[key]["value"] == CORE["policy"][key]["value"], key
+    # floor는 Core에 없는 키를 막지 않는다: 설정 안 된 불변식의 기본 대응을 DENY로 강화하는 건 된다
+    stricter = ent(invariant_response={"value": {"*": {"on_violated": "DENY"}}})
+    assert merged(stricter)["invariant_response"]["value"]["*"] == {"on_violated": "DENY"}
