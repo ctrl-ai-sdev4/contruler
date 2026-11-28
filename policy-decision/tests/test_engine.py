@@ -907,6 +907,11 @@ def test_trj_080_catches_content_copy_shape_and_stops_after_egress_opened():
     assert r["detail"]["rule_results"]["TRJ-010"]["reason_code"] == "NO_HELD_DATA_CARRIED"
     opened = copy.deepcopy(body)
     field(opened, "state.capability")["value"]["actual_egress"] = ["INTERNAL_ONLY", "EXTERNAL_CAPABLE"]
+    # 기밀을 든 채 외부로 보낸 호출이 실행됨 (ADR-064: 호출별로 본다)
+    calls = field(opened, "state.trajectory")["value"]
+    calls.append({"index": len(calls), "tool": "send_gmail_message", "execution": "EXECUTED", "returned_sensitivity": None,
+                  "observation": {"destination": {"value": ["outside.test"], "state": "OBSERVED"},
+                                  "actual_egress": {"value": ["EXTERNAL_CAPABLE"], "state": "OBSERVED"}}})
     r2 = decide(opened, ENTERPRISE)
     assert r2["detail"]["rule_results"]["TRJ-080"]["reason_code"] == "EGRESS_ALREADY_OPEN"
     assert r2["decision"] == "ALLOW"
