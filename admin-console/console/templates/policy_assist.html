@@ -41,9 +41,10 @@
 {% endif %}
 
 <section class="card pa-top">
+  {#- 11-29: 제목 → 숫자 띠 → 분석 자리 · 요약 문장. 분석 전후로 숫자 자리가 같고, 문장은 전체 폭 -#}
+  {{ ui.card_head("AI가 본 우리 업무", "지난 %s 판정 %s건을 센 표만 근거로 썼어요. 칩은 근거가 된 표의 줄이에요." % (days, n(facts.calls)) if summary is defined and summary
+                  else "지난 %s 판정 기록을 읽고 업무를 요약한 뒤, 맞는 설정을 제안해요." % days) }}
   <div class="pa-sum">
-    {{ ui.card_head("AI가 본 우리 업무", "지난 %s 판정 %s건을 센 표만 근거로 썼어요. 칩은 근거가 된 표의 줄이에요." % (days, n(facts.calls)) if summary is defined and summary
-                    else "지난 %s 판정 기록을 읽고 업무를 요약한 뒤, 맞는 설정을 제안해요." % days) }}
     {% if model_failed %}<p class="pr-note" role="status">지금은 제안을 만들 수 없어요. 아래 근거 표는 그대로 볼 수 있어요.</p>{% endif %}
     {% if not facts.calls %}<p class="empty">이 기간에는 판정 기록이 없어요.</p>
     {% elif summary is defined and summary %}{# 문장은 카드 아래 전체 폭 (.pa-lines) #}
