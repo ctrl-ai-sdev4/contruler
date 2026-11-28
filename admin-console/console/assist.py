@@ -552,3 +552,110 @@ def draft(f: dict[str, Any], chosen: list[Any], add_tools: list[str]) -> dict[st
             "lines": {k: _changed_lines(k, _value(before.get(k)) or None, _value(after.get(k))) for k in keys},
             "impact": {k: impact(k, after.get(k), f["rows"], before.get(k), policy=after) for k in keys},
             "note": ("AI 제안 · " + ", ".join(t for t in titles if t))[:store.NOTE_MAX]}
+
+
+# ---------- 규칙 개선 후보 (설계 5.5, Task 7) ----------
+
+# 조건에 쓸 수 있는 칸: 호출의 성질만. 도구 이름 · 도메인은 못 쓴다 (우회 · 한 회사 기록에 맞춘 과적합, 11-28 사용자)
+FIELDS = ("actions", "action_candidates", "destination_classes", "held_level", "held_unknown", "decisive_states",
+          "returned_categories", "returned_levels")
+OPS = ("eq", "in", "includes", "not_includes")
+_COMPANY_BANS = ("_DENYLISTED", "_NOT_ALLOWLISTED")   # 회사가 정한 금지는 규칙 개선 대상이 아니다
+
+
+def values(row: dict[str, Any]) -> dict[str, Any]:
+    """행에서 조건 칸의 값만 (목록은 정렬)."""
+    res = (row.get("rule_results") or {}).get(row.get("rule_id")) or {}
+    returned = [x for x in row.get("returned") or [] if isinstance(x, dict)]
+    return {"actions": sorted(row.get("actions") or []),
+            "action_candidates": sorted(row.get("action_candidates") or []),
+            "destination_classes": sorted(row.get("destination_classes") or []),
+            "held_level": row.get("held_level"),
+            "held_unknown": bool(row.get("held_unknown")),
+            "decisive_states": sorted({i["state"] for i in res.get("decisive_inputs") or [] if isinstance(i, dict) and i.get("state")}),
+            "returned_categories": sorted({c for x in returned for c in x.get("categories") or []}),
+            "returned_levels": sorted({x["level"] for x in returned if x.get("level")})}
+
+
+def matches(condition: Any, row: dict[str, Any]) -> bool:
+    """조건 줄이 전부 맞으면 True. FIELDS · OPS 밖이거나 모양이 틀리면 ValueError."""
+    if not isinstance(condition, list) or not condition:
+        raise ValueError("조건이 비었어요")
+    v = values(row)
+    for c in condition:
+        if not isinstance(c, dict) or c.get("field") not in FIELDS or c.get("op") not in OPS:
+            raise ValueError("쓸 수 없는 조건 칸이나 연산자예요")
+        got, want, op = v[c["field"]], c.get("value"), c["op"]
+        ok = (got == want if op == "eq" else
+              isinstance(want, list) and got in want if op == "in" else
+              isinstance(got, list) and want in got if op == "includes" else
+              isinstance(got, list) and want not in got)
+        if not ok:
+            return False
+    return True
+
+
+def targets(f: dict[str, Any], used: set[str]) -> list[dict[str, Any]]:
+    """설정으로 못 고치는 멈춤 (사실표 R). used = 살아남은 설정 제안의 근거 줄 (그 줄은 '늘 승인됨'에서 뺀다)."""
+    out = []
+    for line in f["tables"]["R"]:
+        if str(line["reason"] or "").endswith(_COMPANY_BANS):
+            continue
+        if line["status"] == "INDETERMINATE":
+            kind = "no_evidence"
+        elif line["status"] == "MATCH" and line["approved"] and line["rejected"]:
+            kind = "mixed"
+        elif (line["status"] == "MATCH" and line["approved"] >= MIN_APPROVED and line["users"] >= MIN_USERS
+              and not line["rejected"] and line["id"] not in used):
+            kind = "always_approved"
+        else:
+            continue
+        key = (line["rule"], line["reason"], line["status"])
+        rows = [r for r in f["rows"] if _halted(r) and (r.get("rule_id"), r.get("reason_code"),
+                ((r.get("rule_results") or {}).get(r.get("rule_id")) or {}).get("status")) == key]
+        out.append({"line": line, "kind": kind,
+                    "approved_rows": [r for r in rows if r.get("user_decision") == "ALLOW"],
+                    "rejected_rows": [r for r in rows if r.get("user_decision") == "DENY"]})
+    return out
+
+
+def _combos(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """같은 칸 값 조합은 합쳐서 건수로 (모델 입력: ID · 이름 없음)."""
+    counts = Counter(json.dumps(values(r), sort_keys=True) for r in rows)
+    return [{"values": json.loads(k), "count": n} for k, n in counts.most_common(20)]
+
+
+def rule_candidates(f: dict[str, Any], used: set[str]) -> list[dict[str, Any]]:
+    """규칙 개선 후보 (PD 담당용). 모델은 조건 가설만 내고, 코드가 기록에 대어 검산한다."""
+    base = lambda t: {"rule": t["line"]["rule"], "reason": t["line"]["reason"], "kind": t["kind"],
+                      "missing": t["line"]["missing"], "stopped": t["line"]["stopped"]}
+    found = targets(f, used)
+    out = [{**base(t), "problem": None, "condition": None, "needs_input": [], "why": "", "check": None}
+           for t in found if t["kind"] == "no_evidence"]   # 근거 부족은 묻지 않는다: 빠진 입력과 건수만
+    asked = {t["line"]["id"]: t for t in found if t["kind"] != "no_evidence"}
+    if not asked:
+        return out
+    user = {"fields": FIELDS, "ops": OPS,
+            "lines": [{"line": i, "rule": t["line"]["rule"], "reason": t["line"]["reason"], "kind": t["kind"],
+                       "approved": _combos(t["approved_rows"]), "rejected": _combos(t["rejected_rows"])}
+                      for i, t in asked.items()]}
+    for c in assist_model.ask(assist_model.RULES, user).get("candidates") or []:
+        t = asked.get(c.get("line")) if isinstance(c, dict) else None
+        if t is None:
+            continue
+        needs = [s.strip()[:200] for s in c.get("needs_input") or [] if isinstance(s, str) and s.strip()][:5]
+        condition, check = c.get("condition"), None
+        if condition:
+            try:
+                released = sum(matches(condition, r) for r in t["approved_rows"])
+                rejected_released = sum(matches(condition, r) for r in t["rejected_rows"])
+            except ValueError:
+                continue
+            if released == 0 or rejected_released > 0:   # 사용자가 쓴 줄 (11-28): 쓸모없거나 거부된 호출이 풀림
+                continue
+            check = {"released": released, "of": len(t["approved_rows"]), "rejected_released": rejected_released}
+        elif not needs:
+            continue
+        out.append({**base(t), "problem": str(c.get("problem") or "")[:300], "condition": condition if check else None,
+                    "needs_input": needs, "why": str(c.get("why") or "")[:500], "check": check})
+    return out

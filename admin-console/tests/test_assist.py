@@ -491,3 +491,104 @@ def test_secret_policy_has_sentences():
     from console import explain
     assert explain.setting_lines("secret_policy", {"categories": ["CREDENTIAL"]}) == [
         "비밀로 볼 데이터: CREDENTIAL", "반출로 볼 목적지: 등록된 외부, 외부, 모름 (기본)"]
+
+
+# ---------- Task 7: 규칙 개선 후보 ----------
+
+def trj(ans, user, **kw):
+    return f.escalate(rule_id="TRJ-080", user_decision=ans, user_id=user, **kw)
+
+
+def test_matches_ops():
+    r = f.row(actions=["COMMUNICATE"], classes=["EXTERNAL"], held_level="CONFIDENTIAL")
+    assert assist.matches([{"field": "actions", "op": "includes", "value": "COMMUNICATE"},
+                           {"field": "held_level", "op": "in", "value": ["CONFIDENTIAL", "SENSITIVE"]}], r)
+    assert not assist.matches([{"field": "destination_classes", "op": "not_includes", "value": "EXTERNAL"}], r)
+
+
+@pytest.mark.parametrize("cond", [[{"field": "tool_name", "op": "eq", "value": "x"}],
+                                  [{"field": "destination_domains", "op": "includes", "value": "a.test"}],
+                                  [{"field": "actions", "op": "regex", "value": "."}],
+                                  [], "x", [1]])
+def test_matches_rejects_tool_domain_and_odd_shapes(cond):
+    with pytest.raises(ValueError):
+        assist.matches(cond, f.row())
+
+
+def test_values_reads_decisive_states_and_returned():
+    r = f.escalate(rule_id="AUTH-HB-080", rule_results={"AUTH-HB-080": {"status": "MATCH", "decisive_inputs": [
+        {"path": "a", "state": "NO_EVIDENCE"}, {"path": "b", "state": "ASSERTED"}]}},
+        returned=[{"index": 0, "level": "CONFIDENTIAL", "categories": ["PERSONAL"], "count": 1, "read": True}])
+    v = assist.values(r)
+    assert v["decisive_states"] == ["ASSERTED", "NO_EVIDENCE"]
+    assert (v["returned_categories"], v["returned_levels"]) == (["PERSONAL"], ["CONFIDENTIAL"])
+
+
+def test_targets_kinds(rows):
+    rows += [trj("ALLOW", "u1"), trj("DENY", "u2"), f.unknown(), f.deny()]
+    kinds = {t["line"]["rule"]: t["kind"] for t in assist.targets(assist.facts("30d"), set())}
+    assert kinds == {"TRJ-080": "mixed", "AUTH-HB-020": "no_evidence"}
+
+
+def test_always_approved_skipped_when_a_proposal_covers_it(rows):
+    rows += [trj("ALLOW", u) for u in ("u1", "u2", "u1")]
+    f_ = assist.facts("30d")
+    assert [t["kind"] for t in assist.targets(f_, set())] == ["always_approved"]
+    assert assist.targets(f_, {f_["tables"]["R"][0]["id"]}) == []
+
+
+def test_condition_that_separates_survives_with_counts(rows, answers):
+    rows += [trj("ALLOW", "u1", held_level="INTERNAL"), trj("ALLOW", "u2", held_level="INTERNAL"),
+             trj("ALLOW", "u1", held_level="CONFIDENTIAL"), trj("DENY", "u3", held_level="CONFIDENTIAL")]
+    f_ = assist.facts("30d")
+    answers[0].append({"candidates": [{"line": f_["tables"]["R"][0]["id"], "problem": "p", "why": "w",
+                                       "condition": [{"field": "held_level", "op": "eq", "value": "INTERNAL"}]}]})
+    c = assist.rule_candidates(f_, set())[0]
+    assert c["check"] == {"released": 2, "of": 3, "rejected_released": 0}
+
+
+def test_condition_that_frees_a_rejected_call_is_dropped(rows, answers):
+    rows += [trj("ALLOW", "u1", held_level="CONFIDENTIAL"), trj("DENY", "u3", held_level="CONFIDENTIAL")]
+    f_ = assist.facts("30d")
+    answers[0].append({"candidates": [{"line": f_["tables"]["R"][0]["id"], "problem": "p", "why": "w",
+                                       "condition": [{"field": "held_level", "op": "eq", "value": "CONFIDENTIAL"}]}]})
+    assert assist.rule_candidates(f_, set()) == []
+
+
+def test_condition_that_frees_nothing_is_dropped(rows, answers):
+    rows += [trj("ALLOW", "u1", held_level="CONFIDENTIAL"), trj("DENY", "u3", held_level="CONFIDENTIAL")]
+    f_ = assist.facts("30d")
+    answers[0].append({"candidates": [{"line": f_["tables"]["R"][0]["id"], "problem": "p", "why": "w",
+                                       "condition": [{"field": "held_level", "op": "eq", "value": "PUBLIC"}]}]})
+    assert assist.rule_candidates(f_, set()) == []
+
+
+def test_candidate_for_line_that_is_not_a_target_is_dropped(rows, answers):
+    rows += [trj("ALLOW", "u1"), trj("DENY", "u3"), f.deny()]
+    f_ = assist.facts("30d")
+    deny_line = next(r["id"] for r in f_["tables"]["R"] if r["rule"] == "AUTH-HB-050")
+    answers[0].append({"candidates": [{"line": deny_line, "problem": "p", "why": "w", "needs_input": ["x"]}]})
+    assert assist.rule_candidates(f_, set()) == []
+
+
+def test_needs_input_only_candidate_has_no_check(rows, answers):
+    rows += [trj("ALLOW", "u1"), trj("DENY", "u3")]
+    f_ = assist.facts("30d")
+    answers[0].append({"candidates": [{"line": f_["tables"]["R"][0]["id"], "problem": "p", "why": "w",
+                                       "needs_input": ["앞서 읽은 메일의 발신 도메인"]}]})
+    c = assist.rule_candidates(f_, set())[0]
+    assert c["check"] is None and c["needs_input"] == ["앞서 읽은 메일의 발신 도메인"]
+
+
+def test_no_evidence_lines_never_ask_the_model(rows, answers):
+    rows += [f.unknown(), f.unknown()]
+    c = assist.rule_candidates(assist.facts("30d"), set())
+    assert answers[1] == [] and c[0]["kind"] == "no_evidence" and c[0]["missing"]
+
+
+def test_rule_input_has_no_ids(rows, answers):
+    rows += [trj("ALLOW", "emp-9", session_id="sess-9"), trj("DENY", "emp-8")]
+    answers[0].append({"candidates": []})
+    assist.rule_candidates(assist.facts("30d"), set())
+    sent = json.dumps(answers[1][0][1], default=str)
+    assert not any(v in sent for v in ("emp-9", "emp-8", "sess-9", "send_gmail_message"))

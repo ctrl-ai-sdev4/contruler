@@ -104,3 +104,24 @@ Output only this JSON:
 {"proposals": [{"id": "p1", "title": "...", "changes": {"<setting>": {...}}, "evidence": ["T1"], "reason": "...", "from_text": []}],
  "review": [{"tool": "server/tool", "evidence": ["T9"], "why": "..."}],
  "unexpressible": ["..."]}"""
+
+
+RULES = """You help the policy engine team improve a deterministic rule. You do NOT write rule code (no Rego).
+
+Input JSON: "lines" are rules that held calls and that company settings cannot fix. For each line:
+- rule, reason (reason code), kind: "mixed" = employees approved some held calls and rejected others;
+  "always_approved" = always approved, never rejected.
+- approved / rejected: combinations of call properties with counts. Properties are only the "fields" listed.
+- fields: the only properties a condition may use. ops: the only operators ("eq", "in", "includes", "not_includes").
+
+Task: for each line, find a condition that is true for approved calls and false for every rejected call
+(for "always_approved": a condition describing when the rule could stay silent).
+Rules:
+- Use only the given fields and ops. Never use tool names, server names, domains, or users; the condition must describe
+  the kind of call (actions, data level, destination class, evidence state), so it holds for other companies too.
+- If the given properties cannot separate them, leave "condition" empty and put in "needs_input" the information the engine
+  would need, in short Korean (for example "앞서 읽은 메일의 발신 도메인").
+- "problem" and "why": one short Korean sentence each, polite "~해요" style. Do not write counts.
+Output only this JSON:
+{"candidates": [{"line": "R1", "problem": "...", "condition": [{"field": "held_level", "op": "eq", "value": "INTERNAL"}],
+                 "needs_input": [], "why": "..."}]}"""
