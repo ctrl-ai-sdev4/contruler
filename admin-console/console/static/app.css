@@ -1000,7 +1000,12 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 .v3 .hd-sub .pill svg{width:13px;height:13px}
 .hd-sub b{font-weight:600;color:var(--ink2)}
 /* 폰: 설명은 제목 아래 줄 (옆에 두면 메뉴·테마 버튼 사이에서 거의 안 보임) */
-@media (max-width:760px){.hd-t{flex-direction:column;align-items:flex-start;gap:2px}.hd-sub{max-width:100%}}
+@media (max-width:760px){.hd-t{flex-direction:column;align-items:flex-start;gap:2px}.hd-sub{max-width:100%}
+  /* 390폭 (11-28): 머리줄 조작 칸이 화면보다 넓어지지 않게 줄바꿈 */
+  header.top .right{max-width:100%;min-width:0}
+  .hd-brand .wordmark{display:none}.hd-brand{padding-right:10px}   /* 로고 마크만 남겨 화면 이름이 잘리지 않게 */
+  .rp-range,.pick-time{flex-wrap:wrap;max-width:100%}.rp-range input,.pick-time input{flex:1 1 150px;min-width:0}
+  .pf-chain{max-width:100%;overflow-x:auto}}
 /* Decisions 1200px 이하: 도구 칸을 숨기고 규칙 줄 끝에 도구 이름, 표는 가로 스크롤 없이 (11-08) */
 .rtool{display:none}
 @media (max-width:1200px){.dc-table table{min-width:0}
@@ -1158,7 +1163,7 @@ button.chip{font:inherit;font-size:var(--fs-body);cursor:pointer}
 .pa-tb .pc-say{margin:0}
 .pa-tb details{margin-top:8px}.pa-tb details summary{font-size:var(--fs-meta)}
 .pa-fx{display:block;font-size:var(--fs-body);color:var(--sub)}.pa-fx.d{color:var(--deny-ink);font-weight:600}
-.pa-pick{gap:6px;white-space:nowrap;cursor:pointer}
+.pa-pick{position:relative;gap:6px;white-space:nowrap;cursor:pointer}   /* 숨긴 체크박스가 표 스크롤 상자를 빠져나가지 않게 */
 .pa-pick input{position:absolute;opacity:0;width:1px;height:1px}
 .pa-pick svg{display:none;width:15px;height:15px;fill:none;stroke:var(--allow-ink);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 .pa-pick:has(input:checked){background:var(--allow-bg);border-color:var(--allow-bg);color:var(--allow-ink)}.pa-pick:has(input:checked) svg{display:block}
