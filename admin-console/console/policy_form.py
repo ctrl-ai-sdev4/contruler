@@ -300,8 +300,10 @@ def template() -> dict:
     for key, note in NOTES.items():
         if key in policy:
             policy[key] = {"_설명": note, **policy[key]}
-    others = [f"{k} ({labels.SETTING.get(k, k)})" for k in sorted(policy_check.core()["policy"])
-              if k not in FORM_KEYS and k not in ("bundle_version", "enterprise_version") and not k.startswith("_")]
+    core = policy_check.core()["policy"]
+    others = [f"{k} ({labels.SETTING.get(k, k)})" for k in sorted(core)
+              if k not in FORM_KEYS and k not in ("bundle_version", "enterprise_version") and not k.startswith("_")
+              and not (core[k] or {}).get("floor")]   # 잠근 설정은 올려도 막힌다 (policy_check._check_floor)
     return {"_안내": ["Contruler 회사 정책 예시예요. 예시 값(example-corp.com 등)을 회사 값으로 바꾼 뒤 "
                       "'새 초안 만들기 → JSON 올리기'로 올리세요.",
                       "_ 로 시작하는 키는 설명이라 지우지 않아도 돼요. 필요 없는 설정은 통째로 지우면 기본 정책을 써요.",

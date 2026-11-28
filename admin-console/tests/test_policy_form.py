@@ -332,3 +332,11 @@ def test_json_tab_offers_both_downloads(client):
     m = _modal(client.get("/policy").text)
     json_tab = m.split('data-panel="json"')[1]
     assert 'href="/policy/versions/2.json"' in json_tab and 'href="/policy/template.json"' in json_tab
+
+
+def test_template_does_not_offer_floor_settings(monkeypatch):
+    core = policy_check.core()
+    core["policy"]["high_impact_definition"]["floor"] = True
+    monkeypatch.setattr(policy_check, "_core_file", lambda: core)
+    offered = policy_form.template()["_안내"][-1]
+    assert "high_impact_definition" not in offered and "retry_controls" in offered
