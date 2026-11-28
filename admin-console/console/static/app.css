@@ -1134,24 +1134,40 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 .pa-who{align-self:flex-start;margin-bottom:4px;padding:1px 8px;border-radius:var(--r-pill);background:var(--soft2);font-size:var(--fs-cap);font-style:normal;font-weight:600;color:var(--sub)}
 .pn-flow li.pa-ai{background:var(--held-bg)}.pa-ai .pa-who{background:var(--held-ink);color:var(--card)}.pa-ai b,.pa-ai span{color:var(--held-ink)}
 .pa-stats dd small{margin-left:2px;font-size:var(--fs-meta);font-weight:500;color:var(--sub)}
-.pc-stats dd.pa-cap{margin:2px 0 0;font-size:var(--fs-cap);font-weight:400;color:var(--sub)}
+.pc-stats dd.pa-cap{margin:6px 0 0;font-size:var(--fs-cap);font-weight:400;color:var(--sub)}
 /* 줄 ID = AI 제안의 근거 표시. "근거: T1, T2"도 같은 칩으로 */
 .pa-ref{display:inline-block;min-width:2.4em;padding:1px 6px;border-radius:var(--r-mark);background:var(--held-bg);font-size:var(--fs-meta);font-weight:700;color:var(--held-ink);text-align:center;font-variant-numeric:tabular-nums}
 .v3 .pc-tb th.pa-id{width:64px}
 /* 정책 도우미 화면 (11-28 목업 v5): 순서 띠 3칸 · 요약+숫자 카드 · 문장 입력 · 제안 표 · 초안 줄 · 접힌 근거 표 */
 .v3 .card.pn-flow.pa-3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .pn-flow li.pa-wait{opacity:.45}
-.v3 .card.pa-top{flex-direction:row;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:20px 48px}
+/* 요약 카드 (11-28 "척박 · 줄 안 맞음"): 왼쪽 = 제목 + 분석 자리, 오른쪽 = 숫자(세로선으로 나눔, 가운데 맞춤). 요약 문장은 아래 전체 폭 */
+.v3 .card.pa-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:24px 48px;padding:28px 32px}
+.pa-top>.pc-stats{display:grid;grid-template-columns:repeat(3,minmax(150px,auto));row-gap:12px;align-self:stretch;align-content:center;align-items:flex-start;padding-left:40px;border-left:1px solid var(--line2)}
+.pa-top>.pa-lines{grid-column:1/-1}
+.pa-stats dt i,.pa-legend i{display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;vertical-align:1px}
+.pa-stats i.t{background:var(--c-total)}.pa-stats i.w{background:var(--c-allow)}.pa-stats i.s{background:linear-gradient(90deg,var(--c-deny) 50%,var(--c-esc) 50%)}
+.pa-stats>.pa-split{grid-column:1/-1;display:flex;gap:2px;height:8px;margin-top:18px;padding:0;border-left:0;border-radius:var(--r-pill);overflow:hidden;background:var(--soft2)}
+.pa-split span{min-width:2px}.pa-split .w,.pa-legend i.w{background:var(--c-allow)}.pa-split .d,.pa-legend i.d{background:var(--c-deny)}.pa-split .e,.pa-legend i.e{background:var(--c-esc)}
+.pa-legend{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 22px;margin:0;font-size:var(--fs-meta);color:var(--ink2);font-variant-numeric:tabular-nums}
+.pa-cta{display:flex;align-items:center;gap:16px;padding:14px 16px;border:1px dashed var(--line3);border-radius:var(--r-card);background:var(--soft)}
+.pa-cta .btn{flex:none;min-height:44px;padding:0 20px;font-size:var(--fs-body)}
+.pa-cta p{margin:0;display:flex;flex-direction:column;gap:2px;min-width:0}
+.pa-cta b{font-size:var(--fs-body);font-weight:600;color:var(--ink)}.pa-cta span{font-size:var(--fs-meta);color:var(--sub)}
 .pa-sum{flex:1 1 520px;min-width:0;display:flex;flex-direction:column;gap:12px}
 .pa-start{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
 .pa-lines{flex-basis:100%;margin:0;padding-left:22px;display:flex;flex-direction:column;gap:12px;font-size:var(--fs-title);line-height:1.55;color:var(--ink)}
 .pa-refs{display:inline-flex;gap:4px;white-space:nowrap;vertical-align:1px}   /* 칩 묶음은 한 덩어리로 줄바꿈 */
-.pa-ask{display:flex;flex-direction:column;gap:8px}
-.pa-ask label{font-size:var(--fs-meta);color:var(--sub)}
-.pa-ask textarea{min-height:72px;font:inherit;font-size:var(--fs-title);padding:10px 12px;border:1px solid var(--line3);border-radius:var(--r-ctl);color:var(--ink);background:var(--card);resize:vertical}
-.pa-ask textarea::placeholder{color:var(--sub)}
-.pa-ask textarea:focus-visible{outline:2px solid var(--link);outline-offset:1px}
-.pa-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.pa-row .btn{margin-left:auto}
+/* 문장 입력 (11-28): 입력칸 · 예시 · 버튼을 한 상자로. 초점은 상자 테두리로 보인다 */
+.pa-hide{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.pa-compose{display:flex;flex-direction:column;border:1px solid var(--line3);border-radius:var(--r-card);background:var(--card);overflow:hidden;transition:border-color .15s,box-shadow .15s}
+.pa-compose:focus-within{border-color:var(--sel-ring);box-shadow:0 0 0 3px var(--info-bg)}
+.pa-compose textarea{min-height:88px;padding:16px 18px;border:0;outline:0;background:transparent;font:inherit;font-size:var(--fs-title);line-height:1.5;color:var(--ink);resize:vertical}
+.pa-compose textarea::placeholder{color:var(--sub)}
+.pa-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px 10px 18px;border-top:1px solid var(--line2);background:var(--soft)}
+.pa-ex{margin-right:4px;font-size:var(--fs-meta);font-weight:600;color:var(--sub)}
+.pa-bar .chip{min-height:32px;padding:0 12px;font-size:var(--fs-meta);background:var(--card)}
+.pa-bar .btn{margin-left:auto}
 button.chip{font:inherit;font-size:var(--fs-body);cursor:pointer}
 .pa-one{display:flex;gap:8px}
 .pa-one input{flex:1;min-width:0;min-height:40px;padding:0 12px;border:1px solid var(--line3);border-radius:var(--r-ctl);background:var(--card);color:var(--ink);font:inherit;font-size:var(--fs-body)}
@@ -1200,5 +1216,5 @@ button.chip{font:inherit;font-size:var(--fs-body);cursor:pointer}
 .content.pa-busy>*:not(.pa-loading):not(#pa-steps){opacity:.4;pointer-events:none;transition:opacity .2s}
 @media (prefers-reduced-motion:reduce){.pa-spin,.pa-skel i{animation:none}.content.pa-busy>*{transition:none}}
 @media (max-width:900px){.v3 .card.pn-flow.pa-3{grid-template-columns:minmax(0,1fr)}}
-@media (max-width:760px){.pa-one{flex-wrap:wrap}.pa-one .btn{width:100%}.pa-row .btn{margin-left:0;width:100%}.pa-tray{bottom:8px}.pa-tray .btn{width:100%}}
-@media (prefers-reduced-motion:reduce){.pa-facts>summary svg{transition:none}}
+@media (max-width:760px){.v3 .card.pa-top{grid-template-columns:minmax(0,1fr)}.pa-top>.pc-stats{padding:16px 0 0;border-left:0;border-top:1px solid var(--line2)}.pa-cta{flex-direction:column;align-items:stretch}.pa-one{flex-wrap:wrap}.pa-one .btn{width:100%}.pa-bar .btn{margin-left:0;width:100%}.pa-tray{bottom:8px}.pa-tray .btn{width:100%}}
+@media (prefers-reduced-motion:reduce){.pa-facts>summary svg,.pa-compose{transition:none}}

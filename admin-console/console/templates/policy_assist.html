@@ -49,16 +49,23 @@
     {% elif summary is defined and summary %}{# 문장은 카드 아래 전체 폭 (.pa-lines) #}
     {% elif summary is defined and not text and not model_failed %}<p class="pc-s">근거를 댈 수 있는 문장이 없었어요.</p>
     {% elif model_on and preview is not defined %}
-    <form method="post" action="/policy/assist/analyze" class="pa-start" data-step="업무 요약 · 설정 제안 받는 중"
+    <form method="post" action="/policy/assist/analyze" class="pa-cta" data-step="업무 요약 · 설정 제안 받는 중"
           data-load="AI가 기록을 읽고 있어요|업무를 요약하고 맞는 설정을 고른 뒤, 코드가 검산해요 · 보통 15초 안팎">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="range" value="{{ period }}">
-      <button class="btn primary" type="submit">기록 분석</button><span class="pc-s">업무 요약과 설정 제안을 함께 받아요 · 15초 안팎</span>
+      <button class="btn primary" type="submit">기록 분석</button>
+      <p><b>업무 요약과 설정 제안을 함께 받아요</b><span>분석하면 여기에 우리 회사 업무 요약이 근거 줄과 함께 나와요 · 15초 안팎</span></p>
     </form>{% endif %}
   </div>
   <dl class="pc-stats pa-stats" role="group" aria-label="호출 {{ n(facts.calls) }}건 · 업무 {{ n(facts.work) }}건 · 막힘 {{ n(facts.stopped) }}건">
-    <div><dt>호출</dt><dd>{{ n(facts.calls) }}<small>건</small></dd></div>
-    <div><dt>업무</dt><dd>{{ n(facts.work) }}<small>건</small></dd><dd class="pa-cap">허용 · 변환 · 직원 승인 판정</dd></div>
-    <div><dt>막힘</dt><dd>{{ n(facts.stopped) }}<small>건</small></dd><dd class="pa-cap">차단 · 승인 안 됨</dd></div>
+    <div><dt><i class="t"></i>호출</dt><dd>{{ n(facts.calls) }}<small>건</small></dd><dd class="pa-cap">지난 {{ days }} 판정 전체</dd></div>
+    <div><dt><i class="w"></i>업무</dt><dd>{{ n(facts.work) }}<small>건</small></dd><dd class="pa-cap">허용 · 변환 · 직원 승인 판정</dd></div>
+    <div><dt><i class="s"></i>막힘</dt><dd>{{ n(facts.stopped) }}<small>건</small></dd><dd class="pa-cap">차단 · 승인 안 됨</dd></div>
+    {#- 11-28 "색 좀": 판정 색 그대로 비율 막대. 막힘 = 차단(빨강) + 승인 안 됨(주황, 거부 · 응답 없음) -#}
+    {% if facts.calls %}{% set deny = facts.rows | selectattr("decision", "equalto", "DENY") | list | length %}
+    <div class="pa-split" role="img" aria-label="업무 {{ facts.work }}건 · 차단 {{ deny }}건 · 승인 안 됨 {{ facts.stopped - deny }}건">
+      <span class="w" style="width:{{ facts.work / facts.calls * 100 }}%"></span><span class="d" style="width:{{ deny / facts.calls * 100 }}%"></span><span class="e" style="width:{{ (facts.stopped - deny) / facts.calls * 100 }}%"></span>
+    </div>
+    <p class="pa-legend"><span><i class="w"></i>업무 {{ n(facts.work) }}</span><span><i class="d"></i>차단 {{ n(deny) }}</span><span><i class="e"></i>승인 안 됨 {{ n(facts.stopped - deny) }}</span></p>{% endif %}
   </dl>
   {% if facts.calls and summary is defined and summary %}<ul class="pa-lines">{% for s in summary %}<li><span>{{ s.text }}</span> <span class="pa-refs">{% for e in s.evidence %}{{ ref(e) }}{% endfor %}</span></li>{% endfor %}</ul>{% endif %}
 </section>
@@ -71,11 +78,15 @@
   <form method="post" action="/policy/assist/request" class="pa-ask" data-step="문장을 설정으로 옮기는 중"
         data-load="AI가 문장을 설정으로 옮기고 있어요|지난 기록에 대어 영향을 센 뒤, 코드가 검산해요 · 보통 10초 안팎">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="range" value="{{ period }}">
-    <label for="pa-text">빠진 업무나 꼭 지켜야 할 것을 적어 주세요</label>
-    <textarea id="pa-text" name="text" maxlength="500" rows="2" required placeholder="예: HR 폴더는 건드리면 안 돼요">{{ text or "" }}</textarea>
-    <div class="pa-row">
-      {% for ex in ["HR 폴더는 건드리면 안 돼요", "외부로는 등록한 곳에만 보내요", "밤 10시 이후에는 외부로 보내지 않아요"] %}<button class="chip" type="button" data-fill>{{ ex }}</button>{% endfor %}
-      <button class="btn primary" type="submit">정책 만들기</button>
+    {#- 11-28 사용자 "척박하고 줄이 안 맞음": 입력칸 · 예시 · 버튼을 한 상자로 (아래 줄 = 예시 왼쪽, 버튼 오른쪽) -#}
+    <div class="pa-compose">
+      <label for="pa-text" class="pa-hide">빠진 업무나 꼭 지켜야 할 것을 적어 주세요</label>
+      <textarea id="pa-text" name="text" maxlength="500" rows="2" required placeholder="빠진 업무나 꼭 지켜야 할 것을 적어 주세요. 예: HR 폴더는 건드리면 안 돼요">{{ text or "" }}</textarea>
+      <div class="pa-bar">
+        <span class="pa-ex">예시</span>
+        {% for ex in ["HR 폴더는 건드리면 안 돼요", "외부로는 등록한 곳에만 보내요", "밤 10시 이후에는 외부로 보내지 않아요"] %}<button class="chip" type="button" data-fill>{{ ex }}</button>{% endfor %}
+        <button class="btn primary" type="submit">정책 만들기</button>
+      </div>
     </div>
   </form>
 </section>
