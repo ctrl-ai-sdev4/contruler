@@ -50,10 +50,10 @@
     {% elif summary is defined and not text and not model_failed %}<p class="pc-s">근거를 댈 수 있는 문장이 없었어요.</p>
     {% elif model_on and preview is not defined %}
     <form method="post" action="/policy/assist/analyze" class="pa-cta" data-step="업무 요약 · 설정 제안 받는 중"
-          data-load="AI가 기록을 읽고 있어요|업무를 요약하고 맞는 설정을 고른 뒤, 코드가 검산해요 · 보통 15초 안팎">
+          data-load="AI가 기록을 읽고 있어요|업무를 요약하고 맞는 설정을 고른 뒤, 코드가 검산해요 · 30초쯤 걸려요">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="range" value="{{ period }}">
       <button class="btn primary" type="submit">기록 분석</button>
-      <p><b>업무 요약과 설정 제안을 함께 받아요</b><span>분석하면 여기에 우리 회사 업무 요약이 근거 줄과 함께 나와요 · 15초 안팎</span></p>
+      <p><b>업무 요약과 설정 제안을 함께 받아요</b><span>분석하면 여기에 우리 회사 업무 요약이 근거 줄과 함께 나와요 · 30초쯤 걸려요</span></p>
     </form>{% endif %}
   </div>
   <dl class="pc-stats pa-stats" role="group" aria-label="호출 {{ n(facts.calls) }}건 · 업무 {{ n(facts.work) }}건 · 막힘 {{ n(facts.stopped) }}건">
@@ -76,7 +76,7 @@
 <section class="card">
   {{ ui.card_head("문장으로 정책 만들기", "평소 말로 적으면 회사 설정으로 옮기고, 지난 %s 기록에 대어 영향을 세어 줘요. 저장은 늘 초안이에요." % days) }}
   <form method="post" action="/policy/assist/request" class="pa-ask" data-step="문장을 설정으로 옮기는 중"
-        data-load="AI가 문장을 설정으로 옮기고 있어요|지난 기록에 대어 영향을 센 뒤, 코드가 검산해요 · 보통 10초 안팎">
+        data-load="AI가 문장을 설정으로 옮기고 있어요|지난 기록에 대어 영향을 센 뒤, 코드가 검산해요 · 15초쯤 걸려요">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="range" value="{{ period }}">
     {#- 11-28 사용자 "척박하고 줄이 안 맞음": 입력칸 · 예시 · 버튼을 한 상자로 (아래 줄 = 예시 왼쪽, 버튼 오른쪽) -#}
     <div class="pa-compose">
