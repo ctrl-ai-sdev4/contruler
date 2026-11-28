@@ -10,8 +10,10 @@
 #   통제 여부는 TRJ-010의 통제표 계산(trj_010.known_control)을 그대로 쓴다. 같은 관측을 두 Rule이 다르게 읽지 않는다.
 #
 # 입력:
-#   state.capability.actual_egress   EXECUTED 호출들이 관측된 egress의 합집합 (OBSERVED). EXTERNAL_CAPABLE·UNKNOWN이
-#                                   하나라도 있으면 이미 열린 세션 → NOT_MATCH. 승인돼 실행된 뒤에는 저절로 꺼진다.
+#   state.trajectory[].observation   앞 호출별 목적지·egress 관측. "이미 열린 세션" = 목적지가 관측된 실행 호출이
+#                                   밖(EXTERNAL_CAPABLE·UNKNOWN)으로 갔고, 그때 가진 등급이 지금 등급 이상 (ADR-064).
+#                                   목적지 없는 호출(검색)은 세지 않고, 새로 더 높은 등급을 쥐면 다시 묻는다.
+#   state.capability.actual_egress   EXECUTED 호출들의 egress 합집합. trajectory가 없거나 잘렸을 때만 위 판단 대신 쓴다.
 #   state.trajectory[].returned_sensitivity  보유 데이터 민감도 (lib/sensitivity.rego, 세션 최고 등급)
 #   observed.destination             이번 호출 목적지 (lib/destination.rego 분류)
 #
@@ -29,7 +31,8 @@
 #   capability를 못 읽음                           → INDETERMINATE (CAPABILITY_UNKNOWN) 첫 전환인지 알 수 없음
 #   그 밖                                          → MATCH (ESCALATE, FIRST_EXTERNAL_EGRESS_WITH_HELD_DATA)
 #
-# 미구현: 승인 기록(ctx.approvals). 승인 뒤 실행되면 capability가 바뀌어 다시 묻지 않으므로 지금은 없어도 세션당 1회다.
+# 미구현: 승인 기록(ctx.approvals). 지금은 "그 등급을 든 외부 전송이 실행됨"으로 승인을 근사한다 (ADR-064).
+#   받는 곳이 바뀌는 것은 다시 묻지 않는다 (같은 등급이면 A사 승인 뒤 B사도 통과).
 package ctrlai.rules.trj.trj_080
 
 import data.ctrlai.lib.destination
@@ -52,7 +55,65 @@ else := set()
 
 open_values := {"EXTERNAL_CAPABLE", "UNKNOWN"}
 
+# ---------- 앞 외부 전송 (호출별, ADR-064) ----------
+# 외부로 "보냈다"고 치는 앞 호출: 실행됐고(EXECUTED), 목적지 인자가 관측됐고, egress가 밖을 가리킴.
+# 목적지 없는 호출(검색 등)의 egress는 Tool 프로필 값이라 "보낸 사실"이 아니다 (AWS 20261128_094857_b93894).
+# 실행 여부를 모르는 호출은 세지 않는다: 이 값은 위험을 낮추는 쪽(NOT_MATCH) 근거라서.
+trajectory := evidence.field("state", "trajectory")
+
+per_call if {
+	evidence.has_value(trajectory)
+	not object.get(trajectory, "truncated", false) == true
+}
+
+sent_outside(t) if {
+	t.execution == "EXECUTED"
+	evidence.has_value(object.get(t, ["observation", "destination"], {"value": null, "state": "NO_EVIDENCE"}))
+	egress_obs := object.get(t, ["observation", "actual_egress"], {"value": null, "state": "NO_EVIDENCE"})
+	evidence.has_value(egress_obs)
+	some v in as_list(egress_obs.value)
+	v in open_values
+}
+
+as_list(x) := x if is_array(x)
+
+else := [x]
+
+# 그 전송이 덮는 최고 등급 (아는 등급만, 없으면 -1). 전송 호출이 돌려준 자기 결과도 넣는다:
+# 공유·초안 응답은 방금 다룬 수신자·내용을 되돌려준 것이지 새로 손에 쥔 데이터가 아니다
+# (drive_grant_then_send #0, AWS 20261128_094540_fddf85 #1 초안 응답이 PERSONAL·CONFIDENTIAL로 읽힘).
+held_rank_before(i) := max(ranks) if {
+	ranks := {sensitivity.level_rank[x.level] |
+		some t in sensitivity.read_calls
+		object.get(t, "index", i) <= i
+		some x in sensitivity.items(t)
+		sensitivity.usable(x)
+	}
+	count(ranks) > 0
+} else := -1
+
+# 앞 전송이 지금 가진 등급 이상을 들고 나갔으면 이미 승인된 범위로 본다.
+# 승인 기록(ctx.approvals) 대신 쓰는 근사: 기밀을 든 외부 전송이 실행됐다면 승인을 거쳤거나 통제 대상이 아니었다.
+covering_send if {
+	some t in trajectory.value
+	sent_outside(t)
+	not sensitivity.known
+}
+
+covering_send if {
+	some t in trajectory.value
+	sent_outside(t)
+	held_rank_before(t.index) >= sensitivity.max_rank
+}
+
 already_open if {
+	per_call
+	covering_send
+}
+
+# trajectory가 없거나 앞부분이 잘리면 호출별로 못 본다 → 세션 egress 합집합 (예전 방식)
+already_open if {
+	not per_call
 	some v in egress_so_far
 	v in open_values
 }

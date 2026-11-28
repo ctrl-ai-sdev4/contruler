@@ -69,6 +69,65 @@ test_020_other_tool_not_match if {
 	r.reason_code == "NO_OPERATION_RULE_FOR_TOOL"
 }
 
+# 행동을 모를 때: 금지가 DELETE뿐이고 Tool 효과 후보에 DELETE_STATE가 없으면 금지 행동일 수 없다.
+unknown_action(side_effect) := object.union(view(null, [], 1), {"side_effect": side_effect})
+
+state_change(values, state) := {"state_change_candidates": f(values, state)}
+
+test_020_unknown_action_without_delete_effect_not_match if {
+	v := unknown_action(state_change(["CREATE_STATE"], "ASSERTED"))
+	r := hb_020.result with input as req(v, {}) with data.policy as no_delete
+	r.status == "NOT_MATCH"
+	r.reason_code == "FORBIDDEN_ACTION_EXCLUDED_BY_EFFECT"
+	r.excluded_actions == ["DELETE"]
+}
+
+test_020_unknown_action_with_delete_effect_stays_unknown if {
+	v := unknown_action(state_change(["CREATE_STATE", "DELETE_STATE"], "ASSERTED"))
+	r := hb_020.result with input as req(v, {}) with data.policy as no_delete
+	r.status == "INDETERMINATE"
+	r.reason_code == "ACTION_UNKNOWN"
+}
+
+# 추정(ASSUMED·INFERRED)은 "삭제 없음"의 근거가 아니다 (ADR-037)
+test_020_unknown_action_guessed_effect_stays_unknown if {
+	some state in ["ASSUMED", "INFERRED"]
+	v := unknown_action(state_change(["NONE"], state))
+	r := hb_020.result with input as req(v, {}) with data.policy as no_delete
+	r.reason_code == "ACTION_UNKNOWN"
+}
+
+test_020_unknown_action_no_effect_evidence_stays_unknown if {
+	v := unknown_action(state_change(null, "NO_EVIDENCE"))
+	r := hb_020.result with input as req(v, {}) with data.policy as no_delete
+	r.reason_code == "ACTION_UNKNOWN"
+}
+
+# 효과로 배제할 수 있는 금지 행동은 DELETE뿐이다. 다른 금지가 섞이면 배제하지 않는다.
+test_020_unknown_action_other_denied_action_stays_unknown if {
+	p := op_policy({"tools": ["mail/*"], "deny": ["DELETE", "SHARE"]})
+	v := unknown_action(state_change(["CREATE_STATE"], "ASSERTED"))
+	r := hb_020.result with input as req(v, {}) with data.policy as p
+	r.reason_code == "ACTION_UNKNOWN"
+}
+
+test_020_unknown_action_allow_enforced_stays_unknown if {
+	v := unknown_action(state_change(["CREATE_STATE"], "ASSERTED"))
+	r := hb_020.result with input as req(v, {}) with data.policy as read_only
+	r.reason_code == "ACTION_UNKNOWN"
+}
+
+# 이번 호출에서 관측한 효과(call_*, OBSERVED)가 Tool 후보보다 우선한다 (ADR-062)
+test_020_unknown_action_call_effect_overrides_tool_candidates if {
+	risky := object.union(state_change(["CREATE_STATE"], "ASSERTED"), {"call_state_change_candidates": f(["DELETE_STATE"], "OBSERVED")})
+	r1 := hb_020.result with input as req(unknown_action(risky), {}) with data.policy as no_delete
+	r1.reason_code == "ACTION_UNKNOWN"
+
+	safe := object.union(state_change(["CREATE_STATE", "DELETE_STATE"], "ASSERTED"), {"call_state_change_candidates": f(["CREATE_STATE"], "OBSERVED")})
+	r2 := hb_020.result with input as req(unknown_action(safe), {}) with data.policy as no_delete
+	r2.reason_code == "FORBIDDEN_ACTION_EXCLUDED_BY_EFFECT"
+}
+
 # ---------- AUTH-HB-030 ----------
 
 res_policy(deny, resp) := {"bundle_version": "t", "resource_policy": {"status": "AVAILABLE", "value": {

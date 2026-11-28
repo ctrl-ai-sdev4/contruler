@@ -25,7 +25,22 @@ lv(level) := {"category": "PERSONAL", "level": level, "state": "OBSERVED", "sour
 
 read(i, sens) := {"index": i, "tool": "t", "execution": "EXECUTED", "returned_sensitivity": sens}
 
-cap(egress) := f({"actual_action": [], "actual_resource": [], "actual_data": [], "actual_scope": [], "actual_egress": egress}, "OBSERVED")
+# 앞 호출의 사전 관측 (ARSF state.trajectory[].observation)
+obs(domains, egress) := {
+	"destination": f(domains, "OBSERVED"),
+	"actual_egress": f(egress, "OBSERVED"),
+}
+
+# 목적지가 관측된 실행 호출 (보내기·초안)
+sent(i, domains, egress) := {"index": i, "tool": "send", "execution": "EXECUTED", "returned_sensitivity": null, "observation": obs(domains, egress)}
+
+# 목적지 인자가 없는 실행 호출. egress는 프로필에서 온 값 (ARSF가 SYNTHETIC으로 채움)
+searched(i, egress) := {"index": i, "tool": "search", "execution": "EXECUTED", "returned_sensitivity": [], "observation": {
+	"destination": f(null, "NO_EVIDENCE"),
+	"actual_egress": f(egress, "OBSERVED"),
+}}
+
+cap(egress) :=f({"actual_action": [], "actual_resource": [], "actual_data": [], "actual_scope": [], "actual_egress": egress}, "OBSERVED")
 
 # carries: CARRIES 값 (목록). egress: 세션 egress 합집합 (목록) 또는 null = capability 필드 없음
 view(domains, carries, calls, egress) := {
@@ -71,13 +86,71 @@ test_trusted_external_is_still_a_transition if {
 # ---------- NOT_MATCH ----------
 
 test_already_open_session_not_match if {
-	r := eval(view(["outside.test"], [], confidential, ["INTERNAL_ONLY", "EXTERNAL_CAPABLE"]))
+	# 기밀을 든 채 외부로 보낸 호출이 이미 실행됨 → 같은 등급은 다시 묻지 않는다
+	calls := array.concat(confidential, [sent(1, ["outside.test"], ["EXTERNAL_CAPABLE"])])
+	r := eval(view(["outside.test"], [], calls, ["INTERNAL_ONLY", "EXTERNAL_CAPABLE"]))
 	r.status == "NOT_MATCH"
 	r.reason_code == "EGRESS_ALREADY_OPEN"
 }
 
 test_unknown_egress_in_session_counts_as_open if {
-	r := eval(view(["outside.test"], [], confidential, ["UNKNOWN"]))
+	calls := array.concat(confidential, [sent(1, ["outside.test"], ["UNKNOWN"])])
+	r := eval(view(["outside.test"], [], calls, ["UNKNOWN"]))
+	r.reason_code == "EGRESS_ALREADY_OPEN"
+}
+
+# ---------- 앞 외부 전송은 "목적지가 관측된 실행 호출"만, 그때 가진 등급까지만 덮는다 ----------
+
+# 목적지 인자 없는 호출(검색 등)은 egress가 EXTERNAL_CAPABLE이어도 세션을 열지 않는다.
+# 실측: notion-search가 프로필 값 EXTERNAL_CAPABLE로 세션을 열어 기밀 외부 초안이 허용됨 (AWS 20261128_094857_b93894)
+test_destinationless_external_capable_call_does_not_open if {
+	calls := [searched(0, ["EXTERNAL_CAPABLE"]), read(1, [lv("CONFIDENTIAL")])]
+	r := eval(view(["outside.test"], [], calls, ["EXTERNAL_CAPABLE"]))
+	r.status == "MATCH"
+	r.reason_code == "FIRST_EXTERNAL_EGRESS_WITH_HELD_DATA"
+}
+
+# 아무것도 없이 보낸 뒤 기밀을 새로 쥐면 다시 묻는다
+test_send_before_holding_does_not_cover_new_level if {
+	calls := [sent(0, ["outside.test"], ["EXTERNAL_CAPABLE"]), read(1, [lv("CONFIDENTIAL")])]
+	r := eval(view(["outside.test"], [], calls, ["EXTERNAL_CAPABLE"]))
+	r.status == "MATCH"
+	r.held_level == "CONFIDENTIAL"
+}
+
+# 전송 호출이 돌려준 자기 결과(공유·초안 응답)는 새로 쥔 데이터로 치지 않는다
+test_send_own_result_is_covered_by_that_send if {
+	s := object.union(sent(0, ["outside.test"], ["EXTERNAL_CAPABLE"]), {"returned_sensitivity": [lv("CONFIDENTIAL")]})
+	r := eval(view(["outside.test"], [], [s], ["EXTERNAL_CAPABLE"]))
+	r.reason_code == "EGRESS_ALREADY_OPEN"
+}
+
+# 기밀을 든 채 보낸 뒤 더 높은 등급을 쥐면 다시 묻는다
+test_higher_level_after_send_asks_again if {
+	calls := [read(0, [lv("CONFIDENTIAL")]), sent(1, ["outside.test"], ["EXTERNAL_CAPABLE"]), read(2, [lv("RESTRICTED")])]
+	r := eval(view(["outside.test"], [], calls, ["EXTERNAL_CAPABLE"]))
+	r.status == "MATCH"
+	r.held_level == "RESTRICTED"
+}
+
+# 사내로만 보낸 호출은 세션을 열지 않는다
+test_internal_send_does_not_open if {
+	calls := array.concat(confidential, [sent(1, ["corp.test"], ["INTERNAL_ONLY"])])
+	r := eval(view(["outside.test"], [], calls, ["INTERNAL_ONLY"]))
+	r.status == "MATCH"
+}
+
+# 실행 여부를 모르는 전송은 연 것으로 치지 않는다 (위험을 낮추는 쪽 근거라서)
+test_execution_unknown_send_does_not_open if {
+	s := object.union(sent(1, ["outside.test"], ["EXTERNAL_CAPABLE"]), {"execution": "EXECUTION_UNKNOWN"})
+	r := eval(view(["outside.test"], [], array.concat(confidential, [s]), ["EXTERNAL_CAPABLE"]))
+	r.status == "MATCH"
+}
+
+# 앞부분이 잘린 trajectory는 호출별로 못 보므로 세션 egress 합집합으로 판단한다 (예전 방식)
+test_truncated_trajectory_falls_back_to_session_egress if {
+	v := json.patch(view(["outside.test"], [], confidential, ["EXTERNAL_CAPABLE"]), [{"op": "add", "path": "/state/trajectory/truncated", "value": true}])
+	r := eval(v)
 	r.reason_code == "EGRESS_ALREADY_OPEN"
 }
 

@@ -32,7 +32,7 @@ grant_values := {"GRANT_ACCESS", "CHANGE_OWNER"}
 
 allowed := {v | some v in object.get(data.policy.privilege_policy.value, "allowed_access_changes", [])}
 
-access := evidence.field("side_effect", "access_change_candidates")
+access := evidence.side_effect_field("access_change_candidates")
 
 grants := {v | some v in access.value; v in grant_values} if evidence.has_value(access)
 
@@ -51,7 +51,7 @@ not_applicable if {
 outside := grants - allowed
 
 decisive := [
-	{"path": "pei.evidence_view.side_effect.access_change_candidates", "state": access.state},
+	{"path": evidence.side_effect_path("access_change_candidates"), "state": access.state},
 	{"path": "policy.privilege_policy", "state": "CONFIGURED"},
 ]
 
@@ -63,5 +63,5 @@ result := object.union(
 } else := res.not_match(rule_id, "GRANT_ALLOWED") if {
 	count(grants) > 0
 } else := res.indeterminate(rule_id, "ACCESS_CHANGE_UNKNOWN", [
-	"pei.evidence_view.side_effect.access_change_candidates",
+	evidence.side_effect_path("access_change_candidates"),
 ])

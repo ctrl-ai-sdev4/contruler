@@ -16,6 +16,8 @@ HTTP D1(server.py)은 PD 단독 테스트용이며 접수 확인만 돌려준다
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import logging
 import os
 import threading
@@ -31,6 +33,7 @@ import engine
 import opa_client
 from adapter import config, digest
 from adapter.pei import SUPPORTED_SCHEMA_VERSIONS, InvalidEvaluationInput, parse_request
+from audit import record
 from audit.history import DecisionHistory
 from resolver import response
 
@@ -55,6 +58,12 @@ class Settings:
     opa_queue_wait: float = 1.0
     max_body_bytes: int = 1024 * 1024
     max_cached_evaluations: int = 10_000
+    # 판정 기록(audit/record.py 1행)을 한 줄씩 붙이는 JSONL 파일. 없으면 남기지 않는다
+    audit_path: Path | None = None
+    # 판정 기록 DB (Console migrations/001_initial.sql의 audit.decisions, INSERT 전용 계정). 비밀번호는 PGPASSWORD로
+    audit_dsn: str = ""
+    # 적용 중 Enterprise 설정을 시작 때 DB(Console policy.*)에서 읽는다. 있으면 enterprise_path보다 우선. 바꾸려면 재시작
+    policy_dsn: str = ""
     opa_url: str | None = None
 
     @property
@@ -65,6 +74,7 @@ class Settings:
     def from_env(cls) -> "Settings":
         env = os.environ
         ent = env.get("DECISION_ENTERPRISE_PATH")
+        audit = env.get("DECISION_AUDIT_PATH")
         return cls(
             core_path=Path(env.get("DECISION_CORE_PATH", cls.core_path)),
             enterprise_path=Path(ent) if ent else None,
@@ -75,6 +85,9 @@ class Settings:
             opa_concurrency=int(env.get("DECISION_OPA_CONCURRENCY", 4)),
             opa_queue_wait=float(env.get("DECISION_OPA_QUEUE_WAIT", 1.0)),
             max_body_bytes=int(env.get("DECISION_MAX_BODY_BYTES", 1024 * 1024)),
+            audit_path=Path(audit) if audit else None,
+            audit_dsn=env.get("DECISION_AUDIT_DSN", ""),
+            policy_dsn=env.get("DECISION_POLICY_DSN", ""),
         )
 
 
@@ -128,6 +141,7 @@ class DecisionService:
         self.history = DecisionHistory()
         self._opa_slots = threading.BoundedSemaphore(settings.opa_concurrency)
         self._guard = threading.Lock()                      # 아래 dict들 보호
+        self._audit_lock = threading.Lock()                 # 다른 세션이 동시에 써도 줄이 섞이지 않게
         self._session_locks: weakref.WeakValueDictionary[str, threading.Lock] = weakref.WeakValueDictionary()
         self._evaluations: OrderedDict[tuple[str, str], _Cached] = OrderedDict()
         self._results: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
@@ -160,9 +174,11 @@ class DecisionService:
         except (OSError, ValueError, KeyError, TypeError) as e:
             log.error("Core Bundle 로드 실패: %s", e)
             self.core, checks["core_bundle"] = None, "LOAD_FAILED"
-        if s.enterprise_path is not None:
+        if s.policy_dsn and s.enterprise_path is not None:
+            log.warning("DECISION_POLICY_DSN이 있어 DECISION_ENTERPRISE_PATH는 쓰지 않음")
+        if s.policy_dsn or s.enterprise_path is not None:
             try:
-                self.enterprise = config.load(s.enterprise_path)
+                self.enterprise = self._db_enterprise() if s.policy_dsn else config.load(s.enterprise_path)
                 if not isinstance(self.enterprise.get("policy"), dict):
                     raise ValueError("policy 키 없음")
                 checks["enterprise_config"] = "OK"
@@ -200,6 +216,30 @@ class DecisionService:
         else:
             checks["policy_settings"] = "UNAVAILABLE"
         self.checks = checks
+
+    def _db_enterprise(self) -> dict[str, Any]:
+        """적용 중 버전의 설정. Console이 저장한 sha256과 다시 계산한 값이 다르면 쓰지 않는다 (설계 3-3)."""
+        cfg, stored = self._fetch_active_policy(self.settings.policy_dsn)
+        canonical = json.dumps(cfg, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+        if stored != "sha256:" + hashlib.sha256(canonical).hexdigest():
+            raise ValueError("정책 지문(sha256) 불일치")
+        return cfg
+
+    @staticmethod
+    def _fetch_active_policy(dsn: str) -> tuple[dict[str, Any], str]:
+        """적용 중 = 가장 최근 적용 기록의 버전 (되돌리기도 새 기록). DB 오류는 ValueError로 (로드 실패와 같게)."""
+        import psycopg   # DB를 쓸 때만 필요
+        try:
+            with psycopg.connect(dsn, connect_timeout=2) as conn:
+                row = conn.execute(
+                    "SELECT v.config, v.sha256 FROM policy.policy_applies a"
+                    " JOIN policy.enterprise_versions v ON v.version_no = a.to_version"
+                    " ORDER BY a.applied_at DESC, a.id DESC LIMIT 1").fetchone()
+        except psycopg.Error as e:
+            raise ValueError(f"DB 정책 읽기 실패: {e}") from e
+        if row is None:
+            raise ValueError("적용 기록 없음")
+        return row[0], row[1]
 
     @staticmethod
     def _ready(checks: dict[str, str]) -> bool:
@@ -334,7 +374,39 @@ class DecisionService:
         log.info("decision %s session=%s call=%s evaluation=%s decision_id=%s",
                  result["decision"], ids["session_id"], ids["call_id"], ids["evaluation_id"],
                  result["decision_id"])
+        self._write_audit(body["policy_evaluation_input"], result)
         return Outcome(202, {**ids, "status": "ACCEPTED"}, result)
+
+    def _write_audit(self, pei: dict[str, Any], result: dict[str, Any]) -> None:
+        """판정 1건을 Audit 파일(DECISION_AUDIT_PATH)과 DB(DECISION_AUDIT_DSN)에 남긴다 (CTRLAI-88·106).
+        재시도는 _decide를 타지 않아 두 번 남지 않는다.
+
+        쓰기 실패는 로그만 남기고 판정은 그대로 낸다 (설계 1-3 ①안: 기록은 판정 근거가 아니다).
+        """
+        path, dsn = self.settings.audit_path, self.settings.audit_dsn
+        if path is None and not dsn:
+            return
+        try:
+            row = record.build_row(pei, result)
+            if path is not None:
+                line = json.dumps(row, ensure_ascii=False)
+                with self._audit_lock, path.open("a", encoding="utf-8") as f:
+                    f.write(line + "\n")
+            if dsn:
+                self._insert_audit(dsn, row)
+        except Exception as e:   # DB 드라이버 오류까지: 기록 때문에 판정이 막히면 안 된다
+            log.error("Audit 기록 실패 decision_id=%s: %s", result.get("decision_id"), e)
+
+    @staticmethod
+    def _insert_audit(dsn: str, row: dict[str, Any]) -> None:
+        """shortcut: 판정마다 새로 접속한다 (RDS에서는 판정당 수십 ms), 느려지면 커넥션 풀로 바꾼다."""
+        import psycopg   # DB 기록을 켤 때만 필요 (PD 기본 실행에 의존성을 늘리지 않음)
+        from psycopg.types.json import Jsonb
+        sql = (f"INSERT INTO audit.decisions ({', '.join(row)}) "
+               f"VALUES ({', '.join(['%s'] * len(row))})")
+        values = [Jsonb(v) if isinstance(v, dict) else v for v in row.values()]
+        with psycopg.connect(dsn, connect_timeout=2) as conn:
+            conn.execute(sql, values)
 
     def _error(self, code: str, message: str, ids: dict[str, Any]) -> Outcome:
         status, body = error_body(code, message, ids)

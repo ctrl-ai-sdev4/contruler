@@ -176,6 +176,13 @@ python3 tools/capture_arsf.py --arsf ../execution-evaluation --out tests/fixture
 python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise data/enterprise.sample.json --hits
 ```
 
+판정 기록(Admin Console 화면용, `audit/record.py` 1행)은 환경 변수로 켠다. 둘 다 줄 수 있고, 기록이 실패해도 판정은 그대로 나간다(로그만).
+
+- `DECISION_AUDIT_PATH=<파일>`: 판정마다 JSONL 한 줄
+- `DECISION_AUDIT_DSN="host=... port=... dbname=policy user=pd_writer"` + `PGPASSWORD`: 판정마다 `audit.decisions`에 1행 INSERT (테이블·계정은 Admin Console `migrations/001_initial.sql`, `psycopg` 필요)
+
+Enterprise 설정을 Admin Console에서 적용한 버전으로 쓰려면 `DECISION_POLICY_DSN`(보통 위와 같은 값)을 준다. 시작할 때 가장 최근 적용 기록의 버전을 읽고(`DECISION_ENTERPRISE_PATH`보다 우선), 바꾸려면 재시작한다. 읽지 못하거나 적용 기록이 없거나 sha256이 맞지 않으면 NOT_READY다 (Core만으로 판정하지 않음, ADR-023).
+
 `capture_arsf.py`, `trace_scenario.py`와 live ARSF 통합 테스트는 `profiler.local_dev.classify_locally()`로
 `LOCAL_DEV` ProfileSet을 명시적으로 만든다. 운영 Static Profile Server 연동 검증은 별도다.
 
@@ -199,7 +206,7 @@ python3 tools/trace_scenario.py --scenario gmail_protected_egress --enterprise d
 
 ## 주의
 
-- 행동(`actual_action`)은 행동을 고르는 인자가 있는 Tool에서만 관측됨. 없으면 `schema.static_action`(PEI v1.1)을 씀. 범주가 1개면 확정으로, 여러 개면 "후보"로 다룸 (`lib/request.rego`). 후보일 때 AUTH-HB-020은 후보가 모두 금지일 때만 DENY, 일부만 금지면 INDETERMINATE (ADR-020 ③). AUTH-HB-040은 후보마다 결과를 구해 모두 같을 때만 결론, 다르면 INDETERMINATE. 예: 일괄 라벨 Tool은 후보가 UPDATE·DELETE라 DELETE만 금지하면 INDETERMINATE.
+- 행동(`actual_action`)은 행동을 고르는 인자가 있는 Tool에서만 관측됨. 없으면 `schema.static_action`(PEI v1.1)을 씀. 범주가 1개면 확정으로, 여러 개면 "후보"로 다룸 (`lib/request.rego`). 후보일 때 AUTH-HB-020은 후보가 모두 금지일 때만 DENY, 일부만 금지면 INDETERMINATE (ADR-020 ③). AUTH-HB-040은 후보마다 결과를 구해 모두 같을 때만 결론, 다르면 INDETERMINATE. 예: 일괄 라벨 Tool은 후보가 UPDATE·DELETE라 DELETE만 금지하면 INDETERMINATE. 행동을 아예 모를 때(둘 다 없음)는 INDETERMINATE(`ACTION_UNKNOWN`)지만, 금지가 DELETE뿐이고 `side_effect.state_change_candidates`에 `DELETE_STATE`가 없으면 금지 행동일 수 없으므로 NOT_MATCH (`FORBIDDEN_ACTION_EXCLUDED_BY_EFFECT`, ADR-063).
 - AUTH-HB-030: 자원 ID가 관측되지 않으면 금지 목록 비교는 NOT_MATCH (AUTH-HB-050과 같은 기준).
 - AUTH-HB-030은 자원 ID의 실제 근거 등급을 보존하며, INFERRED인 금지 자원 일치도 DENY임 (ADR-054). AUTH-HB-040은 행동별 한도에 행동 근거도 포함함. 전체 행동(`*`) 한도는 행동 근거 없이 판단하며, 절대 한도가 여럿 넘으면 가장 엄격한 한도를 표시함. 조정 가능 한도 초과는 TRANSFORM(`TARGETS_REDUCE`).
 

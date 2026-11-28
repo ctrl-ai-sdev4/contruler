@@ -31,27 +31,43 @@ has_value(f) if {
 # "없음/안전"의 근거로 쓸 수 있는 state (ADR-037). ASSERTED는 부작용 후보(Tool 자기 선언)에서만 인정하는 예외.
 negation_states := {"OBSERVED", "VERIFIED", "CONFIGURED", "ASSERTED"}
 
+# 부수효과 차원 읽기 (ADR-062). EV가 이번 호출의 인자와 검증된 call contract로 좁힌 값
+# (side_effect.call_<차원>, OBSERVED)이 있으면 그것을, 없으면 Tool 전체 후보(side_effect.<차원>)를 쓴다.
+# OBSERVED가 아닌 호출 값은 읽지 않는다. 호출 값이 Tool 후보 밖이어도 호출 값을 쓴다 (인자 관측이 Tool 선언보다 구체적).
+side_effect_field(dimension) := call if {
+	call := field("side_effect", concat("", ["call_", dimension]))
+	call.state == "OBSERVED"
+	call.value != null
+} else := field("side_effect", dimension)
+
+# 위 값을 읽은 필드의 경로 (Rule 결과 decisive_inputs·missing 표시용)
+side_effect_path(dimension) := sprintf("pei.evidence_view.side_effect.call_%s", [dimension]) if {
+	call := field("side_effect", concat("", ["call_", dimension]))
+	call.state == "OBSERVED"
+	call.value != null
+} else := sprintf("pei.evidence_view.side_effect.%s", [dimension])
+
 candidate_known(cond) if {
-	f := field("side_effect", cond.dimension)
+	f := side_effect_field(cond.dimension)
 	has_value(f)
 	f.state in negation_states
 }
 
 candidate_hit(cond) if {
-	f := field("side_effect", cond.dimension)
+	f := side_effect_field(cond.dimension)
 	has_value(f)
 	cond.includes in f.value
 }
 
 candidate_hit(cond) if {
-	f := field("side_effect", cond.dimension)
+	f := side_effect_field(cond.dimension)
 	has_value(f)
 	some v in cond.includes_any
 	v in f.value
 }
 
 candidate_hit(cond) if {
-	f := field("side_effect", cond.dimension)
+	f := side_effect_field(cond.dimension)
 	has_value(f)
 	some v in f.value
 	v != cond.not_only

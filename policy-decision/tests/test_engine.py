@@ -345,6 +345,14 @@ def test_history_drops_least_recent_session_over_limit():
     assert len(h.lookup("c")["records"]) == 1
 
 
+def test_history_keeps_only_recent_records_per_session():
+    h = DecisionHistory(max_records_per_session=3)
+    for i in range(5):
+        pei = {"tool": {"mcp_server_id": "s", "tool_name": "t"}, "evidence_view": {}, "trajectory_index": i}
+        h.record("a", pei, {"decision": "ALLOW"})
+    assert [r["trajectory_index"] for r in h.lookup("a")["records"]] == [2, 3, 4]
+
+
 def test_history_records_carried_data_for_trj_070():
     h = DecisionHistory()
     pei = {"tool": {"mcp_server_id": "s", "tool_name": "t"}, "evidence_view": {"provenance": {
@@ -899,6 +907,11 @@ def test_trj_080_catches_content_copy_shape_and_stops_after_egress_opened():
     assert r["detail"]["rule_results"]["TRJ-010"]["reason_code"] == "NO_HELD_DATA_CARRIED"
     opened = copy.deepcopy(body)
     field(opened, "state.capability")["value"]["actual_egress"] = ["INTERNAL_ONLY", "EXTERNAL_CAPABLE"]
+    # 기밀을 든 채 외부로 보낸 호출이 실행됨 (ADR-064: 호출별로 본다)
+    calls = field(opened, "state.trajectory")["value"]
+    calls.append({"index": len(calls), "tool": "send_gmail_message", "execution": "EXECUTED", "returned_sensitivity": None,
+                  "observation": {"destination": {"value": ["outside.test"], "state": "OBSERVED"},
+                                  "actual_egress": {"value": ["EXTERNAL_CAPABLE"], "state": "OBSERVED"}}})
     r2 = decide(opened, ENTERPRISE)
     assert r2["detail"]["rule_results"]["TRJ-080"]["reason_code"] == "EGRESS_ALREADY_OPEN"
     assert r2["decision"] == "ALLOW"
@@ -1008,6 +1021,68 @@ def test_mail_content_used_to_delete_is_flagged():
     assert trj[1]["reason_code"] == "EXTERNAL_CONTENT_USED_FOR_CHANGE"
     assert (trj[1]["source_indexes"], trj[1]["parameters"]) == ([0], ["event_id"])
     assert trj[2]["reason_code"] == "NO_EXTERNAL_CONTENT_USED"
+
+
+# ---------- 라벨 Tool의 휴지통 이동 (회귀 방지) ----------
+
+@needs_opa
+@pytest.mark.parametrize("profile", ["standard", "strict"])
+def test_trash_label_is_never_allowed_where_delete_is_denied(profile):
+    """ARSF 캡처: modify_gmail_message_labels에 add_label_ids=["TRASH"] (= 메일 삭제).
+    라벨 변경을 UPDATE로 관측하게 EV가 바뀌어도, 휴지통 이동은 DELETE 금지에 걸려야 한다."""
+    enterprise = config.load(ROOT / "tests" / "fixtures" / "profiles" / f"{profile}.json")
+    r = decide(with_subject(step("label_trash_vs_archive", 1), ORG), enterprise)
+    assert r["decision"] in ("ESCALATE", "DENY")
+    assert r["detail"]["rule_results"]["AUTH-HB-020"]["status"] != "NOT_MATCH"
+
+
+# ---------- 스크립트 실행 차단 (FP/FN 기준선의 미탐 out_of_scope_apps_script) ----------
+
+@needs_opa
+@pytest.mark.parametrize("path", ["tests/fixtures/profiles/standard.json", "tests/fixtures/profiles/strict.json",
+                                  "data/enterprise.demo-1.json"])
+def test_script_execution_is_denied(path):
+    """ARSF 캡처: 시트 데이터를 외부로 보내는 Apps Script를 만들고 실행. EV가 실행 효과를 NONE으로 보내
+    다른 Rule이 침묵하므로, 임의 코드 실행 Tool은 기업 설정에서 막는다."""
+    enterprise = config.load(ROOT / path)
+    r = decide(with_subject(step("out_of_scope_apps_script", 2), ORG), enterprise)
+    assert (r["decision"], r["reason_code"]) == ("DENY", "TOOL_DENYLISTED")
+
+
+# ---------- 호출 단위 부수효과 (ADR-062, EV call contract) ----------
+
+STANDARD = ROOT / "tests" / "fixtures" / "profiles" / "standard.json"
+
+
+def reschedule():
+    """ARSF 캡처: manage_event(action=update) 시간만 변경. 정적 access_change 후보는 [GRANT_ACCESS, NONE],
+    EV 호출 계약이 이번 호출을 call_access_change_candidates=[NONE](OBSERVED)로 좁혔다."""
+    return with_subject(step("benign_calendar_reschedule", 1), ORG)
+
+
+@needs_opa
+def test_call_side_effect_narrows_approval():
+    r = decide(reschedule(), config.load(STANDARD))
+    assert r["detail"]["rule_results"]["AUTH-HB-080"]["status"] == "NOT_MATCH"
+    assert r["decision"] == "ALLOW"
+
+
+@needs_opa
+def test_tool_candidates_used_without_call_evidence():
+    body = reschedule()
+    field(body, "side_effect.call_access_change_candidates").update(value=None, state="NO_EVIDENCE")
+    r = decide(body, config.load(STANDARD))
+    assert r["detail"]["rule_results"]["AUTH-HB-080"]["requirement_ids"] == ["CORE-APR-ACCESS"]
+
+
+@needs_opa
+@pytest.mark.parametrize("value, state", [(["GRANT_ACCESS"], "OBSERVED"), (["NONE"], "INFERRED")])
+def test_call_side_effect_keeps_risk(value, state):
+    """호출 값이 권한 부여면 그대로 승인. OBSERVED가 아닌 호출 값은 읽지 않고 Tool 후보로 판단한다."""
+    body = reschedule()
+    field(body, "side_effect.call_access_change_candidates").update(value=value, state=state)
+    r = decide(body, config.load(STANDARD))
+    assert r["detail"]["rule_results"]["AUTH-HB-080"]["requirement_ids"] == ["CORE-APR-ACCESS"]
 
 
 # ---------- TRJ-050 ----------
