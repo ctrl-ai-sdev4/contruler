@@ -4,6 +4,8 @@
 """
 from __future__ import annotations
 
+import copy
+import hashlib
 import json
 import os
 from typing import Any
@@ -32,20 +34,34 @@ def parse(text: str) -> dict[str, Any]:
     return out
 
 
+_CACHE: dict[str, dict[str, Any]] = {}
+CACHE_MAX = 32
+
+
 def ask(system: str, user: dict[str, Any]) -> dict[str, Any]:
-    """Converse 1회. 리전 · 자격 증명은 boto3 기본 경로 (환경 변수 · AWS 프로필)."""
+    """Converse 1회. 리전 · 자격 증명은 boto3 기본 경로 (환경 변수 · AWS 프로필).
+    같은 입력(프롬프트 + 사실표 · 설정 · 문장)이면 서버가 켜져 있는 동안 처음 답을 다시 준다:
+    temperature 0이어도 Bedrock 답이 흔들려 누를 때마다 제안이 바뀌었다 (11-29). 기록 · 설정이 바뀌면 입력이 달라져 새로 묻는다."""
+    body = json.dumps(user, ensure_ascii=False, default=str)
+    key = hashlib.sha256(f"{system}\0{body}".encode()).hexdigest()
+    if key in _CACHE:
+        return copy.deepcopy(_CACHE[key])
     try:
         import boto3
         from botocore.config import Config
         client = boto3.client("bedrock-runtime", config=Config(read_timeout=30, retries={"max_attempts": 2}))
         r = client.converse(modelId=os.environ["CONSOLE_ASSIST_MODEL"].strip(),
                             system=[{"text": system}],
-                            messages=[{"role": "user", "content": [{"text": json.dumps(user, ensure_ascii=False, default=str)}]}],
+                            messages=[{"role": "user", "content": [{"text": body}]}],
                             inferenceConfig={"maxTokens": 4000, "temperature": 0})
         content = r["output"]["message"]["content"]
     except Exception as exc:   # 라이브러리 없음, 자격 증명 · 권한 · 한도 · 시간 초과, 응답 모양 — 전부 '지금은 못 함'
         raise ModelError(type(exc).__name__) from None
-    return parse(next((b["text"] for b in content if "text" in b), ""))
+    out = parse(next((b["text"] for b in content if "text" in b), ""))   # JSON이 아니면 여기서 ModelError → 저장 안 함
+    if len(_CACHE) >= CACHE_MAX:
+        _CACHE.pop(next(iter(_CACHE)))   # 가장 먼저 넣은 것부터
+    _CACHE[key] = copy.deepcopy(out)
+    return out
 
 
 SUMMARY = """You help a company admin understand how their AI agents are actually used.

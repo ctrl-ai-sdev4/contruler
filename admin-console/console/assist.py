@@ -358,6 +358,13 @@ def _meaning(item: Any) -> Any:
 UNCOUNTABLE_RELAX = ("privilege_policy", "resource_policy")   # 권한 변경 종류 · 자원 ID가 기록에 없다 (11-28)
 
 
+def _restricts(item: dict[str, Any] | None) -> bool:
+    """도구 · 행동 설정이 무엇이든 막는지. PD: deny 없음 + allow_enforced false = '제한 없음' (ADR-026)."""
+    v = _value(item)
+    return any(isinstance(x, dict) and (x.get("allow_enforced") is True or bool(x.get("deny")))
+               for x in [v, *(v.get("rules") or [])])
+
+
 def _gate(effect: dict[str, Any]) -> str | None:
     """풀기 관문 (승인 3 · 사람 2 · 거부 0). 실제로 풀릴 호출(impact)에서 센다 (11-28 검토: 근거 줄 합계는 같은 호출이
     여러 표에 겹치고 다른 호출의 승인이 섞인다). 못 넘으면 화면에 보일 이유 한 줄."""
@@ -420,12 +427,16 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpre
     same = lambda x, y: _meaning(x) == _meaning(y)
     if all(same(before.get(k), after.get(k)) for k in changes):
         return drop("지금 설정과 같아요")
-    kind = "relax" if any(is_relax(k, before.get(k), after.get(k)) for k in changes) else "tighten"
     (setting,) = changes
+    if setting in _TOOL_SETTINGS and not (_restricts(before.get(setting)) or _restricts(after.get(setting))):
+        return drop("허용 목록을 강제하지 않고 금지도 없어 바뀌는 게 없어요")
+    kind = "relax" if is_relax(setting, before.get(setting), after.get(setting)) else "tighten"
     if kind == "relax" and setting in UNCOUNTABLE_RELAX:
         unexpressible.append(f"'{_title(p)[:60]}': {labels.SETTING.get(setting, setting)} 풀기는 기록에 종류가 없어 영향을 셀 수 없어요")
         return drop("셀 수 없는 풀기", listed=False)
     effect = impact(setting, after.get(setting), f["rows"], before.get(setting), policy=after)
+    if effect["released"]:   # 설정 비교로는 조이기여도 기록상 멈췄던 호출이 풀리면 풀기 (11-29: 예전 금지가 빠진 도구 허용)
+        kind = "relax"
     if kind == "relax":
         why = _gate(effect)
         if why:
@@ -629,10 +640,11 @@ def draft(f: dict[str, Any], chosen: list[Any], add_tools: list[str]) -> dict[st
     config, _ = policy_check.check(json.dumps(merged, ensure_ascii=False).encode(), enterprise_version="assist-draft")
     before, after = policy_check.effective(active), policy_check.effective(config)
     keys = [k for k in SETTINGS if before.get(k) != after.get(k)]
-    has_relax = any(is_relax(k, before.get(k), after.get(k)) for k in keys)   # 사용자가 쓴 줄 (11-28)
     effect = {k: impact(k, after.get(k), f["rows"], before.get(k), policy=after) for k in keys}
+    relax = {k for k in keys if is_relax(k, before.get(k), after.get(k)) or effect[k]["released"]}   # 제안 때와 같은 기준 (11-29)
+    has_relax = bool(relax)
     for k in keys:   # 11-28 검토: 숨은 칸에서 온 풀기도 제안 때와 같은 관문을 다시 넘어야 한다
-        why = _gate(effect[k]) if is_relax(k, before.get(k), after.get(k)) else None
+        why = _gate(effect[k]) if k in relax else None
         if why:
             raise ValueError(f"{labels.SETTING.get(k, k)}: {why}")
     titles = [str(p.get("title") or "")[:60] for p in chosen if isinstance(p, dict)]

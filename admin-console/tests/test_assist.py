@@ -905,3 +905,73 @@ def test_proposal_that_changes_only_the_envelope_is_dropped(gw, answers):
     answers[0].append({"proposals": [same]})
     out = assist.propose(assist.facts("30d"), [], "")
     assert out["proposals"] == [] and [d["why"] for d in out["dropped"]] == ["지금 설정과 같아요"]
+
+
+# ---------- 11-29 실제 Haiku 3회 검사에서 나온 구멍 ----------
+
+def _past_deny_held(users):
+    """예전 금지 목록에 걸려 멈췄던 gw/run_x 호출 (지금 도구 설정은 꺼짐)."""
+    return [held("AUTH-HB-010", "TOOL_DENYLISTED", "ALLOW", u, tool_name="run_x") for u in users]
+
+
+def test_tighten_that_releases_held_calls_goes_through_gate(rows, policy, answers):
+    """설정 비교로는 조이기(꺼짐 → 켬)여도 기록상 멈췄던 호출이 풀리면 풀기 관문을 넘어야 한다."""
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")] + _past_deny_held(["u1"])
+    answers[0].append({"proposals": [tool_proposal(["gw/send_gmail_message", "gw/run_x"])]})
+    out = assist.propose(assist.facts("30d"), [], "")
+    assert out["proposals"] == [] and out["dropped"][0]["why"] == "풀리는 호출을 승인한 사람이 1명뿐이에요"
+
+
+def test_tighten_that_releases_and_passes_gate_is_shown_as_relax(rows, policy, answers):
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")] + _past_deny_held(["u1", "u2", "u1"])
+    answers[0].append({"proposals": [tool_proposal(["gw/send_gmail_message", "gw/run_x"])]})
+    p = assist.propose(assist.facts("30d"), [], "")["proposals"][0]
+    assert (p["kind"], p["impact"]["released"]) == ("relax", 3)
+
+
+def test_draft_gates_tighten_that_releases(rows, policy):
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")] + _past_deny_held(["u1"])
+    chosen = [tool_proposal(["gw/send_gmail_message", "gw/run_x"])]
+    with pytest.raises(ValueError, match="1명뿐"):
+        assist.draft(assist.facts("30d"), chosen, [])
+
+
+@pytest.mark.parametrize("changes", [
+    {"tool_policy": env({"allow": ["gw/send_gmail_message"], "allow_enforced": False})},
+    {"operation_policy": env({"rules": [{"tools": ["gw/send_gmail_message"], "allow": ["READ"], "allow_enforced": False}]})},
+])
+def test_unenforced_allow_without_deny_is_dropped(gw, answers, changes):
+    """PD: deny 없음 + allow_enforced false = '제한 없음'. 꺼진 설정을 이렇게 켜는 제안은 바뀌는 게 없다."""
+    answers[0].append({"proposals": [{"id": "p1", "title": "업무 도구", "evidence": ["T1"], "reason": "r", "changes": changes}]})
+    out = assist.propose(assist.facts("30d"), [], "")
+    assert out["proposals"] == [] and [d["why"] for d in out["dropped"]] == ["허용 목록을 강제하지 않고 금지도 없어 바뀌는 게 없어요"]
+
+
+def test_unenforced_allow_with_deny_survives(gw, answers):
+    p = tool_proposal(["gw/send_gmail_message"])
+    p["changes"]["tool_policy"]["value"].update(allow_enforced=False, deny=["shell/*"])
+    answers[0].append({"proposals": [p]})
+    assert assist.propose(assist.facts("30d"), [], "")["proposals"][0]["kind"] == "tighten"
+
+
+def test_same_input_calls_model_once(monkeypatch):
+    """같은 입력이면 다시 눌러도 같은 답 (11-29: temperature 0이어도 Bedrock 답이 흔들림)."""
+    import sys
+    import types
+    calls = []
+
+    class Client:
+        def converse(self, **kw):
+            calls.append(kw)
+            return {"output": {"message": {"content": [{"text": '{"summary": []}'}]}}}
+    monkeypatch.setitem(sys.modules, "boto3", types.SimpleNamespace(client=lambda *a, **k: Client()))
+    monkeypatch.setenv("CONSOLE_ASSIST_MODEL", "m")
+    monkeypatch.setattr(assist_model, "_CACHE", {})
+    a = assist_model.ask("s", {"x": 1})
+    a["summary"].append("바꿔도")
+    assert assist_model.ask("s", {"x": 1}) == {"summary": []} and len(calls) == 1
+    assist_model.ask("s", {"x": 2})
+    assert len(calls) == 2
