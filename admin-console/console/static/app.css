@@ -1142,9 +1142,11 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 .v3 .card.pn-flow.pa-3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .pn-flow li.pa-wait{opacity:.45}
 /* 요약 카드 (11-28 "척박 · 줄 안 맞음"): 왼쪽 = 제목 + 분석 자리, 오른쪽 = 숫자(세로선으로 나눔, 가운데 맞춤). 요약 문장은 아래 전체 폭 */
-.v3 .card.pa-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:24px 48px;padding:28px 32px}
-.pa-top>.pc-stats{display:grid;grid-template-columns:repeat(3,minmax(150px,auto));row-gap:12px;align-self:stretch;align-content:center;align-items:flex-start;padding-left:40px;border-left:1px solid var(--line2)}
-.pa-top>.pa-lines{grid-column:1/-1}
+.v3 .card.pa-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:20px 48px;padding:28px 32px}
+.pa-top>.pa-sum{grid-column:1;grid-row:1}   /* 분석 뒤 = 제목 바로 아래 요약 (11-28 "사이 여백 부자연"), 숫자는 오른쪽에 두 줄 걸침 */
+.pa-top>.pc-stats{grid-column:2;grid-row:1/span 2}
+.pa-top>.pc-stats{display:grid;grid-template-columns:repeat(3,minmax(150px,auto));row-gap:12px;align-self:stretch;align-content:start;align-items:flex-start;padding-left:40px;border-left:1px solid var(--line2)}
+.pa-top>.pa-lines{grid-column:1;grid-row:2}
 .v3 .pa-top .ui-head h2{font-size:var(--fs-h);font-weight:700}   /* 이 화면의 첫 제목 (11-28) */
 .pa-stats dt i,.pa-legend i{display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;vertical-align:1px}
 .pa-stats i.t{background:var(--c-total)}.pa-stats i.w{background:var(--c-allow)}.pa-stats i.s{background:linear-gradient(90deg,var(--c-deny) 50%,var(--c-esc) 50%)}
@@ -1217,5 +1219,5 @@ button.chip{font:inherit;font-size:var(--fs-body);cursor:pointer}
 .content.pa-busy>*:not(.pa-loading):not(#pa-steps){opacity:.4;pointer-events:none;transition:opacity .2s}
 @media (prefers-reduced-motion:reduce){.pa-spin,.pa-skel i{animation:none}.content.pa-busy>*{transition:none}}
 @media (max-width:900px){.v3 .card.pn-flow.pa-3{grid-template-columns:minmax(0,1fr)}}
-@media (max-width:760px){.v3 .card.pa-top{grid-template-columns:minmax(0,1fr)}.pa-top>.pc-stats{padding:16px 0 0;border-left:0;border-top:1px solid var(--line2)}.pa-cta{flex-direction:column;align-items:stretch}.pa-one{flex-wrap:wrap}.pa-one .btn{width:100%}.pa-bar .btn{margin-left:0;width:100%}.pa-tray{bottom:8px}.pa-tray .btn{width:100%}}
+@media (max-width:760px){.v3 .card.pa-top{grid-template-columns:minmax(0,1fr)}.pa-top>*{grid-column:1!important;grid-row:auto!important}.pa-top>.pc-stats{padding:16px 0 0;border-left:0;border-top:1px solid var(--line2)}.pa-cta{flex-direction:column;align-items:stretch}.pa-one{flex-wrap:wrap}.pa-one .btn{width:100%}.pa-bar .btn{margin-left:0;width:100%}.pa-tray{bottom:8px}.pa-tray .btn{width:100%}}
 @media (prefers-reduced-motion:reduce){.pa-facts>summary svg,.pa-compose{transition:none}}
