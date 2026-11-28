@@ -60,10 +60,18 @@ def test_bar_height_is_one_square_root_scale_for_all_rows(rows):
 
 def test_other_periods_use_at_most_ten_cells(rows):
     rows += [deny(user_id="emp-a"), deny(user_id="emp-a", days_ago=3)]
-    for period, n in (("24h", 8), ("7d", 7), ("30d", 10)):
+    for period, n in (("24h", 8), ("7d", 7), ("30d", 5)):
         got = store.users_first(period)
         assert len(got["axis"]) == n == len(got["rows"][0]["cells"]) and not any(c["later"] for c in got["rows"][0]["cells"])
     assert sum(c["n"] for c in store.users_first("7d")["rows"][0]["cells"]) == 2
+
+
+def test_thirty_days_are_weekly_cells_counted_from_today(rows):
+    """11-28 사용자: 30일은 일주일씩. 오늘 쪽부터 7일씩 끊어 마지막 칸이 온전한 한 주 (맨 앞 칸만 2일)."""
+    rows += [deny(user_id="emp-a"), deny(user_id="emp-a", days_ago=6), deny(user_id="emp-a", days_ago=8)]
+    got = store.users_first("30d")
+    assert all(a.endswith("~") for a in got["axis"])
+    assert [c["n"] for c in got["rows"][0]["cells"]][-2:] == [1, 2]
 
 
 def test_needs_add_up_to_the_check_cards(rows):
