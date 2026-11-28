@@ -111,6 +111,89 @@ def forbidden_candidates(row: dict[str, Any]) -> list[str]:
     return list((row.get("rule_results") or {}).get("AUTH-HB-020", {}).get("forbidden_candidates") or [])
 
 
+# 도구 특성 (11-28 · 11-29, tests/test_tool_traits.py): 판정 규칙이 읽는 차원 (config_change는 어떤 규칙도 안 읽음).
+# 순서 있는 표 = 가장 나쁜 후보 하나. state_change는 할 수 있는 일과 겹쳐서 판단 근거일 때만
+_TRAIT_WORDS = (
+    ("reversibility", (("IRREVERSIBLE", "되돌릴 수 없음"), ("DIFFICULT_TO_REVERSE", "되돌리기 어려움"),
+                       ("PARTIALLY_REVERSIBLE", "일부만 되돌림"), ("REVERSIBLE", "되돌릴 수 있음"))),
+    ("access_change", tuple((v, "권한 바꿈") for v in ("CHANGE_OWNER", "GRANT_ACCESS", "EXPAND_ACCESS", "REVOKE_ACCESS", "REDUCE_ACCESS"))),
+    ("automation_effect", tuple((v, "나중에 다시 실행됨") for v in ("PERSISTENT_AUTOMATION", "EVENT_DRIVEN", "SCHEDULED"))),
+    ("execution_effect", tuple((v, "실행 일으킴") for v in ("RUN_CODE", "DEPLOY_CHANGE", "TRIGGER_WORKFLOW", "START_JOB"))),
+    ("state_change", (("DELETE_STATE", "삭제"), ("MOVE_STATE", "이동"), ("MODIFY_STATE", "수정"), ("CREATE_STATE", "생성"))),
+)
+
+
+def tool_traits(row: dict[str, Any], used: set[str] = frozenset()) -> list[dict[str, str]] | None:
+    """판정 패널 '도구 ·' 줄 [{text, dim}] (빈 목록 = 줄 안 그림). None = 옛 행(키 없음), '모름' = EV가 아무것도 못 알려 줌.
+    used = decisive()['keys'] (state_change를 보일지만 정함)."""
+    t = row.get("tool_traits")
+    if t is None:
+        return None
+    if not t:
+        return [{"text": "모름", "dim": ""}]
+    out = []
+    for dim, table in _TRAIT_WORDS:
+        if dim == "state_change" and f"tool:{dim}" not in used:
+            continue
+        have = set(t.get(dim) or [])
+        word = next((w for v, w in table if v in have), None)
+        if word:
+            out.append({"text": word, "dim": dim})
+    return out
+
+
+# 판단 근거 (11-29, tests/test_decisive.py): 경로 → 패널 칸. 규칙별 분기 없이 이 표만 늘린다 (긴 접두어 먼저)
+_DECISIVE_CELL = (("observed.destination", "dest"), ("state.trajectory[].returned_sensitivity", "held"),
+                  ("provenance", "carried"), ("observed.actual_action", "action"), ("schema.static_action", "action"),
+                  ("observed.actual_scope", "count"))
+
+
+# 규칙마다 쓴 값 줄의 순서: 규칙과 상관없이 데이터가 흐르는 순서 하나 (앞 결과 › 실린 자료 › … › 목적지 › 조건 · 정책 · 기록)
+_ITEM_ORDER = ("held", "carried", "action", "count", "tool", "dest", "inv", "pol", "other")
+
+
+def _item(short: str, full: str, rule: dict[str, Any]) -> list[dict[str, Any]]:
+    if short.startswith("side_effect."):
+        dim = short.split(".")[1].removesuffix("_candidates")
+        return [{"key": f"tool:{dim}", "dim": dim}]
+    if short == "side_effect":
+        return [{"key": "tool"}]
+    if short.startswith("invariant."):
+        return [{"key": "inv", "text": labels.INVARIANT.get(i, i), "id": i} for i in rule.get("invariant_ids") or []] \
+            or [{"key": "other", "text": labels.input_path(full)}]
+    if full.startswith("policy."):
+        return [{"key": "pol", "text": labels.POLICY.get(full.split(".")[1], labels.input_path(full))}]
+    cell = next((k for p, k in _DECISIVE_CELL if short.startswith(p)), None)
+    return [{"key": cell}] if cell else [{"key": "other", "text": labels.input_path(full)}]
+
+
+def decisive(row: dict[str, Any]) -> dict[str, Any]:
+    """걸린 규칙(MATCH)의 decisive_inputs → {keys: 패널에서 칠할 칸, rules: [{rule_id, name, items}] 대표 규칙 먼저}.
+    값 글자는 화면이 패널 값에서 채운다 (같은 값을 두 번 계산하지 않음)."""
+    keys: set[str] = set()
+    rules = []
+    results = row.get("rule_results") or {}
+    rep = row.get("rule_id")
+    for rid in sorted(results, key=lambda k: (k != rep, k)):
+        v = results[rid]
+        if v.get("status") != "MATCH":
+            continue
+        items: list[dict[str, Any]] = []
+        for i in v.get("decisive_inputs") or []:
+            path = i.get("path") if isinstance(i, dict) else None
+            if not isinstance(path, str):
+                continue
+            full = path if path.startswith(("pei.", "policy.", "ctx.")) else "pei.evidence_view." + path
+            for it in _item(full.removeprefix("pei.evidence_view."), full, v):
+                if it not in items:
+                    items.append(it)
+        keys.update(it["key"] for it in items if it["key"] in _ITEM_ORDER[:6] or it["key"].startswith("tool:"))
+        if items:
+            items.sort(key=lambda it: _ITEM_ORDER.index(it["key"].split(":")[0]))
+            rules.append({"rule_id": rid, "name": labels.RULE.get(rid, rid), "items": items})
+    return {"keys": keys, "rules": rules}
+
+
 def action_line(row: dict[str, Any]) -> dict[str, Any] | None:
     """목록 '무엇을 하려 했나' 한 줄 재료 (리뷰 D-2): 확인된 행동, 없으면 후보. 대상 건수는 2건 이상만."""
     acts = row.get("actions") or []

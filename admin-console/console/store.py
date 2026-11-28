@@ -1017,14 +1017,15 @@ def call_causes(steps: list[dict[str, Any]], arcs: list[dict[str, Any]]) -> list
                     break
                 since = p["trajectory_index"]
         a = explain.action_line(t)
+        d = explain.decisive(t)   # 판단 근거 (11-29): hl = 패널에서 칠할 칸, decisive = 근거 줄
         out.append({
-            "cause": cause,
+            "cause": cause, "hl": sorted(d["keys"]), "decisive": d["rules"],   # 목록: 세션 JSON 내려받기에 들어감
             # held = 줄이 없을 때 칸에 쓰는 말 (없음 · 미수집 등). since = 예전 행의 가진 데이터 출처 추정에만 씀
             "prior": {"held": labels.held(t.get("held_level"), t.get("held_unknown")), "rows": _prior_rows(steps, k, by_label, since)},
             "compare": call_compare(steps, k),
             "this": {"actions": a["names"] if a else [], "confirmed": bool(a and a["confirmed"]),
                      "count": t.get("target_count") if (t.get("target_count") or 0) > 1 else None,
-                     "dest": dest_short(t)[0], "missing": explain.missing_inputs(t) if cause == "missing" else []},
+                     "dest": dest_short(t)[0], "tool": explain.tool_traits(t, d["keys"]), "missing": explain.missing_inputs(t) if cause == "missing" else []},
             "rule": {"rule_id": t["rule_id"], "name": labels.RULE.get(t["rule_id"], t["rule_id"]), "status": rep.get("status"),
                      "others": len(_rules(t)) - 1} if stopped else None,
             "checked": len(t.get("rule_results") or {})})
@@ -1080,10 +1081,10 @@ def _prior_rows(steps: list[dict[str, Any]], k: int, by_label: dict[str, list[in
     pos = {s["trajectory_index"]: p for p, s in enumerate(steps) if not s.get("undecided") and s.get("trajectory_index") is not None}
     pos = {i: p for i, p in pos.items() if p < k}
 
-    def row(kind, at, text=None, ids=(), more=0, guess=False):
+    def row(kind, at, text=None, ids=(), more=0, guess=False, seen=None):
         s = steps[pos[at]]
         return {"kind": kind, "at": at, "pos": pos[at], "tool": s["tool_name"], "decision": s["decision"],
-                "text": text, "ids": list(ids), "more": more, "guess": guess}
+                "text": text, "ids": list(ids), "more": more, "guess": guess, "seen": seen}
 
     out = [row("rule", idx[0], name, more=len(idx) - 1) for name, idx in ((n, sorted(i for i in v if i in pos)) for n, v in by_label.items()) if idx]
     level = t.get("held_level")
@@ -1093,7 +1094,8 @@ def _prior_rows(steps: list[dict[str, Any]], k: int, by_label: dict[str, list[in
         if same:
             first = next(r for r in t["returned"] if r["index"] == same[0])
             kinds = " · ".join(labels.DATA_CATEGORY.get(c, c) for c in first.get("categories") or [])
-            out.append(row("held", same[0], " · ".join(filter(None, [kinds, name])), more=len(same) - 1))
+            # seen = 그 등급이 항목 확인으로 나왔나 · 종류 기본 등급인가 (11-29 기밀 근거)
+            out.append(row("held", same[0], " · ".join(filter(None, [kinds, name])), more=len(same) - 1, seen=first.get("seen")))
         else:   # 예전 행: 등급이 처음 그 값이 된 호출(since)의 바로 앞 호출로 추정
             before = [i for i in pos if since is not None and i < since]
             if before:

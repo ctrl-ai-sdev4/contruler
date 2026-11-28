@@ -641,8 +641,17 @@ a.ss-row:focus-visible{outline:0}a.ss-row:focus-visible::after{outline:2px solid
 .cp-b+.cp-b::before{content:"";position:absolute;left:-22px;top:50%;width:7px;height:7px;border-right:2px solid var(--sub2);border-bottom:2px solid var(--sub2);transform:translateY(-50%) rotate(-45deg)}   /* 칸 사이 › */
 .cp-b.why{border-color:var(--held-bg);background:var(--held-bg);color:var(--held-ink)}.cp-b.why>b,.cp-b.why small{color:var(--held-ink)}
 .cp-b.miss{border:1.5px dashed var(--c-inv)}.cp-miss{font-weight:600;color:var(--held-ink)}
-.cp-can,.cp-b.blank,.cp-b.rule>span{color:var(--sub)}
+.cp-can,.cp-tool,.cp-b.blank,.cp-b.rule>span{color:var(--sub)}
 .cp-b.rule .m-reply{margin:0}
+/* 11-29 판단 근거: 걸린 규칙이 쓴 값 = 판정 비교와 같은 연노랑 (목업 4mEwPqMsmLf22ZKWsCY9jX). 근거 줄 칩은 칠하지 않음 */
+.cp-ev{padding:1px 7px;border-radius:var(--r-ctl);background:var(--hl-bg);color:var(--hl-ink);font-weight:700}
+.cp-basis{display:flex;flex-direction:column;padding:6px 14px;border:1px dashed var(--line3);border-radius:var(--r-ctl);background:var(--card)}
+.cp-basis>b{padding:6px 0 4px;font-size:var(--fs-meta);color:var(--ink-strong)}
+.cp-bl{display:grid;grid-template-columns:minmax(160px,220px) minmax(0,1fr);align-items:center;gap:6px 16px;padding:8px 0;border-top:1px solid var(--line2)}
+.cp-bn{font-weight:700;color:var(--ink-strong)}
+.cp-bv{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0;color:var(--ink)}.cp-bv small{color:var(--sub)}
+.cp-bx{padding:2px 10px;border-radius:var(--r-ctl);background:var(--held-bg);color:var(--held-ink);font-size:var(--fs-meta)}
+@media (max-width:700px){.cp-bl{grid-template-columns:1fr}}
 .cp-led{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}
 .cp-led li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
 .cp-v{font-weight:600}.cp-v small{font-weight:400}

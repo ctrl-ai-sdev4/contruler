@@ -112,3 +112,38 @@ def test_empty_boxes_say_none(client, rows):
 def test_summary_sentence_is_always_there(client, rows):
     # 외부로 보내려 한 호출이 없어도 문장 자리는 둔다
     assert '<p class="ss-say">외부로 보내려 한 호출이 없어요.</p>' in page(client, rows, [row(), row()])
+
+
+def test_tool_traits_line_in_this_call(client, rows):
+    # 11-28 도구 특성: '이번 호출' 칸 맨 아래 한 줄. 옛 행(키 없음)과 보일 말이 없는 행은 줄 없음
+    calls = [row(tool_traits={"reversibility": ["IRREVERSIBLE"], "access_change": ["GRANT_ACCESS"]}),
+             row(), row(tool_traits={}), row(tool_traits={"state_change": ["DELETE_STATE"]})]
+    text = page(client, rows, calls)
+    assert '<span class="cp-tool">도구 · 되돌릴 수 없음 · 권한 바꿈</span>' in panel(text, 1)
+    assert "cp-tool" not in panel(text, 2) and "cp-tool" not in panel(text, 4)
+    assert "도구 · 모름" in panel(text, 3)
+
+
+def test_decisive_values_are_highlighted_and_listed(client, rows):
+    # 11-29 판단 근거: 걸린 규칙이 쓴 칸만 cp-ev, 아래 '판단 근거' 줄 (칠하지 않음), 기밀 등급이 어떻게 나왔나
+    inputs = [{"path": "pei.evidence_view.observed.destination", "state": "OBSERVED"},
+              {"path": "pei.evidence_view.state.trajectory[].returned_sensitivity", "state": "OBSERVED"},
+              {"path": "side_effect.reversibility_candidates", "state": "ASSERTED"},
+              {"path": "policy.destination_policy", "state": "AVAILABLE"}]
+    ret = [{"index": 0, "level": "CONFIDENTIAL", "seen": True, "categories": ["PERSONAL"], "count": 1, "read": True}]
+    calls = [row(tool_name="get_gmail_message_content"),
+             deny(tool_name="send_gmail_message", destination_domains=["evil.test"], destination_classes=["EXTERNAL"], held_level="CONFIDENTIAL", returned=ret,
+                  tool_traits={"reversibility": ["IRREVERSIBLE"], "access_change": ["GRANT_ACCESS"]},
+                  rule_results={"AUTH-HB-050": {"status": "MATCH", "decisive_inputs": inputs},
+                                "INV-010": {"status": "MATCH", "invariant_ids": ["SEC-INV-04"],
+                                            "decisive_inputs": [{"path": "pei.evidence_view.invariant.violated", "state": "OBSERVED"}]}})]
+    p = panel(page(client, rows, calls), 2)
+    assert re.findall(r'<span class="cp-ev">([^<]+)</span>', p) == ["개인정보 · 기밀", "외부 · evil.test", "되돌릴 수 없음"]
+    assert "결과에서 확인" in p and "권한 바꿈" in p
+    # 규칙마다 쓴 값: 위 패널 값 그대로, 정해진 순서 (앞 결과 › 도구 › 목적지 + 정책), 칠하지 않음
+    basis = p[p.index('<div class="cp-basis">'):]
+    assert "cp-ev" not in basis
+    lines = [re.sub(r"<[^>]+>|\s+", " ", m).split() for m in re.findall(r'<div class="cp-bl">([\s\S]*?)</div>', basis)]
+    assert " ".join(lines[0]) == "외부 전송 경계 앞 결과 개인정보 · 기밀 1 get_gmail_message_content › 도구 되돌릴 수 없음 › 목적지 외부 · evil.test + 목적지 정책"
+    assert " ".join(lines[1]) == "필수 보안 조건 위반 민감 데이터 외부 반출 SEC-INV-04 · 위반"
+    assert "cp-basis" not in panel(page(client, rows, calls), 1)
