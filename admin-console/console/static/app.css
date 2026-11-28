@@ -1145,6 +1145,7 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 .v3 .card.pa-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:24px 48px;padding:28px 32px}
 .pa-top>.pc-stats{display:grid;grid-template-columns:repeat(3,minmax(150px,auto));row-gap:12px;align-self:stretch;align-content:center;align-items:flex-start;padding-left:40px;border-left:1px solid var(--line2)}
 .pa-top>.pa-lines{grid-column:1/-1}
+.v3 .pa-top .ui-head h2{font-size:var(--fs-h);font-weight:700}   /* 이 화면의 첫 제목 (11-28) */
 .pa-stats dt i,.pa-legend i{display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;vertical-align:1px}
 .pa-stats i.t{background:var(--c-total)}.pa-stats i.w{background:var(--c-allow)}.pa-stats i.s{background:linear-gradient(90deg,var(--c-deny) 50%,var(--c-esc) 50%)}
 .pa-stats>.pa-split{grid-column:1/-1;display:flex;gap:2px;height:8px;margin-top:18px;padding:0;border-left:0;border-radius:var(--r-pill);overflow:hidden;background:var(--soft2)}
