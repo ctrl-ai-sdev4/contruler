@@ -40,7 +40,7 @@
 {#- AI 업무 요약 (Task 3). 모델 답은 assist.summarize가 근거 줄을 확인한 것만 온다 -#}
 {% if model_failed %}<p class="pr-note" role="status">지금은 제안을 만들 수 없어요. 아래 표는 그대로 볼 수 있어요.</p>{% endif %}
 {% set by = {} %}{% for k, ls in facts.tables.items() %}{% for l in ls %}{% set _ = by.update({l.id: l}) %}{% endfor %}{% endfor %}
-{% macro ref(e) %}<span class="pa-ref" title="{{ by[e].tool or by[e].domain or by[e].rule or by[e].requirement or by[e].setting or by[e].kind or by[e].level }}">{{ e }}</span>{% endmacro %}
+{% macro ref(e) %}{% if e in by %}<span class="pa-ref" title="{{ by[e].tool or by[e].domain or by[e].rule or by[e].requirement or by[e].setting or by[e].kind or by[e].level }}">{{ e }}</span>{% else %}<span class="pa-ref" title="관리자가 적은 문장">관리자 문장</span>{% endif %}{% endmacro %}
 {#- 영향 한 줄 (assist.impact, 기록 기준 추정) -#}
 {% macro effect(i, relax) -%}
 {%- set parts = [] -%}
@@ -59,9 +59,7 @@
   <form method="post" action="/policy/assist/proposals" class="pa-ask">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="range" value="{{ period }}">
     <input type="hidden" name="summary" value="{{ summary | tojson | forceescape }}">
-    <label for="pa-text">빠진 업무나 꼭 지켜야 할 것을 적어 주세요</label>
-    <textarea id="pa-text" name="text" maxlength="500" rows="2" placeholder="예: 분기 말에 오래된 메일을 한꺼번에 지워요 / HR 폴더는 건드리면 안 돼요">{{ text or "" }}</textarea>
-    <button class="btn primary" type="submit">제안 받기</button>
+    <button class="btn primary" type="submit">기록으로 제안 받기</button>
   </form>
 </section>
 {% elif model_on and result is not defined and preview is not defined %}
@@ -69,6 +67,19 @@
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="range" value="{{ period }}">
   <button class="btn primary" type="submit">업무 파악</button><span class="pc-s">AI가 아래 표를 읽고 우리 회사 업무를 요약해요</span>
 </form>
+{% endif %}
+
+{#- 자연어 경로 (11-28): 업무 파악 없이도 쓴다. 기록 경로와 같은 검사를 거친다 -#}
+{% if model_on %}
+<section class="card pa-ai">
+  {{ ui.card_head("원하는 정책을 문장으로", "AI가 지금 설정 형식으로 옮겨요. 설정으로 표현할 수 없으면 그렇다고 알려 줘요") }}
+  <form method="post" action="/policy/assist/request" class="pa-ask">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="range" value="{{ period }}">
+    <label for="pa-text">빠진 업무나 꼭 지켜야 할 것을 적어 주세요</label>
+    <textarea id="pa-text" name="text" maxlength="500" rows="2" required placeholder="예: HR 폴더는 건드리면 안 돼요 / 외부로는 등록한 곳에만 보내요">{{ text or "" }}</textarea>
+    <button class="btn primary" type="submit">문장으로 제안 받기</button>
+  </form>
+</section>
 {% endif %}
 
 {#- AI 설정 제안 (Task 6). 숫자 · 조이기/풀기 · 바뀌는 설정은 코드 계산. 제안 JSON은 숨은 칸으로 미리보기에 넘기고, 서버가 다시 검증한다 -#}

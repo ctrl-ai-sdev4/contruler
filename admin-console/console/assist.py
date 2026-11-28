@@ -282,7 +282,9 @@ def is_relax(setting: str, before: dict[str, Any] | None, after: dict[str, Any])
     if setting == "privilege_policy":
         return _grows(b.get("allowed_access_changes"), a.get("allowed_access_changes"))
     if setting == "destination_policy":
-        return (_grows(b.get("allow"), a.get("allow"))
+        # 등록 + 목록 밖 막기를 새로 켬 = 조이기. 그 밖에 목록이 늘면 분류가 바뀌어 덜 물을 수 있으니 풀기로 본다
+        # shortcut: 막기를 켜면서 등록한 도메인의 분류 변화(비밀정보 목적지 등)는 보지 않음, 등록된 외부 완화를 허용하게 되면 다시 본다
+        return ((_grows(b.get("allow"), a.get("allow")) and not (on(a) and not on(b)))
                 or _grows((b.get("org_boundary") or {}).get("domains"), (a.get("org_boundary") or {}).get("domains"))
                 or (on(b) and not on(a)))
     if setting == "data_movement_controls":
@@ -338,6 +340,9 @@ PARTNER_NOTE = ("파트너 도메인에 매번 묻지 않게 하려면 데이터
                 "지금 설정은 최고 등급까지 한꺼번에만 열 수 있어요")   # PD 개선 후보 (11-28 사용자: 묶음 제안 안 함)
 
 
+REQUEST_LINE = "Q1"   # 자연어 경로: 관리자 문장 자체를 근거 줄로 (조이기만 세울 수 있다, 승인 수가 없으므로)
+
+
 def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpressible: list[str]):
     """제안 하나 확인 (설계 5.4). (통과한 제안, None) · (None, PD 오류 문장) · (None, None = 버림).
     버린 이유는 서버 로그에 한 줄씩 남긴다 (지시문을 다듬을 때 쓴다, ID 없음)."""
@@ -359,7 +364,7 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpre
         if set(p["changes"]) == PARTNER or trusted_relax:
             unexpressible.append(PARTNER_NOTE)
         return drop("설정 두 개 이상 또는 등록된 외부 칸 완화")
-    evidence = _cited(p, line_ids(f))
+    evidence = _cited(p, line_ids(f) | ({REQUEST_LINE} if text.strip() else set()))
     if not evidence or not all(isinstance(i, dict) and isinstance(i.get("value"), (dict, list)) for i in p["changes"].values()):
         return drop("근거 줄이 없거나 사실표에 없음, 또는 값 모양이 틀림")
     changes = copy.deepcopy(p["changes"])
@@ -383,9 +388,12 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpre
     kind = "relax" if any(is_relax(k, before.get(k), after.get(k)) for k in changes) else "tighten"
     if kind == "relax":
         by = {line["id"]: line for lines in f["tables"].values() for line in lines}
-        lines = [by[e] for e in evidence]
+        lines = [by[e] for e in evidence if e in by] or [{}]   # 관리자 문장(Q1)만으로는 풀기 관문을 못 넘는다
         if (sum(x.get("approved", 0) for x in lines) < MIN_APPROVED or max(x.get("users", 0) for x in lines) < MIN_USERS
                 or sum(x.get("rejected", 0) for x in lines)):
+            if text.strip():   # 관리자가 문장으로 요청한 풀기: 조용히 버리지 않고 이유를 알린다
+                unexpressible.append(f"'{str(p.get('title') or '요청')[:60]}'은(는) 기록 기준(직원 {MIN_USERS}명 이상이 "
+                                     f"{MIN_APPROVED}번 이상 승인, 거부 0건)을 넘지 않아 제안하지 않았어요")
             return drop("풀기 관문 미달 (승인 3 · 사람 2 · 거부 0)")
     (setting,) = changes
     effect = impact(setting, after.get(setting), f["rows"], before.get(setting), policy=after)
@@ -502,14 +510,19 @@ def impact(setting: str, value: dict[str, Any] | None, rows: list[dict[str, Any]
     return out
 
 
-def propose(f: dict[str, Any], summary: list[dict[str, Any]], text: str) -> dict[str, Any]:
-    """설정 제안 목록 (모델 1회, PD 검증 실패가 있으면 1회 더). 숫자 · 조이기/풀기 · 바뀌는 설정은 코드가 정한다."""
+def propose(f: dict[str, Any], summary: list[dict[str, Any]], text: str = "") -> dict[str, Any]:
+    """설정 제안 목록 (모델 1회, PD 검증 실패가 있으면 1회 더). 숫자 · 조이기/풀기 · 바뀌는 설정은 코드가 정한다.
+    두 경로 (11-28 사용자): text가 비면 기록 분석(PROPOSALS, 요약 사용), 있으면 관리자 문장 해석(REQUEST).
+    어느 경로든 같은 검사(_check)를 거친다. 사실표는 두 경로 모두 보낸다 (근거 · 풀기 관문용)."""
     active = store._active_config()
     core = policy_check.core()["policy"]
-    user = {"facts": payload(f), "summary": summary, "admin_text": text,
-            "active_enterprise": active.get("policy") or {}, "core": {k: core.get(k) for k in SETTINGS},
+    user = {"facts": payload(f), "active_enterprise": active.get("policy") or {}, "core": {k: core.get(k) for k in SETTINGS},
             "schema": _schema(), "approval_rule": {"min_users": MIN_USERS, "min_approved": MIN_APPROVED, "max_rejected": 0}}
-    answer = assist_model.ask(assist_model.PROPOSALS, user)
+    if text.strip():
+        user, prompt = {"request": text.strip(), "request_line": REQUEST_LINE, **user}, assist_model.REQUEST
+    else:
+        user, prompt = {"summary": summary, **user}, assist_model.PROPOSALS
+    answer = assist_model.ask(prompt, user)
     raw = answer.get("proposals") if isinstance(answer.get("proposals"), list) else []
     unexpressible = [u.strip()[:200] for u in answer.get("unexpressible") or [] if isinstance(u, str) and u.strip()][:10]
     kept, failed, dropped = [], {}, 0
@@ -522,7 +535,7 @@ def propose(f: dict[str, Any], summary: list[dict[str, Any]], text: str) -> dict
         else:
             dropped += 1
     if failed:   # PD 검증 실패만 한 번 더 묻는다. 돌아온 답에서 그 id들만 본다
-        again = assist_model.ask(assist_model.PROPOSALS, {**user, "errors": [{"id": k, "error": v} for k, v in failed.items()]})
+        again = assist_model.ask(prompt, {**user, "errors": [{"id": k, "error": v} for k, v in failed.items()]})
         retried = {str(p.get("id")): p for p in again.get("proposals") or [] if isinstance(p, dict)}
         for pid in failed:
             ok, _ = _check(retried[pid], f, text, active, unexpressible) if pid in retried else (None, None)
@@ -705,7 +718,7 @@ def _company_names(f: dict[str, Any], changes: dict[str, Any]) -> bool:
 def recheck(f: dict[str, Any], p: Any) -> dict[str, Any] | None:
     """숨은 칸에서 돌아온 제안 하나: 근거 줄 · 설정 · PD 검증을 다시 보고 조이기/풀기 · 켜기 · 영향을 다시 계산.
     맞지 않으면 None (11-28 사용자: 숨은 칸은 믿지 않는다)."""
-    evidence = _cited(p, line_ids(f))
+    evidence = _cited(p, line_ids(f) | {REQUEST_LINE})
     if not evidence:
         return None
     try:

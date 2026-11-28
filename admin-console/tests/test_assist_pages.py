@@ -120,7 +120,7 @@ def test_proposals_page_groups_and_defaults(logged_in, rows, policy, answers):
 
 
 def test_text_over_limit_rejected(logged_in, rows, answers):
-    assert post(logged_in, "/policy/assist/proposals", range="30d", summary="[]", text="가" * 501).status_code == 400
+    assert post(logged_in, "/policy/assist/request", range="30d", text="가" * 501).status_code == 400
 
 
 def test_proposals_model_failure_keeps_fact_table(logged_in, rows, answers):
@@ -221,3 +221,34 @@ def test_admin_text_label_mentions_rules(logged_in, rows, answers):
     rows += [f.row(mcp_server_id="gw")]
     answers[0].append({"summary": [{"text": "메일을 보내요.", "evidence": ["T1"]}]})
     assert "꼭 지켜야 할 것" in post(logged_in, "/policy/assist/summary", range="30d").text
+
+
+# ---------- 자연어 경로 화면 ----------
+
+def test_request_card_shows_before_summary(logged_in, rows, answers):
+    rows += [f.row(mcp_server_id="gw")]
+    html = logged_in.get("/policy/assist").text
+    assert 'action="/policy/assist/request"' in html and 'name="text"' in html
+
+
+def test_request_route_shows_proposals(logged_in, rows, policy, answers):
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")]
+    answers[0].append({"proposals": [{"id": "q", "title": "HR 폴더 금지", "evidence": ["Q1"], "reason": "r",
+                       "changes": {"resource_policy": env({"deny_resources": [{"entity": "folder", "id_pattern": "hr/*"}]})}}]})
+    html = post(logged_in, "/policy/assist/request", range="30d", text="HR 폴더는 건드리면 안 돼요").text
+    assert "HR 폴더 금지" in html and "접근 금지 자원: folder hr/*" in html and "HR 폴더는 건드리면 안 돼요" in html
+
+
+def test_request_route_needs_text_and_model(logged_in, rows, monkeypatch):
+    rows += [f.row()]
+    monkeypatch.setenv("CONSOLE_ASSIST_MODEL", "m")
+    assert post(logged_in, "/policy/assist/request", range="30d", text="  ").status_code == 400
+    monkeypatch.delenv("CONSOLE_ASSIST_MODEL")
+    assert post(logged_in, "/policy/assist/request", range="30d", text="x").status_code == 409
+
+
+def test_request_route_needs_login_and_csrf(client):
+    assert client.post("/policy/assist/request", data={}, follow_redirects=False).status_code in (303, 401)
+    login(client)
+    assert client.post("/policy/assist/request", data={"csrf": "wrong"}).status_code == 403

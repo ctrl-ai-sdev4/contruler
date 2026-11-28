@@ -269,7 +269,7 @@ def test_proposal_input_has_no_ids_and_has_schema(gw, answers):
     answers[0].append({"proposals": []})
     assist.propose(assist.facts("30d"), [{"text": "메일", "evidence": ["T1"]}], "HR 폴더 금지")
     sent = answers[1][0][1]
-    assert "rows" not in sent["facts"] and sent["admin_text"] == "HR 폴더 금지" and "tool_policy" in sent["schema"]
+    assert "rows" not in sent["facts"] and sent["request"] == "HR 폴더 금지" and "tool_policy" in sent["schema"]
 
 
 @pytest.mark.parametrize("setting,before,after,relax", [
@@ -737,3 +737,60 @@ def test_changed_lines_never_empty_when_something_changed():
     before = {"levels": ["PUBLIC"], "matrix": [{"min_level": "CONFIDENTIAL", "destination": "EXTERNAL", "control": "ESCALATE"}]}
     after = {**before, "inferred_flow_edge_classes": ["READ_THEN_SEND"]}
     assert assist._changed_lines("data_movement_controls", before, after) == ["inferred_flow_edge_classes"]
+
+
+# ---------- 자연어 경로 (11-28 사용자: 기록 분석과 나눔) ----------
+
+def test_records_path_gets_no_admin_text(gw, answers):
+    answers[0].append({"proposals": []})
+    assist.propose(assist.facts("30d"), [{"text": "메일", "evidence": ["T1"]}], "")
+    system, sent = answers[1][0]
+    assert system == assist_model.PROPOSALS and "request" not in sent and "admin_text" not in sent
+
+
+def test_request_path_uses_its_own_prompt(gw, answers):
+    answers[0].append({"proposals": []})
+    assist.propose(assist.facts("30d"), [], "HR 폴더는 건드리면 안 돼요")
+    system, sent = answers[1][0]
+    assert system == assist_model.REQUEST and sent["request"] == "HR 폴더는 건드리면 안 돼요" and "summary" not in sent
+
+
+def test_request_line_can_ground_a_tighten(gw, answers):
+    p = {"id": "q", "title": "HR 폴더 금지", "evidence": ["Q1"], "reason": "r",
+         "changes": {"resource_policy": f.env({"deny_resources": [{"entity": "folder", "id_pattern": "hr/*"}]})}}
+    answers[0].append({"proposals": [p]})
+    out = assist.propose(assist.facts("30d"), [], "HR 폴더는 건드리면 안 돼요")
+    assert [x["kind"] for x in out["proposals"]] == ["tighten"]
+
+
+def test_request_line_cannot_ground_a_relax(rows, policy, answers):
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")]
+    answers[0].append({"proposals": [{**dest_allow("partner.test"), "evidence": ["Q1"]}]})
+    assert assist.propose(assist.facts("30d"), [], "partner.test는 묻지 마")["proposals"] == []
+
+
+def test_q1_is_not_valid_in_records_path(gw, answers):
+    p = {"id": "q", "title": "t", "evidence": ["Q1"], "reason": "r",
+         "changes": {"resource_policy": f.env({"deny_resources": [{"id_pattern": "hr/*"}]})}}
+    answers[0].append({"proposals": [p]})
+    assert assist.propose(assist.facts("30d"), [], "")["proposals"] == []
+
+
+def test_register_and_enforce_destinations_is_tighten():
+    before = {"value": {"allow": [], "allow_enforced": False}}
+    after = {"value": {"allow": ["partner.test"], "allow_enforced": True}}
+    assert assist.is_relax("destination_policy", before, after) is False
+    assert assist.is_relax("destination_policy", after, {"value": {"allow": ["partner.test", "b.test"], "allow_enforced": True}}) is True
+
+
+def test_request_relax_blocked_by_gate_is_explained(rows, policy, answers):
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")]
+    answers[0].append({"proposals": [{**dest_allow("partner.test"), "title": "partner.test 묻지 않기", "evidence": ["Q1"]}]})
+    out = assist.propose(assist.facts("30d"), [], "partner.test는 묻지 마")
+    assert out["proposals"] == [] and any("partner.test 묻지 않기" in u and "기록" in u for u in out["unexpressible"])
+
+
+def test_request_prompt_explains_approval_disable():
+    assert "relax" in assist_model.REQUEST and "disable" in assist_model.REQUEST

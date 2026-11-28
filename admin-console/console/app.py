@@ -707,28 +707,43 @@ def _json_list(raw: str) -> list:
     return value
 
 
-@app.post("/policy/assist/proposals")
-def policy_assist_proposals(request: Request, range: str = Form("30d"), summary: str = Form("[]"), text: str = Form(""),
-                            csrf: str = Form("")):
-    """설정 제안 목록 (모델 1~2회). 요약은 숨은 칸에서 오므로 근거 줄을 다시 확인한 것만 쓴다."""
-    require_login(request)
-    check_csrf(request, csrf)
-    if not assist_model.enabled():
-        raise HTTPException(409, "정책 도우미 모델이 설정되지 않았습니다.")
-    if len(text) > assist.TEXT_MAX:
-        raise HTTPException(400, f"문장은 {assist.TEXT_MAX}자까지입니다.")
-    period = range if range in store.RULE_PERIODS else "30d"
+def _assist_proposals(request: Request, period: str, sentences: list, text: str) -> HTMLResponse:
+    """두 경로 공통: 제안 → 같은 검사 → 같은 화면 (11-28 사용자)."""
     facts = assist.facts(period)
-    ids = assist.line_ids(facts)
-    sentences = [{"text": str(s.get("text"))[:300], "evidence": s["evidence"]} for s in _json_list(summary)
-                 if isinstance(s, dict) and assist._cited(s, ids)]
     try:
-        result = assist.propose(facts, sentences, text.strip())
+        result = assist.propose(facts, sentences, text)
     except assist_model.ModelError:
         return _assist_page(request, period, facts, model_failed=True, summary=sentences, text=text)
     used = {e for x in result["proposals"] for e in x["evidence"]}
     return _assist_page(request, period, facts, summary=sentences, text=text, result=result,
                         stuck=assist.targets(facts, used))   # 고객 화면: 건수와 한 줄 이유만 (조건은 보고서에)
+
+
+@app.post("/policy/assist/proposals")
+def policy_assist_proposals(request: Request, range: str = Form("30d"), summary: str = Form("[]"), csrf: str = Form("")):
+    """기록 분석 경로: 설정 제안 (모델 1~2회). 요약은 숨은 칸에서 오므로 근거 줄을 다시 확인한 것만 쓴다."""
+    require_login(request)
+    check_csrf(request, csrf)
+    if not assist_model.enabled():
+        raise HTTPException(409, "정책 도우미 모델이 설정되지 않았습니다.")
+    period = range if range in store.RULE_PERIODS else "30d"
+    ids = assist.line_ids(assist.facts(period))
+    sentences = [{"text": str(s.get("text"))[:300], "evidence": s["evidence"]} for s in _json_list(summary)
+                 if isinstance(s, dict) and assist._cited(s, ids)]
+    return _assist_proposals(request, period, sentences, "")
+
+
+@app.post("/policy/assist/request")
+def policy_assist_request(request: Request, range: str = Form("30d"), text: str = Form(""), csrf: str = Form("")):
+    """자연어 경로: 관리자 문장 → 설정 제안 (모델 1~2회, 별도 지시문). 검사는 기록 경로와 같다."""
+    require_login(request)
+    check_csrf(request, csrf)
+    if not assist_model.enabled():
+        raise HTTPException(409, "정책 도우미 모델이 설정되지 않았습니다.")
+    if not text.strip() or len(text) > assist.TEXT_MAX:
+        raise HTTPException(400, f"문장을 1~{assist.TEXT_MAX}자로 적어 주세요.")
+    period = range if range in store.RULE_PERIODS else "30d"
+    return _assist_proposals(request, period, [], text.strip())
 
 
 @app.post("/policy/assist/draft")
