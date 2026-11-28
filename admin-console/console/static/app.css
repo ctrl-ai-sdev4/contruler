@@ -1122,6 +1122,9 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 .pn-fmt dl{margin:8px 0 0;display:flex;flex-direction:column;gap:8px}
 .pn-fmt dl>div{display:grid;grid-template-columns:200px minmax(0,1fr);gap:12px;font-size:var(--fs-meta)}
 .pn-fmt dt code{color:var(--ink)}.pn-fmt dd{margin:0;color:var(--ink2);line-height:1.5}
+/* 직원별 표: ↓ · ↑ 로 옮긴 줄 (11-28) */
+.bu-table tbody tr:focus-within td{background:var(--info-bg)}.bu-table tbody tr:focus-within td:first-child{box-shadow:inset 3px 0 0 var(--sel-ring)}
+.bu-table .bu-id:focus-visible{outline:0}
 /* 정책 도우미 (11-28): 순서 띠는 .pn-flow, 숫자는 .pc-stats, 표는 .pc-tb 그대로. 여기는 그 위 덧칠만 */
 .pa-who{align-self:flex-start;margin-bottom:4px;padding:1px 8px;border-radius:var(--r-pill);background:var(--soft2);font-size:var(--fs-cap);font-style:normal;font-weight:600;color:var(--sub)}
 .pn-flow li.pa-ai{background:var(--held-bg)}.pa-ai .pa-who{background:var(--held-ink);color:var(--card)}.pa-ai b,.pa-ai span{color:var(--held-ink)}
@@ -1173,10 +1176,10 @@ button.chip{font:inherit;font-size:var(--fs-body);cursor:pointer}
 .pa-facts[open]{display:flex;flex-direction:column;gap:20px}
 /* 초안 미리보기 */
 .pa-eff{margin-left:auto;font-size:var(--fs-meta);color:var(--ink2);font-variant-numeric:tabular-nums}
+.pa-eff .pa-fx{display:inline;font-size:inherit}.pa-eff .pa-fx+.pa-fx::before{content:" · "}
 .pa-set{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;padding:10px 0;border-bottom:1px solid var(--line2)}
 .pa-set .pc-say{flex-basis:100%;margin:0}
 .pa-flag{padding:2px 8px;border-radius:var(--r-mark);background:var(--held-bg);color:var(--held-ink);font-size:var(--fs-meta);font-weight:700}
-.pa-eff .pa-fx{display:inline;font-size:inherit}.pa-eff .pa-fx+.pa-fx::before{content:" · "}
 /* AI 기다리는 카드. 아래 내용은 흐리게 */
 .v3 .card.pa-loading[hidden]{display:none}   /* .v3 .card의 display:flex가 hidden을 덮는다 */
 .v3 .card.pa-loading{gap:18px;border-color:var(--held-bg);scroll-margin-top:calc(var(--hd-h) + 16px)}
