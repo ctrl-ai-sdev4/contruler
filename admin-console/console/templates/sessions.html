@@ -44,7 +44,7 @@
       <span class="ss-dots" aria-hidden="true">{% for d in s.dots[:30] %}<i class="d-{{ d or 'NONE' }}"></i>{% endfor %}{% if s.dots | length > 30 %}<small>+{{ s.dots | length - 30 }}</small>{% endif %}</span>
       <span class="ss-tags">{{ lv(s.max_held_level, s.held_unknown, "가진 데이터 ") }}
         {%- if s.external_destinations %}<span class="ss-ext">회사 밖 {{ s.external_destinations | length }}곳</span>{% endif %}
-        {%- if "held_sensitive_out" in s.review_reasons %}<span class="ss-ext">· 기밀 가진 채 회사 밖 전송</span>
+        {%- if "held_sensitive_out" in s.review_reasons %}<span class="ss-ext">· 기밀 포함 외부 전송</span>
         {%- elif s.held_internal %}<span class="ss-note">· 기밀 사내 이동</span>{% endif %}</span>
       <span class="ss-c">{{ counts(s.counts) }}{% if s.user_id %}<span class="ss-who" title="직원 {{ s.user_id }} · 기기 {{ s.device_id }}">{{ s.user_id }}</span>{% endif %}</span>
     </a>

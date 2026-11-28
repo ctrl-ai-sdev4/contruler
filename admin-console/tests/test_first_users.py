@@ -163,4 +163,4 @@ def test_open_row_html(client, rows):
 def test_open_row_title_does_not_claim_sent_without_execution_records(rows):
     rows += [row(user_id="emp-a", device_id="d-1", session_id="s-1", domains=["gmail.com"], classes=["EXTERNAL"], held_level="CONFIDENTIAL")]
     flow = store.users_first("today", now=NOW)["rows"][0]["open"]["devices"][0]["flows"][0]
-    assert flow["title"] == "기밀을 가진 채 회사 밖으로 보내려 해 허용된 호출 1건"   # '실제 나간'은 실행 기록이 있어야
+    assert flow["title"] == "기밀 정보가 포함된 채 외부로 나가려 해 허용된 요청 1건"   # '실제 나간'은 실행 기록이 있어야
