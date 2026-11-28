@@ -333,4 +333,4 @@ def test_policy_page_card_hidden_without_model(logged_in, rows, policy, monkeypa
 def test_side_menu_has_assist_under_policy(logged_in, rows):
     """11-28 사용자: 왼쪽 메뉴 Policy 아래에도 AI 정책 도우미."""
     html = logged_in.get("/policy/assist").text
-    assert re.search(r'<a class="sub" href="/policy/assist" aria-current="page">AI 정책 도우미</a>', html)
+    assert re.search(r'<a class="sub" href="/policy/assist" aria-current="page">AI Policy Assistant</a>', html)
