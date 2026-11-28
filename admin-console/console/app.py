@@ -668,105 +668,210 @@ def policy_rules(request: Request, range: str | None = None, f: str | None = Non
                   rules=[r for r in health["rules"] if not state or r["state"] == state], active="policy")
 
 
-def _assist_page(request: Request, period: str | None, facts: dict | None = None, **ctx) -> HTMLResponse:
+def _assist_page(request: Request, period: str | None, facts: dict | None = None, st: dict | None = None,
+                 status_code: int = 200, **ctx) -> HTMLResponse:
+    """화면 하나에 결과가 쌓인다 (11-29 사용자): 요약 · 제안 그룹 · 미리보기를 숨은 칸 state로 다음 요청에 넘긴다."""
     period = period if period in store.RULE_PERIODS else "30d"   # 기간을 세션에 기억하지 않는다 (이 화면 기본 30일)
-    return render(request, "policy_assist.html", period=period, facts=facts or assist.facts(period),
-                  model_on=assist_model.enabled(), csrf=csrf_token(request), active="policy", **ctx)
+    facts = facts or assist.facts(period)
+    st = st or {"summary": None, "groups": [], "preview": False}
+    if st["summary"] is not None:
+        ctx["summary"] = st["summary"]
+    groups = st["groups"]
+    used = {e for g in groups for x in g["proposals"] for e in x["evidence"]}
+    return render(request, "policy_assist.html", status_code, period=period, facts=facts, groups=groups,
+                  stuck=assist.targets(facts, used) if groups else [],   # 고객 화면: 건수와 한 줄 이유만 (조건은 보고서에)
+                  state=st, model_on=assist_model.enabled(), csrf=csrf_token(request), active="policy", **ctx)
 
 
 @app.get("/policy/assist")
 def policy_assist(request: Request, range: str | None = None):
-    """정책 도우미: 판정 기록을 센 사실표 (설계 2026-11-28 v4). 모델 버튼은 CONSOLE_ASSIST_MODEL이 있을 때만."""
+    """정책 도우미: 판정 기록을 센 사실표 (설계 2026-11-28 v4). 모델 버튼은 CONSOLE_ASSIST_MODEL이 있을 때만.
+    11-29: 이 세션의 마지막 결과가 같은 기간이면 다시 보여 준다 (새로고침 · 메뉴 이동에도 남게)."""
     require_login(request)
-    return _assist_page(request, range)
-
-
-@app.post("/policy/assist/analyze")
-def policy_assist_analyze(request: Request, range: str = Form("30d"), csrf: str = Form("")):
-    """기록 분석 버튼 하나 = 업무 요약 → 설정 제안 (모델 2~3회, 11-28 사용자). 요약이 실패하면 제안을 부르지 않는다.
-    모델을 부르는 주소는 전부 POST + CSRF (링크 미리 읽기로 비용이 나가지 않게)."""
-    require_login(request)
-    check_csrf(request, csrf)
-    if not assist_model.enabled():
-        raise HTTPException(409, "정책 도우미 모델이 설정되지 않았습니다.")
     period = range if range in store.RULE_PERIODS else "30d"
-    facts = assist.facts(period)
-    try:
-        summary = assist.summarize(facts)   # 근거 줄을 확인한 문장만 온다
-    except assist_model.ModelError:
-        return _assist_page(request, period, facts, model_failed=True)
-    return _assist_proposals(request, period, summary, "", facts)
+    saved = _ASSIST_SAVED.get(request.session.get("pa", ""))
+    if not saved or saved["period"] != period:
+        return _assist_page(request, period)
+    facts, st = assist.facts(period), saved["st"]
+    st = {**st, "groups": [_group(g, facts) for g in st["groups"]]}   # 기록이 바뀌었을 수 있어 다시 검산
+    return _assist_done(request, period, facts, st)
 
 
-def _json_list(raw: str) -> list:
-    try:
-        value = json.loads(raw)
-    except ValueError:
-        raise HTTPException(400, "요청 값을 읽을 수 없습니다.") from None
-    if not isinstance(value, list):
-        raise HTTPException(400, "요청 값을 읽을 수 없습니다.")
-    return value
+# shortcut: 프로세스 메모리 · 세션 32개까지, 서버 재시작이나 여러 프로세스면 사라짐. 그때는 DB 표로
+_ASSIST_SAVED: dict[str, dict] = {}
 
 
-def _assist_proposals(request: Request, period: str, sentences: list, text: str, facts: dict | None = None) -> HTMLResponse:
-    """두 경로 공통: 제안 → 같은 검사 → 같은 화면 (11-28 사용자)."""
-    facts = facts or assist.facts(period)
-    try:
-        result = assist.propose(facts, sentences, text)
-    except assist_model.ModelError:
-        return _assist_page(request, period, facts, model_failed=True, summary=sentences, text=text)
-    used = {e for x in result["proposals"] for e in x["evidence"]}
-    return _assist_page(request, period, facts, summary=sentences, text=text, result=result,
-                        stuck=assist.targets(facts, used))   # 고객 화면: 건수와 한 줄 이유만 (조건은 보고서에)
+def _assist_keep(request: Request, period: str, st: dict) -> None:
+    key = request.session.get("pa") or secrets.token_hex(8)
+    request.session["pa"] = key
+    _ASSIST_SAVED.pop(key, None)
+    _ASSIST_SAVED[key] = {"period": period, "st": st}
+    while len(_ASSIST_SAVED) > 32:
+        _ASSIST_SAVED.pop(next(iter(_ASSIST_SAVED)))
 
 
-@app.post("/policy/assist/request")
-def policy_assist_request(request: Request, range: str = Form("30d"), text: str = Form(""), csrf: str = Form("")):
-    """자연어 경로: 관리자 문장 → 설정 제안 (모델 1~2회, 별도 지시문). 검사는 기록 경로와 같다."""
-    require_login(request)
-    check_csrf(request, csrf)
-    if not assist_model.enabled():
-        raise HTTPException(409, "정책 도우미 모델이 설정되지 않았습니다.")
-    if not text.strip() or len(text) > assist.TEXT_MAX:
-        raise HTTPException(400, f"문장을 1~{assist.TEXT_MAX}자로 적어 주세요.")
-    period = range if range in store.RULE_PERIODS else "30d"
-    return _assist_proposals(request, period, [], text.strip())
+def _assist_back(request: Request, period: str, st: dict, jump: str = "") -> RedirectResponse:
+    """성공한 POST는 저장하고 GET으로 (새로고침 · 뒤로 가기에 다시 보내기 창이 안 뜨게). #jump로 새로 생긴 곳까지 내려간다."""
+    _assist_keep(request, period, st)
+    return RedirectResponse(f"/policy/assist?range={period}" + (f"#{jump}" if jump else ""), status_code=303)
 
 
-@app.post("/policy/assist/draft")
-async def policy_assist_draft(request: Request):
-    """고른 제안 → 초안 미리보기 (모델 없음). 숨은 칸은 믿지 않고 assist.draft가 다시 검증 · 계산한다."""
+def _strs(xs, n: int) -> list[str]:
+    return [x.strip()[:n] for x in xs if isinstance(x, str) and x.strip()] if isinstance(xs, list) else []
+
+
+def _group(g: dict, facts: dict) -> dict:
+    """숨은 칸에서 돌아온 그룹 하나. 믿지 않는다: 제안은 recheck로 다시 검산하고, 나머지는 글자만 남긴다."""
+    ids = assist.line_ids(facts)
+    props = [x for x in (assist.recheck(facts, p) for p in g.get("proposals") or [] if isinstance(p, dict)) if x]
+    review = [{"tool": r["tool"], "evidence": ev, "why": str(r.get("why") or "")[:200], "on": r.get("on") is True}
+              for r in g.get("review") or [] if isinstance(r, dict) and isinstance(r.get("tool"), str) and (ev := assist._cited(r, ids))]
+    dropped = [{"title": str(d.get("title") or "")[:80], "why": str(d.get("why") or "")[:200]}
+               for d in g.get("dropped") or [] if isinstance(d, dict)]
+    text = g.get("text") if isinstance(g.get("text"), str) else ""
+    return {"text": text[:assist.TEXT_MAX], "proposals": props, "review": review[:10], "dropped": dropped[:20],
+            "unexpressible": _strs(g.get("unexpressible"), 200)[:10]}
+
+
+async def _assist_form(request: Request) -> tuple:
+    """도우미 화면의 폼 하나 (11-29): 버튼마다 가는 곳만 다르고, state · 체크 · 문장이 늘 함께 온다."""
     require_login(request)
     form = await request.form()
     check_csrf(request, str(form.get("csrf", "")))
     period = str(form.get("range", "30d"))
     period = period if period in store.RULE_PERIODS else "30d"
-    picks = set(map(str, form.getlist("pick")))
-    chosen = [p for p in _json_list(str(form.get("proposals", "[]"))) if isinstance(p, dict) and str(p.get("id")) in picks]
     facts = assist.facts(period)
+    raw = str(form.get("state", "") or "")
+    st = {"summary": None, "groups": [], "preview": False}
+    if raw:
+        try:
+            s = json.loads(raw)
+        except ValueError:
+            raise HTTPException(400, "요청 값을 읽을 수 없습니다.") from None
+        if not isinstance(s, dict) or not isinstance(s.get("groups", []), list):
+            raise HTTPException(400, "요청 값을 읽을 수 없습니다.")
+        ids = assist.line_ids(facts)
+        if isinstance(s.get("summary"), list):
+            st["summary"] = [{"text": x["text"].strip()[:300], "evidence": ev} for x in s["summary"]
+                             if (ev := assist._cited(x, ids)) and isinstance(x.get("text"), str)]
+        st["groups"] = [_group(g, facts) for g in s.get("groups", []) if isinstance(g, dict)]
+        st["preview"] = s.get("preview") is True
+    picks, tools = set(map(str, form.getlist("pick"))), set(map(str, form.getlist("add_tool")))
+    for g in st["groups"]:
+        for p in g["proposals"]:
+            p["on"] = p["id"] in picks
+        for r in g["review"]:
+            r["on"] = r["tool"] in tools
+    return form, period, facts, st
+
+
+def _new_group(result: dict, text: str) -> dict:
+    """모델이 방금 낸 제안 묶음. id 앞에 그룹 표시를 붙여 그룹끼리 체크박스가 섞이지 않게 한다."""
+    tag = secrets.token_hex(2)
+    for p in result["proposals"]:
+        p["id"], p["on"] = f"{tag}-{p['id']}", p["kind"] == "tighten"   # 조이기는 기본으로 담고, 풀기는 사람이 고른다
+    return {"text": text, **result}
+
+
+def _draft(facts: dict, st: dict) -> dict:
+    chosen = [p for g in st["groups"] for p in g["proposals"] if p["on"]]
+    return assist.draft(facts, chosen, [r["tool"] for g in st["groups"] for r in g["review"] if r["on"]])
+
+
+def _assist_done(request: Request, period: str, facts: dict, st: dict, **ctx) -> HTMLResponse:
+    """초안을 한 번 본 뒤에는 새 제안이 와도 미리보기를 지금 체크로 다시 만든다 (모델 없음)."""
+    if st["preview"] and "preview" not in ctx:
+        try:
+            ctx["preview"] = _draft(facts, st)
+        except (ValueError, policy_check.PolicyError):
+            pass
+    return _assist_page(request, period, facts, st, **ctx)
+
+
+def _need_model() -> None:
+    if not assist_model.enabled():
+        raise HTTPException(409, "정책 도우미 모델이 설정되지 않았습니다.")
+
+
+@app.post("/policy/assist/analyze")
+async def policy_assist_analyze(request: Request):
+    """기록 분석 버튼 하나 = 업무 요약 → 설정 제안 (모델 2~3회, 11-28 사용자). 요약이 실패하면 제안을 부르지 않는다.
+    모델을 부르는 주소는 전부 POST + CSRF (링크 미리 읽기로 비용이 나가지 않게). 문장 그룹은 그대로 두고 기록 그룹만 바꾼다."""
+    _, period, facts, st = await _assist_form(request)
+    _need_model()
     try:
-        preview = assist.draft(facts, chosen, [str(t) for t in form.getlist("add_tool")])
+        st["summary"] = assist.summarize(facts)   # 근거 줄을 확인한 문장만 온다
+        result = assist.propose(facts, st["summary"], "")
+    except assist_model.ModelError:
+        _assist_keep(request, period, st)
+        return _assist_done(request, period, facts, st, model_failed=True)
+    st["groups"] = [_new_group(result, "")] + [g for g in st["groups"] if g["text"]]
+    return _assist_back(request, period, st, "pa-table")
+
+
+@app.post("/policy/assist/request")
+async def policy_assist_request(request: Request):
+    """자연어 경로: 관리자 문장 → 설정 제안 (모델 1~2회, 별도 지시문). 검사는 기록 경로와 같다. 그룹은 문장마다 쌓인다 (11-29 사용자)."""
+    form, period, facts, st = await _assist_form(request)
+    _need_model()
+    text = str(form.get("text", ""))
+    if not text.strip() or len(text) > assist.TEXT_MAX:
+        raise HTTPException(400, f"문장을 1~{assist.TEXT_MAX}자로 적어 주세요.")
+    try:
+        result = assist.propose(facts, [], text.strip())
+    except assist_model.ModelError:
+        _assist_keep(request, period, st)
+        return _assist_done(request, period, facts, st, model_failed=True, text=text)
+    st["groups"].append(_new_group(result, text.strip()))
+    return _assist_back(request, period, st, f"pa-g{len(st['groups'])}")
+
+
+@app.post("/policy/assist/draft")
+async def policy_assist_draft(request: Request):
+    """고른 제안 → 초안 미리보기 (모델 없음). 숨은 칸은 믿지 않고 assist.draft가 다시 검증 · 계산한다. 표 · 체크는 그대로 남는다."""
+    _, period, facts, st = await _assist_form(request)
+    try:
+        preview = _draft(facts, st)
     except (ValueError, policy_check.PolicyError) as exc:   # PolicyError도 ValueError지만 뜻을 드러내려고 둘 다
-        raise HTTPException(400, f"초안을 만들 수 없습니다: {exc}") from None
-    return _assist_page(request, period, facts, preview=preview)
+        st["preview"] = False
+        _assist_keep(request, period, st)
+        return _assist_page(request, period, facts, st, status_code=400, draft_error=f"초안을 만들 수 없어요: {exc}")
+    st["preview"] = True
+    return _assist_back(request, period, st, "pa-preview")
+
+
+@app.post("/policy/assist/remove")
+async def policy_assist_remove(request: Request):
+    """그룹 하나 빼기 (11-29): 잘못 쓴 문장의 제안을 치운다. 모델 없음."""
+    form, period, _, st = await _assist_form(request)
+    try:
+        st["groups"].pop(int(str(form.get("group", ""))))
+    except (ValueError, IndexError):
+        raise HTTPException(400, "뺄 묶음을 찾을 수 없습니다.") from None
+    return _assist_back(request, period, st, "pa-table" if st["groups"] else "")
+
+
+@app.post("/policy/assist/reset")
+def policy_assist_reset(request: Request, range: str = Form("30d"), csrf: str = Form("")):
+    """처음부터: 이 세션에 남긴 결과를 지운다."""
+    require_login(request)
+    check_csrf(request, csrf)
+    _ASSIST_SAVED.pop(request.session.get("pa", ""), None)
+    return RedirectResponse(f"/policy/assist?range={range if range in store.RULE_PERIODS else '30d'}", status_code=303)
 
 
 @app.post("/policy/assist/report")
-def policy_assist_report(request: Request, range: str = Form("30d"), proposals: str = Form("[]"),
-                         unexpressible: str = Form("[]"), csrf: str = Form("")):
+async def policy_assist_report(request: Request):
     """PD 담당용 보고서 (Markdown 내려받기). 숨은 칸의 제안은 recheck로 다시 계산한 것만 쓴다.
     규칙 개선 후보는 여기서 모델을 1회 부른다. 실패하면 근거 부족 줄만 넣는다."""
-    require_login(request)
-    check_csrf(request, csrf)
-    period = range if range in store.RULE_PERIODS else "30d"
-    facts = assist.facts(period)
-    props = [x for x in (assist.recheck(facts, p) for p in _json_list(proposals)) if x]
+    _, period, facts, st = await _assist_form(request)
+    props = [p for g in st["groups"] for p in g["proposals"]]
     used = {e for x in props for e in x["evidence"]}
     try:
         rules = assist.rule_candidates(facts, used, model=assist_model.enabled())
     except assist_model.ModelError:
         rules = assist.rule_candidates(facts, used, model=False)
-    notes = [u.strip()[:200] for u in _json_list(unexpressible) if isinstance(u, str) and u.strip()][:20]
+    notes = [u for g in st["groups"] for u in g["unexpressible"]][:20]
     md = assist.report_md(facts, rules, assist.core_candidates(facts, props), notes)
     return Response(md, media_type="text/markdown; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="policy-assist-{period}.md"'})

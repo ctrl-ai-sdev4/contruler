@@ -212,7 +212,11 @@ def _schema() -> dict[str, Any]:
 
 
 def _union(a: list | None, b: list | None) -> list:
-    return list(dict.fromkeys([*(b or []), *(a or [])]))
+    out = []   # 항목이 dict일 수 있어(자원 금지) 집합 대신 == 로 겹침을 본다
+    for x in [*(b or []), *(a or [])]:
+        if x not in out:
+            out.append(x)
+    return out
 
 
 def merge(active: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
@@ -487,7 +491,7 @@ def impact(setting: str, value: dict[str, Any] | None, rows: list[dict[str, Any]
     policy = 합친 뒤 유효 설정 (다른 설정을 같이 봐야 할 때: 목적지 → 통제표). 없으면 Core."""
     v, b = _value(value), _value(before)
     policy = policy or policy_check.effective({"policy": {}})
-    out = {"blocked_work": 0, "more_asks": 0, "released": 0, "released_rejected": 0, "note": None}
+    out = {"blocked_work": 0, "more_asks": 0, "released": 0, "released_rejected": 0, "note": None, "uncounted": False}
     released: list[dict[str, Any]] = []
     match = lambda patterns, r: any(store._tool_match(p, tool_key(r)) for p in patterns)
 
@@ -550,7 +554,7 @@ def impact(setting: str, value: dict[str, Any] | None, rows: list[dict[str, Any]
         out["blocked_work"] = sum(1 for r in rows if is_work(r) and "CORE-APR-ACCESS" in _requirements(r))
         out["note"] = "권한 변경 종류는 기록에 없어 전체 건수예요"
     elif setting == "resource_policy":
-        out["note"] = "자원 ID는 세지 않았어요"
+        out["note"], out["uncounted"] = "자원 ID는 세지 않았어요", True   # 화면이 '기록상 0건'으로 보이지 않게 (11-29)
     elif setting == "approval_requirements":
         kept = {r.get("id") for r in (value or {}).get("value") or [] if isinstance(r, dict)}
         old = {r.get("id") for r in (before or policy_check.effective({"policy": {}})["approval_requirements"]).get("value") or []
@@ -559,7 +563,7 @@ def impact(setting: str, value: dict[str, Any] | None, rows: list[dict[str, Any]
         released = [r for r in rows if _halted(r) and r.get("rule_id") == "AUTH-HB-080" and _requirements(r)
                     and not set(_requirements(r)) & kept]
         if kept - old:
-            out["note"] = "새로 승인을 묻게 될 건수는 세지 못했어요"   # 새 요건의 조건은 기록 칸으로 맞출 수 없다
+            out["note"], out["uncounted"] = "새로 승인을 묻게 될 건수는 세지 못했어요", True   # 새 요건의 조건은 기록 칸으로 맞출 수 없다
     out["released"] = len(released)
     out["released_rejected"] = sum(1 for r in released if r.get("user_decision") == "DENY")
     approved = [r for r in released if r.get("user_decision") == "ALLOW"]

@@ -975,3 +975,9 @@ def test_same_input_calls_model_once(monkeypatch):
     assert assist_model.ask("s", {"x": 1}) == {"summary": []} and len(calls) == 1
     assist_model.ask("s", {"x": 2})
     assert len(calls) == 2
+
+
+def test_union_keeps_dict_items_once():
+    """11-29: 폴더 금지 두 개(목록 속 dict)를 같이 담으면 터졌다. 같은 항목은 한 번만."""
+    hr, pay = {"entity": "folder", "id_pattern": "hr/*"}, {"entity": "folder", "id_pattern": "pay/*"}
+    assert assist._union([hr], [pay, hr]) == [pay, hr]
