@@ -726,7 +726,9 @@ def policy_assist_proposals(request: Request, range: str = Form("30d"), summary:
         result = assist.propose(facts, sentences, text.strip())
     except assist_model.ModelError:
         return _assist_page(request, period, facts, model_failed=True, summary=sentences, text=text)
-    return _assist_page(request, period, facts, summary=sentences, text=text, result=result)
+    used = {e for x in result["proposals"] for e in x["evidence"]}
+    return _assist_page(request, period, facts, summary=sentences, text=text, result=result,
+                        stuck=assist.targets(facts, used))   # 고객 화면: 건수와 한 줄 이유만 (조건은 보고서에)
 
 
 @app.post("/policy/assist/draft")
@@ -745,6 +747,27 @@ async def policy_assist_draft(request: Request):
     except (ValueError, policy_check.PolicyError) as exc:   # PolicyError도 ValueError지만 뜻을 드러내려고 둘 다
         raise HTTPException(400, f"초안을 만들 수 없습니다: {exc}") from None
     return _assist_page(request, period, facts, preview=preview)
+
+
+@app.post("/policy/assist/report")
+def policy_assist_report(request: Request, range: str = Form("30d"), proposals: str = Form("[]"),
+                         unexpressible: str = Form("[]"), csrf: str = Form("")):
+    """PD 담당용 보고서 (Markdown 내려받기). 숨은 칸의 제안은 recheck로 다시 계산한 것만 쓴다.
+    규칙 개선 후보는 여기서 모델을 1회 부른다. 실패하면 근거 부족 줄만 넣는다."""
+    require_login(request)
+    check_csrf(request, csrf)
+    period = range if range in store.RULE_PERIODS else "30d"
+    facts = assist.facts(period)
+    props = [x for x in (assist.recheck(facts, p) for p in _json_list(proposals)) if x]
+    used = {e for x in props for e in x["evidence"]}
+    try:
+        rules = assist.rule_candidates(facts, used, model=assist_model.enabled())
+    except assist_model.ModelError:
+        rules = assist.rule_candidates(facts, used, model=False)
+    notes = [u.strip()[:200] for u in _json_list(unexpressible) if isinstance(u, str) and u.strip()][:20]
+    md = assist.report_md(facts, rules, assist.core_candidates(facts, props), notes)
+    return Response(md, media_type="text/markdown; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="policy-assist-{period}.md"'})
 
 
 @app.post("/policy/assist/save")

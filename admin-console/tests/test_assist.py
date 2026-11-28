@@ -592,3 +592,77 @@ def test_rule_input_has_no_ids(rows, answers):
     assist.rule_candidates(assist.facts("30d"), set())
     sent = json.dumps(answers[1][0][1], default=str)
     assert not any(v in sent for v in ("emp-9", "emp-8", "sess-9", "send_gmail_message"))
+
+
+# ---------- Task 8: Core 후보 · 보고서 ----------
+
+def prop(kind, setting, changes, **kw):
+    return {"id": "p", "kind": kind, "setting": setting, "changes": {setting: changes}, "title": "t",
+            "evidence": ["M1"], "turn_on": False, "impact": {"blocked_work": 0, "released": 3, "released_rejected": 0}, **kw}
+
+
+def test_core_too_strict_only_without_company_names(rows, policy):
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw", domains=["partner.test"], classes=["EXTERNAL"])]
+    f_ = assist.facts("30d")
+    general = prop("relax", "data_movement_controls", {**env({}), "relax": {"cells": [
+        {"min_level": "CONFIDENTIAL", "destination": "EXTERNAL", "control": "NONE"}], "reason": "r"}})
+    named = prop("relax", "destination_policy", env({"allow": ["partner.test"]}))
+    unseen = prop("relax", "destination_policy", env({"allow": ["new-partner.com"]}))
+    assert [c["setting"] for c in assist.core_candidates(f_, [general, named, unseen])] == ["data_movement_controls"]
+
+
+def test_company_tool_name_is_company_specific(rows, policy):
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")]
+    p = prop("relax", "limits", env({"per_request": [{"actions": ["gw/send_gmail_message"]}]}))
+    assert assist.core_candidates(assist.facts("30d"), [p]) == []
+
+
+def test_core_could_be_on_needs_zero_work_impact(rows, policy):
+    policy([], [])
+    f_ = assist.facts("30d")
+    on = prop("tighten", "secret_policy", env({"categories": ["CREDENTIAL"]}), turn_on=True)
+    busy = {**on, "impact": {"blocked_work": 2, "released": 0, "released_rejected": 0}}
+    assert [c["kind"] for c in assist.core_candidates(f_, [on, busy])] == ["could_be_on"]
+
+
+def test_relax_of_company_value_is_not_core(rows, policy):
+    policy([f.version(1, "ent-1", data_movement_controls=env({"matrix": []}))], [f.apply(1, 1, 1)])
+    p = prop("relax", "data_movement_controls", {**env({"matrix": []}), "relax": {"cells": [], "reason": "r"}})
+    assert assist.core_candidates(assist.facts("30d"), [p]) == []
+
+
+def test_recheck_ignores_hidden_labels(rows, policy):
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")]
+    fake = prop("relax", "secret_policy", env({"categories": ["CREDENTIAL"]}), evidence=["T1"],
+                impact={"blocked_work": 0, "released": 9, "released_rejected": 0})
+    p = assist.recheck(assist.facts("30d"), fake)
+    assert (p["kind"], p["turn_on"], p["impact"]["released"]) == ("tighten", True, 0)
+    assert assist.recheck(assist.facts("30d"), {**fake, "evidence": ["T99"]}) is None
+
+
+def test_report_sections_and_no_ids(rows):
+    rows += [trj("ALLOW", "emp-9", session_id="sess-9"), f.unknown()]
+    f_ = assist.facts("30d")
+    rule = {"rule": "TRJ-080", "reason": "X", "kind": "mixed", "problem": "p", "why": "w", "needs_input": [], "missing": {}, "stopped": 4,
+            "condition": [{"field": "held_level", "op": "eq", "value": "INTERNAL"}], "check": {"released": 2, "of": 3, "rejected_released": 0}}
+    md = assist.report_md(f_, [rule], [], ["밤 10시 이후 차단"])
+    assert all(h in md for h in ("## 규칙 개선 후보", "## Core 기본값 후보", "## 없는 설정 항목", "## 근거가 부족한 규칙"))
+    assert "승인된 3건 중 2건" in md and "거부된 호출은 0건" in md and "밤 10시 이후 차단" in md
+    assert "emp-9" not in md and "sess-9" not in md
+
+
+def test_unexpressible_is_logged_without_ids(gw, answers, caplog):
+    answers[0].append({"proposals": [], "unexpressible": ["밤 10시 이후 차단"]})
+    with caplog.at_level("INFO", logger="console.assist"):
+        assist.propose(assist.facts("30d"), [], "")
+    assert "밤 10시 이후 차단" in caplog.text and "emp-" not in caplog.text
+
+
+def test_invariant_rules_are_not_rule_targets(rows):
+    """필수 보안 조건(INV-*)은 회사도 못 낮추는 바닥이라 규칙 개선 대상이 아니다 (11-28 사용자)."""
+    inv = lambda ans, u: f.escalate(rule_id="INV-010", code="INVARIANT_VIOLATED", user_decision=ans, user_id=u)
+    rows += [inv("ALLOW", "u1"), inv("DENY", "u2"), trj("ALLOW", "u1"), trj("DENY", "u2")]
+    assert [t["line"]["rule"] for t in assist.targets(assist.facts("30d"), set())] == ["TRJ-080"]

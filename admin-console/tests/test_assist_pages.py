@@ -175,3 +175,49 @@ def test_preview_hides_summary_button(logged_in, rows, policy, answers):
     props = json.dumps([tool_proposal(["gw/send_gmail_message"])], ensure_ascii=False)
     html = post(logged_in, "/policy/assist/draft", range="30d", proposals=props, pick="p1").text
     assert 'action="/policy/assist/summary"' not in html
+
+
+# ---------- Task 8: 보고서 ----------
+
+def trj(ans, user, **kw):
+    return f.escalate(rule_id="TRJ-080", user_decision=ans, user_id=user, **kw)
+
+
+def test_report_download(logged_in, rows, policy, answers):
+    policy([], [])
+    rows += [trj("ALLOW", "u1"), trj("DENY", "u2")]
+    answers[0].append({"candidates": []})
+    r = post(logged_in, "/policy/assist/report", range="30d", proposals="[]", unexpressible='["밤 10시 이후 차단"]')
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/markdown")
+    assert "policy-assist-30d.md" in r.headers["content-disposition"] and "밤 10시 이후 차단" in r.text
+
+
+def test_report_without_model_still_has_evidence_section(logged_in, rows, policy, answers):
+    policy([], [])
+    rows += [trj("ALLOW", "u1"), trj("DENY", "u2"), f.unknown()]
+    answers[0].append(assist_model.ModelError("boom"))
+    r = post(logged_in, "/policy/assist/report", range="30d", proposals="[]", unexpressible="[]")
+    assert r.status_code == 200 and "AUTH-HB-020" in r.text
+
+
+def test_customer_page_shows_count_not_conditions(logged_in, rows, policy, answers):
+    policy([], [])
+    rows += [trj("ALLOW", "u1"), trj("DENY", "u2"), f.row(mcp_server_id="gw")]
+    answers[0].append({"proposals": []})
+    html = post(logged_in, "/policy/assist/proposals", range="30d", summary="[]", text="").text
+    assert "지금 설정으로는 못 고쳐요 2건" in html and "승인과 거부가 섞여 있어" in html and "held_level" not in html
+    assert 'action="/policy/assist/report"' in html
+
+
+def test_customer_page_merges_lines_of_one_rule(logged_in, rows, policy, answers):
+    policy([], [])
+    rows += [f.unknown(), f.unknown(code="ACTION_CANDIDATES_PARTIALLY_FORBIDDEN"), f.row(mcp_server_id="gw")]
+    answers[0].append({"proposals": []})
+    html = post(logged_in, "/policy/assist/proposals", range="30d", summary="[]", text="").text
+    assert html.count("행동 유형 제한 ·") == 1 and "지금 설정으로는 못 고쳐요 2건" in html
+
+
+def test_admin_text_label_mentions_rules(logged_in, rows, answers):
+    rows += [f.row(mcp_server_id="gw")]
+    answers[0].append({"summary": [{"text": "메일을 보내요.", "evidence": ["T1"]}]})
+    assert "꼭 지켜야 할 것" in post(logged_in, "/policy/assist/summary", range="30d").text

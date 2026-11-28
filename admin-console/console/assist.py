@@ -6,11 +6,15 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
+import re
 from collections import Counter, defaultdict
 from functools import cache
 from typing import Any
 
 from console import assist_model, explain, labels, policy_check, review, store
+
+log = logging.getLogger("console.assist")   # 못 고쳐요 · 필요한 입력 (ID 없음)
 
 MIN_USERS = 2      # 푸는 제안: 승인한 서로 다른 사용자 수
 MIN_APPROVED = 3   # 푸는 제안: 승인 건수
@@ -516,6 +520,8 @@ def propose(f: dict[str, Any], summary: list[dict[str, Any]], text: str) -> dict
         while p["id"] in seen:
             p["id"] += "+"
         seen.add(p["id"])
+    for u in unexpressible:
+        log.info("unexpressible %s", u)
     return {"proposals": kept, "review": review[:10], "unexpressible": unexpressible, "dropped": dropped}
 
 
@@ -599,8 +605,8 @@ def targets(f: dict[str, Any], used: set[str]) -> list[dict[str, Any]]:
     """설정으로 못 고치는 멈춤 (사실표 R). used = 살아남은 설정 제안의 근거 줄 (그 줄은 '늘 승인됨'에서 뺀다)."""
     out = []
     for line in f["tables"]["R"]:
-        if str(line["reason"] or "").endswith(_COMPANY_BANS):
-            continue
+        if str(line["reason"] or "").endswith(_COMPANY_BANS) or line["rule"].startswith("INV-"):
+            continue   # 회사가 정한 금지, 필수 보안 조건(바닥)은 규칙 개선 대상이 아니다 (11-28 사용자)
         if line["status"] == "INDETERMINATE":
             kind = "no_evidence"
         elif line["status"] == "MATCH" and line["approved"] and line["rejected"]:
@@ -625,15 +631,16 @@ def _combos(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{"values": json.loads(k), "count": n} for k, n in counts.most_common(20)]
 
 
-def rule_candidates(f: dict[str, Any], used: set[str]) -> list[dict[str, Any]]:
-    """규칙 개선 후보 (PD 담당용). 모델은 조건 가설만 내고, 코드가 기록에 대어 검산한다."""
+def rule_candidates(f: dict[str, Any], used: set[str], model: bool = True) -> list[dict[str, Any]]:
+    """규칙 개선 후보 (PD 담당용). 모델은 조건 가설만 내고, 코드가 기록에 대어 검산한다.
+    model=False: 모델 없이 근거 부족 줄만 (모델 호출이 실패했을 때 보고서용)."""
     base = lambda t: {"rule": t["line"]["rule"], "reason": t["line"]["reason"], "kind": t["kind"],
                       "missing": t["line"]["missing"], "stopped": t["line"]["stopped"]}
     found = targets(f, used)
     out = [{**base(t), "problem": None, "condition": None, "needs_input": [], "why": "", "check": None}
            for t in found if t["kind"] == "no_evidence"]   # 근거 부족은 묻지 않는다: 빠진 입력과 건수만
     asked = {t["line"]["id"]: t for t in found if t["kind"] != "no_evidence"}
-    if not asked:
+    if not asked or not model:
         return out
     user = {"fields": FIELDS, "ops": OPS,
             "lines": [{"line": i, "rule": t["line"]["rule"], "reason": t["line"]["reason"], "kind": t["kind"],
@@ -656,6 +663,96 @@ def rule_candidates(f: dict[str, Any], used: set[str]) -> list[dict[str, Any]]:
             check = {"released": released, "of": len(t["approved_rows"]), "rejected_released": rejected_released}
         elif not needs:
             continue
+        for need in needs:
+            log.info("needs_input %s %s", t["line"]["rule"], need)
         out.append({**base(t), "problem": str(c.get("problem") or "")[:300], "condition": condition if check else None,
                     "needs_input": needs, "why": str(c.get("why") or "")[:500], "check": check})
     return out
+
+
+# ---------- Core 후보 · 보고서 (설계 5.5.1, Task 8) ----------
+
+_NAME_SHAPE = re.compile(r"[a-z0-9-]+\.[a-z]{2,}|://", re.I)   # 사실표에 없는 도메인 · 주소
+
+
+def _company_names(f: dict[str, Any], changes: dict[str, Any]) -> bool:
+    """제안 값에 회사 고유 이름(이 회사의 도구 · 도메인, 도메인 모양, 주소)이 있으면 True → Core 후보가 아니다."""
+    text = json.dumps(changes, ensure_ascii=False)
+    names = {t["tool"] for t in f["tables"]["T"]} | {d["domain"] for d in f["tables"]["D"]}
+    found = any(name in text for name in names)   # 사용자가 쓴 줄 (11-28)
+    return found or bool(_NAME_SHAPE.search(text))
+
+
+def recheck(f: dict[str, Any], p: Any) -> dict[str, Any] | None:
+    """숨은 칸에서 돌아온 제안 하나: 근거 줄 · 설정 · PD 검증을 다시 보고 조이기/풀기 · 켜기 · 영향을 다시 계산.
+    맞지 않으면 None (11-28 사용자: 숨은 칸은 믿지 않는다)."""
+    evidence = _cited(p, line_ids(f))
+    if not evidence:
+        return None
+    try:
+        d = draft(f, [p], [])
+    except (ValueError, policy_check.PolicyError):
+        return None
+    if len(d["impact"]) != 1:
+        return None
+    (setting,) = d["impact"]
+    off = {s["setting"] for s in f["tables"]["S"] if s["state"] == "off"}
+    return {**p, "evidence": evidence, "setting": setting, "kind": "relax" if d["has_relax"] else "tighten",
+            "turn_on": setting in off, "impact": d["impact"][setting]}
+
+
+def core_candidates(f: dict[str, Any], proposals: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Core 기본값 후보 (모델 없음). 과함: Core 값을 겨냥한 풀기이고 회사 고유 이름이 없음. 부족함: 켜도 업무 영향 0건."""
+    active = store._active_config().get("policy") or {}
+    by = {line["id"]: line for lines in f["tables"].values() for line in lines}
+    out = []
+    for p in proposals:
+        setting = p["setting"]
+        if p["kind"] == "relax" and setting not in active and not _company_names(f, p["changes"]):
+            kind = "too_strict"
+        elif p.get("turn_on") and not p["impact"]["blocked_work"]:
+            kind = "could_be_on"
+        else:
+            continue
+        lines = [by[e] for e in p.get("evidence") or [] if e in by]
+        out.append({"kind": kind, "setting": setting, "title": p.get("title") or setting, "evidence": p.get("evidence") or [],
+                    "counts": {k: sum(x.get(k, 0) for x in lines) for k in ("stopped", "approved", "rejected")}})
+    return out
+
+
+_KIND = {"mixed": "구분 불가 (승인과 거부가 섞임)", "always_approved": "늘 승인됨", "no_evidence": "근거 부족"}
+
+
+def report_md(f: dict[str, Any], rules: list[dict[str, Any]], core: list[dict[str, Any]], unexpressible: list[str]) -> str:
+    """PD 담당용 보고서. 사용자 · 세션 · 판정 ID는 넣지 않는다. 숫자는 기록 기준 추정 (PD 재실행 아님)."""
+    period = {"7d": "최근 7일", "30d": "최근 30일"}.get(f["period"], f["period"])
+    out = [f"# 정책 도우미 보고서 ({period})", "", f"판정 기록 {f['calls']}건 기준 · 기록에 대어 센 추정이에요. 후보는 ADR을 거쳐 정해요.", ""]
+
+    def section(title, items):
+        out.extend([f"## {title}", ""] + (items or ["없음"]) + [""])
+
+    improve = []
+    for r in (r for r in rules if r["kind"] != "no_evidence"):
+        improve.append(f"- **{r['rule']}** `{r['reason']}` · {_KIND[r['kind']]} · 멈춤 {r['stopped']}건")
+        if r.get("problem"):
+            improve.append(f"  - 문제: {r['problem']}")
+        if r.get("condition"):
+            cond = " 그리고 ".join(f"`{c['field']} {c['op']} {json.dumps(c.get('value'), ensure_ascii=False)}`" for c in r["condition"])
+            improve.append(f"  - 조건: {cond}")
+        if r.get("check"):
+            c = r["check"]
+            improve.append(f"  - 검산: 승인된 {c['of']}건 중 {c['released']}건이 풀리고, 거부된 호출은 {c['rejected_released']}건 풀려요")
+        if r.get("needs_input"):
+            improve.append(f"  - 필요한 입력: {', '.join(r['needs_input'])}")
+        if r.get("why"):
+            improve.append(f"  - 이유: {r['why']}")
+    section("규칙 개선 후보", improve)
+    name = {"too_strict": "Core 기본값이 과함", "could_be_on": "기본으로 켜도 될 후보"}
+    section("Core 기본값 후보", [f"- [{name[c['kind']]}] {labels.SETTING.get(c['setting'], c['setting'])} (`{c['setting']}`): {c['title']}"
+                                 f" · 멈춤 {c['counts']['stopped']} · 승인 {c['counts']['approved']} · 거부 {c['counts']['rejected']}"
+                                 for c in core])
+    section("없는 설정 항목", [f"- {u}" for u in unexpressible])
+    section("근거가 부족한 규칙", [f"- **{r['rule']}** `{r['reason']}` · 멈춤 {r['stopped']}건"
+                                  + (" · 빠진 입력: " + ", ".join(f"`{k}` {n}건" for k, n in r["missing"].items()) if r["missing"] else "")
+                                  for r in rules if r["kind"] == "no_evidence"])
+    return "\n".join(out)

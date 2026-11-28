@@ -59,8 +59,8 @@
   <form method="post" action="/policy/assist/proposals" class="pa-ask">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="range" value="{{ period }}">
     <input type="hidden" name="summary" value="{{ summary | tojson | forceescape }}">
-    <label for="pa-text">빠진 업무가 있으면 적어 주세요</label>
-    <textarea id="pa-text" name="text" maxlength="500" rows="2" placeholder="예: 분기 말에 오래된 메일을 한꺼번에 지워요">{{ text or "" }}</textarea>
+    <label for="pa-text">빠진 업무나 꼭 지켜야 할 것을 적어 주세요</label>
+    <textarea id="pa-text" name="text" maxlength="500" rows="2" placeholder="예: 분기 말에 오래된 메일을 한꺼번에 지워요 / HR 폴더는 건드리면 안 돼요">{{ text or "" }}</textarea>
     <button class="btn primary" type="submit">제안 받기</button>
   </form>
 </section>
@@ -93,10 +93,25 @@
     {% endfor %}
     {% if result.review %}<h3 class="pa-group">넣기 전에 확인하세요</h3>
     {% for r in result.review %}<label class="pa-prop"><input type="checkbox" name="add_tool" value="{{ r.tool }}"> <span><b>{{ r.tool }}</b> <span class="pc-s">{{ r.why }} · 허용 목록에 넣기</span></span></label>{% endfor %}{% endif %}
-    {% if result.unexpressible %}<h3 class="pa-group">지금 설정으로는 못 고쳐요</h3>
-    <ul class="pa-lines">{% for u in result.unexpressible %}<li>{{ u }}</li>{% endfor %}</ul>{% endif %}
+    {% set n_stuck = stuck | sum(attribute="line.stopped") if stuck else 0 %}
+    {% if n_stuck or result.unexpressible %}<h3 class="pa-group">지금 설정으로는 못 고쳐요{% if n_stuck %} {{ n_stuck }}건{% endif %}</h3>
+    <p class="pc-s">회사 설정으로는 바꿀 수 없는 멈춤과 요청이에요. "보고서 받기"로 내려받아 제품(PD) 담당에게 전달하면 규칙 개선을 검토해요.</p>
+    <ul class="pa-lines">
+      {% set why = {"mixed": "승인과 거부가 섞여 있어 규칙이 둘을 구분하지 못해요",
+                    "always_approved": "늘 승인되지만 설정으로는 풀 수 없어요",
+                    "no_evidence": "판단에 필요한 정보가 기록에 없어 확인을 요청했어요"} %}
+      {% for rule, ts in stuck | groupby("line.rule") %}<li>{{ L.RULE.get(rule, rule) }} · {{ ts | sum(attribute="line.stopped") }}건 — {% for k in ts | map(attribute="kind") | unique %}{{ why[k] }}{{ " / " if not loop.last }}{% endfor %}</li>{% endfor %}
+      {% for u in result.unexpressible %}<li>{{ u }}</li>{% endfor %}
+    </ul>{% endif %}
     <p class="pc-s">AI 제안은 틀릴 수 있어요. 적용 전에 확인하세요.{% if result.dropped %} 검사에서 빠진 제안 {{ result.dropped }}개.{% endif %}</p>
     <button class="btn primary" type="submit">고른 제안으로 초안 보기</button>
+  </form>
+  {#- PD 담당용 보고서: 규칙 개선 후보 · Core 후보 · 없는 설정 항목 · 근거 부족 -#}
+  <form method="post" action="/policy/assist/report" class="pa-start">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="range" value="{{ period }}">
+    <input type="hidden" name="proposals" value="{{ result.proposals | tojson | forceescape }}">
+    <input type="hidden" name="unexpressible" value="{{ result.unexpressible | tojson | forceescape }}">
+    <button class="btn" type="submit">보고서 받기</button><span class="pc-s">PD 담당용 · 규칙 · 기본값 개선 후보</span>
   </form>
 </section>
 {% endif %}

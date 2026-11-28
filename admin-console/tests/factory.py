@@ -32,9 +32,9 @@ def escalate(code="HELD_DATA_MOVEMENT_CONTROLLED", rule_id="TRJ-010", **kw):
     return row("ESCALATE", reason_code=code, rule_id=rule_id, **kw)
 
 
-def unknown(**kw):
+def unknown(code="ACTION_UNKNOWN", **kw):
     """'모름' 때문에 멈춘 판정: 대표 규칙이 INDETERMINATE인 ESCALATE."""
-    return row("ESCALATE", reason_code="ACTION_UNKNOWN", rule_id="AUTH-HB-020", status="INDETERMINATE", **kw)
+    return row("ESCALATE", reason_code=code, rule_id="AUTH-HB-020", status="INDETERMINATE", **kw)
 
 
 def esc(user_decision=None, user="u1", **kw):
