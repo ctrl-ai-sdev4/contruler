@@ -30,6 +30,24 @@ def policy(tmp_path, monkeypatch):
     return write
 
 
+@pytest.fixture()
+def answers(monkeypatch):
+    """정책 도우미: assist_model.ask를 저장된 답으로 바꾼다 (테스트는 모델을 부르지 않는다).
+    queue에 답(dict) 또는 예외를 넣으면 차례로 나온다. 받은 (system, user)는 calls에 쌓인다."""
+    from console import assist_model
+    queue, calls = [], []
+
+    def ask(system, user):
+        calls.append((system, user))
+        a = queue.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+    monkeypatch.setattr(assist_model, "ask", ask)
+    monkeypatch.setenv("CONSOLE_ASSIST_MODEL", "test-model")
+    return queue, calls
+
+
 @pytest.fixture(autouse=True)
 def _login_attempts():
     """로그인 실패 기록은 프로세스 메모리에 남으므로 테스트마다 비운다."""

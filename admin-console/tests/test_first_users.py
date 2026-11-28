@@ -60,10 +60,18 @@ def test_bar_height_is_one_square_root_scale_for_all_rows(rows):
 
 def test_other_periods_use_at_most_ten_cells(rows):
     rows += [deny(user_id="emp-a"), deny(user_id="emp-a", days_ago=3)]
-    for period, n in (("24h", 8), ("7d", 7), ("30d", 10)):
+    for period, n in (("24h", 8), ("7d", 7), ("30d", 5)):
         got = store.users_first(period)
         assert len(got["axis"]) == n == len(got["rows"][0]["cells"]) and not any(c["later"] for c in got["rows"][0]["cells"])
     assert sum(c["n"] for c in store.users_first("7d")["rows"][0]["cells"]) == 2
+
+
+def test_thirty_days_are_weekly_cells_counted_from_today(rows):
+    """11-28 사용자: 30일은 일주일씩. 오늘 쪽부터 7일씩 끊어 마지막 칸이 온전한 한 주 (맨 앞 칸만 2일)."""
+    rows += [deny(user_id="emp-a"), deny(user_id="emp-a", days_ago=6), deny(user_id="emp-a", days_ago=8)]
+    got = store.users_first("30d")
+    assert all(a.endswith("~") for a in got["axis"])
+    assert [c["n"] for c in got["rows"][0]["cells"]][-2:] == [1, 2]
 
 
 def test_needs_add_up_to_the_check_cards(rows):
@@ -163,4 +171,4 @@ def test_open_row_html(client, rows):
 def test_open_row_title_does_not_claim_sent_without_execution_records(rows):
     rows += [row(user_id="emp-a", device_id="d-1", session_id="s-1", domains=["gmail.com"], classes=["EXTERNAL"], held_level="CONFIDENTIAL")]
     flow = store.users_first("today", now=NOW)["rows"][0]["open"]["devices"][0]["flows"][0]
-    assert flow["title"] == "기밀을 가진 채 회사 밖으로 보내려 해 허용된 호출 1건"   # '실제 나간'은 실행 기록이 있어야
+    assert flow["title"] == "기밀 정보가 포함된 채 외부로 나가려 해 허용된 요청 1건"   # '실제 나간'은 실행 기록이 있어야

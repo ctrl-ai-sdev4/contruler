@@ -18,11 +18,11 @@ OUTCOME_WORDS = (("not_run", "실행 안 됨"), ("approved_run", "승인 후 실
                  ("denied_run", "차단됐는데 실행"), ("unknown", "결과 모름"))
 # Overview '지금 확인할 것' 카드 (review.CHECK_KINDS 순서 = 급한 순). 알약 색 = 그 호출이 받은 판정 색
 CHECK_CARDS = {"out_of_control": ("통제 밖 실행", "esc", "건", "멈췄는데 실행된 호출", "승인 기록과 실행 기록 대조"),
-               "sensitive_sent": ("기밀 반출", "esc", "건", "기밀을 가진 채 회사 밖으로 실제 나간 호출", "나간 내용과 받는 곳 확인"),
+               "sensitive_sent": ("기밀 포함 외부 요청", "esc", "건", "기밀 정보가 포함된 채 외부로 실제 나간 요청", "나간 내용과 받는 곳 확인"),
                "repeat": ("반복 시도", "deny", "세션", "차단 뒤 같은 곳으로 다시 시도", "반복한 세션 확인"),
                "judge_failed": ("판단 실패", "none", "건", "판단을 받지 못해 실행하지 않은 호출", "판단 서비스 상태·오류 확인")}
 # 실행 기록을 안 받는 모드(파일)의 말: '실제 나감'을 모르니 허용된 시도까지만 (11-07 Codex 검토)
-CHECK_UNTRACKED = {"sensitive_sent": "기밀을 가진 채 회사 밖으로 보내려 해 허용된 호출"}
+CHECK_UNTRACKED = {"sensitive_sent": "기밀 정보가 포함된 채 외부로 나가려 해 허용된 요청"}
 LEVEL = {"PUBLIC": "공개", "INTERNAL": "사내", "CONFIDENTIAL": "기밀", "SENSITIVE": "민감",
          "RESTRICTED": "제한", "CRITICAL": "최고 기밀"}
 # EV 데이터 종류 (execution-evaluation/config/taxonomy/data.json). 없는 종류는 코드 그대로

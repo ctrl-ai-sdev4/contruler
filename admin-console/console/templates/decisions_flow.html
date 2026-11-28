@@ -4,7 +4,7 @@
 {% block title %}Decisions · 데이터 흐름{% endblock %}
 {% block shell_class %}v3{% endblock %}
 {% block heading %}Decisions{% endblock %}
-{% block subtitle %}기밀 데이터를 가진 채 밖으로 보내려 한 호출{% endblock %}
+{% block subtitle %}기밀 정보가 포함된 채 외부로 나가려 한 요청{% endblock %}
 {% block header %}
 <div class="right">
   {% with view="flow" %}{% include "_dc_tabs.html" %}{% endwith %}
@@ -25,7 +25,7 @@
 
 <section class="card fl-lead" aria-label="요약">
   <div class="fl-lead-t">
-    <span class="ov-tag">{{ label }} · 기밀 이상 데이터를 가진 채 등록 안 된 외부(외부 · 분류 모름)로 보내려 한 호출</span>
+    <span class="ov-tag">{{ label }} · 기밀 이상 데이터가 포함된 채 등록 안 된 외부(외부 · 분류 모름)로 나가려 한 요청</span>
     {% if ld.total %}
     <p class="fl-h"><b>{{ n(ld.total) }}건</b> 중 {% if ld.ALLOW %}<b class="fl-warn">{{ n(ld.ALLOW) }}건은 허용</b>됐어요{% else %}허용된 호출은 없어요{% endif %}</p>
     <p class="fl-p">등급은 그 호출 전에 세션이 가진 가장 높은 등급이에요. 이 중 기밀 자료가 호출에 실린 것이 확인된 호출은 <b>{{ n(ld.carried) }}건</b>이에요.</p>
@@ -40,7 +40,7 @@
 </section>
 
 <section class="card">
-  {% call ui.card_head("어떤 데이터를 가진 채 어디로 보내려 했나", "가로 = 보내려 한 목적지 · 세로 = 그 호출 전에 세션이 가진 가장 높은 등급 · 칸을 누르면 그 조건의 판정 목록") -%}
+  {% call ui.card_head("어떤 데이터가 포함된 채 어디로 나가려 했나", "가로 = 보내려 한 목적지 · 세로 = 그 호출 전에 세션이 가진 가장 높은 등급 · 칸을 누르면 그 조건의 판정 목록") -%}
     {{ ui.legend([("허용", "var(--c-allow)"), ("변환", "var(--c-tf)"), ("승인 요청", "var(--c-esc)"), ("차단", "var(--c-deny)")]) }}
   {%- endcall %}
   {% if flow.total %}
@@ -71,7 +71,7 @@
 </section>
 
 <section class="card">
-  {{ ui.card_head("주의할 목적지", "사내를 뺀 목적지 · 기밀을 가진 채 허용된 호출이 많은 순") }}
+  {{ ui.card_head("주의할 목적지", "사내를 뺀 목적지 · 기밀 정보가 포함된 채 허용된 요청이 많은 순") }}
   {% if flow.destinations %}
   <div class="table-wrap">
   <table class="fl-dt">

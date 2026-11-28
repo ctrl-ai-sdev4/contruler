@@ -1,6 +1,6 @@
-{#- Policy 보기 탭: 설정 · 버전 | 규칙 상태 (11-08 Coverage 메뉴를 Policy 안으로 합침). view = "settings" | "rules" -#}
+{#- Policy 보기 탭: 설정 · 버전 | 규칙 상태 | 정책 도우미 (11-28) (11-08 Coverage 메뉴를 Policy 안으로 합침). view = "settings" | "rules" | "assist" -#}
 <nav class="seg" aria-label="Policy 보기">
-  {% for v, href, name in [("settings", "/policy", "설정 · 버전"), ("rules", "/policy/rules", "규칙 상태")] %}
+  {% for v, href, name in [("settings", "/policy", "설정 · 버전"), ("rules", "/policy/rules", "규칙 상태"), ("assist", "/policy/assist", "정책 도우미")] %}
   <a {% if view == v %}class="on" {% endif %}href="{{ href }}" aria-current="{{ 'page' if view == v else 'false' }}">{{ name }}</a>
   {% endfor %}
 </nav>

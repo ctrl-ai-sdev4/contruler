@@ -73,3 +73,21 @@ def test_decision_detail_shortens_long_ids(client, rows):
         rows.append({**c, "session_id": "s-a", "trajectory_index": i})
     page = client.get(f"/decisions/{rows[1]['decision_id']}", follow_redirects=True).text
     assert f'<span title="{long_id}">1a213d…</span>' in page and f">{long_id}<" not in page
+
+
+def test_session_list_moves_with_arrow_keys(client, monkeypatch):
+    """11-28 사용자: 왼쪽 세션 목록에서 ↓ · ↑ 키로 다음 · 이전 세션 화면으로. 입력칸에 있을 때는 키를 가로채지 않는다."""
+    rows = [row(session_id="s-a"), row(session_id="s-b")]
+    monkeypatch.setattr(store, "_rows", lambda: tuple(store._clean(rows)))
+    login(client)
+    html = client.get("/sessions?range=30d").text
+    assert 'data-keys="ss-item"' in html and "ArrowDown" in html and "ArrowUp" in html
+
+
+def test_by_user_table_moves_with_arrow_keys(client, monkeypatch):
+    """11-28 사용자: 직원별 표도 ↓ · ↑ 로 줄을 옮기고 Enter로 그 직원의 세션 목록."""
+    rows = [row(session_id="s-a", user_id="emp-1", device_id="d-1"), row(session_id="s-b", user_id="emp-2", device_id="d-2")]
+    monkeypatch.setattr(store, "_rows", lambda: tuple(store._clean(rows)))
+    login(client)
+    html = client.get("/sessions?range=30d&flag=by_user").text
+    assert 'data-keys="bu-row"' in html and "ArrowDown" in html

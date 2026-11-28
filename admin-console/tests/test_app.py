@@ -346,11 +346,11 @@ def test_held_sensitive_wording(client, untracked):
     text = lambda path: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get(path).text))
     home = text("/")
     # 11-27 카드 4장: 실행 기록이 없는 모드(이 fixture)는 '실제 나간'이라 하지 않고 허용된 시도까지만
-    assert "기밀을 가진 채 회사 밖으로 보내려 해 허용된 호출" in home and "실제 나간" not in home
+    assert "기밀 정보가 포함된 채 외부로 나가려 해 허용된 요청" in home and "실제 나간" not in home
     assert "보낸" not in home
     sessions = text("/sessions?flag=all&selected=s-gmail_normal")
     item = sessions.split("s-gmail_normal", 1)[1].split("허용 5")[0]   # 사내로만 보낸 세션 = 확인 필요 아님, 참고 표시
-    assert "기밀 사내 이동" in item and "회사 밖 전송" not in item
+    assert "기밀 사내 이동" in item and "기밀 포함 외부 전송" not in item
     assert all("허용된 채 이동" not in p and "기밀 허용 이동" not in p for p in (home, sessions))
 
 
@@ -359,7 +359,7 @@ def test_sessions_list_explains_needs_review(client):
     login(client)
     listing = client.get("/sessions").text.split('aria-label="세션 상세"')[0]
     text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", listing))
-    assert "허용이 아닌 판정(차단·승인 요청·변환·시스템 오류)" in text and "기밀을 가진 채 회사 밖으로 보내려 한 허용 호출" in text
+    assert "허용이 아닌 판정(차단·승인 요청·변환·시스템 오류)" in text and "기밀 정보가 포함된 채 외부로 나가려 한 허용 요청" in text
 
 
 def test_read_call_shows_handled_data_in_basic_info(client):
@@ -421,7 +421,7 @@ def test_overview_lead_sentence_and_cards(client, rows):
     rows += [deny(**out), escalate(), row("TRANSFORM"), row()]
     page = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", client.get("/").text))
     assert re.search(r"2건 ?이 실행 전에 멈췄어요", page)
-    assert "기밀 이상 데이터를 가진 채 등록 안 된 외부로 향한 호출 1건" in page
+    assert "기밀 이상 데이터가 포함된 채 등록 안 된 외부로 향한 요청 1건" in page
     assert "정책 규칙 기준으로 멈춘 호출" in page and "위험한" not in page
     assert "변환" in page and "어제 같은 시간 기록 없음" in page   # 앞 기간 판정이 없으면 비교하지 않음
 

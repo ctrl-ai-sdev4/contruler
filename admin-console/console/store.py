@@ -724,7 +724,8 @@ BAR_MAX, BAR_MIN = 30, 6     # 시간 칸 막대 높이(px). 최소 6 = 1건도 
 
 def _cell_plan(period: str, now: datetime):
     """먼저 볼 직원의 시간 칸: (칸 이름들, 판정 시각 → 칸 번호 또는 None, 지금 시(오늘만)).
-    오늘 = 업무 외 + 09~17시. 그 밖은 10칸 이하로 묶는다 (24시간 = 3시간씩, 7일 = 하루씩, 30일 = 3일씩)."""
+    오늘 = 업무 외 + 09~17시. 그 밖은 10칸 이하로 묶는다 (24시간 = 3시간씩, 7일 = 하루씩, 30일 = 일주일씩 11-28).
+    묶음은 지금 쪽부터 끊는다: 마지막 칸이 온전한 묶음이고, 나누어떨어지지 않으면 맨 앞 칸만 짧다 (30일 = 2일 + 7일 × 4)."""
     local = now.astimezone(KST)
     if period == "today":
         def cell(t: datetime) -> int:
@@ -735,14 +736,17 @@ def _cell_plan(period: str, now: datetime):
             names[cell(now)] = "지금"
         return names, cell, local.hour
     unit, count, group, fmt = {"24h": (timedelta(hours=1), 24, 3, "%H시"), "7d": (timedelta(days=1), 7, 1, "%m/%d"),
-                               "30d": (timedelta(days=1), 30, 3, "%m/%d")}[period]
+                               "30d": (timedelta(days=1), 30, 7, "%m/%d")}[period]
     last = local.replace(minute=0, second=0, microsecond=0)
     first = (last if unit < timedelta(days=1) else last.replace(hour=0)) - unit * (count - 1)
+    n = -(-count // group)
 
     def cell(t: datetime) -> int | None:
         k = (t.astimezone(KST) - first) // unit
-        return k // group if 0 <= k < count else None
-    return [(first + unit * i).strftime(fmt) for i in range(0, count, group)], cell, None
+        return n - 1 - (count - 1 - k) // group if 0 <= k < count else None
+    starts = [max(0, count - (n - c) * group) for c in range(n)]   # 칸마다 첫 단위 (지금 쪽부터 끊은 묶음)
+    tail = "~" if group > 1 and unit >= timedelta(days=1) else ""   # 여러 날 묶음은 시작일 + ~
+    return [(first + unit * s).strftime(fmt) + tail for s in starts], cell, None
 
 
 def _needs(rows) -> int:

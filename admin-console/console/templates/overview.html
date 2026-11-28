@@ -45,7 +45,7 @@
     <p class="ov-lead"><span class="em">{{ "{:,}".format(o.stopped) }}건</span>이 실행 전에 멈췄어요</p>
     {%- endif %}
     <p class="ov-sub">전체의 {{ o.stop_rate | pct }}
-      {%- if so.total %} · 기밀 이상 데이터를 가진 채 등록 안 된 외부로 향한 호출 <b>{{ so.total }}건</b> 포함{% if not o.stop_split %} (차단 {{ so.deny }} · 승인 요청 {{ so.escalate }}){% endif %}{% endif %}</p>
+      {%- if so.total %} · 기밀 이상 데이터가 포함된 채 등록 안 된 외부로 향한 요청 <b>{{ so.total }}건</b> 포함{% if not o.stop_split %} (차단 {{ so.deny }} · 승인 요청 {{ so.escalate }}){% endif %}{% endif %}</p>
     {% if so.total and o.stop_split %}<p class="ov-sub">그중 <b>{{ so.sent }}건</b>은 승인 뒤 실제로 나감 · 차단 {{ so.deny }} · 거부 {{ so.refused }} · 응답 대기 {{ so.waiting }}</p>{% endif %}
     <p class="ov-note">정책 규칙 기준으로 멈춘 호출 · 판정마다 근거가 기록에 남아요</p>
     {% else %}<p class="ov-lead">이 기간에 판정이 없어요</p><p class="ov-sub">{{ last_note }}</p>{% endif %}

@@ -1,0 +1,259 @@
+{% extends "base.html" %}
+{#- 정책 도우미 (설계 2026-11-28 v4, 화면 11-28 목업 v5). 숫자는 assist.facts — 모델이 근거로 가리키는 것과 같은 표.
+    순서: 순서 띠 → AI가 본 우리 업무(+ 기록 숫자) → 문장으로 정책 만들기 → 정책 제안 표 → 초안 줄 → 미리보기 → 근거 표(접힘) -#}
+{% block title %}Policy · 정책 도우미{% endblock %}
+{% block shell_class %}v3{% endblock %}
+{% block heading %}Policy{% endblock %}
+{% block subtitle %}판정 기록으로 우리 회사 업무에 맞는 설정 찾기{% endblock %}
+{% block header %}
+<div class="right">
+  {% with view="assist" %}{% include "_pol_tabs.html" %}{% endwith %}
+  <div class="seg" role="group" aria-label="기간">{% for p, name in [("7d", "7일"), ("30d", "30일")] %}<a href="/policy/assist?range={{ p }}" class="{{ 'on' if period == p }}" aria-pressed="{{ 'true' if period == p else 'false' }}">{{ name }}</a>{% endfor %}</div>
+</div>
+{% endblock %}
+{% block content %}
+{% import "_ui.html" as ui %}
+{% set n = "{:,}".format %}
+{% set T, D = facts.tables.T, facts.tables.D %}
+{% set days = "7일" if period == "7d" else "30일" %}
+{% set CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' | safe %}
+{% set lines = facts.tables.values() | map("length") | sum %}
+{% set asked = result is defined %}
+{% set by = {} %}{% for k, ls in facts.tables.items() %}{% for l in ls %}{% set _ = by.update({l.id: l}) %}{% endfor %}{% endfor %}
+{% macro ref(e) %}{% if e in by %}<span class="pa-ref" title="{{ by[e].tool or by[e].domain or by[e].rule or by[e].requirement or by[e].setting or by[e].kind or by[e].level }}">{{ e }}</span>{% else %}<span class="pa-ref" title="관리자가 적은 문장">관리자 문장</span>{% endif %}{% endmacro %}
+
+{#- 순서 띠: 끝난 단계만 체크. 기록 읽기는 화면을 열 때 이미 끝남. 보낼 때 가운데 칸을 '진행 중'으로 (아래 스크립트) -#}
+{% if model_on and facts.calls %}
+<ol class="card pn-flow pa-flow pa-3" id="pa-steps" aria-label="정책 도우미가 일하는 순서" aria-live="polite">
+  <li><i class="pa-who">코드</i><b>{{ CHECK }}기록 읽기</b><span>판정 {{ n(facts.calls) }}건을 세어 표 {{ n(lines) }}줄로</span></li>
+  <li class="pa-ai{{ '' if asked else ' pa-wait' }}"><i class="pa-who">AI</i><b>{% if asked %}{{ CHECK }}{% endif %}{{ "문장을 설정으로" if text else "업무 요약 · 설정 제안" }}</b>
+    <span>{% if asked %}{{ "업무 문장 %d개 · " % (summary | length) if not text else "" }}제안 {{ result.proposals | length + result.dropped | length }}개{% else %}표의 줄만 근거로 써요{% endif %}</span></li>
+  <li class="{{ '' if asked else 'pa-wait' }}"><i class="pa-who">코드</i><b>{% if asked %}{{ CHECK }}{% endif %}검산</b>
+    <span>{% if asked %}통과 {{ result.proposals | length }} · 빠짐 {{ result.dropped | length }}{% else %}정책 엔진 검증 · 영향 건수 다시 셈{% endif %}</span></li>
+</ol>
+{#- AI를 기다리는 동안 (11-28): 응답이 한 번에 오므로 단계는 지어내지 않는다. 초 세기는 사용자가 거절 -#}
+<section class="card pa-loading" id="pa-loading" role="status" aria-live="polite" hidden>
+  <div class="pa-load-h"><span class="pa-spin" aria-hidden="true"></span>
+    <div><h2 id="pa-load-t">AI가 기록을 읽고 있어요</h2><p class="cap" id="pa-load-s">업무를 요약하고 맞는 설정을 고른 뒤, 코드가 검산해요 · 보통 15초 안팎</p></div>
+</div>
+  <div class="pa-skel" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+</section>
+{% endif %}
+
+<section class="card pa-top">
+  {#- 11-29: 제목 → 숫자 띠 → 분석 자리 · 요약 문장. 분석 전후로 숫자 자리가 같고, 문장은 전체 폭 -#}
+  {{ ui.card_head("AI가 본 우리 업무", "지난 %s 판정 %s건을 센 표만 근거로 썼어요. 칩은 근거가 된 표의 줄이에요." % (days, n(facts.calls)) if summary is defined and summary
+                  else "지난 %s 판정 기록을 읽고 업무를 요약한 뒤, 맞는 설정을 제안해요." % days) }}
+  <div class="pa-sum">
+    {% if model_failed %}<p class="pr-note" role="status">지금은 제안을 만들 수 없어요. 아래 근거 표는 그대로 볼 수 있어요.</p>{% endif %}
+    {% if not facts.calls %}<p class="empty">이 기간에는 판정 기록이 없어요.</p>
+    {% elif summary is defined and summary %}{# 문장은 카드 아래 전체 폭 (.pa-lines) #}
+    {% elif summary is defined and not text and not model_failed %}<p class="pc-s">근거를 댈 수 있는 문장이 없었어요.</p>
+    {% elif model_on and preview is not defined %}
+    <form method="post" action="/policy/assist/analyze" class="pa-cta" data-step="업무 요약 · 설정 제안 받는 중"
+          data-load="AI가 기록을 읽고 있어요|업무를 요약하고 맞는 설정을 고른 뒤, 코드가 검산해요 · 30초쯤 걸려요">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="range" value="{{ period }}">
+      <button class="btn primary" type="submit">기록 분석</button>
+      <p><b>업무 요약과 설정 제안을 함께 받아요</b><span>분석하면 여기에 우리 회사 업무 요약이 근거 줄과 함께 나와요 · 30초쯤 걸려요</span></p>
+    </form>{% endif %}
+  </div>
+  <dl class="pc-stats pa-stats" role="group" aria-label="호출 {{ n(facts.calls) }}건 · 업무 {{ n(facts.work) }}건 · 막힘 {{ n(facts.stopped) }}건">
+    <div><dt><i class="t"></i>호출</dt><dd>{{ n(facts.calls) }}<small>건</small></dd><dd class="pa-cap">지난 {{ days }} 판정 전체</dd></div>
+    <div><dt><i class="w"></i>업무</dt><dd>{{ n(facts.work) }}<small>건</small></dd><dd class="pa-cap">허용 · 변환 · 직원 승인 판정</dd></div>
+    <div><dt><i class="s"></i>막힘</dt><dd>{{ n(facts.stopped) }}<small>건</small></dd><dd class="pa-cap">차단 · 승인 안 됨</dd></div>
+    {#- 11-28 "색 좀": 판정 색 그대로 비율 막대. 막힘 = 차단(빨강) + 승인 안 됨(주황, 거부 · 응답 없음) -#}
+    {% if facts.calls %}{% set deny = facts.rows | selectattr("decision", "equalto", "DENY") | list | length %}
+    <div class="pa-split" role="img" aria-label="업무 {{ facts.work }}건 · 차단 {{ deny }}건 · 승인 안 됨 {{ facts.stopped - deny }}건">
+      <span class="w" style="width:{{ facts.work / facts.calls * 100 }}%"></span><span class="d" style="width:{{ deny / facts.calls * 100 }}%"></span><span class="e" style="width:{{ (facts.stopped - deny) / facts.calls * 100 }}%"></span>
+    </div>
+    <p class="pa-legend"><span><i class="w"></i>업무 {{ n(facts.work) }}</span><span><i class="d"></i>차단 {{ n(deny) }}</span><span><i class="e"></i>승인 안 됨 {{ n(facts.stopped - deny) }}</span></p>{% endif %}
+  </dl>
+  {% if facts.calls and summary is defined and summary %}<ul class="pa-lines">{% for s in summary %}<li><span>{{ s.text }}</span> <span class="pa-refs">{% for e in s.evidence %}{{ ref(e) }}{% endfor %}</span></li>{% endfor %}</ul>{% endif %}
+</section>
+
+{% if facts.calls %}
+{#- 자연어 경로 (11-28): 기록 분석 없이도 쓴다. 기록 경로와 같은 검사를 거친다 -#}
+{% if model_on %}
+<section class="card">
+  {{ ui.card_head("문장으로 정책 만들기", "평소 말로 적으면 회사 설정으로 옮기고, 지난 %s 기록에 대어 영향을 세어 줘요. 저장은 늘 초안이에요." % days) }}
+  <form method="post" action="/policy/assist/request" class="pa-ask" data-step="문장을 설정으로 옮기는 중"
+        data-load="AI가 문장을 설정으로 옮기고 있어요|지난 기록에 대어 영향을 센 뒤, 코드가 검산해요 · 15초쯤 걸려요">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="range" value="{{ period }}">
+    {#- 11-28 사용자 "척박하고 줄이 안 맞음": 입력칸 · 예시 · 버튼을 한 상자로 (아래 줄 = 예시 왼쪽, 버튼 오른쪽) -#}
+    <div class="pa-compose">
+      <label for="pa-text" class="pa-hide">빠진 업무나 꼭 지켜야 할 것을 적어 주세요</label>
+      <textarea id="pa-text" name="text" maxlength="500" rows="2" required placeholder="빠진 업무나 꼭 지켜야 할 것을 적어 주세요. 예: HR 폴더는 건드리면 안 돼요">{{ text or "" }}</textarea>
+      <div class="pa-bar">
+        <span class="pa-ex">예시</span>
+        {% for ex in ["HR 폴더는 건드리면 안 돼요", "외부로는 등록한 곳에만 보내요", "밤 10시 이후에는 외부로 보내지 않아요"] %}<button class="chip" type="button" data-fill>{{ ex }}</button>{% endfor %}
+        <button class="btn primary" type="submit">정책 만들기</button>
+      </div>
+    </div>
+  </form>
+</section>
+{% endif %}
+
+{#- 영향 (assist.impact, 기록 기준 추정). 11-28 검토: 0건은 '기록상 0건', 행동 정보가 없어 못 센 것은 '영향 미확인' -#}
+{% macro effect(i, relax) -%}
+{%- if relax %}<span class="pa-fx">풀림 {{ i.released }}건 · 거부 {{ i.released_rejected }}건</span>{% endif -%}
+{%- if i.blocked_work %}<span class="pa-fx d">새로 막히거나 멈춤 {{ i.blocked_work }}건</span>{% endif -%}
+{%- if i.more_asks %}<span class="pa-fx">영향 미확인 {{ i.more_asks }}건</span>{% endif -%}
+{%- if not relax and not i.blocked_work and not i.more_asks %}<span class="pa-fx">기록상 0건</span>{% endif -%}
+{%- if i.note %}<span class="pc-mut">{{ i.note }}</span>{% endif -%}
+{%- endmacro %}
+
+{#- 정책 제안 표 (11-28). 숫자 · 조이기/풀기 · 바뀌는 설정은 코드 계산. 제안 JSON은 숨은 칸으로 미리보기에 넘기고, 서버가 다시 검증한다 -#}
+{% if asked %}
+{% set n_stuck = stuck | sum(attribute="line.stopped") if stuck else 0 %}
+<form method="post" action="/policy/assist/draft" id="pa-draft">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="range" value="{{ period }}">
+  <input type="hidden" name="proposals" value="{{ result.proposals | tojson | forceescape }}">
+  <section class="card table-card pc-table">
+    <div class="pc-h"><div><h2>정책 제안</h2><p class="pc-s">기록 {{ days }} 기준 추정 · 코드 검산을 통과한 것만 담을 수 있어요</p></div></div>
+    <div class="table-wrap"><table class="pc-tb pa-tb">
+      <thead><tr><th class="pa-c1">정책</th><th>바뀌는 설정</th><th class="pa-c3">지난 {{ days }} 영향</th><th class="pa-c4" aria-label="초안에 담기"></th></tr></thead>
+      <tbody>
+      <tr class="pc-gh"><td colspan="4"><i class="pa-who">AI</i>{{ "문장으로 만든 정책" if text else "기록에서 찾은 제안" }}{% if text %} <span class="pa-said">“{{ text }}”</span>{% endif %}</td></tr>
+      {% for kind, name in [("tighten", "조이기"), ("relax", "풀기")] %}{% for p in result.proposals if p.kind == kind %}
+      <tr><td><div class="pc-sn"><b>{{ p.title }}</b></div><span class="pc-mut">{{ name }} · {{ L.SETTING.get(p.setting, p.setting) }}{% if p.turn_on %} · 꺼진 설정 켜기{% endif %}</span></td>
+        <td><ul class="pc-say">{% for l in p.lines %}<li>{{ l }}</li>{% endfor %}</ul>
+          <details><summary>근거와 이유 보기</summary>
+            {% if p.reason %}<p class="pc-s">AI가 적은 이유: {{ p.reason }}</p>{% endif %}
+            <p class="pc-s">근거 {% for e in p.evidence %}{{ ref(e) }} {% endfor %}</p></details></td>
+        <td>{{ effect(p.impact, kind == "relax") }}<span class="pc-mut">코드 검산 통과</span></td>
+        <td><label class="btn pa-pick"><input type="checkbox" name="pick" value="{{ p.id }}" data-block="{{ p.impact.blocked_work or 0 }}" data-unk="{{ p.impact.more_asks or 0 }}" data-released="{{ (p.impact.released or 0) if kind == 'relax' else 0 }}"{{ " checked" if kind == "tighten" }}>{{ CHECK }}<span>초안에 담기</span></label></td></tr>
+      {% endfor %}{% endfor %}
+      {% if not result.proposals %}<tr><td colspan="4" class="empty">검산을 통과한 제안이 없어요.</td></tr>{% endif %}
+
+      {% if result.review %}<tr class="pc-gh"><td colspan="4">넣기 전에 확인하세요 <span class="pa-said">고르면 허용 목록에 넣어요</span></td></tr>
+      {% for r in result.review %}<tr><td><b>{{ r.tool }}</b></td><td colspan="2">{{ r.why }}{% for e in r.evidence %} {{ ref(e) }}{% endfor %}</td>
+        <td><label class="btn pa-pick"><input type="checkbox" name="add_tool" value="{{ r.tool }}">{{ CHECK }}<span>허용 목록에</span></label></td></tr>{% endfor %}{% endif %}
+
+      {% if result.dropped %}<tr class="pc-gh"><td colspan="4">검산에서 빠진 제안</td></tr>
+      {% for d in result.dropped %}<tr class="pa-off"><td>{{ d.title }}</td><td colspan="3">{{ d.why }}</td></tr>{% endfor %}{% endif %}
+
+      {% if n_stuck or result.unexpressible %}<tr class="pc-gh"><td colspan="4">지금 설정으로는 못 고쳐요{% if n_stuck %} {{ n_stuck }}건{% endif %} <span class="pa-said">제품(PD) 담당에게 보고서로 전달해요</span></td></tr>
+      {% set why = {"mixed": "승인과 거부가 섞여 있어 규칙이 둘을 구분하지 못해요",
+                    "always_approved": "늘 승인되지만 설정으로는 풀 수 없어요",
+                    "no_evidence": "판단에 필요한 정보가 기록에 없어 확인을 요청했어요"} %}
+      {% for rule, ts in stuck | groupby("line.rule") %}<tr class="pa-off"><td>{{ L.RULE.get(rule, rule) }} · {{ ts | sum(attribute="line.stopped") }}건</td><td colspan="3">{% for k in ts | map(attribute="kind") | unique %}{{ why[k] }}{{ " / " if not loop.last }}{% endfor %}</td></tr>{% endfor %}
+      {% for u in result.unexpressible %}<tr class="pa-off"><td colspan="4">{{ u }}</td></tr>{% endfor %}
+      <tr><td colspan="4"><button class="btn" type="submit" form="pa-report">보고서 받기</button> <span class="pa-said">규칙 · 기본값 개선 후보를 Markdown으로 내려받아요</span></td></tr>{% endif %}
+      </tbody>
+    </table></div>
+    <p class="pc-foot">AI 제안은 틀릴 수 있어요. 숫자는 지난 기록에 대어 센 추정이고, 정책 엔진을 다시 돌린 결과가 아니에요.</p>
+  </section>
+  {% if result.proposals or result.review %}
+  <div class="pa-tray" role="group" aria-label="초안">
+    <b id="pa-tray-n">고른 제안으로 초안을 만들어요</b><span id="pa-tray-fx"></span>
+    <button class="btn primary" type="submit">초안 보기</button>
+  </div>{% endif %}
+</form>
+{#- PD 담당용 보고서: 규칙 개선 후보 · Core 후보 · 없는 설정 항목 · 근거 부족 (버튼은 표 안, form 속성으로 연결) -#}
+<form method="post" action="/policy/assist/report" id="pa-report" hidden>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="range" value="{{ period }}">
+  <input type="hidden" name="proposals" value="{{ result.proposals | tojson | forceescape }}">
+  <input type="hidden" name="unexpressible" value="{{ result.unexpressible | tojson | forceescape }}">
+</form>
+{% endif %}
+
+{#- 초안 미리보기: 저장만 (적용은 기존 버전 줄에서 사람이) -#}
+{% if preview is defined %}
+<section class="card pa-preview">
+  {% call ui.card_head("초안 미리보기", "기록 기준 추정 · 저장하면 초안 버전이 돼요. 적용은 하지 않아요") %}{% if preview.has_relax %}<span class="pa-flag">완화 포함</span>{% endif %}{% endcall %}
+  {% for k, ls in preview.lines.items() %}
+  <div class="pa-set"><b>{{ L.SETTING.get(k, k) }}</b><span class="pa-eff">{{ effect(preview.impact[k], preview.impact[k].released) }}</span>
+    <ul class="pc-say">{% for l in ls %}<li>{{ l }}</li>{% endfor %}</ul></div>
+  {% endfor %}
+  <form method="post" action="/policy/assist/save" class="pa-start">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="config" value="{{ preview.config | tojson | forceescape }}">
+    <input type="hidden" name="note" value="{{ preview.note }}">
+    <button class="btn primary" type="submit">초안으로 저장</button>
+    <a class="btn" href="/policy/assist?range={{ period }}">닫기</a>
+  </form>
+</section>
+{% endif %}
+
+{#- 근거 표: 칩(T1, D2 …)이 가리키는 줄. 11-28 목업에서 맨 아래로 접음 (모델이 꺼져 있으면 이것뿐이라 펼침) -#}
+<details class="pa-facts"{{ " open" if not model_on }}>
+  <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>근거 표 <span>도구 {{ T | length }}줄 · 목적지 {{ D | length }}줄 · 전체 {{ n(lines) }}줄</span></summary>
+<section class="card table-card pc-table pr-table">
+  <div class="pc-h"><div><h2>도구</h2><p class="pc-s">업무 호출이 많은 순 · 위 10개 (전체 {{ T | length }}개)</p></div></div>
+  <div class="table-wrap"><table class="pc-tb">
+    <thead><tr><th class="pa-id">줄</th><th>도구</th><th class="r w-n">업무 호출</th><th class="r w-n">멈춤</th><th>행동</th><th class="r w-n">최대 건수</th></tr></thead>
+    <tbody>
+    {% for t in T[:10] %}
+    <tr><td><span class="pa-ref">{{ t.id }}</span></td><td><b>{{ t.tool }}</b></td><td class="r">{{ n(t.work) }}</td><td class="r">{{ n(t.stopped) }}</td>
+      <td>{% for a in t.actions %}{{ L.ACTION.get(a, a) }}{{ " · " if not loop.last }}{% else %}<span class="pc-mut">모름</span>{% endfor %}
+        {%- if t.action_state == "candidate" %} <span class="pc-mut">(후보)</span>{% endif %}</td>
+      <td class="r">{{ n(t.max_count) if t.max_count is not none else "—" }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
+<section class="card table-card pc-table pr-table">
+  <div class="pc-h"><div><h2>목적지</h2><p class="pc-s">보낸 업무 호출이 많은 순 · 위 10개 (전체 {{ D | length }}개)</p></div></div>
+  {% if D %}
+  <div class="table-wrap"><table class="pc-tb">
+    <thead><tr><th class="pa-id">줄</th><th>도메인</th><th>분류</th><th class="r w-n">보냄</th><th class="r w-n">멈춤</th><th class="r w-n">승인</th><th class="r w-n">거부</th><th class="r w-n">승인한 사람</th></tr></thead>
+    <tbody>
+    {% for d in D[:10] %}
+    <tr><td><span class="pa-ref">{{ d.id }}</span></td><td><b>{{ d.domain }}</b></td><td>{{ L.DEST_CLASS.get(d.cls, d.cls) }}</td>
+      <td class="r">{{ n(d.sent) }}</td><td class="r">{{ n(d.stopped) }}</td><td class="r">{{ n(d.approved) }}</td><td class="r">{{ n(d.rejected) }}</td><td class="r">{{ d.users }}명</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="empty">이 기간에는 외부로 보낸 호출이 없어요.</p>{% endif %}
+</section>
+</details>
+{% endif %}
+
+<script>
+(function () {
+  // 모델을 부르는 폼: 보낼 때 순서 띠 가운데 칸을 '진행 중'으로 (응답은 한 번에 와서 중간 단계는 모른다), 두 번 누름 막기
+  var steps = document.getElementById("pa-steps");
+  document.querySelectorAll("form[data-step]").forEach(function (f) {
+    f.addEventListener("submit", function () {
+      document.querySelectorAll("form[data-step] button[type=submit]").forEach(function (b) { b.disabled = true; });
+      if (!steps) return;
+      var li = steps.children;
+      li[1].classList.remove("pa-wait"); li[1].classList.add("cur"); li[1].querySelector("span").textContent = f.dataset.step;
+      li[2].classList.add("pa-wait"); li[2].classList.remove("cur");
+      [1, 2].forEach(function (i) { var s = li[i].querySelector("b svg"); if (s) s.remove(); });
+      // 기다리는 카드: 제목 · 설명은 폼마다. 아래 내용은 흐리게
+      var box = document.getElementById("pa-loading"), msg = (f.dataset.load || "").split("|");
+      if (!box) return;
+      document.getElementById("pa-load-t").textContent = msg[0];
+      document.getElementById("pa-load-s").textContent = msg[1] || "";
+      box.hidden = false;
+      document.querySelector(".content").classList.add("pa-busy");
+      box.scrollIntoView({block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+    });
+  });
+  // 예시 문장 칩: 입력칸 채우기
+  var box = document.getElementById("pa-text");
+  document.querySelectorAll("[data-fill]").forEach(function (b) {
+    b.addEventListener("click", function () { box.value = b.textContent; box.focus(); });
+  });
+  // 초안 줄: 고른 제안 수와 영향 합 (숫자는 서버가 계산한 칸 값을 더하기만)
+  var form = document.getElementById("pa-draft"), nEl = document.getElementById("pa-tray-n"), fx = document.getElementById("pa-tray-fx");
+  if (!form || !nEl) return;
+  function tally() {
+    var on = form.querySelectorAll("input[name=pick]:checked, input[name=add_tool]:checked"), b = 0, u = 0, r = 0;
+    on.forEach(function (x) { b += +(x.dataset.block || 0); u += +(x.dataset.unk || 0); r += +(x.dataset.released || 0); });
+    nEl.textContent = "초안에 담은 정책 " + on.length + "개";
+    var parts = [];
+    if (b) parts.push("새로 막히거나 멈춤 " + b + "건");
+    if (r) parts.push("풀림 " + r + "건");
+    if (u) parts.push("영향 미확인 " + u + "건");
+    fx.textContent = on.length ? (parts.join(" · ") || "기록상 0건") : "정책을 하나 이상 담아 주세요";
+    fx.className = b ? "pa-fx d" : "pa-fx";
+    form.querySelector(".pa-tray button").disabled = !on.length;
+  }
+  form.addEventListener("change", tally);
+  tally();
+})();
+</script>
+{% endblock %}

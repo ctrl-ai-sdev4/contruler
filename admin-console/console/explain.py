@@ -247,6 +247,24 @@ def setting_lines(key: str, value: Any) -> list[str] | None:
                              else f"{acts(r['allow'])} 허용")
             out.append(f"{', '.join(r.get('tools') or ['모든'])} 도구: {' · '.join(parts) or '제한 없음'}")
         return out
+    if key == "data_movement_controls" and isinstance(value, dict):   # PD TRJ-010: 등급 '이상' 줄, 가장 센 통제
+        control = {"NONE": "그냥 보냄", "ESCALATE": "승인 요청", "DENY": "차단"}
+        return [f"{labels.LEVEL.get(m.get('min_level'), m.get('min_level'))} 이상 → "
+                f"{labels.DEST_CLASS.get(m.get('destination'), m.get('destination'))}: {control.get(m.get('control'), m.get('control'))}"
+                for m in value.get("matrix") or [] if isinstance(m, dict)]
+    if key == "privilege_policy" and isinstance(value, dict):
+        kinds = {"GRANT_ACCESS": "권한 주기", "CHANGE_OWNER": "소유자 바꾸기"}
+        allowed = ", ".join(kinds.get(k, k) for k in value.get("allowed_access_changes") or []) or "없음"
+        return [f"승인 없이 허용하는 권한 변경: {allowed} (나머지는 승인 요청)"]
+    if key == "resource_policy" and isinstance(value, dict):
+        items = [" ".join(x for x in (r.get("entity"), r.get("id_pattern")) if x)
+                 for r in value.get("deny_resources") or [] if isinstance(r, dict)]
+        return [f"접근 금지 자원: {', '.join(items) or '없음'}"]
+    if key == "secret_policy" and isinstance(value, dict):   # AUTH-HB-090 기본 목적지 (PD hb_090.rego)
+        dests = value.get("destinations")
+        return [f"비밀로 볼 데이터: {', '.join(value.get('categories') or []) or '없음'}",
+                f"반출로 볼 목적지: {', '.join(labels.DEST_CLASS.get(d, d) for d in dests)}" if dests
+                else "반출로 볼 목적지: 등록된 외부, 외부, 모름 (기본)"]
     if key == "tool_policy" and isinstance(value, dict):
         names = lambda xs: ", ".join(xs) if xs else "없음"
         return [f"금지 도구: {names(value.get('deny'))}", f"허용 목록: {names(value.get('allow'))}",

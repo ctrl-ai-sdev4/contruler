@@ -50,10 +50,10 @@ def test_four_cards_in_urgency_order(client, rows):
     login(client)
     fill(rows)
     got = cards(client.get("/").text)
-    assert [re.search(r'class="ck-k [a-z]+">([^<]+)<', body).group(1) for _, body in got] == ["통제 밖 실행", "기밀 반출", "반복 시도", "판단 실패"]
+    assert [re.search(r'class="ck-k [a-z]+">([^<]+)<', body).group(1) for _, body in got] == ["통제 밖 실행", "기밀 포함 외부 요청", "반복 시도", "판단 실패"]
     text = [words(body) for _, body in got]
     assert text[0].startswith("1 건 통제 밖 실행 멈췄는데 실행된 호출") and "emp-042 · #32 terminal" in text[0]   # 번호는 다른 화면처럼 1부터 (call_no)
-    assert text[1].startswith("2 건 기밀 반출") and "외 1건" in text[1]
+    assert text[1].startswith("2 건 기밀 포함 외부 요청") and "외 1건" in text[1]
     assert text[2].startswith("1 세션 반복 시도") and "emp-029 · send_gmail_message · 다시 시도 4번" in text[2]
     assert text[3].startswith("1 건 판단 실패") and "emp-003" in text[3]
 
@@ -98,4 +98,4 @@ def test_empty_cards_stay_and_old_cards_are_gone(client, rows):
 def test_tracked_mode_says_actually_left(client, rows):
     login(client)
     fill(rows)
-    assert "기밀을 가진 채 회사 밖으로 실제 나간 호출" in words(cards(client.get("/").text)[1][1])
+    assert "기밀 정보가 포함된 채 외부로 실제 나간 요청" in words(cards(client.get("/").text)[1][1])

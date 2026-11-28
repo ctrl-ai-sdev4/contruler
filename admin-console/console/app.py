@@ -27,7 +27,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from console import auth, explain, labels, policy_check, policy_form, review, store
+from console import assist, assist_model, auth, explain, labels, policy_check, policy_form, review, store
 from console import database
 
 HERE = Path(__file__).resolve().parent
@@ -600,7 +600,7 @@ def _policy_page(request: Request, v: int | None, all: str | None, status_code: 
                   core_move=policy_form.core_thresholds(),
                   apply_enabled=database.enabled() and os.environ.get('CONSOLE_POLICY_APPLY_ENABLED')=='1',
                   query=dict(request.query_params), csrf=csrf_token(request), error=error,
-                  max_kb=policy_check.MAX_BYTES // 1024, note_max=store.NOTE_MAX)
+                  max_kb=policy_check.MAX_BYTES // 1024, note_max=store.NOTE_MAX, assist_on=assist_model.enabled())
 
 
 @app.get("/policy")
@@ -666,6 +666,122 @@ def policy_rules(request: Request, range: str | None = None, f: str | None = Non
     state = f if f in store.RULE_STATES else None
     return render(request, "policy_rules.html", period=period, health=health, state=state,
                   rules=[r for r in health["rules"] if not state or r["state"] == state], active="policy")
+
+
+def _assist_page(request: Request, period: str | None, facts: dict | None = None, **ctx) -> HTMLResponse:
+    period = period if period in store.RULE_PERIODS else "30d"   # 기간을 세션에 기억하지 않는다 (이 화면 기본 30일)
+    return render(request, "policy_assist.html", period=period, facts=facts or assist.facts(period),
+                  model_on=assist_model.enabled(), csrf=csrf_token(request), active="policy", **ctx)
+
+
+@app.get("/policy/assist")
+def policy_assist(request: Request, range: str | None = None):
+    """정책 도우미: 판정 기록을 센 사실표 (설계 2026-11-28 v4). 모델 버튼은 CONSOLE_ASSIST_MODEL이 있을 때만."""
+    require_login(request)
+    return _assist_page(request, range)
+
+
+@app.post("/policy/assist/analyze")
+def policy_assist_analyze(request: Request, range: str = Form("30d"), csrf: str = Form("")):
+    """기록 분석 버튼 하나 = 업무 요약 → 설정 제안 (모델 2~3회, 11-28 사용자). 요약이 실패하면 제안을 부르지 않는다.
+    모델을 부르는 주소는 전부 POST + CSRF (링크 미리 읽기로 비용이 나가지 않게)."""
+    require_login(request)
+    check_csrf(request, csrf)
+    if not assist_model.enabled():
+        raise HTTPException(409, "정책 도우미 모델이 설정되지 않았습니다.")
+    period = range if range in store.RULE_PERIODS else "30d"
+    facts = assist.facts(period)
+    try:
+        summary = assist.summarize(facts)   # 근거 줄을 확인한 문장만 온다
+    except assist_model.ModelError:
+        return _assist_page(request, period, facts, model_failed=True)
+    return _assist_proposals(request, period, summary, "", facts)
+
+
+def _json_list(raw: str) -> list:
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        raise HTTPException(400, "요청 값을 읽을 수 없습니다.") from None
+    if not isinstance(value, list):
+        raise HTTPException(400, "요청 값을 읽을 수 없습니다.")
+    return value
+
+
+def _assist_proposals(request: Request, period: str, sentences: list, text: str, facts: dict | None = None) -> HTMLResponse:
+    """두 경로 공통: 제안 → 같은 검사 → 같은 화면 (11-28 사용자)."""
+    facts = facts or assist.facts(period)
+    try:
+        result = assist.propose(facts, sentences, text)
+    except assist_model.ModelError:
+        return _assist_page(request, period, facts, model_failed=True, summary=sentences, text=text)
+    used = {e for x in result["proposals"] for e in x["evidence"]}
+    return _assist_page(request, period, facts, summary=sentences, text=text, result=result,
+                        stuck=assist.targets(facts, used))   # 고객 화면: 건수와 한 줄 이유만 (조건은 보고서에)
+
+
+@app.post("/policy/assist/request")
+def policy_assist_request(request: Request, range: str = Form("30d"), text: str = Form(""), csrf: str = Form("")):
+    """자연어 경로: 관리자 문장 → 설정 제안 (모델 1~2회, 별도 지시문). 검사는 기록 경로와 같다."""
+    require_login(request)
+    check_csrf(request, csrf)
+    if not assist_model.enabled():
+        raise HTTPException(409, "정책 도우미 모델이 설정되지 않았습니다.")
+    if not text.strip() or len(text) > assist.TEXT_MAX:
+        raise HTTPException(400, f"문장을 1~{assist.TEXT_MAX}자로 적어 주세요.")
+    period = range if range in store.RULE_PERIODS else "30d"
+    return _assist_proposals(request, period, [], text.strip())
+
+
+@app.post("/policy/assist/draft")
+async def policy_assist_draft(request: Request):
+    """고른 제안 → 초안 미리보기 (모델 없음). 숨은 칸은 믿지 않고 assist.draft가 다시 검증 · 계산한다."""
+    require_login(request)
+    form = await request.form()
+    check_csrf(request, str(form.get("csrf", "")))
+    period = str(form.get("range", "30d"))
+    period = period if period in store.RULE_PERIODS else "30d"
+    picks = set(map(str, form.getlist("pick")))
+    chosen = [p for p in _json_list(str(form.get("proposals", "[]"))) if isinstance(p, dict) and str(p.get("id")) in picks]
+    facts = assist.facts(period)
+    try:
+        preview = assist.draft(facts, chosen, [str(t) for t in form.getlist("add_tool")])
+    except (ValueError, policy_check.PolicyError) as exc:   # PolicyError도 ValueError지만 뜻을 드러내려고 둘 다
+        raise HTTPException(400, f"초안을 만들 수 없습니다: {exc}") from None
+    return _assist_page(request, period, facts, preview=preview)
+
+
+@app.post("/policy/assist/report")
+def policy_assist_report(request: Request, range: str = Form("30d"), proposals: str = Form("[]"),
+                         unexpressible: str = Form("[]"), csrf: str = Form("")):
+    """PD 담당용 보고서 (Markdown 내려받기). 숨은 칸의 제안은 recheck로 다시 계산한 것만 쓴다.
+    규칙 개선 후보는 여기서 모델을 1회 부른다. 실패하면 근거 부족 줄만 넣는다."""
+    require_login(request)
+    check_csrf(request, csrf)
+    period = range if range in store.RULE_PERIODS else "30d"
+    facts = assist.facts(period)
+    props = [x for x in (assist.recheck(facts, p) for p in _json_list(proposals)) if x]
+    used = {e for x in props for e in x["evidence"]}
+    try:
+        rules = assist.rule_candidates(facts, used, model=assist_model.enabled())
+    except assist_model.ModelError:
+        rules = assist.rule_candidates(facts, used, model=False)
+    notes = [u.strip()[:200] for u in _json_list(unexpressible) if isinstance(u, str) and u.strip()][:20]
+    md = assist.report_md(facts, rules, assist.core_candidates(facts, props), notes)
+    return Response(md, media_type="text/markdown; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="policy-assist-{period}.md"'})
+
+
+@app.post("/policy/assist/save")
+def policy_assist_save(request: Request, config: str = Form(""), note: str = Form(""), csrf: str = Form("")):
+    """초안으로 저장만 (적용 안 함). 기존 버전 저장과 같은 길: store.create_version이 PD 검증을 다시 한다."""
+    user = require_login(request)
+    check_csrf(request, csrf)
+    try:
+        v = store.create_version(config.encode(), note=note.strip(), by=user)
+    except policy_check.PolicyError as exc:
+        raise HTTPException(400, f"저장하지 않았습니다: {exc}") from None
+    return RedirectResponse(f"/policy?v={v['version_no']}", status_code=303)
 
 
 @app.get("/users")

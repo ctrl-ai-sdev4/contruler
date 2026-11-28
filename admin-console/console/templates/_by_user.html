@@ -1,6 +1,6 @@
 {#- Sessions [직원별] (11-13): 직원끼리 숫자를 나란히 보는 표 하나. 줄을 누르면 그 직원의 세션 목록 (전체 + 직원 정확 일치).
     숫자 기준은 세션 목록과 같다 (store.users_summary). 이름이 기록에 없어 직원·기기는 ID 그대로. -#}
-<section class="card table-card dc-table bu-table" aria-label="직원별">
+<section class="card table-card dc-table bu-table" aria-label="직원별 (↓ ↑ 키로 줄 이동, Enter로 열기)" data-keys="bu-row">
   <div class="t-head">
     {{ chips() }}
     <div class="t-count">{{ users | length }}명</div><div class="t-sub">{{ period_label(period) }} · 확인 필요 세션이 많은 순 · 줄을 누르면 그 직원의 세션</div>
@@ -11,7 +11,7 @@
     <colgroup><col style="width:16%"><col style="width:9%"><col style="width:9%"><col style="width:22%"><col style="width:13%"><col style="width:17%"><col style="width:14%"></colgroup>
     <thead><tr>
       <th>직원</th><th class="r">기기</th><th class="r">세션</th><th>멈춘 호출</th><th class="r">확인 필요 세션</th>
-      <th class="r" title="기밀 이상을 가진 채 회사 밖으로 보내려 했는데 허용된 호출">기밀 가진 채 회사 밖 허용</th><th>최근 활동</th>
+      <th class="r" title="기밀 이상 데이터가 포함된 채 외부로 나가려 했는데 허용된 요청">기밀 포함 외부 허용</th><th>최근 활동</th>
     </tr></thead>
     <tbody>
     {% for u in users %}{% set href = "/sessions?flag=all&range=" ~ period ~ "&user_id=" ~ (u.user_id | urlencode) %}
@@ -35,4 +35,17 @@
 document.querySelectorAll("tr[data-href]").forEach(tr => tr.addEventListener("click", e => {
   if (!e.target.closest("a")) location.assign(tr.dataset.href);
 }));
+// ↓ · ↑ = 줄 옮기기 (11-28 사용자). 줄마다 새 화면을 열지 않고 칸만 옮기고, Enter가 그 직원의 세션 목록을 연다
+document.addEventListener("keydown", e => {
+  if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.target.closest("input, textarea, select, [contenteditable]")) return;
+  const links = [...document.querySelectorAll("[data-keys=bu-row] .bu-id")];
+  if (!links.length) return;
+  const at = links.indexOf(document.activeElement);
+  const to = links[at < 0 ? 0 : at + (e.key === "ArrowDown" ? 1 : -1)];
+  if (!to) return;
+  e.preventDefault();
+  to.focus();
+  to.closest("tr").scrollIntoView({block: "nearest"});
+});
 </script>

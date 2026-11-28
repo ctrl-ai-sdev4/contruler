@@ -28,7 +28,7 @@
 {#- 11-25 리뷰: 칸마다 제목 · 설명 한 줄 · 링크 0~1개(칸 바닥). 초안이 있으면 1~3은 끝난 단계 -#}
 {% set ok = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' | safe if draft else "" %}
 <ol class="card pn-flow" aria-label="정책을 설정하는 순서">
-  <li class="{{ 'done' if draft else 'cur' }}"><b>{{ ok }}1 작성</b><span>질문에 답하거나 JSON 올리기</span><a class="ui-more" href="/policy?new=1" data-open-draft>새 초안 만들기 →</a></li>
+  <li class="{{ 'done' if draft else 'cur' }}"><b>{{ ok }}1 작성</b><span>질문에 답하거나 문장으로 만들기</span><a class="ui-more" href="/policy?new=1" data-open-draft>새 초안 만들기 →</a></li>
   <li{{ ' class="done"' | safe if draft }}><b>{{ ok }}2 검증</b><span>저장할 때 엔진이 검사 · 통과해야 저장</span></li>
   <li{{ ' class="done"' | safe if draft }}><b>{{ ok }}3 버전</b><span>{% if draft %}초안 {{ draft.label }} 보관 중{% else %}ent-{{ nd.next_no }}로 보관 · 기존 버전은 그대로{% endif %}</span></li>
   <li{{ ' class="cur"' | safe if draft }}><b>4 적용</b>
@@ -77,6 +77,18 @@
 </section>
 
 
+{#- 정책 도우미 입구 (11-28): 문장은 도우미 화면의 문장 경로로 보내고 결과는 그 화면에서 본다. 기록 분석은 결과를 저장하지 않아 링크만 -#}
+{% if assist_on %}
+<section class="card" id="pa-card">
+  {% import "_ui.html" as ui %}
+  {{ ui.card_head("정책 도우미", "문장으로 정책을 만들거나, 지난 기록을 분석해 맞는 설정을 제안받아요. 결과는 정책 도우미 화면에서 봐요.", {"href": "/policy/assist", "label": "기록 분석하러 가기"}) }}
+  <form method="post" action="/policy/assist/request" class="pa-one">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="range" value="30d">
+    <input type="text" name="text" maxlength="500" required aria-label="원하는 정책" placeholder="예: 외부로는 등록한 곳에만 보내요">
+    <button class="btn primary" type="submit">정책 만들기</button>
+  </form>
+</section>
+{% endif %}
 <section class="card table-card pc-table" id="versions">
   <div class="pc-h"><div><h2>{{ "전체 버전" if vers else "버전 기록" }}</h2><p class="pc-s">등록된 버전은 수정·삭제 없이 모두 보관해요{% if not vers %} · 적용 중·최근 초안 3·직전 2만{% endif %}</p></div>
     {%- if vers %}
