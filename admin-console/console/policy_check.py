@@ -73,8 +73,24 @@ def check(raw: bytes, *, enterprise_version: str) -> tuple[dict[str, Any], dict[
         report = pd.inspect_policy(core(), config)
     except ValueError as exc:   # 스키마 위반(PolicyValidationError)·결합 규칙 위반 모두 ValueError
         raise PolicyError(str(exc)) from None
+    _check_floor(config)
     report.pop("effective_policy", None)
     return config, report
+
+
+def _check_floor(config: dict[str, Any]) -> None:
+    """Core가 잠근(floor) 설정의 Core 칸을 다른 값으로 적으면 막는다. PD는 그 값을 알리지 않고 버린다 (PD ADR-065).
+    Core 값 그대로이거나 Core에 없는 칸을 더하는 건 둔다."""
+    from console import labels   # labels가 이 모듈의 경로를 쓴다
+    for key, base in core()["policy"].items():
+        if not (isinstance(base, dict) and base.get("floor")):
+            continue
+        want, have = (config["policy"].get(key) or {}).get("value"), base.get("value")
+        if not isinstance(want, dict) or not isinstance(have, dict):
+            continue
+        if any(k in want and want[k] != v for k, v in have.items() if not k.startswith("_")):
+            raise PolicyError(f"'{labels.SETTING.get(key, key)}'은(는) 기본 정책이 잠근 항목이라 바꿀 수 없어요. "
+                              "이 설정을 지우고 올려 주세요")
 
 
 def effective(config: dict[str, Any]) -> dict[str, Any]:

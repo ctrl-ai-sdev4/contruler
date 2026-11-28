@@ -24,7 +24,8 @@ def filled() -> dict:
     v.update(org=["example-corp.test"], trusted=["partner.test"], deny_dest=["evil.test"],
              tool_deny=["shell_server/*"], op_rules=[{"tools": ["gmail/*"], "mode": "allow", "actions": ["DISCOVER", "READ"]}],
              res=["drive://HR/*"], per_max=100, per_kind="ADJUSTABLE", cum_max=1000,
-             limit_actions=["UPDATE", "DELETE", "COMMUNICATE"], priv_on=True, priv_allowed=["GRANT_ACCESS"])
+             limit_actions=["UPDATE", "DELETE", "COMMUNICATE"], priv_on=True, priv_allowed=["GRANT_ACCESS"],
+             secret_on=True, secret_cats=["CREDENTIAL", "FINANCIAL"])
     v["move"]["EXTERNAL"]["deny"] = "RESTRICTED"
     return v
 
@@ -32,6 +33,7 @@ def filled() -> dict:
 def test_core_only_values_show_core_thresholds():
     v = policy_form.from_config(EMPTY)
     assert v["org"] == [] and v["op_rules"] == [] and v["per_max"] is None and v["priv_on"] is False
+    assert v["secret_on"] is False and v["secret_cats"] == []   # Core는 기밀 정보 반출 검사 꺼짐 (ADR-057)
     # Core: 기밀 이상을 등록된 외부·외부·모름으로 보내면 승인 요청. 사내는 기준 없음
     assert v["move"]["EXTERNAL"] == {"esc": "CONFIDENTIAL", "deny": None}
     assert v["move"]["INTERNAL"] == {"esc": None, "deny": None}
@@ -53,7 +55,26 @@ def test_filled_form_builds_pd_valid_policy():
     assert out["data_movement_controls"]["value"]["matrix"] == [
         {"min_level": "RESTRICTED", "destination": "EXTERNAL", "control": "DENY"}]
     assert out["privilege_policy"]["value"] == {"allowed_access_changes": ["GRANT_ACCESS"]}
+    assert out["secret_policy"]["value"] == {"categories": ["CREDENTIAL", "FINANCIAL"]}
     valid({"policy": out})
+
+
+def test_secret_policy_needs_a_category_and_keeps_destinations():
+    # 종류 없이 켜면 PD에서 '비적용'이라 켠 것처럼 보이기만 한다 → 막는다
+    v = policy_form.from_config(EMPTY)
+    v["secret_on"] = True
+    with pytest.raises(FormError, match="종류를 하나 이상"):
+        policy_form.to_config(v, EMPTY)
+    # 폼은 종류만 고른다. 시작 버전에 적힌 목적지는 그대로 둔다
+    base = {"policy": {"secret_policy": {"status": "AVAILABLE", "source": "enterprise",
+                                         "value": {"categories": ["CREDENTIAL"], "destinations": ["EXTERNAL"]}}}}
+    v = policy_form.from_config(base)
+    assert v["secret_on"] is True and v["secret_cats"] == ["CREDENTIAL"]
+    v["secret_cats"] = ["CREDENTIAL", "HEALTH"]
+    assert policy_form.to_config(v, base)["policy"]["secret_policy"]["value"] == {
+        "categories": ["CREDENTIAL", "HEALTH"], "destinations": ["EXTERNAL"]}
+    v["secret_on"] = False   # 끄기 = 설정을 지움 (Core가 꺼져 있어 완화 이유 필요 없음)
+    assert "secret_policy" not in policy_form.to_config(v, base)["policy"]
 
 
 def test_round_trip_keeps_form_values():
@@ -102,15 +123,16 @@ def test_core_approval_off_needs_reason_and_uses_relax_disable():
 
 def test_settings_the_form_does_not_cover_are_kept():
     base = {"policy": {
-        "secret_policy": {"status": "AVAILABLE", "source": "enterprise", "value": {"categories": ["CREDENTIAL"]}},
+        "irreversible_change_controls": {"status": "AVAILABLE", "source": "enterprise",
+                                         "value": {"prior_change_actions": ["UPDATE", "DELETE"], "current_actions": ["DELETE", "UPDATE"]}},
         "operation_policy": {"status": "AVAILABLE", "source": "enterprise",
                              "value": {"rules": [{"tools": ["a/*"], "allow": ["READ"], "deny": ["DELETE"]}]}}}}
     v = policy_form.from_config(base)
     assert v["op_rules"] == []   # 허용·금지가 섞인 규칙은 폼으로 못 보여 주고 그대로 둔다
     out = policy_form.to_config(v, base)["policy"]
-    assert out["secret_policy"] == base["policy"]["secret_policy"]
+    assert out["irreversible_change_controls"] == base["policy"]["irreversible_change_controls"]
     assert out["operation_policy"]["value"]["rules"] == base["policy"]["operation_policy"]["value"]["rules"]
-    assert policy_form.kept(base) == ["secret_policy"]
+    assert policy_form.kept(base) == ["irreversible_change_controls"]
 
 
 def test_demo_policy_round_trips():
@@ -132,7 +154,9 @@ def form(**fields) -> FormData:
 def test_parse_reads_lines_numbers_and_rows():
     v = policy_form.parse(form(org="Example-Corp.test\n\n partner2.test ", per_max="100", per_kind="ABSOLUTE", cum_max="",
                                limit_act=["UPDATE"], op_n="2", op_tools_0="gmail/*", op_mode_0="allow", op_act_0=["READ"],
-                               op_tools_1="", esc_EXTERNAL="CONFIDENTIAL", deny_EXTERNAL="", appr_on=["CORE-APR-EXEC"]))
+                               op_tools_1="", esc_EXTERNAL="CONFIDENTIAL", deny_EXTERNAL="", appr_on=["CORE-APR-EXEC"],
+                               secret_on="1", secret_cat=["CREDENTIAL", "NOT_A_CATEGORY"]))
+    assert v["secret_on"] is True and v["secret_cats"] == ["CREDENTIAL"]   # 모르는 종류는 버림
     assert v["org"] == ["example-corp.test", "partner2.test"] and v["per_max"] == 100 and v["cum_max"] is None
     assert v["op_rules"] == [{"tools": ["gmail/*"], "mode": "allow", "actions": ["READ"]}]
     assert v["move"]["EXTERNAL"] == {"esc": "CONFIDENTIAL", "deny": None}
@@ -232,6 +256,13 @@ def test_new_policy_form_explains_format_and_effect(client):
     assert 'aria-describedby="org-help"' in page and "아래를 켜야 효과가 있어요" in page
 
 
+def test_movement_question_has_secret_policy_switch(client):
+    login(client)
+    q5 = _modal(client.get("/policy").text).split('id="q5"')[1].split("</section>")[0]
+    assert 'name="secret_on" value="1"' in q5
+    assert all(f'name="secret_cat" value="{c}"' in q5 for c in policy_form.SECRET_CATEGORIES)
+
+
 def test_approval_items_explain_when_they_ask():
     names = policy_form.approval_names()
     assert set(names) == set(policy_form.core_approvals())
@@ -267,7 +298,7 @@ def test_template_is_valid_policy_with_notes():
     t = policy_form.template()
     assert t["_안내"] and all(k.startswith("_") or k == "policy" for k in t)
     for key in ("destination_policy", "tool_policy", "operation_policy", "resource_policy", "limits",
-                "data_movement_controls", "privilege_policy"):
+                "data_movement_controls", "privilege_policy", "secret_policy"):
         assert t["policy"][key]["_설명"], key
     valid(t)   # 설명(_ 키)을 지우지 않고 올려도 PD 검사를 통과
     assert policy_form.from_config(t)["org"] == ["example-corp.com"]
@@ -301,3 +332,11 @@ def test_json_tab_offers_both_downloads(client):
     m = _modal(client.get("/policy").text)
     json_tab = m.split('data-panel="json"')[1]
     assert 'href="/policy/versions/2.json"' in json_tab and 'href="/policy/template.json"' in json_tab
+
+
+def test_template_does_not_offer_floor_settings(monkeypatch):
+    core = policy_check.core()
+    core["policy"]["high_impact_definition"]["floor"] = True
+    monkeypatch.setattr(policy_check, "_core_file", lambda: core)
+    offered = policy_form.template()["_안내"][-1]
+    assert "high_impact_definition" not in offered and "retry_controls" in offered

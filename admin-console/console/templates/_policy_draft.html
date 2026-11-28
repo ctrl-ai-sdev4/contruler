@@ -8,7 +8,7 @@
 {% set prot = [("사내 도메인", "org", v.org), ("금지 목적지", "deny_dest", v.deny_dest), ("금지 도구", "tool_deny", v.tool_deny),
                ("허용 도구만", "tool_enforced", v.tool_enforced), ("행동 제한", "op_tools_", v.op_rules), ("금지 자원", "res", v.res),
                ("한 번 처리 한도", "per_max", v.per_max is not none), ("누적 처리 한도", "cum_max", v.cum_max is not none),
-               ("권한 변경 검사", "priv_on", v.priv_on)] %}
+               ("기밀 정보 반출 검사", "secret_on", v.secret_on), ("권한 변경 검사", "priv_on", v.priv_on)] %}
 <dialog class="modal pn-modal" id="pn-modal" aria-labelledby="pn-title"{{ ' open data-open="1"' | safe if nd.open }}{{ ' data-dirty="1"' | safe if nd.error }}>
   <div class="pn-mhead">
     <div><h2 id="pn-title">새 초안 만들기</h2>
@@ -111,6 +111,12 @@
           {% endfor %}
           </tbody>
         </table></div>
+        <div class="pn-grid">
+          <span class="pn-lb">기밀 정보 반출 검사</span>
+          <div class="pn-col">{{ check("secret_on", "1", v.secret_on, "켜기") }}
+            <div class="pn-row">{% for c in F.SECRET_CATEGORIES %}{{ check("secret_cat", c, c in v.secret_cats or (not v.secret_on and c == "CREDENTIAL"), L.DATA_CATEGORY[c]) }}{% endfor %}</div>
+            <p class="pn-help">켜면 고른 종류를 읽은 대화에서 외부로 보낼 때 물어요. 읽은 토큰으로 외부 API를 부르는 정상 작업도 물을 수 있어요.</p></div>
+        </div>
       </section>
 
       <section class="pn-step" id="q6">

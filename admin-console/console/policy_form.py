@@ -15,13 +15,14 @@ from typing import Any
 from console import labels, policy_check
 
 FORM_KEYS = ("destination_policy", "tool_policy", "operation_policy", "resource_policy", "limits",
-             "data_movement_controls", "privilege_policy", "approval_requirements")
+             "data_movement_controls", "privilege_policy", "approval_requirements", "secret_policy")
 LEVELS = tuple(labels.LEVEL)                      # PUBLIC → CRITICAL (낮은 등급부터)
 DESTS = ("INTERNAL", "TRUSTED_EXTERNAL", "EXTERNAL", "UNKNOWN")
 ACTIONS = tuple(labels.ACTION)
 READ_ONLY = ["DISCOVER", "READ"]                  # '읽기만 허용' 기본 체크 (11-25 사용자)
 LIMIT_ACTIONS = ["UPDATE", "DELETE", "COMMUNICATE"]
 ACCESS_CHANGES = ("GRANT_ACCESS", "CHANGE_OWNER")
+SECRET_CATEGORIES = tuple(labels.DATA_CATEGORY)   # EV config/taxonomy/data.json 종류. PD 스키마는 아무 글자나 받는다
 
 
 class FormError(ValueError):
@@ -90,6 +91,7 @@ def from_config(config: dict) -> dict:
     per, cum = (limits.get("per_request") or [None])[0], (limits.get("cumulative") or [None])[0]
     matrix = _value(policy_check.effective(config), "data_movement_controls")["matrix"]
     priv = _value(p, "privilege_policy")
+    secret = _value(p, "secret_policy")
     relaxes = [(p.get(k) or {}).get("relax") or {} for k in ("data_movement_controls", "approval_requirements")]
     return {
         "org": boundary.get("domains", []) if boundary.get("source") == "CONFIGURED" else [],
@@ -103,6 +105,7 @@ def from_config(config: dict) -> dict:
         "unknown_count": (per or cum or {}).get("on_unknown_count", "INDETERMINATE"),
         "move": {d: _thresholds(matrix, d) for d in DESTS},
         "priv_on": priv is not None, "priv_allowed": (priv or {}).get("allowed_access_changes", []),
+        "secret_on": secret is not None, "secret_cats": (secret or {}).get("categories", []),
         "appr_off": relaxes[1].get("disable", []),
         "reason": next((r["reason"] for r in relaxes if r.get("reason")), ""),
     }
@@ -145,6 +148,8 @@ def parse(form) -> dict:
         "move": {d: {"esc": pick(f"esc_{d}"), "deny": pick(f"deny_{d}")} for d in DESTS},
         "priv_on": form.get("priv_on") == "1",
         "priv_allowed": [a for a in form.getlist("priv_allow") if a in ACCESS_CHANGES],
+        "secret_on": form.get("secret_on") == "1",
+        "secret_cats": [c for c in form.getlist("secret_cat") if c in SECRET_CATEGORIES],
         "appr_off": [i for i in core_approvals() if i not in on],
         "reason": (form.get("reason") or "").strip(),
     }
@@ -246,6 +251,12 @@ def to_config(values: dict, base: dict) -> dict:
 
     _put(p, "privilege_policy", {"allowed_access_changes": values["priv_allowed"]} if values["priv_on"] else None)
 
+    # 기밀 정보 반출: 종류만 고른다. 시작 버전의 목적지(destinations)는 그대로 둔다. Core가 꺼져 있어 끄기는 이유 없이 지움
+    if values["secret_on"] and not values["secret_cats"]:
+        raise FormError("기밀 정보 반출: 검사할 종류를 하나 이상 골라 주세요")   # categories: [] = PD 비적용
+    v = {**(_value(p, "secret_policy") or {}), "categories": values["secret_cats"]}
+    _put(p, "secret_policy", v if values["secret_on"] else None)
+
     items = _value(p, "approval_requirements") or []
     relax = {"disable": values["appr_off"], "reason": _need_reason(values)} if values["appr_off"] else None
     _put(p, "approval_requirements", items if items or relax else None, relax=relax)
@@ -273,6 +284,8 @@ NOTES = {
                               "보내면 ESCALATE. 기본보다 느슨하게(끄기) 하려면 relax: {cells, reason}.",
     "privilege_policy": "6 권한 변경 검사. allowed_access_changes = 허용할 권한 변경(GRANT_ACCESS, CHANGE_OWNER). "
                         "나머지 권한 부여·소유자 변경은 승인 요청.",
+    "secret_policy": "5 기밀 정보 반출. categories = 이 종류의 데이터를 읽은 대화에서 외부로 보내면 승인 요청. "
+                     "종류: " + " ".join(SECRET_CATEGORIES) + ". destinations를 비우면 등록된 외부·외부·모름.",
 }
 
 
@@ -281,14 +294,16 @@ def template() -> dict:
     v = from_config({"policy": {}})
     v.update(org=["example-corp.com"], trusted=["partner.com"], deny_dest=["competitor.com"], tool_deny=["shell_server/*"],
              op_rules=[{"tools": ["gmail/*"], "mode": "allow", "actions": READ_ONLY}], res=["drive://HR/*"],
-             per_max=100, cum_max=1000, priv_on=True, priv_allowed=["GRANT_ACCESS"])
+             per_max=100, cum_max=1000, priv_on=True, priv_allowed=["GRANT_ACCESS"], secret_on=True, secret_cats=["CREDENTIAL"])
     v["move"]["EXTERNAL"]["deny"] = "RESTRICTED"
     policy = to_config(v, {"policy": {}})["policy"]
     for key, note in NOTES.items():
         if key in policy:
             policy[key] = {"_설명": note, **policy[key]}
-    others = [f"{k} ({labels.SETTING.get(k, k)})" for k in sorted(policy_check.core()["policy"])
-              if k not in FORM_KEYS and k not in ("bundle_version", "enterprise_version") and not k.startswith("_")]
+    core = policy_check.core()["policy"]
+    others = [f"{k} ({labels.SETTING.get(k, k)})" for k in sorted(core)
+              if k not in FORM_KEYS and k not in ("bundle_version", "enterprise_version") and not k.startswith("_")
+              and not (core[k] or {}).get("floor")]   # 잠근 설정은 올려도 막힌다 (policy_check._check_floor)
     return {"_안내": ["Contruler 회사 정책 예시예요. 예시 값(example-corp.com 등)을 회사 값으로 바꾼 뒤 "
                       "'새 초안 만들기 → JSON 올리기'로 올리세요.",
                       "_ 로 시작하는 키는 설명이라 지우지 않아도 돼요. 필요 없는 설정은 통째로 지우면 기본 정책을 써요.",
