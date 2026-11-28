@@ -1051,12 +1051,24 @@ def call_compare(steps: list[dict[str, Any]], k: int) -> dict[str, Any] | None:
         if prev != cur and name == "가진 데이터":   # 비교 대상 뒤 처음 바뀐 호출의 바로 앞 호출
             chain = [c] + [p for p in earlier if p > c] + [k]
             src = next((a for a, b in zip(chain, chain[1:]) if held(steps[a]) != held(steps[b])), None)
-            if src is not None:
-                why = {"kind": "held", "at": steps[src]["trajectory_index"], "pos": src, "tool": steps[src]["tool_name"]}
+            if src is not None:   # basis = EV가 읽은 그 결과의 종류 · 등급 (내용 X). 예전 행은 returned 없음 = None
+                got = next((r for r in t.get("returned") or [] if r.get("index") == steps[src]["trajectory_index"]), None)
+                basis = got and " · ".join([labels.DATA_CATEGORY.get(c, c) for c in got.get("categories") or []]
+                                           + [labels.LEVEL.get(got.get("level"), got.get("level"))] * bool(got.get("level")))
+                why = {"kind": "held", "at": steps[src]["trajectory_index"], "pos": src, "tool": steps[src]["tool_name"],
+                       "basis": basis or None}
         elif prev != cur and name == "확인 못 한 입력" and prev:
             why = {"kind": "prev_missing"}
         rows.append({"name": name, "prev": prev, "cur": cur, "changed": prev != cur, "why": why})
-    return {"at": steps[c]["trajectory_index"], "pos": c, "tool": steps[c]["tool_name"], "same_tool": bool(same),
+
+    def hits(s):   # 걸린 규칙 (일치 · 판단 보류, 대표 먼저)
+        return {r["rule_id"]: (s["rule_results"].get(r["rule_id"]) or {}).get("status") for r in _rules(s)}
+
+    def only(a, b):   # 판정이 갈린 이유 = 한쪽에만 걸린 규칙. 규칙별 분기 없이 차이만
+        return [{"rule_id": k, "name": labels.RULE.get(k, k), "status": v} for k, v in a.items() if k not in b]
+
+    new, old = hits(t), hits(steps[c])
+    return {"new": only(new, old), "gone": only(old, new),"at": steps[c]["trajectory_index"], "pos": c, "tool": steps[c]["tool_name"], "same_tool": bool(same),
             "rows": rows, "prev_decision": steps[c]["decision"], "cur_decision": t["decision"],
             "changed": sum(r["changed"] for r in rows)}
 

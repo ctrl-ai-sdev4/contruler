@@ -12,6 +12,7 @@
   --mint-bg:#DCF4F0;--mint-ink:#00766A;--info-bg:#EBF0F7;
   /* 11-12 데이터 등급(기밀)·'먼저 볼 칸' = 남색. 빨강·주황은 판정(차단·승인 요청)에만 */
   --held-bg:#E6ECF5;--held-ink:#1B3A6B;
+  --hl-bg:#FFF3A3;--hl-ink:#1F1A00;   /* 11-28 판정 비교 바뀐 값 형광펜 (사용자 선택) */
   /* 상태 (글자·배지용 = -ink, 바탕 = -bg) */
   /* 11-11: SIEM 심각도 막대 계열 (사용자 레퍼런스). 노랑·초록·파랑 배지 글자는 읽히게 같은 계열의 진한 색 */
   --deny-bg:#FDECEA;--deny-ink:#B42318;--esc-bg:#FEF3D9;--esc-ink:#875A00;
@@ -43,7 +44,7 @@
   --line:#2A2A2A;--line2:#222222;--line3:#333333;
   --ink-strong:#FFFFFF;--ink:#EDEDED;--ink2:#B3B3B3;--sub:#8A8A8A;--sub2:#808080;
   --pri:#1BBBA9;--on-pri:#06192F;--link:#7AA7FF;--link-h:#A3C2FF;--logo:#F5F5F5;
-  --mint-bg:#0F3A37;--mint-ink:#4FD8C2;--info-bg:#1F1F1F;--held-bg:#1C2738;--held-ink:#A9C1E8;
+  --mint-bg:#0F3A37;--mint-ink:#4FD8C2;--info-bg:#1F1F1F;--held-bg:#1C2738;--held-ink:#A9C1E8;--hl-bg:#E6D77E;--hl-ink:#1A1600;
   --deny-bg:#3A1C1B;--deny-ink:#EE7B76;--esc-bg:#382E16;--esc-ink:#E9C463;
   --allow-bg:#17362A;--allow-ink:#7FCB9D;--tf-bg:#1A2E44;--tf-ink:#8BB8E6;
   --deny-line:#6A2826;--deny-soft:#2A1615;--sel-ring:#7AA7FF;--pass:#1F4A45;

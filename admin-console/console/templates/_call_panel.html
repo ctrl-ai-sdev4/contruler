@@ -44,20 +44,23 @@
   <div class="cp-cmp"><div class="cp-cmp-h"><b>판정을 가른 입력</b><span>
     {%- if not m %}첫 호출 · 비교할 앞 호출 없음{% elif m.same_tool %}같은 도구의 앞 호출과 비교{% else %}같은 도구가 처음이라 바로 앞 호출과 비교{% endif %}</span></div>
   {%- if m %}
+    {#- 11-28: 결론(한쪽에만 걸린 규칙) 먼저, 네 줄 모두 표, 바뀐 값만 색 #}
+    {%- set rules = m.new or m.gone %}
+    <div class="cp-rules">
+      {%- if rules %}{% for r in rules %}<span class="cp-d cp-rule">{{ r.name }}</span>{% endfor %}<span class="cp-note">{{ "이 호출에만 걸림" if m.new else "앞 호출에만 걸림" }}</span>
+      {%- elif m.prev_decision != m.cur_decision %}<span class="cp-note">{{ "걸린 규칙은 같은데 판정이 다름" if m.changed else "기록된 입력은 같은데 판정이 다름" }}</span>
+      {%- else %}<span class="cp-note">{{ "입력은 바뀌었지만 판정은 같음" if m.changed else "입력이 같아 판정도 같음" }}</span>{% endif %}</div>
     <div class="cp-vs">
       <div class="cp-vr cp-vh"><span></span><span>{{ chip(m.at, m.tool, m.prev_decision, m.pos) }}<span class="badge b-{{ m.prev_decision }}">{{ DECISION_LABEL[m.prev_decision] }}</span></span>
-        <span class="cp-a" aria-hidden="true">›</span><span>{{ chip(t.trajectory_index, t.tool_name, t.decision) }}<span class="badge b-{{ t.decision }}">{{ DECISION_LABEL[t.decision] }}</span></span><span></span></div>
+        <span class="cp-a" aria-hidden="true">›</span><span>{{ chip(t.trajectory_index, t.tool_name, t.decision) }}<span class="badge b-{{ t.decision }}">{{ DECISION_LABEL[t.decision] }}</span></span></div>
       {%- for r in m.rows %}
       <div class="cp-vr{{ ' chg' if r.changed }}"><span class="cp-k">{{ r.name }}</span>
-        <span>{% if r.changed %}<span class="cp-d">{{ val(r.prev) }}</span>{% else %}{{ val(r.prev) }}{% endif %}</span>
+        <span>{{ val(r.prev) }}</span>
         <span class="cp-a" aria-label="{{ '달라짐' if r.changed else '같음' }}">{{ "›" if r.changed else "=" }}</span>
-        <span>{% if r.changed %}<span class="cp-d">{{ val(r.cur) }}</span>{% else %}{{ val(r.cur) }}{% endif %}</span>
-        <span class="cp-why">
-          {%- if r.why and r.why.kind == "held" %}<a href="#call-{{ r.why.pos + 1 }}" data-go="{{ r.why.pos }}">#{{ r.why.at | call_no }} {{ r.why.tool }} 결과 뒤</a>
-          {%- elif r.why and r.why.kind == "prev_missing" %}#{{ m.at | call_no }}은 {{ r.prev | join(", ") }} 확인 못 해 보류{% endif %}</span></div>
+        <span>{% if r.changed %}<span class="cp-d">{{ val(r.cur) }}</span>{% else %}{{ val(r.cur) }}{% endif %}<span class="cp-why">
+          {%- if r.why and r.why.kind == "held" %}<a href="#call-{{ r.why.pos + 1 }}" data-go="{{ r.why.pos }}">#{{ r.why.at | call_no }} {{ r.why.tool }} 결과 뒤</a>{% if r.why.basis %} · {{ r.why.basis }}{% endif %}
+          {%- elif r.why and r.why.kind == "prev_missing" %}#{{ m.at | call_no }}은 {{ r.prev | join(", ") }} 확인 못 해 보류{% endif %}</span></span></div>
       {%- endfor %}
     </div>
-    <p class="cp-sum">{% if m.changed %}달라진 입력 {{ m.changed }}개 <span aria-hidden="true">›</span> {{ "판정이 달라짐" if m.prev_decision != m.cur_decision else "판정은 같음" }}
-      {%- else %}{{ "기록된 입력은 같은데 판정이 다름" if m.prev_decision != m.cur_decision else "입력이 같아 판정도 같음" }}{% endif %}</p>
   {%- endif %}</div>
 </section>

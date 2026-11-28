@@ -56,7 +56,8 @@ def test_cause_box_is_marked(client, rows):
 
 
 def test_compare_block_under_panel(client, rows):
-    # 11-27 '판정을 가른 입력': 같은 도구 앞 호출과 줄 비교, 달라진 줄만 강조, 첫 호출은 한 줄
+    # 11-27 '판정을 가른 입력': 같은 도구 앞 호출과 비교, 첫 호출은 한 줄
+    # 11-28: 결론(한쪽에만 걸린 규칙 칩) 맨 위, 네 줄 모두 표, 바뀐 값만 색, 아래 요약 문장 없음
     dest = "pei.evidence_view.observed.destination"
     calls = [row(tool_name="notion-search", decision="ESCALATE", rule_id="TRJ-080", reason_code="DESTINATION_UNOBSERVED",
                  rule_results={"TRJ-080": {"status": "INDETERMINATE", "missing_inputs": [dest]}}),
@@ -65,9 +66,10 @@ def test_compare_block_under_panel(client, rows):
     assert "첫 호출 · 비교할 앞 호출 없음" in panel(text, 1) and 'class="cp-vs"' not in panel(text, 1)
     p2 = panel(text, 2)
     assert "같은 도구의 앞 호출과 비교" in p2
-    changed = re.findall(r'<div class="cp-vr chg"><span class="cp-k">([^<]+)</span>', p2)
-    assert changed == ["확인 못 한 입력"]
-    assert "#1은 목적지 확인 못 해 보류" in p2 and "달라진 입력 1개" in p2 and "판정이 달라짐" in p2
+    assert re.findall(r'<span class="cp-d cp-rule">([^<]+)</span>', p2) == ["세션 첫 외부 전송"] and "앞 호출에만 걸림" in p2
+    assert re.findall(r'<div class="cp-vr chg"><span class="cp-k">([^<]+)</span>', p2) == ["확인 못 한 입력"]
+    assert re.findall(r'<div class="cp-vr"><span class="cp-k">([^<]+)</span>', p2) == ["가진 데이터", "목적지", "실린 자료"]
+    assert "#1은 목적지 확인 못 해 보류" in p2 and "달라진 입력" not in p2
 
 
 def test_allowed_call_says_no_rule_matched(client, rows):
