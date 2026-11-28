@@ -654,14 +654,16 @@ a.cp-chip:hover{border-color:var(--sel-ring)}
 .cp-cmp{display:flex;flex-direction:column;gap:8px;padding-top:14px;border-top:1px solid var(--line)}
 .cp-cmp-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}.cp-cmp-h b{font-size:var(--fs-body);color:var(--ink-strong)}.cp-cmp-h span{font-size:var(--fs-meta);color:var(--sub)}
 .cp-vs{overflow-x:auto}
-.cp-vr{display:grid;grid-template-columns:120px minmax(0,1fr) 24px minmax(0,1fr) minmax(0,.9fr);align-items:center;column-gap:8px;min-width:640px;padding:9px 0;border-bottom:1px solid var(--line);font-size:var(--fs-body);color:var(--sub)}
+.cp-vr{display:grid;grid-template-columns:120px minmax(0,1fr) 24px minmax(0,1.6fr);align-items:center;column-gap:8px;min-width:520px;padding:9px 10px;border-bottom:1px solid var(--line);font-size:var(--fs-body);color:var(--sub)}
 .cp-vr>span{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;overflow-wrap:anywhere}
 .cp-vr.cp-vh{border-bottom-color:var(--line3);color:var(--ink)}
-.cp-vr.chg{color:var(--ink)}.cp-vr.chg .cp-k{font-weight:600;color:var(--held-ink)}
+.cp-vr{color:var(--sub2)}.cp-vr.chg{color:var(--ink)}.cp-vr.chg .cp-k{font-weight:600;color:var(--held-ink)}
+/* 11-28 판정 요인: 결론 칩 줄 · 안 바뀐 줄은 흐리게 · 바뀐 값만 연노랑 형광펜 (사용자 선택, 빨강 · 주황 X) */
+.cp-vr.chg .cp-d{background:var(--hl-bg);color:var(--hl-ink)}
+.cp-rules{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.cp-rule{font-size:var(--fs-body)}.cp-note{font-size:var(--fs-meta);color:var(--sub)}
 .cp-a{justify-content:center;font-weight:700;color:var(--sub2)}
 .cp-d{padding:2px 8px;border-radius:var(--r-ctl);background:var(--held-bg);color:var(--held-ink);font-weight:600}
-.cp-why{font-size:var(--fs-meta);color:var(--held-ink)}.cp-why a{color:var(--link);text-decoration:none}
-.cp-sum{margin:0;font-size:var(--fs-body);font-weight:600;color:var(--ink-strong)}.cp-sum span{color:var(--sub2)}
+.cp-why{font-size:var(--fs-meta);color:var(--held-ink)}.cp-why:empty{display:none}.cp-why a{color:var(--link);text-decoration:none}
 .sf>li.pick .ss-no{box-shadow:0 0 0 3px var(--card),0 0 0 5px var(--ink-strong)}   /* 판정 패널이 보여 주는 호출 */
 .cp-none p{margin:0;font-size:var(--fs-meta);color:var(--sub)}
 @media (max-width:1100px){.cp-row{grid-template-columns:1fr}.cp-b+.cp-b::before{display:none}}

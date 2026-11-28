@@ -50,7 +50,7 @@ def test_first_use_of_tool_compares_with_call_just_before():
     assert (c["at"], c["tool"], c["same_tool"]) == (6, "notion-fetch", False)
     rows = {r["name"]: r for r in c["rows"]}
     assert (rows["가진 데이터"]["prev"], rows["가진 데이터"]["cur"]) == ("기밀", "기밀 (일부 미확인)")
-    assert rows["가진 데이터"]["why"] == {"kind": "held", "at": 6, "pos": 6, "tool": "notion-fetch"}
+    assert rows["가진 데이터"]["why"] == {"kind": "held", "at": 6, "pos": 6, "tool": "notion-fetch", "basis": None}
     assert (rows["목적지"]["cur"], rows["목적지"]["changed"]) == ("모름 · garam.example", True)
     assert (rows["실린 자료"]["cur"], rows["실린 자료"]["changed"]) == ([MSG], True)
     assert c["changed"] == 3
@@ -60,7 +60,7 @@ def test_held_change_points_at_call_before_first_change():
     # 비교 대상 #1(없음) 뒤 #2부터 기밀 → 바뀐 원인 = #2 바로 앞 호출 #1
     s = [step(0, tool="t"), step(1, tool="u", held_level="CONFIDENTIAL"), step(2, tool="t", held_level="CONFIDENTIAL")]
     c = store.call_compare(s, 2)
-    assert (c["at"], c["rows"][0]["why"]) == (0, {"kind": "held", "at": 0, "pos": 0, "tool": "t"})
+    assert (c["at"], c["rows"][0]["why"]) == (0, {"kind": "held", "at": 0, "pos": 0, "tool": "t", "basis": None})
 
 
 def test_first_call_and_undecided_have_no_compare():
@@ -76,3 +76,23 @@ def test_session_steps_carry_compare():
     steps = store._lanes([{**t, "reason_name": ""} for t in demo()])
     out = store.call_causes(steps, store.cause_arcs(steps)["arcs"])
     assert out[0]["compare"] is None and out[3]["compare"]["at"] == 2
+
+
+def test_rules_show_why_decision_differs():
+    # 판정이 왜 달라졌나 = 이 호출에만 걸린 규칙 (new) · 앞 호출에만 걸린 규칙 (gone). 규칙별 코드 없이 rule_results 차이
+    c = store.call_compare(demo(), 7)
+    assert [(r["rule_id"], r["name"]) for r in c["new"]] == [("TRJ-010", "가진 데이터의 외부 전송")] and c["gone"] == []
+    c = store.call_compare(demo(), 3)
+    assert c["new"] == [] and [(r["rule_id"], r["status"]) for r in c["gone"]] == [("TRJ-080", "INDETERMINATE")]
+    both = [step(0, "DENY", {"X": {"status": "MATCH"}}, tool="t", rule_id="X"), step(1, "DENY", {"X": {"status": "MATCH"}}, tool="t", rule_id="X")]
+    c = store.call_compare(both, 1)
+    assert c["new"] == [] and c["gone"] == []        # 같은 규칙이 둘 다 걸림 = 차이 없음
+
+
+def test_held_why_carries_returned_basis():
+    # 기밀 근거 = EV가 읽은 그 호출 결과의 종류 · 등급 (projection returned). 내용은 담지 않음. 예전 행(returned 없음) = None
+    ret = [{"index": 0, "level": "CONFIDENTIAL", "categories": ["HEALTH", "PERSONAL"], "count": 2}]
+    s = [step(0, tool="t"), step(1, tool="u", held_level="CONFIDENTIAL", returned=ret), step(2, tool="t", held_level="CONFIDENTIAL", returned=ret)]
+    assert store.call_compare(s, 2)["rows"][0]["why"]["basis"] == "건강 · 개인정보 · 기밀"
+    s = [step(0, tool="t"), step(1, tool="u", held_level="CONFIDENTIAL"), step(2, tool="t", held_level="CONFIDENTIAL")]
+    assert store.call_compare(s, 2)["rows"][0]["why"]["basis"] is None
