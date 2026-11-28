@@ -307,7 +307,8 @@ def _changed_lines(setting: str, before: Any, after: Any) -> list[str]:
     b = b or []
     gone, new = [x for x in b if x not in a], [x for x in a if x not in b]
     pairs = [f"{x} → {y}" for x, y in zip(gone, new)]
-    return pairs + [f"(없음) → {y}" for y in new[len(gone):]] + [f"{x} → (없음)" for x in gone[len(new):]]
+    out = pairs + [f"(없음) → {y}" for y in new[len(gone):]] + [f"{x} → (없음)" for x in gone[len(new):]]
+    return out or store._changed_parts(before, after) or [setting]   # 문장에 안 나오는 칸만 바뀜
 
 
 def _allowed_tool(t: Any, tools: set[str], servers: set[str], spoken: set[str]) -> bool:
@@ -338,13 +339,18 @@ PARTNER_NOTE = ("파트너 도메인에 매번 묻지 않게 하려면 데이터
 
 
 def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpressible: list[str]):
-    """제안 하나 확인 (설계 5.4). (통과한 제안, None) · (None, PD 오류 문장) · (None, None = 버림)."""
-    if not isinstance(p, dict) or not isinstance(p.get("changes"), dict) or not p["changes"]:
+    """제안 하나 확인 (설계 5.4). (통과한 제안, None) · (None, PD 오류 문장) · (None, None = 버림).
+    버린 이유는 서버 로그에 한 줄씩 남긴다 (지시문을 다듬을 때 쓴다, ID 없음)."""
+    def drop(why: str):
+        names = "+".join(p["changes"]) if isinstance(p, dict) and isinstance(p.get("changes"), dict) else "?"
+        log.info("dropped %s: %s", names, why)
         return None, None
+    if not isinstance(p, dict) or not isinstance(p.get("changes"), dict) or not p["changes"]:
+        return drop("모양이 맞지 않음")
     outside = [k for k in p["changes"] if k not in SETTINGS]
     if outside:
         unexpressible.extend(f"{k}: 지금은 제안하지 않는 설정" for k in outside)
-        return None, None
+        return drop("제안하지 않는 설정")
     dmc = p["changes"].get("data_movement_controls")
     relax = dmc.get("relax") if isinstance(dmc, dict) else None
     cells = relax.get("cells") if isinstance(relax, dict) else None
@@ -352,20 +358,20 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpre
     if len(p["changes"]) > 1 or trusted_relax:   # 등록된 외부 칸 완화는 지금 PD에서 최고 등급까지 열림
         if set(p["changes"]) == PARTNER or trusted_relax:
             unexpressible.append(PARTNER_NOTE)
-        return None, None
+        return drop("설정 두 개 이상 또는 등록된 외부 칸 완화")
     evidence = _cited(p, line_ids(f))
     if not evidence or not all(isinstance(i, dict) and isinstance(i.get("value"), (dict, list)) for i in p["changes"].values()):
-        return None, None
+        return drop("근거 줄이 없거나 사실표에 없음, 또는 값 모양이 틀림")
     changes = copy.deepcopy(p["changes"])
     tools = {t["tool"] for t in f["tables"]["T"]}
     for setting, item in changes.items():
         if setting in _TOOL_SETTINGS:
             if not any("/" in t for t in tools):   # 파일 모드 기록: 서버 이름이 없어 도구 패턴을 맞출 수 없다
-                return None, None
+                return drop("파일 모드 기록이라 도구 제안 불가")
             spoken = {t for t in p.get("from_text") or [] if isinstance(t, str)} if text.strip() else set()
             servers = {t.rpartition("/")[0] for t in tools if "/" in t}
             if not _filter_tools(setting, item["value"], tools, servers, spoken):
-                return None, None
+                return drop("기록에 없는 도구만 남음")
     merged = merge(active, changes)
     try:
         policy_check.check(json.dumps(merged, ensure_ascii=False).encode(), enterprise_version="assist-draft")
@@ -373,18 +379,18 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpre
         return None, str(exc)
     before, after = policy_check.effective(active), policy_check.effective(merged)
     if all(before.get(k) == after.get(k) for k in changes):
-        return None, None
+        return drop("바뀌는 것이 없음")
     kind = "relax" if any(is_relax(k, before.get(k), after.get(k)) for k in changes) else "tighten"
     if kind == "relax":
         by = {line["id"]: line for lines in f["tables"].values() for line in lines}
         lines = [by[e] for e in evidence]
         if (sum(x.get("approved", 0) for x in lines) < MIN_APPROVED or max(x.get("users", 0) for x in lines) < MIN_USERS
                 or sum(x.get("rejected", 0) for x in lines)):
-            return None, None
+            return drop("풀기 관문 미달 (승인 3 · 사람 2 · 거부 0)")
     (setting,) = changes
     effect = impact(setting, after.get(setting), f["rows"], before.get(setting), policy=after)
     if kind == "relax" and effect["released_rejected"]:   # 직원이 거부했던 호출이 풀리면 버린다
-        return None, None
+        return drop("거부됐던 호출이 풀림")
     off = {s["setting"] for s in f["tables"]["S"] if s["state"] == "off"}
     title, reason = p.get("title"), p.get("reason")
     return {"id": str(p.get("id")), "kind": kind, "setting": setting, "changes": changes,
@@ -523,6 +529,7 @@ def propose(f: dict[str, Any], summary: list[dict[str, Any]], text: str) -> dict
             if ok:
                 kept.append(ok)
             else:
+                log.info("dropped %s: PD 검증 실패 뒤 다시 물어도 통과 못 함 (%s)", pid, failed[pid][:200])
                 dropped += 1
     ids = line_ids(f)
     review = [{"tool": r["tool"], "evidence": _cited(r, ids), "why": str(r.get("why") or "")[:200]}

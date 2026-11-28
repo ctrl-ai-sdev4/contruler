@@ -1148,3 +1148,4 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 .pa-set .pc-say{flex-basis:100%;margin:0}
 .pa-flag{padding:2px 8px;border-radius:var(--r-mark);background:var(--held-bg);color:var(--held-ink);font-size:var(--fs-meta);font-weight:700}
 .pa-prop summary{color:var(--ink)}.pa-props form{display:flex;flex-direction:column;gap:6px}.pa-props form>.btn{align-self:flex-start;margin-top:6px}
+.pa-props form.pa-start{flex-direction:row;align-items:center;gap:12px}

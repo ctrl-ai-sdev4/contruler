@@ -710,3 +710,30 @@ def test_new_company_requirement_is_tighten_with_note(rows, policy, answers):
                                       "changes": {"approval_requirements": env([new])}}]})
     out = assist.propose(assist.facts("30d"), [], "")
     assert out["proposals"] and out["proposals"][0]["kind"] == "tighten" and out["proposals"][0]["impact"]["note"]
+
+
+# ---------- 다듬기 (11-28 실제 Haiku 시험 뒤) ----------
+
+def test_setting_sentences_for_movement_privilege_resource():
+    from console import explain
+    assert explain.setting_lines("data_movement_controls", {"matrix": [
+        {"min_level": "CONFIDENTIAL", "destination": "EXTERNAL", "control": "ESCALATE"},
+        {"min_level": "RESTRICTED", "destination": "UNKNOWN", "control": "DENY"}]}) == [
+        "기밀 이상 → 외부: 승인 요청", "제한 이상 → 모름: 차단"]
+    assert explain.setting_lines("privilege_policy", {"allowed_access_changes": []}) == [
+        "승인 없이 허용하는 권한 변경: 없음 (나머지는 승인 요청)"]
+    assert explain.setting_lines("resource_policy", {"deny_resources": [{"entity": "folder", "id_pattern": "hr/*"}]}) == [
+        "접근 금지 자원: folder hr/*"]
+
+
+def test_dropped_proposals_are_logged_with_reason(gw, answers, caplog):
+    answers[0].append({"proposals": [tool_proposal(["gw/send_gmail_message"], evidence=["T42"])]})
+    with caplog.at_level("INFO", logger="console.assist"):
+        assist.propose(assist.facts("30d"), [], "")
+    assert "dropped" in caplog.text and "tool_policy" in caplog.text and "근거" in caplog.text
+
+
+def test_changed_lines_never_empty_when_something_changed():
+    before = {"levels": ["PUBLIC"], "matrix": [{"min_level": "CONFIDENTIAL", "destination": "EXTERNAL", "control": "ESCALATE"}]}
+    after = {**before, "inferred_flow_edge_classes": ["READ_THEN_SEND"]}
+    assert assist._changed_lines("data_movement_controls", before, after) == ["inferred_flow_edge_classes"]
