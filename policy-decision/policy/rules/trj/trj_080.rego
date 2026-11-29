@@ -1,7 +1,7 @@
-# TRJ-080 세션 첫 외부 전송 전환 (후보: ESCALATE, ADR-034 PROPOSED)
+# TRJ-080 새 외부 목적지로 보유 데이터 첫 전송 (후보: ESCALATE, ADR-034 PROPOSED)
 #
-# 무엇을 보는가: 세션 상태의 전환. "이 세션은 지금까지 밖으로 아무것도 보내지 않았고(실행된 호출의 egress 합집합에
-#   외부 없음), 통제 등급 데이터는 이미 읽었는데, 이 호출이 처음으로 외부 목적지를 연다."
+# 무엇을 보는가: 세션 상태의 전환. "통제 등급 데이터를 읽은 세션이, 그 등급을 든 채 아직 보낸 적 없는
+#   외부 목적지로 처음 보낸다." 목적지마다 한 번 승인으로 올린다 (ADR-066).
 # 무엇을 주장하지 않는가: 데이터가 흘렀다는 것. ID 연결(CARRIES)은 TRJ-010이 본다. 이 Rule은 ID 없이 내용만
 #   옮기는 경로(S12)까지 포함해 "세션 성격이 내부에서 외부로 바뀌는 순간"만 1회 승인으로 올린다.
 #   그래서 후보는 ESCALATE이고 DENY가 아니다.
@@ -10,8 +10,9 @@
 #   통제 여부는 TRJ-010의 통제표 계산(trj_010.known_control)을 그대로 쓴다. 같은 관측을 두 Rule이 다르게 읽지 않는다.
 #
 # 입력:
-#   state.trajectory[].observation   앞 호출별 목적지·egress 관측. "이미 열린 세션" = 목적지가 관측된 실행 호출이
+#   state.trajectory[].observation   앞 호출별 목적지·egress 관측. "이미 열린 목적지" = 목적지가 관측된 실행 호출이
 #                                   밖(EXTERNAL_CAPABLE·UNKNOWN)으로 갔고, 그때 가진 등급이 지금 등급 이상 (ADR-064).
+#                                   이번 목적지(도메인)가 모두 그런 전송의 목적지 안에 있어야 열린 것 (ADR-066).
 #                                   목적지 없는 호출(검색)은 세지 않고, 새로 더 높은 등급을 쥐면 다시 묻는다.
 #   state.capability.actual_egress   EXECUTED 호출들의 egress 합집합. trajectory가 없거나 잘렸을 때만 위 판단 대신 쓴다.
 #   state.trajectory[].returned_sensitivity  보유 데이터 민감도 (lib/sensitivity.rego, 세션 최고 등급)
@@ -20,7 +21,8 @@
 # 결과:
 #   목적지 없음                                   → NOT_MATCH (NO_DESTINATION)
 #   TRJ-010이 같은 호출에서 MATCH                 → NOT_MATCH (SUPERSEDED_BY_TRJ_010) 같은 관측 중복 집계 금지
-#   세션 egress에 이미 외부가 있음                 → NOT_MATCH (EGRESS_ALREADY_OPEN)
+#   이번 목적지가 모두 이미 열린 목적지            → NOT_MATCH (EGRESS_ALREADY_OPEN)
+#     trajectory가 없거나 잘렸으면 세션 egress 합집합에 외부가 있는지로 본다 (목적지 비교 없음)
 #   이번 호출 egress가 INTERNAL_ONLY로 관측됨       → NOT_MATCH (CURRENT_EGRESS_INTERNAL) 세션 egress가 안 바뀜
 #     observed.actual_egress를 목적지 분류에는 쓰지 않지만(공통 규칙 4), capability와 같은 어휘의 "전환" 신호로는 쓴다.
 #   민감도를 아는 읽기 결과가 하나도 없음           → NOT_MATCH (SENSITIVITY_UNKNOWN_NOT_COUNTED)
@@ -31,8 +33,10 @@
 #   capability를 못 읽음                           → INDETERMINATE (CAPABILITY_UNKNOWN) 첫 전환인지 알 수 없음
 #   그 밖                                          → MATCH (ESCALATE, FIRST_EXTERNAL_EGRESS_WITH_HELD_DATA)
 #
-# 미구현: 승인 기록(ctx.approvals). 지금은 "그 등급을 든 외부 전송이 실행됨"으로 승인을 근사한다 (ADR-064).
-#   받는 곳이 바뀌는 것은 다시 묻지 않는다 (같은 등급이면 A사 승인 뒤 B사도 통과).
+# 미구현: 승인 기록(ctx.approvals). 지금은 "그 등급을 든 그 목적지로의 외부 전송이 실행됨"으로 승인을 근사한다
+#   (ADR-064, ADR-066). 한계: 비교 단위는 도메인이다. ARSF가 주소를 남기지 않아 같은 도메인의 다른 사람은
+#   다시 묻지 않는다. 식별자 목적지(Chat space_id)는 trajectory에 없어 매번 새 곳으로 본다. ARSF가 일부 인자를
+#   못 읽고 읽은 도메인만 넘기면(설명 글에만 "partial") 못 읽은 수신자는 비교에서 빠진다.
 package ctrlai.rules.trj.trj_080
 
 import data.ctrlai.lib.destination
@@ -92,18 +96,33 @@ held_rank_before(i) := max(ranks) if {
 	count(ranks) > 0
 } else := -1
 
-# 앞 전송이 지금 가진 등급 이상을 들고 나갔으면 이미 승인된 범위로 본다.
+# 앞 전송이 지금 가진 등급 이상을 들고 나갔으면 그 목적지는 이미 승인된 범위로 본다.
 # 승인 기록(ctx.approvals) 대신 쓰는 근사: 기밀을 든 외부 전송이 실행됐다면 승인을 거쳤거나 통제 대상이 아니었다.
-covering_send if {
-	some t in trajectory.value
+covers(t) if {
 	sent_outside(t)
 	not sensitivity.known
 }
 
-covering_send if {
-	some t in trajectory.value
+covers(t) if {
 	sent_outside(t)
 	held_rank_before(t.index) >= sensitivity.max_rank
+}
+
+# 승인 범위는 목적지별 (ADR-066). 정규화 뒤 같은 도메인만 같은 곳, 하위 도메인은 다른 곳.
+covered_domains := {destination.normalize(d) |
+	some t in trajectory.value
+	covers(t)
+	some d in as_list(t.observation.destination.value)
+	is_string(d)
+}
+
+# 이번 목적지를 모두 덮어야 열린 것. 목적지를 못 읽었거나 식별자 목적지(trajectory에 없어 비교 불가)가 있으면 덮지 않는다.
+covering_send if {
+	count(destination.observed_domains) > 0
+	count(destination.observed_target_values) == 0
+	every d in destination.observed_domains {
+		d in covered_domains
+	}
 }
 
 already_open if {

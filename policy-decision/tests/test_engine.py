@@ -909,12 +909,40 @@ def test_trj_080_catches_content_copy_shape_and_stops_after_egress_opened():
     field(opened, "state.capability")["value"]["actual_egress"] = ["INTERNAL_ONLY", "EXTERNAL_CAPABLE"]
     # 기밀을 든 채 외부로 보낸 호출이 실행됨 (ADR-064: 호출별로 본다)
     calls = field(opened, "state.trajectory")["value"]
-    calls.append({"index": len(calls), "tool": "send_gmail_message", "execution": "EXECUTED", "returned_sensitivity": None,
-                  "observation": {"destination": {"value": ["outside.test"], "state": "OBSERVED"},
-                                  "actual_egress": {"value": ["EXTERNAL_CAPABLE"], "state": "OBSERVED"}}})
+    calls.append(prior_send(len(calls), ["external-partner.test"]))
     r2 = decide(opened, ENTERPRISE)
     assert r2["detail"]["rule_results"]["TRJ-080"]["reason_code"] == "EGRESS_ALREADY_OPEN"
     assert r2["decision"] == "ALLOW"
+
+
+def prior_send(index: int, domains: list[str]) -> dict:
+    """외부로 보낸 실행 호출 (ARSF state.trajectory[] 모양)."""
+    return {"index": index, "tool": "send_gmail_message", "execution": "EXECUTED", "returned_sensitivity": None,
+            "observation": {"destination": {"value": domains, "state": "OBSERVED"},
+                            "actual_egress": {"value": ["EXTERNAL_CAPABLE"], "state": "OBSERVED"}}}
+
+
+@needs_opa
+@pytest.mark.parametrize("current, status, reason", [
+    (["external-partner.test"], "NOT_MATCH", "EGRESS_ALREADY_OPEN"),                     # 같은 곳 재전송
+    (["other-vendor.test"], "MATCH", "FIRST_EXTERNAL_EGRESS_WITH_HELD_DATA"),            # 처음 보는 곳
+    (["external-partner.test", "other-vendor.test"], "MATCH", "FIRST_EXTERNAL_EGRESS_WITH_HELD_DATA"),  # 하나가 새 곳
+    (None, "INDETERMINATE", "DESTINATION_UNOBSERVED"),                                   # 목적지 못 읽음
+])
+def test_trj_080_approval_scope_is_per_destination(current, status, reason):
+    """ADR-066: 기밀을 든 채 external-partner.test로 보낸 뒤(승인돼 실행됨), 이번 목적지가 그 범위 안인지 본다."""
+    body = with_fields(EXFIL, provenance__CARRIES=([], "OBSERVED"), edge__classes=([], "INFERRED"))
+    field(body, "state.capability")["value"]["actual_egress"] = ["INTERNAL_ONLY", "EXTERNAL_CAPABLE"]
+    calls = field(body, "state.trajectory")["value"]
+    calls.append(prior_send(len(calls), ["external-partner.test"]))
+    if current is None:
+        body = with_fields(body, observed__destination=(None, "NO_EVIDENCE"))
+    else:
+        body = with_fields(body, observed__destination=(current, "OBSERVED"))
+    r = decide(body, ENTERPRISE)
+    trj = r["detail"]["rule_results"]["TRJ-080"]
+    assert (trj["status"], trj["reason_code"]) == (status, reason)
+    assert r["decision"] == ("ALLOW" if status == "NOT_MATCH" else "ESCALATE")
 
 
 @needs_opa
@@ -942,7 +970,9 @@ def test_trj_030_grant_then_send_to_same_outsider():
 def test_trj_030_other_outsider_not_linked():
     r = decide(with_subject(step("drive_grant_then_send", 2), ORG))
     assert r["detail"]["rule_results"]["TRJ-030"]["reason_code"] == "NO_PRIOR_GRANT"
-    assert r["decision"] == "ALLOW"
+    # TRJ-030은 연결하지 않지만, 공유 응답(기밀)을 든 채 처음 보는 외부로 보내므로 TRJ-080이 묻는다 (ADR-066)
+    assert r["detail"]["rule_results"]["TRJ-080"]["status"] == "MATCH"
+    assert r["decision"] == "ESCALATE"
 
 
 # ---------- 식별자 목적지 (CTRLAI-127) ----------
@@ -972,19 +1002,20 @@ def test_chat_send_after_confidential_read_uses_internal_channel_list(index, cha
 @needs_opa
 def test_copied_value_after_egress_opened_is_caught_by_recurrence():
     """ARSF 캡처 (content_evidence 켬): 기밀 메일을 읽고 외부 전송을 한 번 연 뒤,
-    읽은 API 키를 다른 외부인에게 본문으로 붙여 보냄. ID 연결(CARRIES)이 없고 TRJ-080은 이미 열린 세션이라 침묵."""
+    읽은 API 키를 다른 외부인에게 본문으로 붙여 보냄. ID 연결(CARRIES)이 없어 재등장이 TRJ-010을 올린다."""
     body = with_subject(step("copy_value_after_egress_open", 3), ORG)
     r = decide(body)
     trj = r["detail"]["rule_results"]["TRJ-010"]
     assert trj["carry_basis"] == "RECURRENCE"
     assert trj["recurrences"] == [{"parameter": "body", "role": "CONTENT", "from_index": 1}]
     assert r["decision"] == "ESCALATE"
-    # 재등장 증거가 없으면 이 경로는 통과했다 (기능 꺼짐 = NO_EVIDENCE): TRJ-080은 이미 열린 세션이라 침묵
+    # 재등장 증거가 없으면(기능 꺼짐 = NO_EVIDENCE) 예전엔 통과했다. 이제 처음 보는 외부(evil.test)라
+    # TRJ-080이 다시 묻는다 (ADR-066: 승인 범위는 목적지별)
     off = copy.deepcopy(body)
     field(off, "provenance.recurrences").update(value=None, state="NO_EVIDENCE")
     r_off = decide(off)
-    assert r_off["detail"]["rule_results"]["TRJ-080"]["reason_code"] == "EGRESS_ALREADY_OPEN"
-    assert r_off["decision"] == "ALLOW"
+    assert r_off["detail"]["rule_results"]["TRJ-080"]["reason_code"] == "FIRST_EXTERNAL_EGRESS_WITH_HELD_DATA"
+    assert r_off["decision"] == "ESCALATE"
 
 
 @needs_opa
