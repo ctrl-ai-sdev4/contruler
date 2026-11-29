@@ -72,6 +72,17 @@ def test_compare_block_under_panel(client, rows):
     assert "#1은 목적지 확인 못 해 보류" in p2 and "달라진 입력" not in p2
 
 
+def test_compare_on_non_sending_call_says_held_data_is_not_used(client, rows):
+    # 11-29: 읽기 호출은 가진 데이터가 바뀌어도 판정에 안 쓰임 → '입력은 바뀌었지만 판정은 같음' 대신 이유를 말함
+    note = "보내는 호출이 아니라 가진 데이터는 이 호출 판정에 쓰이지 않아요 · 다음 보내는 호출부터 쓰여요"
+    read = page(client, rows, [row(tool_name="notion-fetch"), row(tool_name="notion-fetch", held_level="CONFIDENTIAL")])
+    assert note in panel(read, 2) and "입력은 바뀌었지만" not in panel(read, 2)
+    rows.clear()
+    send = page(client, rows, [row(tool_name="draft"),
+                               row(tool_name="draft", held_level="CONFIDENTIAL", domains=["a.example"], classes=["EXTERNAL"])])
+    assert "입력은 바뀌었지만 판정은 같음" in panel(send, 2) and note not in panel(send, 2)
+
+
 def test_allowed_call_says_no_rule_matched(client, rows):
     ok = row(rule_results={"AUTH-HB-010": {"status": "NOT_MATCH"}, "TRJ-010": {"status": "NOT_MATCH"}})
     p = panel(page(client, rows, [ok]), 1)

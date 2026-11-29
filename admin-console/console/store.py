@@ -1075,7 +1075,9 @@ def call_compare(steps: list[dict[str, Any]], k: int) -> dict[str, Any] | None:
     new, old = hits(t), hits(steps[c])
     return {"new": only(new, old), "gone": only(old, new),"at": steps[c]["trajectory_index"], "pos": c, "tool": steps[c]["tool_name"], "same_tool": bool(same),
             "rows": rows, "prev_decision": steps[c]["decision"], "cur_decision": t["decision"],
-            "changed": sum(r["changed"] for r in rows)}
+            "changed": sum(r["changed"] for r in rows),
+            # 11-29: 목적지 없는 호출 = 가진 데이터가 판정에 안 쓰임 (반출 규칙은 목적지가 있어야 봄)
+            "sends": bool(t.get("destination_domains") or t.get("destination_classes"))}
 
 
 def _prior_rows(steps: list[dict[str, Any]], k: int, by_label: dict[str, list[int]], since: int | None) -> list[dict[str, Any]]:

@@ -75,6 +75,7 @@
     <div class="cp-rules">
       {%- if rules %}{% for r in rules %}<span class="cp-d cp-rule">{{ r.name }}</span>{% endfor %}<span class="cp-note">{{ "이 호출에만 걸림" if m.new else "앞 호출에만 걸림" }}</span>
       {%- elif m.prev_decision != m.cur_decision %}<span class="cp-note">{{ "걸린 규칙은 같은데 판정이 다름" if m.changed else "기록된 입력은 같은데 판정이 다름" }}</span>
+      {%- elif not m.sends and m.rows[0].changed %}<span class="cp-note">보내는 호출이 아니라 가진 데이터는 이 호출 판정에 쓰이지 않아요 · 다음 보내는 호출부터 쓰여요</span>
       {%- else %}<span class="cp-note">{{ "입력은 바뀌었지만 판정은 같음" if m.changed else "입력이 같아 판정도 같음" }}</span>{% endif %}</div>
     <div class="cp-vs">
       <div class="cp-vr cp-vh"><span></span><span>{{ chip(m.at, m.tool, m.prev_decision, m.pos) }}<span class="badge b-{{ m.prev_decision }}">{{ DECISION_LABEL[m.prev_decision] }}</span></span>
