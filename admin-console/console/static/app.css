@@ -1224,6 +1224,11 @@ button.chip{font:inherit;font-size:var(--fs-body);cursor:pointer}
 .pa-stuck[open]>summary svg{transform:rotate(90deg)}
 .pa-stuck>summary span{font-size:var(--fs-meta);font-weight:400;color:var(--sub)}
 .pa-stuck>summary:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.pa-why{display:flex;flex-direction:column;gap:18px;padding:4px 28px 6px}
+.pa-why h3{margin:0 0 8px;font-size:var(--fs-body);font-weight:600;color:var(--ink-strong)}.pa-why h3 span{margin-left:4px;font-weight:400;color:var(--sub)}
+.pa-why ul{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.pa-why li{padding:4px 10px;border-radius:var(--r-ctl);background:var(--soft2);font-size:var(--fs-meta);color:var(--ink2)}
+.pa-why .pa-notes{flex-direction:column;gap:4px}.pa-why .pa-notes li{padding:0;background:none;font-size:var(--fs-body);color:var(--ink2)}
 .pa-stuck-f{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0;padding:14px 28px 18px}
 .pa-drop{float:right;margin:-2px 0 0;padding:2px 8px;border:0;border-radius:var(--r-ctl);background:none;font:inherit;font-weight:400;color:var(--sub);cursor:pointer}
 .pa-drop:hover{color:var(--ink);background:var(--soft2)}.pa-drop:focus-visible{outline:2px solid var(--link);outline-offset:1px}

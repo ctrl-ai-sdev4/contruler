@@ -104,7 +104,7 @@
 
 {#- 영향 (assist.impact, 기록 기준 추정). 11-28 검토: 0건은 '기록상 0건', 행동 정보가 없어 못 센 것은 '영향 미확인' -#}
 {% macro effect(i, relax) -%}
-{%- if relax %}<span class="pa-fx">풀림 {{ i.released }}건 · 거부 {{ i.released_rejected }}건</span>{% endif -%}
+{%- if relax %}<span class="pa-fx{{ ' d' if i.released_rejected }}">풀림 {{ i.released }}건 · 거부 {{ i.released_rejected }}건</span>{% endif -%}
 {%- if i.blocked_work %}<span class="pa-fx d">새로 막히거나 멈춤 {{ i.blocked_work }}건</span>{% endif -%}
 {%- if i.more_asks %}<span class="pa-fx">영향 미확인 {{ i.more_asks }}건</span>{% endif -%}
 {%- if i.uncounted and not i.blocked_work and not i.more_asks and not i.released %}<span class="pa-fx">영향 못 셈</span>
@@ -115,7 +115,7 @@
 {#- 정책 제안 표 (11-28). 숫자 · 조이기/풀기 · 바뀌는 설정은 코드 계산. 그룹 = 기록 분석 1개 + 문장마다 1개 (11-29) -#}
 {% if asked %}
 {% set n_stuck = stuck | sum(attribute="line.stopped") if stuck else 0 %}
-{% set notes = groups | map(attribute="unexpressible") | sum(start=[]) %}
+{% set notes = groups | rejectattr("text") | map(attribute="unexpressible") | sum(start=[]) %}{# 문장 그룹 메모는 그 그룹 안에서만 #}
   <section class="card table-card pc-table" id="pa-table">
     <div class="pc-h"><div><h2>정책 제안</h2><p class="pc-s">기록 {{ days }} 기준 추정 · 코드 검산을 통과한 것만 담을 수 있어요</p></div>
       <button class="btn" type="submit" formaction="/policy/assist/reset" formnovalidate>처음부터</button></div>
@@ -126,7 +126,7 @@
       <tr class="pc-gh"><td colspan="4"><i class="pa-who">AI</i>{{ "문장으로 만든 정책" if g.text else "기록에서 찾은 제안" }}{% if g.text %} <span class="pa-said">“{{ g.text }}”</span>{% endif %}
         <button class="pa-drop" type="submit" formaction="/policy/assist/remove" formnovalidate name="group" value="{{ loop.index0 }}" aria-label="{{ '“%s” 묶음' % g.text if g.text else '기록 제안 묶음' }} 빼기">빼기</button></td></tr>
       {% for kind, name in [("tighten", "조이기"), ("relax", "풀기")] %}{% for p in g.proposals if p.kind == kind %}
-      <tr><td><div class="pc-sn"><b>{{ p.title }}</b></div><span class="pc-mut">{{ name }} · {{ L.SETTING.get(p.setting, p.setting) }}{% if p.turn_on %} · 꺼진 설정 켜기{% endif %}</span></td>
+      <tr><td><div class="pc-sn"><b>{{ p.title }}</b></div><span class="pc-mut">{{ name }}{% if p.requested and kind == "relax" %} · 관리자 요청{% endif %} · {{ L.SETTING.get(p.setting, p.setting) }}{% if p.turn_on %} · 꺼진 설정 켜기{% endif %}</span></td>
         <td><ul class="pc-say">{% for l in p.lines %}<li>{{ l }}</li>{% endfor %}</ul>
           <details><summary>근거와 이유 보기</summary>
             {% if p.reason %}<p class="pc-s">AI가 적은 이유: {{ p.reason }}</p>{% endif %}
@@ -134,7 +134,10 @@
         <td>{{ effect(p.impact, kind == "relax") }}<span class="pc-mut">코드 검산 통과</span></td>
         <td><label class="btn pa-pick"><input type="checkbox" name="pick" value="{{ p.id }}" data-block="{{ p.impact.blocked_work or 0 }}" data-unk="{{ p.impact.more_asks or 0 }}" data-released="{{ (p.impact.released or 0) if kind == 'relax' else 0 }}" data-unc="{{ 1 if p.impact.uncounted else 0 }}"{{ " checked" if p.on }}>{{ CHECK }}<span>초안에 담기</span></label></td></tr>
       {% endfor %}{% endfor %}
-      {% if not g.proposals %}<tr><td colspan="4" class="empty">검산을 통과한 제안이 없어요.</td></tr>{% endif %}
+      {#- 11-29: 문장 그룹은 그 요청의 결과를 바로 아래에. 코드가 정한 이유가 있으면 모델 메모(지어낸 말이 섞임)는 안 보인다 -#}
+      {% if not g.proposals %}{% set why = g.blocked if g.blocked else ([] if g.dropped or not g.text else g.unexpressible) %}
+      {% for u in why %}<tr><td colspan="4">{{ u }}</td></tr>
+      {% else %}{% if not g.dropped %}<tr><td colspan="4" class="empty">검산을 통과한 제안이 없어요.</td></tr>{% endif %}{% endfor %}{% endif %}
 
       {% if g.review %}<tr class="pc-gh"><td colspan="4">넣기 전에 확인하세요 <span class="pa-said">고르면 허용 목록에 넣어요</span></td></tr>
       {% for r in g.review %}<tr><td><b>{{ r.tool }}</b></td><td colspan="2">{{ r.why }}{% for e in r.evidence %} {{ ref(e) }}{% endfor %}</td>
@@ -151,13 +154,15 @@
   {% if n_stuck or notes %}
   <details class="card table-card pc-table pa-stuck" id="pa-stuck">
     <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>지금 설정으로는 못 고쳐요{% if n_stuck %} {{ n_stuck }}건{% endif %} <span>제품(PD) 담당에게 보고서로 전달해요</span></summary>
-    <div class="table-wrap"><table class="pc-tb pa-tb"><tbody>
+    {#- 11-29 사용자 '가독성': 이유 문장을 줄마다 되풀이하지 않고, 이유 하나 아래 규칙 · 건수를 칩으로 -#}
     {% set why = {"mixed": "승인과 거부가 섞여 있어 규칙이 둘을 구분하지 못해요",
                   "always_approved": "늘 승인되지만 설정으로는 풀 수 없어요",
                   "no_evidence": "판단에 필요한 정보가 기록에 없어 확인을 요청했어요"} %}
-    {% for rule, ts in stuck | groupby("line.rule") %}<tr class="pa-off"><td>{{ L.RULE.get(rule, rule) }} · {{ ts | sum(attribute="line.stopped") }}건</td><td>{% for k in ts | map(attribute="kind") | unique %}{{ why[k] }}{{ " / " if not loop.last }}{% endfor %}</td></tr>{% endfor %}
-    {% for u in notes %}<tr class="pa-off"><td colspan="2">{{ u }}</td></tr>{% endfor %}
-    </tbody></table></div>
+    <div class="pa-why">
+    {% for k, ts in stuck | groupby("kind") %}<div><h3>{{ why[k] }} <span>{{ ts | sum(attribute="line.stopped") }}건</span></h3>
+      <ul>{% for rule, rs in ts | groupby("line.rule") %}<li>{{ L.RULE.get(rule, rule) }} · {{ rs | sum(attribute="line.stopped") }}건</li>{% endfor %}</ul></div>{% endfor %}
+    {% if notes %}<div><h3>설정에 없는 요구 <span>AI 메모</span></h3><ul class="pa-notes">{% for u in notes %}<li>{{ u }}</li>{% endfor %}</ul></div>{% endif %}
+    </div>
     <p class="pa-stuck-f"><button class="btn" type="submit" formaction="/policy/assist/report" formnovalidate>보고서 받기</button> <span class="pa-said">규칙 · 기본값 개선 후보를 Markdown으로 내려받아요</span></p>
   </details>
   {% endif %}

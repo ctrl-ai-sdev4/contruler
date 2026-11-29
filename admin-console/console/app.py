@@ -723,14 +723,14 @@ def _strs(xs, n: int) -> list[str]:
 def _group(g: dict, facts: dict) -> dict:
     """숨은 칸에서 돌아온 그룹 하나. 믿지 않는다: 제안은 recheck로 다시 검산하고, 나머지는 글자만 남긴다."""
     ids = assist.line_ids(facts)
-    props = [x for x in (assist.recheck(facts, p) for p in g.get("proposals") or [] if isinstance(p, dict)) if x]
+    text = g.get("text") if isinstance(g.get("text"), str) else ""
+    props = [x for x in (assist.recheck(facts, p, bool(text.strip())) for p in g.get("proposals") or [] if isinstance(p, dict)) if x]
     review = [{"tool": r["tool"], "evidence": ev, "why": str(r.get("why") or "")[:200], "on": r.get("on") is True}
               for r in g.get("review") or [] if isinstance(r, dict) and isinstance(r.get("tool"), str) and (ev := assist._cited(r, ids))]
     dropped = [{"title": str(d.get("title") or "")[:80], "why": str(d.get("why") or "")[:200]}
                for d in g.get("dropped") or [] if isinstance(d, dict)]
-    text = g.get("text") if isinstance(g.get("text"), str) else ""
     return {"text": text[:assist.TEXT_MAX], "proposals": props, "review": review[:10], "dropped": dropped[:20],
-            "unexpressible": _strs(g.get("unexpressible"), 200)[:10]}
+            "unexpressible": _strs(g.get("unexpressible"), 200)[:10], "blocked": _strs(g.get("blocked"), 200)[:10]}
 
 
 async def _assist_form(request: Request) -> tuple:

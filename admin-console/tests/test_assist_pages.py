@@ -467,6 +467,37 @@ def test_stuck_has_own_card(logged_in, rows, policy, answers):
     assert "못 고쳐요" not in table
 
 
+def test_request_group_shows_its_own_reason_not_model_notes(logged_in, rows, policy, answers):
+    """11-29 사용자 '못 알아듣나': 요청 바로 아래에 그 요청의 결과. 코드 이유가 있으면 모델 메모는 숨긴다."""
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")]
+    answers[0].append({"proposals": [{"id": "q", "title": "t", "evidence": ["Q1"], "reason": "r",
+                                      "changes": {"retry_controls": env({})}}],
+                       "unexpressible": ["데이터 분류 시스템에서 바꿔야 해요"]})
+    html = post(logged_in, "/policy/assist/request", range="30d", text="재시도 풀어 줘").text
+    group = html[html.index('id="pa-g1"'):html.index("</tbody>", html.index('id="pa-g1"'))]
+    assert "지금은 제안하지 않는 설정" in group and "검산을 통과한 제안이 없어요" not in group
+    assert "데이터 분류 시스템" not in group and 'id="pa-stuck"' not in html   # 문장 그룹 메모는 PD 카드로도 안 간다
+
+
+def test_requested_relax_is_marked(logged_in, rows, policy, answers):
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")]
+    answers[0].append({"proposals": [{**dest_allow("partner.test"), "evidence": ["Q1"]}]})
+    html = post(logged_in, "/policy/assist/request", range="30d", text="partner.test를 협력사로 등록해 주세요").text
+    assert "관리자 요청" in html and "검산을 통과한 제안이 없어요" not in html
+
+
+def test_stuck_card_groups_rules_by_reason(logged_in, rows, policy, answers):
+    """11-29 사용자 '가독성 개 떨어짐': 같은 이유 문장을 줄마다 되풀이하지 않고 이유별로 규칙을 묶는다."""
+    policy([], [])
+    rows += [f.unknown(), f.row("ESCALATE", reason_code="X", rule_id="TRJ-080", status="INDETERMINATE"), f.row(mcp_server_id="gw")]
+    answers[0].append({"proposals": []})
+    card = analyze(logged_in, answers).text
+    card = card[card.index('id="pa-stuck"'):]
+    assert card.count("판단에 필요한 정보가 기록에 없어") == 1
+
+
 def test_uncounted_impact_is_not_zero(logged_in, rows, policy, answers):
     """4. 세지 못한 영향을 '기록상 0건'으로 보이지 않는다."""
     policy([], [])
