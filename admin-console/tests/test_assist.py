@@ -802,11 +802,42 @@ def test_request_line_can_ground_a_tighten(gw, answers):
     assert [x["kind"] for x in out["proposals"]] == ["tighten"]
 
 
-def test_request_line_cannot_ground_a_relax(rows, policy, answers):
+def test_request_relax_skips_record_gate(rows, policy, answers):
+    """11-29 사용자: 관리자가 문장으로 요청한 풀기는 기록 기준을 면제 (본인 의도는 위협 범위 밖). '관리자 요청'으로 표시."""
     policy([], [])
     rows += [f.row(mcp_server_id="gw")]
     answers[0].append({"proposals": [{**dest_allow("partner.test"), "evidence": ["Q1"]}]})
-    assert assist.propose(assist.facts("30d"), [], "partner.test는 묻지 마")["proposals"] == []
+    out = assist.propose(assist.facts("30d"), [], "partner.test를 협력사로 등록해 주세요")
+    assert [(p["kind"], p["requested"]) for p in out["proposals"]] == [("relax", True)]
+
+
+def test_records_relax_still_needs_gate(rows, policy, answers):
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")]
+    answers[0].append({"proposals": [{**dest_allow("partner.test"), "evidence": ["T1"]}]})
+    out = assist.propose(assist.facts("30d"), [], "")
+    assert out["proposals"] == [] and "풀리는 호출이 없어" in out["dropped"][0]["why"]
+
+
+def test_request_relax_survives_recheck_and_draft(rows, policy):
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")]
+    p = {**dest_allow("partner.test"), "evidence": ["Q1"]}
+    fx = assist.facts("30d")
+    assert assist.recheck(fx, p) is None   # 기록 그룹이면 관문 그대로
+    again = assist.recheck(fx, p, requested=True)
+    assert again["kind"] == "relax" and again["requested"] is True
+    assert assist.draft(fx, [again], [])["has_relax"] is True
+
+
+def test_code_notes_are_kept_apart_from_model_notes(gw, answers):
+    """요청 결과 줄에는 코드가 정한 이유만 (11-29: 모델이 '분류 시스템에서 바꿔야' 같은 말을 지어냄)."""
+    p = {"id": "q", "title": "t", "evidence": ["Q1"], "reason": "r",
+         "changes": {"retry_controls": f.env({})}}
+    answers[0].append({"proposals": [p], "unexpressible": ["데이터 분류 시스템에서 바꿔야 해요"]})
+    out = assist.propose(assist.facts("30d"), [], "x")
+    assert out["blocked"] == ["retry_controls: 지금은 제안하지 않는 설정"]
+    assert "데이터 분류 시스템에서 바꿔야 해요" in out["unexpressible"]
 
 
 def test_q1_is_not_valid_in_records_path(gw, answers):
@@ -823,16 +854,13 @@ def test_register_and_enforce_destinations_is_tighten():
     assert assist.is_relax("destination_policy", after, {"value": {"allow": ["partner.test", "b.test"], "allow_enforced": True}}) is True
 
 
-def test_request_relax_blocked_by_gate_is_explained(rows, policy, answers):
-    policy([], [])
-    rows += [f.row(mcp_server_id="gw")]
-    answers[0].append({"proposals": [{**dest_allow("partner.test"), "title": "partner.test 묻지 않기", "evidence": ["Q1"]}]})
-    out = assist.propose(assist.facts("30d"), [], "partner.test는 묻지 마")
-    assert out["proposals"] == [] and any("partner.test 묻지 않기" in u and "기록" in u for u in out["unexpressible"])
-
-
 def test_request_prompt_explains_approval_disable():
     assert "relax" in assist_model.REQUEST and "disable" in assist_model.REQUEST
+
+
+def test_request_prompt_allows_requested_relax_and_partner_register():
+    assert "the request alone is never enough" not in assist_model.REQUEST
+    assert "destination_policy" in assist_model.REQUEST and "allow_enforced" in assist_model.REQUEST
 
 
 # ---------- 11-28: 도구 · 행동 · 비밀정보 풀기도 풀리는 호출을 센다, 권한 · 자원 풀기는 못 고쳐요 ----------
@@ -975,3 +1003,9 @@ def test_same_input_calls_model_once(monkeypatch):
     assert assist_model.ask("s", {"x": 1}) == {"summary": []} and len(calls) == 1
     assist_model.ask("s", {"x": 2})
     assert len(calls) == 2
+
+
+def test_union_keeps_dict_items_once():
+    """11-29: 폴더 금지 두 개(목록 속 dict)를 같이 담으면 터졌다. 같은 항목은 한 번만."""
+    hr, pay = {"entity": "folder", "id_pattern": "hr/*"}, {"entity": "folder", "id_pattern": "pay/*"}
+    assert assist._union([hr], [pay, hr]) == [pay, hr]

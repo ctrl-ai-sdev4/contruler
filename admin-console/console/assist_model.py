@@ -161,15 +161,17 @@ Input JSON:
 Task: express the request with the existing settings. Each proposal changes exactly ONE setting, written in the same envelope
 as core ({"status": "AVAILABLE", "source": "enterprise", "value": {...}}), following schema.
 Rules:
-- Tightening (block, ask for approval, add a deny, register-and-enforce) may cite only "Q1".
-- Loosening (allow more, ask less, switch an approval requirement off) must also cite fact lines that meet approval_rule;
-  the request alone is never enough. If no line meets it, put the need in "unexpressible" instead.
+- Cite "Q1" for anything the request asks, tightening or loosening. The admin decides; the screen marks loosening
+  and shows its impact. approval_rule is not needed for what the request asks.
+- Registering a partner or trusted domain: add it to destination_policy "allow" and keep "allow_enforced" as it is now
+  (true would block every other external destination). Domains in allow count as TRUSTED_EXTERNAL.
 - Never remove a deny the company already has. Do not relax the TRUSTED_EXTERNAL column of data_movement_controls.
+- Use only these settings. Never mention systems, screens or steps outside them. Do not write line ids in any text.
 - Never loosen privilege_policy or resource_policy: the records cannot show which calls it would release. Put such a need in "unexpressible".
 - Tools: use names from T or "server/*". A tool the request names but T lacks goes in "from_text".
 - approval_requirements: Core requirements cannot be edited, only switched off as a whole, NEXT TO value:
   {"status": ..., "source": "enterprise", "value": [], "relax": {"disable": ["CORE-APR-..."], "reason": "..."}}.
-  Switching one off is loosening (needs A lines that meet approval_rule). A company may add its own requirements to value.
+  Switch one off only when the request names that kind of approval. A company may add its own requirements to value.
 - Resources (folders, files, records): resource_policy.deny_resources with an id_pattern only when the request gives one
   you can write as a pattern; otherwise ask for it in "unexpressible".
 - If part of the request cannot be expressed with these settings, say so in one short Korean sentence in "unexpressible".

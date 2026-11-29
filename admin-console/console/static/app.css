@@ -1216,6 +1216,25 @@ button.chip{font:inherit;font-size:var(--fs-body);cursor:pointer}
 .pa-facts>summary span{font-size:var(--fs-meta);font-weight:400;color:var(--sub)}
 .pa-facts>summary:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 .pa-facts[open]{display:flex;flex-direction:column;gap:20px}
+/* 11-29 담당자 관점: PD 몫 카드 · 그룹 빼기 · 칩 → 근거 줄 */
+#pa-main{display:flex;flex-direction:column;gap:inherit}   /* 폼 하나로 감싸도 카드 간격은 .content와 같게 */
+.pa-stuck>summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;list-style:none;cursor:pointer;padding:16px 28px;font-size:var(--fs-body);font-weight:600;color:var(--ink-strong)}
+.pa-stuck>summary::-webkit-details-marker{display:none}
+.pa-stuck>summary svg{width:16px;height:16px;fill:none;stroke:var(--sub);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s}
+.pa-stuck[open]>summary svg{transform:rotate(90deg)}
+.pa-stuck>summary span{font-size:var(--fs-meta);font-weight:400;color:var(--sub)}
+.pa-stuck>summary:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.pa-why{display:flex;flex-direction:column;gap:18px;padding:4px 28px 6px}
+.pa-why h3{margin:0 0 8px;font-size:var(--fs-body);font-weight:600;color:var(--ink-strong)}.pa-why h3 span{margin-left:4px;font-weight:400;color:var(--sub)}
+.pa-why ul{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.pa-why li{padding:4px 10px;border-radius:var(--r-ctl);background:var(--soft2);font-size:var(--fs-meta);color:var(--ink2)}
+.pa-why .pa-notes{flex-direction:column;gap:4px}.pa-why .pa-notes li{padding:0;background:none;font-size:var(--fs-body);color:var(--ink2)}
+.pa-stuck-f{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0;padding:14px 28px 18px}
+.pa-drop{float:right;margin:-2px 0 0;padding:2px 8px;border:0;border-radius:var(--r-ctl);background:none;font:inherit;font-weight:400;color:var(--sub);cursor:pointer}
+.pa-drop:hover{color:var(--ink);background:var(--soft2)}.pa-drop:focus-visible{outline:2px solid var(--link);outline-offset:1px}
+a.pa-ref{text-decoration:none}a.pa-ref:hover{text-decoration:underline}
+.pa-tb tr.pa-hit td,.pc-tb tr.pa-hit td{background:var(--soft2)}
+.pa-preview #pa-stale{margin:0 0 12px}
 /* 초안 미리보기 */
 .pa-eff{margin-left:auto;font-size:var(--fs-meta);color:var(--ink2);font-variant-numeric:tabular-nums}
 .pa-eff .pa-fx{display:inline;font-size:inherit}.pa-eff .pa-fx+.pa-fx::before{content:" · "}
@@ -1240,4 +1259,4 @@ button.chip{font:inherit;font-size:var(--fs-body);cursor:pointer}
 @media (max-width:760px){.pa-cta{flex-direction:column;align-items:stretch}.pa-one{flex-wrap:wrap}.pa-one .btn{width:100%}.pa-bar .btn{margin-left:0;width:100%}.pa-tray{bottom:8px}.pa-tray .btn{width:100%}}
 @media (max-width:560px){.v3 .card.pa-top{padding:20px 16px}.pa-top>.pc-stats{grid-template-columns:repeat(3,minmax(0,1fr));padding:14px 12px}
   .pa-top>.pc-stats>div:not(.pa-split){padding:0 10px}.pa-top>.pc-stats>div:first-child{padding-left:0}.pa-stats dd:not(.pa-cap){font-size:var(--fs-h)}}
-@media (prefers-reduced-motion:reduce){.pa-facts>summary svg,.pa-compose{transition:none}}
+@media (prefers-reduced-motion:reduce){.pa-facts>summary svg,.pa-stuck>summary svg,.pa-compose{transition:none}}

@@ -212,7 +212,11 @@ def _schema() -> dict[str, Any]:
 
 
 def _union(a: list | None, b: list | None) -> list:
-    return list(dict.fromkeys([*(b or []), *(a or [])]))
+    out = []   # 항목이 dict일 수 있어(자원 금지) 집합 대신 == 로 겹침을 본다
+    for x in [*(b or []), *(a or [])]:
+        if x not in out:
+            out.append(x)
+    return out
 
 
 def merge(active: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
@@ -340,7 +344,7 @@ PARTNER_NOTE = ("파트너 도메인에 매번 묻지 않게 하려면 데이터
                 "지금 설정은 최고 등급까지 한꺼번에만 열 수 있어요")   # PD 개선 후보 (11-28 사용자: 묶음 제안 안 함)
 
 
-REQUEST_LINE = "Q1"   # 자연어 경로: 관리자 문장 자체를 근거 줄로 (조이기만 세울 수 있다, 승인 수가 없으므로)
+REQUEST_LINE = "Q1"   # 자연어 경로: 관리자 문장 자체를 근거 줄로 (11-29부터 풀기도, 화면에 '관리자 요청')
 
 
 def _title(p: Any) -> str:
@@ -437,20 +441,18 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpre
     effect = impact(setting, after.get(setting), f["rows"], before.get(setting), policy=after)
     if effect["released"]:   # 설정 비교로는 조이기여도 기록상 멈췄던 호출이 풀리면 풀기 (11-29: 예전 금지가 빠진 도구 허용)
         kind = "relax"
-    if kind == "relax":
+    requested = bool(text.strip())   # 11-29 사용자: 관리자 문장 요청의 풀기는 기록 기준 면제 (본인 의도는 위협 범위 밖)
+    if kind == "relax" and not requested:
         why = _gate(effect)
         if why:
-            if text.strip():   # 관리자가 문장으로 요청한 풀기: 조용히 버리지 않고 이유를 알린다
-                unexpressible.append(f"'{str(p.get('title') or '요청')[:60]}'은(는) 기록 기준(직원 {MIN_USERS}명 이상이 "
-                                     f"{MIN_APPROVED}번 이상 승인, 거부 0건)을 넘지 않아 제안하지 않았어요")
-            return drop(why, listed=not text.strip())
+            return drop(why)
     off = {s["setting"] for s in f["tables"]["S"] if s["state"] == "off"}
     title, reason = p.get("title"), p.get("reason")
     return {"id": str(p.get("id")), "kind": kind, "setting": setting, "changes": changes,
             "evidence": evidence, "title": title.strip()[:120] if isinstance(title, str) and title.strip() else setting,
             "reason": reason.strip()[:500] if isinstance(reason, str) else "",
             "lines": [x for k in changes for x in _changed_lines(k, _value(before.get(k)) or None, _value(after.get(k)))],
-            "impact": effect, "turn_on": any(k in off for k in changes)}, None
+            "impact": effect, "turn_on": any(k in off for k in changes), "requested": requested}, None
 
 
 # ---------- 영향 검산 (설계 5.4-4, Task 5) ----------
@@ -487,7 +489,7 @@ def impact(setting: str, value: dict[str, Any] | None, rows: list[dict[str, Any]
     policy = 합친 뒤 유효 설정 (다른 설정을 같이 봐야 할 때: 목적지 → 통제표). 없으면 Core."""
     v, b = _value(value), _value(before)
     policy = policy or policy_check.effective({"policy": {}})
-    out = {"blocked_work": 0, "more_asks": 0, "released": 0, "released_rejected": 0, "note": None}
+    out = {"blocked_work": 0, "more_asks": 0, "released": 0, "released_rejected": 0, "note": None, "uncounted": False}
     released: list[dict[str, Any]] = []
     match = lambda patterns, r: any(store._tool_match(p, tool_key(r)) for p in patterns)
 
@@ -550,7 +552,7 @@ def impact(setting: str, value: dict[str, Any] | None, rows: list[dict[str, Any]
         out["blocked_work"] = sum(1 for r in rows if is_work(r) and "CORE-APR-ACCESS" in _requirements(r))
         out["note"] = "권한 변경 종류는 기록에 없어 전체 건수예요"
     elif setting == "resource_policy":
-        out["note"] = "자원 ID는 세지 않았어요"
+        out["note"], out["uncounted"] = "자원 ID는 세지 않았어요", True   # 화면이 '기록상 0건'으로 보이지 않게 (11-29)
     elif setting == "approval_requirements":
         kept = {r.get("id") for r in (value or {}).get("value") or [] if isinstance(r, dict)}
         old = {r.get("id") for r in (before or policy_check.effective({"policy": {}})["approval_requirements"]).get("value") or []
@@ -559,7 +561,7 @@ def impact(setting: str, value: dict[str, Any] | None, rows: list[dict[str, Any]
         released = [r for r in rows if _halted(r) and r.get("rule_id") == "AUTH-HB-080" and _requirements(r)
                     and not set(_requirements(r)) & kept]
         if kept - old:
-            out["note"] = "새로 승인을 묻게 될 건수는 세지 못했어요"   # 새 요건의 조건은 기록 칸으로 맞출 수 없다
+            out["note"], out["uncounted"] = "새로 승인을 묻게 될 건수는 세지 못했어요", True   # 새 요건의 조건은 기록 칸으로 맞출 수 없다
     out["released"] = len(released)
     out["released_rejected"] = sum(1 for r in released if r.get("user_decision") == "DENY")
     approved = [r for r in released if r.get("user_decision") == "ALLOW"]
@@ -583,6 +585,7 @@ def propose(f: dict[str, Any], summary: list[dict[str, Any]], text: str = "") ->
     answer = assist_model.ask(prompt, user)
     raw = answer.get("proposals") if isinstance(answer.get("proposals"), list) else []
     unexpressible = [u.strip()[:200] for u in answer.get("unexpressible") or [] if isinstance(u, str) and u.strip()][:10]
+    n_model = len(unexpressible)   # 뒤에 붙는 것은 코드가 정한 이유 (화면 요청 결과 줄은 이것만, 11-29)
     kept, failed, dropped = [], {}, []
     for p in raw:
         ok, err = _check(p, f, text, active, unexpressible, dropped)
@@ -610,7 +613,8 @@ def propose(f: dict[str, Any], summary: list[dict[str, Any]], text: str = "") ->
         seen.add(p["id"])
     for u in unexpressible:
         log.info("unexpressible %s", u)
-    return {"proposals": kept, "review": review[:10], "unexpressible": unexpressible, "dropped": dropped}
+    return {"proposals": kept, "review": review[:10], "unexpressible": unexpressible, "dropped": dropped,
+            "blocked": unexpressible[n_model:]}
 
 
 # ---------- 골라 담기 (Task 6) ----------
@@ -643,8 +647,11 @@ def draft(f: dict[str, Any], chosen: list[Any], add_tools: list[str]) -> dict[st
     effect = {k: impact(k, after.get(k), f["rows"], before.get(k), policy=after) for k in keys}
     relax = {k for k in keys if is_relax(k, before.get(k), after.get(k)) or effect[k]["released"]}   # 제안 때와 같은 기준 (11-29)
     has_relax = bool(relax)
+    # 관리자 요청 풀기는 관문 면제. 같은 설정을 기록 제안도 건드리면 관문을 본다.
+    # requested는 서버가 recheck에서 정한 값 (app._group); 숨은 칸을 고쳐도 관리자는 JSON 올리기로 같은 일을 할 수 있다
+    gated = {k for p in chosen if p.get("requested") is not True for k in p["changes"]}
     for k in keys:   # 11-28 검토: 숨은 칸에서 온 풀기도 제안 때와 같은 관문을 다시 넘어야 한다
-        why = _gate(effect[k]) if k in relax else None
+        why = _gate(effect[k]) if k in relax and k in gated else None
         if why:
             raise ValueError(f"{labels.SETTING.get(k, k)}: {why}")
     titles = [str(p.get("title") or "")[:60] for p in chosen if isinstance(p, dict)]
@@ -777,12 +784,13 @@ def _company_names(f: dict[str, Any], changes: dict[str, Any]) -> bool:
     return found or bool(_NAME_SHAPE.search(text))
 
 
-def recheck(f: dict[str, Any], p: Any) -> dict[str, Any] | None:
+def recheck(f: dict[str, Any], p: Any, requested: bool = False) -> dict[str, Any] | None:
     """숨은 칸에서 돌아온 제안 하나: 근거 줄 · 설정 · PD 검증을 다시 보고 조이기/풀기 · 켜기 · 영향을 다시 계산.
-    맞지 않으면 None (11-28 사용자: 숨은 칸은 믿지 않는다)."""
+    맞지 않으면 None (11-28 사용자: 숨은 칸은 믿지 않는다). requested = 문장 그룹의 제안 (숨은 칸 값이 아니라 그룹으로 정함)."""
     evidence = _cited(p, line_ids(f) | {REQUEST_LINE})
     if not evidence:
         return None
+    p = {**p, "requested": requested}
     try:
         d = draft(f, [p], [])
     except (ValueError, policy_check.PolicyError):
