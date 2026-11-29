@@ -1,0 +1,632 @@
+{
+ "_provenance": {
+  "what": "Reduced, structure-preserving copy of four tool definitions of the hosted Notion MCP server.",
+  "captured": "2026-11-29 (KST), from the tool listing the hosted Notion MCP gave to the development assistant's own Notion connector session.",
+  "level": "3 of 4 -- another client's listing of the same hosted product. NOT the tools/list of the deployment's Hermes connection and NOT the SPS ACTIVE definition; neither was reachable when this was written.",
+  "reduced": "Parameter names, types, required lists, enums, array bounds, anyOf alternatives and additionalProperties are as listed. Long usage prose in the tool and parameter descriptions is shortened, so the tool_schema_hash of these entries is NOT the server's.",
+  "use": "Fixture for the call-contract tests. It is evidence for the STRUCTURE the contract guards, not for a schema hash.",
+  "server_id": "notion (the Hermes MCP server name = SPS source id, adapter/docs/TEAM_INSTALL.md)"
+ },
+ "tools": [
+  {
+   "name": "notion-update-page",
+   "description": "Update a Notion page's properties, content, icon, or cover. (Reduced: the server's usage guidance is not reproduced here. Commands: update_properties changes property values / icon / cover / full_width / is_skill; update_content applies targeted search-and-replace operations (content_updates); replace_content replaces the whole page content; insert_content adds new blocks; apply_template appends a template; update_verification sets the verification status.)",
+   "inputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": {},
+    "required": [
+     "page_id",
+     "command"
+    ],
+    "properties": {
+     "page_id": {
+      "type": "string",
+      "description": "The page ID, with or without dashes, or a Notion page URL."
+     },
+     "command": {
+      "type": "string",
+      "description": "The update command to execute.",
+      "enum": [
+       "update_properties",
+       "update_content",
+       "replace_content",
+       "insert_content",
+       "apply_template",
+       "update_verification"
+      ]
+     },
+     "properties": {
+      "type": "object",
+      "description": "Used by update_properties; required unless icon, cover, is_skill or full_width is set. A JSON object that updates the page's properties; null removes a value.",
+      "propertyNames": {
+       "type": "string"
+      },
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "number"
+        },
+        {
+         "type": "array",
+         "maxItems": 100,
+         "items": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "object",
+            "additionalProperties": {},
+            "required": [
+             "type",
+             "file_upload"
+            ],
+            "properties": {
+             "type": {
+              "type": "string",
+              "enum": [
+               "file_upload"
+              ]
+             },
+             "file_upload": {
+              "type": "object",
+              "additionalProperties": {},
+              "required": [
+               "id"
+              ],
+              "properties": {
+               "id": {
+                "type": "string"
+               }
+              }
+             }
+            }
+           }
+          ]
+         }
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     "content_updates": {
+      "type": "array",
+      "maxItems": 100,
+      "description": "Required for update_content. Search-and-replace operations; each one that matches nothing is reported in warnings; the call fails only when no operation that changes content matches.",
+      "items": {
+       "type": "object",
+       "additionalProperties": {},
+       "required": [
+        "old_str",
+        "new_str"
+       ],
+       "properties": {
+        "old_str": {
+         "type": "string",
+         "minLength": 1,
+         "description": "Existing content to find; must exactly match the page content."
+        },
+        "new_str": {
+         "type": "string",
+         "description": "Replacement content."
+        },
+        "replace_all_matches": {
+         "type": "boolean",
+         "description": "If true replaces all occurrences; if false (default) the operation fails on multiple matches."
+        }
+       }
+      }
+     },
+     "new_str": {
+      "type": "string",
+      "description": "Required for replace_content: the new content of the entire page."
+     },
+     "content": {
+      "type": "string",
+      "description": "Required for insert_content: the markdown to insert."
+     },
+     "position": {
+      "description": "Optional for insert_content.",
+      "anyOf": [
+       {
+        "type": "object",
+        "additionalProperties": {},
+        "required": [
+         "type"
+        ],
+        "properties": {
+         "type": {
+          "type": "string",
+          "enum": [
+           "start"
+          ]
+         }
+        }
+       },
+       {
+        "type": "object",
+        "additionalProperties": {},
+        "required": [
+         "type"
+        ],
+        "properties": {
+         "type": {
+          "type": "string",
+          "enum": [
+           "end"
+          ]
+         }
+        }
+       },
+       {
+        "type": "object",
+        "additionalProperties": {},
+        "required": [
+         "type",
+         "anchor"
+        ],
+        "properties": {
+         "type": {
+          "type": "string",
+          "enum": [
+           "after_content"
+          ]
+         },
+         "anchor": {
+          "type": "string"
+         }
+        }
+       },
+       {
+        "type": "object",
+        "additionalProperties": {},
+        "required": [
+         "type",
+         "anchor"
+        ],
+        "properties": {
+         "type": {
+          "type": "string",
+          "enum": [
+           "before_content"
+          ]
+         },
+         "anchor": {
+          "type": "string"
+         }
+        }
+       }
+      ]
+     },
+     "template_id": {
+      "type": "string",
+      "description": "Required for apply_template."
+     },
+     "verification_status": {
+      "type": "string",
+      "enum": [
+       "verified",
+       "unverified"
+      ],
+      "description": "Required for update_verification."
+     },
+     "verification_expiry_days": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991,
+      "description": "Optional for update_verification."
+     },
+     "allow_deleting_content": {
+      "type": "boolean",
+      "description": "Optional for replace_content and update_content. True allows deletion of child pages and databases that are not referenced in the new content; otherwise the operation fails listing them."
+     },
+     "allow_async": {
+      "type": "boolean",
+      "description": "Background execution switch; the result may be an async_task."
+     },
+     "icon": {
+      "type": "string",
+      "description": "Can be set alongside any command. 'none' removes it."
+     },
+     "cover": {
+      "type": "string",
+      "description": "Can be set alongside any command. 'none' removes it."
+     },
+     "full_width": {
+      "type": "boolean",
+      "description": "With update_properties."
+     },
+     "is_skill": {
+      "type": "boolean",
+      "description": "Can be set alongside any command."
+     },
+     "instructions_version": {
+      "type": "string",
+      "description": "Setup instructions version."
+     },
+     "skill": {
+      "type": "string",
+      "description": "For tracking only."
+     }
+    }
+   }
+  },
+  {
+   "name": "notion-create-pages",
+   "description": "Creates one or more Notion pages with the specified properties and content. (Reduced: the server's usage guidance is not reproduced here. All pages of one call share the parent; creation_mode 'draft' creates a private workspace-level page and cannot be combined with parent; parent 'memory' saves a personal memory; without parent the pages are private at the workspace level.)",
+   "inputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": {},
+    "required": [
+     "pages"
+    ],
+    "properties": {
+     "pages": {
+      "type": "array",
+      "maxItems": 100,
+      "description": "The pages to create.",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "properties": {
+        "properties": {
+         "type": "object",
+         "description": "Property map of the new page. Outside a database the only allowed property is title.",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "number"
+           },
+           {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+             "anyOf": [
+              {
+               "type": "string"
+              },
+              {
+               "type": "object",
+               "additionalProperties": {},
+               "required": [
+                "type",
+                "file_upload"
+               ],
+               "properties": {
+                "type": {
+                 "type": "string",
+                 "enum": [
+                  "file_upload"
+                 ]
+                },
+                "file_upload": {
+                 "type": "object",
+                 "additionalProperties": {},
+                 "required": [
+                  "id"
+                 ],
+                 "properties": {
+                  "id": {
+                   "type": "string"
+                  }
+                 }
+                }
+               }
+              }
+             ]
+            }
+           },
+           {
+            "type": "null"
+           }
+          ]
+         }
+        },
+        "content": {
+         "type": "string",
+         "description": "The content of the new page, Notion Markdown."
+        },
+        "template_id": {
+         "type": "string",
+         "description": "Template to apply; applied asynchronously, the page starts blank."
+        },
+        "icon": {
+         "type": "string"
+        },
+        "cover": {
+         "type": "string"
+        },
+        "full_width": {
+         "type": "boolean"
+        },
+        "is_skill": {
+         "type": "boolean"
+        },
+        "preserve_internal_links": {
+         "type": "boolean"
+        }
+       }
+      }
+     },
+     "parent": {
+      "description": "All pages in one call share this parent.",
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "memory"
+        ]
+       },
+       {
+        "type": "object",
+        "additionalProperties": {},
+        "required": [
+         "page_id"
+        ],
+        "properties": {
+         "page_id": {
+          "type": "string"
+         },
+         "type": {
+          "type": "string",
+          "enum": [
+           "page_id"
+          ]
+         }
+        }
+       },
+       {
+        "type": "object",
+        "additionalProperties": {},
+        "required": [
+         "database_id"
+        ],
+        "properties": {
+         "database_id": {
+          "type": "string"
+         },
+         "type": {
+          "type": "string",
+          "enum": [
+           "database_id"
+          ]
+         }
+        }
+       },
+       {
+        "type": "object",
+        "additionalProperties": {},
+        "required": [
+         "data_source_id"
+        ],
+        "properties": {
+         "data_source_id": {
+          "type": "string"
+         },
+         "type": {
+          "type": "string",
+          "enum": [
+           "data_source_id"
+          ]
+         }
+        }
+       },
+       {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "teamspace_id"
+        ],
+        "properties": {
+         "teamspace_id": {
+          "type": "string"
+         }
+        }
+       }
+      ]
+     },
+     "creation_mode": {
+      "type": "string",
+      "enum": [
+       "draft"
+      ],
+      "description": "Draft mode is server-enforced: a private workspace-level page; cannot be combined with parent."
+     },
+     "position": {
+      "description": "Where the pages go in a page parent's content. Only for a page_id parent.",
+      "anyOf": [
+       {
+        "type": "object",
+        "additionalProperties": {},
+        "required": [
+         "type"
+        ],
+        "properties": {
+         "type": {
+          "type": "string",
+          "enum": [
+           "start"
+          ]
+         }
+        }
+       },
+       {
+        "type": "object",
+        "additionalProperties": {},
+        "required": [
+         "type"
+        ],
+        "properties": {
+         "type": {
+          "type": "string",
+          "enum": [
+           "end"
+          ]
+         }
+        }
+       },
+       {
+        "type": "object",
+        "additionalProperties": {},
+        "required": [
+         "type",
+         "anchor"
+        ],
+        "properties": {
+         "type": {
+          "type": "string",
+          "enum": [
+           "after_content"
+          ]
+         },
+         "anchor": {
+          "type": "string"
+         }
+        }
+       },
+       {
+        "type": "object",
+        "additionalProperties": {},
+        "required": [
+         "type",
+         "anchor"
+        ],
+        "properties": {
+         "type": {
+          "type": "string",
+          "enum": [
+           "before_content"
+          ]
+         },
+         "anchor": {
+          "type": "string"
+         }
+        }
+       }
+      ]
+     },
+     "allow_async": {
+      "type": "boolean",
+      "description": "Background execution switch; the result may be an async_task."
+     },
+     "instructions_version": {
+      "type": "string",
+      "description": "Setup instructions version."
+     },
+     "skill": {
+      "type": "string",
+      "description": "For tracking only."
+     }
+    }
+   }
+  },
+  {
+   "name": "notion-fetch",
+   "description": "Retrieves details about a Notion entity (page, database, data source, or saved database view) by URL or ID. (Reduced.)",
+   "inputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": {},
+    "required": [
+     "id"
+    ],
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The ID or URL of the Notion page, database, or data source to fetch."
+     },
+     "include_discussions": {
+      "type": "boolean"
+     },
+     "include_file_urls": {
+      "type": "boolean"
+     },
+     "include_transcript": {
+      "type": "boolean"
+     },
+     "instructions_version": {
+      "type": "string"
+     },
+     "skill": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  {
+   "name": "notion-search",
+   "description": "Search Notion pages and databases, or look up a user by name or email. (Reduced.)",
+   "inputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": {},
+    "required": [
+     "query"
+    ],
+    "properties": {
+     "query": {
+      "type": "string",
+      "description": "Keywords for Notion content search."
+     },
+     "query_type": {
+      "type": "string",
+      "enum": [
+       "internal",
+       "user"
+      ]
+     },
+     "page_url": {
+      "type": "string"
+     },
+     "data_source_url": {
+      "type": "string"
+     },
+     "teamspace_id": {
+      "type": "string"
+     },
+     "page_size": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50
+     },
+     "max_highlight_length": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 500
+     },
+     "sort": {
+      "type": "string",
+      "enum": [
+       "relevance",
+       "last_edited",
+       "created"
+      ]
+     },
+     "filters": {
+      "type": "object",
+      "additionalProperties": {}
+     },
+     "instructions_version": {
+      "type": "string"
+     },
+     "skill": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ ]
+}

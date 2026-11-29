@@ -207,8 +207,9 @@ def test_every_shipped_contract_is_well_formed_and_matches_the_corpus(by_name, c
         assert key not in seen
         seen.add(key)
         assert contract["applies_to"]["closed"] is True, key      # every shipped guard is closed
-        tool = by_name[contract["applies_to"]["tool"]]
-        passing.setdefault(contract["id"], []).append(_guard(contract, tool)[0])
+        if contract["applies_to"]["source"] == SERVER:            # this corpus is google_workspace's
+            tool = by_name[contract["applies_to"]["tool"]]
+            passing.setdefault(contract["id"], []).append(_guard(contract, tool)[0])
         assert contract["verified_against"] and all(v["version"] and v["code"] and v["source"]
                                                      for v in contract["verified_against"])
         for rule in contract.get("action", []):
@@ -403,8 +404,11 @@ def test_participant_recognition_adds_no_other_destination_in_the_corpus(tools, 
 
 def test_json_round_trip_of_the_contract_file():
     doc = json.loads((ROOT / "config" / "taxonomy" / "call_contracts.json").read_text("utf-8"))
-    assert doc["version"] and len(doc["contracts"]) == 8
-    assert len({c["id"] for c in doc["contracts"]}) == 5
+    # google_workspace: 5 contracts, 8 entries (2026-11-19). notion: 2 contracts, 4 entries --
+    # one per verified definition generation (2026-11-29, tests/test_notion_call_contract*.py).
+    gws = [c for c in doc["contracts"] if c["applies_to"]["source"] == SERVER]
+    assert doc["version"] and len(gws) == 8 and len({c["id"] for c in gws}) == 5
+    assert len(doc["contracts"]) == 12 and len({c["id"] for c in doc["contracts"]}) == 7
 
 
 # ------------------------------------------------------------------ the installed generation (2.3.0)
@@ -427,6 +431,8 @@ def test_each_generation_is_read_by_its_own_entry(by_name, by_name_230, config):
     from profiler.call_contract import _guard, contracts
     for tools_, generation in ((by_name, "1.26.2"), (by_name_230, "2.3.0")):
         for contract in contracts(config):
+            if contract["applies_to"]["source"] != SERVER:
+                continue                    # another server's entries are pinned in their own file
             guard, why = _guard(contract, tools_[contract["applies_to"]["tool"]])
             read_at = {v["version"] for v in contract["verified_against"]}
             # an entry speaks for a definition only if its code was read at that generation

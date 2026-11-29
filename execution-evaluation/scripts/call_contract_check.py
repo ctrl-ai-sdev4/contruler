@@ -27,7 +27,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "core"))
 
-from profiler.call_contract import _declared_types, _guard, _verified, contracts, schema_hash  # noqa: E402
+from profiler.call_contract import (_declared_types, _guard, _verified, contracts, schema_hash,  # noqa: E402
+                                    structure_hash)
 from profiler.loader import runtime_config  # noqa: E402
 
 
@@ -61,7 +62,7 @@ def main(argv=None) -> int:
             row = {"contract": contract.get("id"), "entry": contract.get("version"),
                    "tool": applies.get("tool"),
                    "status": "APPLIES" if guard else "GUARD_FAILED", "guard": guard, "why": why,
-                   "tool_schema_hash": schema_hash(tool),
+                   "tool_schema_hash": schema_hash(tool), "structure_hash": structure_hash(tool),
                    "verified_against": [v.get("version") for v in _verified(contract)]}
             scope = contract.get("scope") if isinstance(contract.get("scope"), dict) else None
             if scope:
@@ -86,6 +87,8 @@ def main(argv=None) -> int:
                    "NOT IN SNAPSHOT" if all(e["status"] == "TOOL_NOT_IN_SNAPSHOT" for e in entries)
                    else "STATIC ONLY (no entry's guard passes)")
         print(f"TOOL {tool_name:40} {verdict}  {(hit or entries[0]).get('tool_schema_hash', '')}")
+        if (hit or entries[0]).get("structure_hash"):
+            print(f"     structure (prose excluded): {(hit or entries[0])['structure_hash']}")
         scoped = [e for e in entries if e.get("scope")]
         if scoped:
             counted = next((e for e in scoped if e["status"] == "APPLIES"), None)

@@ -29,11 +29,11 @@ fixture 재생은 각 호출이 `EXECUTED`로 정산됐다고 가정합니다(`s
 
 1. 호출의 출처(서버 id)가 계약의 `applies_to.source`와 같음. 같은 이름의 다른 서버 Tool에는 적용하지 않음.
 2. Tool 이름이 같음.
-3. 이 평가가 가진 Tool 정의가 스키마 guard를 통과함. `parameters`(이름·타입·required·default 구조 대조), `closed`(Tool의 파라미터 집합이 검증한 집합과 정확히 같음. 검증 때 없던 파라미터가 하나라도 있으면 탈락), 선택 `schema_hashes`(SPS `tool_schema_hash` 정확 일치). 한 Tool에 항목이 여러 개(검증한 스키마 세대마다 하나) 있을 수 있고, guard를 통과하는 첫 항목만 말합니다. 통과하는 항목이 없으면 정적 값이 그대로 남고, 탈락 이유가 `why`에 적힙니다.
+3. 이 평가가 가진 Tool 정의가 스키마 guard를 통과함. `parameters`(이름·타입·required·default 구조 대조), `closed`(Tool의 파라미터 집합이 검증한 집합과 정확히 같음. 검증 때 없던 파라미터가 하나라도 있으면 탈락), 선택 `schema_hashes`(SPS `tool_schema_hash` 정확 일치), 선택 `structure_hashes`(설명 문장을 뺀 `inputSchema` 전체의 해시). 한 Tool에 항목이 여러 개(검증한 스키마 세대마다 하나) 있을 수 있고, guard를 통과하는 첫 항목만 말합니다. 통과하는 항목이 없으면 정적 값이 그대로 남고, 탈락 이유가 `why`에 적힙니다.
 4. 규칙이 읽는 인자의 JSON 타입이 선언과 같음. `clear_values: "true"` 같은 문자열은 읽지 않음(서버의 형 변환을 추측하지 않음).
 5. `when`이 성립하는 첫 규칙. 성립하는 규칙이 없으면(서버가 거부할 입력, 검증하지 않은 조합) 구체화하지 않음.
 
-등록한 계약 5개, 항목 8개. 검증한 서버는 두 세대입니다: workspace-mcp 1.26.2(로컬 커밋 `fb89c818bc2b`의 소스)와 2.3.0(PyPI wheel의 소스. 이 설치의 `tools/list`가 SPS ACTIVE `snap-d29ef0de…` 119 Tool과 같음, 2.4절). 항목마다 `verified_against`에 읽은 버전과 코드 위치를 적습니다.
+등록한 계약 5개, 항목 8개(google_workspace). 2026-11-29에 출처 `notion`의 계약 2개(`notion-update-page`, `notion-create-pages`)를 추가했습니다: `docs/NOTION_CALL_CONTRACTS.md`(정의 세대마다 항목 하나: v1 목록, v2 로컬 SPS. v2는 `structure_hashes`로 스키마 구조 전체를 묶고, 규칙의 `optional_shapes`로 준 경우에만 인자 구조를 봅니다). 검증한 서버는 두 세대입니다: workspace-mcp 1.26.2(로컬 커밋 `fb89c818bc2b`의 소스)와 2.3.0(PyPI wheel의 소스. 이 설치의 `tools/list`가 SPS ACTIVE `snap-d29ef0de…` 119 Tool과 같음, 2.4절). 항목마다 `verified_against`에 읽은 버전과 코드 위치를 적습니다.
 
 | 계약 | 행동 | 부수효과(이름 붙인 차원만) |
 | --- | --- | --- |

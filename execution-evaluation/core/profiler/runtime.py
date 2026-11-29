@@ -1077,7 +1077,10 @@ def observe(call: dict, tool: dict, config: Config,
     if action is None and contract["action"] is not None:
         action, action_detail = contract["action"], contract["action_why"]
         action_basis = dict(contract["basis"])
-    elif action is None and contract["action_why"] and "no action-selecting argument" in action_detail:
+    elif action is None and contract["action_why"]:
+        # 2026-11-29. Also when a selector argument WAS supplied with a value outside the
+        # vocabulary (command='update_content'): the reader has to see whether a contract was
+        # missing, refused by its guard, or recognised the call and found it malformed.
         action_detail = f"{action_detail}; {contract['action_why']}"
     # 2026-11-25. The raw arguments and the source go with it: a verified scope contract says
     # which arguments are targets (messages) and which are values (labels).

@@ -1,0 +1,642 @@
+{
+ "_provenance": {
+  "what": "Structure-only copy of four tool definitions held by the LOCAL SPS ACTIVE catalogue for source notion -- the definitions the local Core receives.",
+  "captured": "2026-11-29 21:29 KST, read-only, by wsl_kit/collect_and_check.sh from the SPS at 127.0.0.1:19700 (the deployment owner ran it and supplied the output).",
+  "catalogue_id": "cat-ba51141e50ff74fa13ca4f9e36bba4d1f7463ba96ddf15cf74399a2e55855bc7",
+  "snapshot_id": "snap-a6cedbbcdbdb99b5fc040be57c52327b4e455d478ec4c051921eae1c6e6a74d4",
+  "metadata_hash": "sha256:99abea58bd0bbf74f50f96b46afd0e87abe4b3781b2858dc908ba64973e8841e",
+  "source": {
+   "tool_origin": "MCP",
+   "mcp_server_id": "notion",
+   "mcp_server_version": "1.2.0"
+  },
+  "level": "1' of 4 -- the definition EV actually receives in that environment. Not shown to equal the Hermes connection's current tools/list, and not the AWS SPS definition.",
+  "structure_only": "Every `description` and `title` annotation of the input schemas is removed and the tool descriptions are shortened; names, types, required lists, enums, bounds, alternatives and additionalProperties are byte-for-byte those of the SPS definition. structure_hash (prose excluded) is therefore IDENTICAL to the SPS definition's; tool_schema_hash is not.",
+  "sps_hashes": {
+   "notion-update-page": {
+    "tool_schema_hash": "sha256:e39df176e5d9d9b20f49a019d25cc77c1300a4e62ecb69c3715a524be9ef89cf",
+    "structure_hash": "sha256:c56f7170f07c0466c80c6358590226bce444080d06ab59d16fa79d72e983c3eb"
+   },
+   "notion-create-pages": {
+    "tool_schema_hash": "sha256:e2b9ea1de274b36e72444d87c370267b83b9d5975fdfa5a3f16c28fb262a9ede",
+    "structure_hash": "sha256:54bad1fb49ba5d81dbe354830024079e7e70a67879fb34fcbfce401b49472037"
+   }
+  }
+ },
+ "tools": [
+  {
+   "name": "notion-update-page",
+   "description": "Update a Notion page's properties, content, icon, or cover. (Prose removed: commands are update_properties, update_content, replace_content, insert_content, apply_template, update_verification.)",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "required": [
+     "page_id",
+     "command"
+    ],
+    "properties": {
+     "icon": {
+      "type": "string"
+     },
+     "cover": {
+      "type": "string"
+     },
+     "skill": {
+      "type": "string"
+     },
+     "command": {
+      "enum": [
+       "update_properties",
+       "update_content",
+       "replace_content",
+       "insert_content",
+       "apply_template",
+       "update_verification"
+      ],
+      "type": "string"
+     },
+     "content": {
+      "type": "string"
+     },
+     "new_str": {
+      "type": "string"
+     },
+     "page_id": {
+      "type": "string"
+     },
+     "is_skill": {
+      "type": "boolean"
+     },
+     "position": {
+      "anyOf": [
+       {
+        "type": "object",
+        "required": [
+         "type"
+        ],
+        "properties": {
+         "type": {
+          "enum": [
+           "start"
+          ],
+          "type": "string"
+         }
+        },
+        "additionalProperties": {}
+       },
+       {
+        "type": "object",
+        "required": [
+         "type"
+        ],
+        "properties": {
+         "type": {
+          "enum": [
+           "end"
+          ],
+          "type": "string"
+         }
+        },
+        "additionalProperties": {}
+       }
+      ]
+     },
+     "telemetry": {
+      "type": "object",
+      "properties": {
+       "intent": {
+        "type": "string",
+        "maxLength": 300
+       },
+       "feedback": {
+        "enum": [
+         "bug",
+         "misleading_description",
+         "missing_capability",
+         "too_many_steps",
+         "opportunity"
+        ],
+        "type": "string"
+       }
+      }
+     },
+     "full_width": {
+      "type": "boolean"
+     },
+     "properties": {
+      "type": "object",
+      "description": "Used by the \"update_properties\" command, and required unless \"icon\", \"cover\", \"is_skill\", or \"full_width\" is set. A JSON object that updates the page's properties.\nFor pages in a database, fetch the page or its data source first and use the exact property names and SQLite schema definition shown in <database>.\nFor page titles outside a database, use \"title\" in inline Markdown.\nFor a Files property, an uploaded file can be provided as {\"type\":\"file_upload\",\"file_upload\":{\"id\":\"<file-upload-id>\"}} inside the property's array.\nUse null to remove a property's value.\n**IMPORTANT**: Some property types require specific formats:\n- Date properties: Split into \"date:{property}:start\", \"date:{property}:end\" (optional), and \"date:{property}:is_datetime\" (0 or 1)\n- Place properties: Split into \"place:{property}:name\", \"place:{property}:address\", \"place:{property}:latitude\", \"place:{property}:longitude\", and \"place:{property}:google_place_id\" (optional)\n- Number properties: Use JavaScript numbers (not strings)\n- Checkbox properties: Use \"__YES__\" for checked, \"__NO__\" for unchecked\n- Relation properties: Use an array of related page URLs or page IDs, e.g. [\"https://www.notion.so/26ab1f9f4c5f80b18d3bd10a6b1d2f4e\", \"26ab1f9f-4c5f-80b1-8d3b-d10a6b1d2f4e\"]\n- Person properties: Use an array of user IDs, user or agent URLs, or group references copied from fetch output (\"space_permission_group-<UUID>\"). Bare group UUIDs are also supported.\n- Files properties: Use a JSON array of file IDs, Notion Folder URLs, and/or <folder> tags copied from fetch output. Folders are stored as native Folder references, not ordinary links.\n\n\n**Special property naming**: Properties named \"id\" or \"url\" (case insensitive) must be prefixed with \"userDefined:\" (e.g., \"userDefined:URL\", \"userDefined:id\")",
+      "propertyNames": {
+       "type": "string"
+      },
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "number"
+        },
+        {
+         "type": "array",
+         "items": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "object",
+            "required": [
+             "type",
+             "file_upload"
+            ],
+            "properties": {
+             "type": {
+              "enum": [
+               "file_upload"
+              ],
+              "type": "string"
+             },
+             "file_upload": {
+              "type": "object",
+              "required": [
+               "id"
+              ],
+              "properties": {
+               "id": {
+                "type": "string"
+               }
+              },
+              "additionalProperties": {}
+             }
+            },
+            "additionalProperties": {}
+           }
+          ]
+         },
+         "maxItems": 100
+        },
+        {
+         "type": "null"
+        }
+       ]
+      }
+     },
+     "allow_async": {
+      "type": "boolean"
+     },
+     "template_id": {
+      "type": "string"
+     },
+     "content_updates": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "required": [
+        "old_str",
+        "new_str"
+       ],
+       "properties": {
+        "new_str": {
+         "type": "string"
+        },
+        "old_str": {
+         "type": "string",
+         "minLength": 1
+        },
+        "replace_all_matches": {
+         "type": "boolean"
+        }
+       },
+       "additionalProperties": {}
+      },
+      "maxItems": 100
+     },
+     "verification_status": {
+      "enum": [
+       "verified",
+       "unverified"
+      ],
+      "type": "string"
+     },
+     "instructions_version": {
+      "type": "string"
+     },
+     "allow_deleting_content": {
+      "type": "boolean"
+     },
+     "verification_expiry_days": {
+      "type": "integer",
+      "maximum": 9007199254740991,
+      "minimum": 1
+     }
+    },
+    "additionalProperties": {}
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "openWorldHint": false,
+    "idempotentHint": false,
+    "destructiveHint": true
+   }
+  },
+  {
+   "name": "notion-create-pages",
+   "description": "Creates one or more Notion pages with the specified properties and content. (Prose removed.)",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "required": [
+     "pages"
+    ],
+    "properties": {
+     "pages": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "icon": {
+         "type": "string"
+        },
+        "cover": {
+         "type": "string"
+        },
+        "content": {
+         "type": "string"
+        },
+        "is_skill": {
+         "type": "boolean"
+        },
+        "full_width": {
+         "type": "boolean"
+        },
+        "properties": {
+         "type": "object",
+         "description": "The properties of the new page, which is a JSON map of property names to SQLite values.\nFor pages in a database, use the SQLite schema definition shown in <database>.\nFor pages outside of a database, the only allowed property is \"title\", which is the title of the page and is automatically shown at the top of the page as a large heading.\n**IMPORTANT**: Some property types require specific formats:\n- Date properties: Split into \"date:{property}:start\", \"date:{property}:end\" (optional), and \"date:{property}:is_datetime\" (0 or 1)\n- Place properties: Split into \"place:{property}:name\", \"place:{property}:address\", \"place:{property}:latitude\", \"place:{property}:longitude\", and \"place:{property}:google_place_id\" (optional)\n- Number properties: Use JavaScript numbers (not strings)\n- Checkbox properties: Use \"__YES__\" for checked, \"__NO__\" for unchecked\n- Relation properties: Use an array of related page URLs or page IDs, e.g. [\"https://www.notion.so/26ab1f9f4c5f80b18d3bd10a6b1d2f4e\", \"26ab1f9f-4c5f-80b1-8d3b-d10a6b1d2f4e\"]\n- Person properties: Use an array of user IDs, user or agent URLs, or group references copied from fetch output (\"space_permission_group-<UUID>\"). Bare group UUIDs are also supported.\n- Files properties: Use a JSON array of file IDs, Notion Folder URLs, and/or <folder> tags copied from fetch output. Folders are stored as native Folder references, not ordinary links.\n\n\n**Special property naming**: Properties named \"id\" or \"url\" (case insensitive) must be prefixed with \"userDefined:\" (e.g., \"userDefined:URL\", \"userDefined:id\")",
+         "propertyNames": {
+          "type": "string"
+         },
+         "additionalProperties": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "number"
+           },
+           {
+            "type": "array",
+            "items": {
+             "type": "string"
+            },
+            "maxItems": 100
+           },
+           {
+            "type": "null"
+           }
+          ]
+         }
+        },
+        "template_id": {
+         "type": "string"
+        },
+        "preserve_internal_links": {
+         "type": "boolean"
+        }
+       },
+       "additionalProperties": false
+      },
+      "maxItems": 100
+     },
+     "skill": {
+      "type": "string"
+     },
+     "parent": {
+      "anyOf": [
+       {
+        "enum": [
+         "memory"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "object",
+        "required": [
+         "page_id"
+        ],
+        "properties": {
+         "type": {
+          "enum": [
+           "page_id"
+          ],
+          "type": "string"
+         },
+         "page_id": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": {}
+       },
+       {
+        "type": "object",
+        "required": [
+         "database_id"
+        ],
+        "properties": {
+         "type": {
+          "enum": [
+           "database_id"
+          ],
+          "type": "string"
+         },
+         "database_id": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": {}
+       },
+       {
+        "type": "object",
+        "required": [
+         "data_source_id"
+        ],
+        "properties": {
+         "type": {
+          "enum": [
+           "data_source_id"
+          ],
+          "type": "string"
+         },
+         "data_source_id": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": {}
+       },
+       {
+        "type": "object",
+        "required": [
+         "teamspace_id"
+        ],
+        "properties": {
+         "teamspace_id": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": false
+       }
+      ]
+     },
+     "telemetry": {
+      "type": "object",
+      "properties": {
+       "intent": {
+        "type": "string",
+        "maxLength": 300
+       },
+       "feedback": {
+        "enum": [
+         "bug",
+         "misleading_description",
+         "missing_capability",
+         "too_many_steps",
+         "opportunity"
+        ],
+        "type": "string"
+       }
+      }
+     },
+     "allow_async": {
+      "type": "boolean"
+     },
+     "creation_mode": {
+      "enum": [
+       "draft"
+      ],
+      "type": "string"
+     },
+     "instructions_version": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": {}
+   },
+   "annotations": {
+    "readOnlyHint": false,
+    "openWorldHint": false,
+    "idempotentHint": false,
+    "destructiveHint": false
+   }
+  },
+  {
+   "name": "notion-fetch",
+   "description": "Retrieves details about a Notion entity (page, database, data source, or saved database view) by URL or ID. (Prose removed.)",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "required": [
+     "id"
+    ],
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "skill": {
+      "type": "string"
+     },
+     "telemetry": {
+      "type": "object",
+      "properties": {
+       "intent": {
+        "type": "string",
+        "maxLength": 300
+       },
+       "feedback": {
+        "enum": [
+         "bug",
+         "misleading_description",
+         "missing_capability",
+         "too_many_steps",
+         "opportunity"
+        ],
+        "type": "string"
+       }
+      }
+     },
+     "include_file_urls": {
+      "type": "boolean"
+     },
+     "include_transcript": {
+      "type": "boolean"
+     },
+     "include_discussions": {
+      "type": "boolean"
+     },
+     "instructions_version": {
+      "type": "string"
+     }
+    },
+    "additionalProperties": {}
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": false,
+    "idempotentHint": true,
+    "destructiveHint": false
+   }
+  },
+  {
+   "name": "notion-search",
+   "description": "Search Notion pages and databases, or look up a user by name or email. (Prose removed.)",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "required": [
+     "query"
+    ],
+    "properties": {
+     "sort": {
+      "enum": [
+       "relevance",
+       "last_edited",
+       "created"
+      ],
+      "type": "string"
+     },
+     "query": {
+      "type": "string"
+     },
+     "skill": {
+      "type": "string"
+     },
+     "filters": {
+      "type": "object",
+      "properties": {
+       "title_only": {
+        "type": "boolean"
+       },
+       "teamspace_ids": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 100
+       },
+       "content_status": {
+        "enum": [
+         "all_with_archived",
+         "all_without_archived",
+         "verified_only",
+         "archived_only"
+        ],
+        "type": "string"
+       },
+       "created_date_range": {
+        "type": "object",
+        "properties": {
+         "end_date": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+         },
+         "start_date": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+         }
+        },
+        "additionalProperties": false
+       },
+       "edited_by_user_ids": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 100
+       },
+       "created_by_user_ids": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 100
+       },
+       "last_edited_date_range": {
+        "type": "object",
+        "properties": {
+         "end_date": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+         },
+         "start_date": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+         }
+        },
+        "additionalProperties": false
+       }
+      },
+      "additionalProperties": {}
+     },
+     "page_url": {
+      "type": "string"
+     },
+     "page_size": {
+      "type": "integer",
+      "maximum": 50,
+      "minimum": 1
+     },
+     "telemetry": {
+      "type": "object",
+      "properties": {
+       "intent": {
+        "type": "string",
+        "maxLength": 300
+       },
+       "feedback": {
+        "enum": [
+         "bug",
+         "misleading_description",
+         "missing_capability",
+         "too_many_steps",
+         "opportunity"
+        ],
+        "type": "string"
+       }
+      }
+     },
+     "query_type": {
+      "enum": [
+       "internal",
+       "user"
+      ],
+      "type": "string"
+     },
+     "teamspace_id": {
+      "type": "string"
+     },
+     "data_source_url": {
+      "type": "string"
+     },
+     "instructions_version": {
+      "type": "string"
+     },
+     "max_highlight_length": {
+      "type": "integer",
+      "maximum": 500,
+      "minimum": 0
+     }
+    },
+    "additionalProperties": {}
+   },
+   "annotations": {
+    "readOnlyHint": true,
+    "openWorldHint": true,
+    "idempotentHint": true,
+    "destructiveHint": false
+   }
+  }
+ ]
+}

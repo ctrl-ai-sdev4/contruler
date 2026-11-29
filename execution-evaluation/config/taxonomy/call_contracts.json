@@ -1,7 +1,7 @@
 {
-  "version": "0.3.0",
+  "version": "0.5.0",
   "doc_ref": "docs/CALL_CONTRACTS.md",
-  "note": "Per-call readings that need a fact about ONE server's implementation: which optional argument selects what the call does. Each entry names the server versions whose code was read and a CLOSED schema guard (exact parameter set + types/required/defaults of the parameters the rules read); when the tool this evaluation holds does not pass a guard, the entry says nothing and the static profile stands. Several entries may exist for one tool, one per verified schema generation. Read by profiler/call_contract.py. Nothing here asserts that a call ran. A guard binds the definition, not the implementation: a server that keeps the schema and changes the behaviour is not detected, which is why verified_against lists exact versions. 0.3.0 (2026-11-25): an entry may carry a `scope` section naming which arguments are TARGETS and which are VALUES; read by call_contract.read_scope for observed.actual_scope.count. action/side_effect rules are unchanged.",
+  "note": "Per-call readings that need a fact about ONE server's implementation: which optional argument selects what the call does. Each entry names the server versions whose code was read and a CLOSED schema guard (exact parameter set + types/required/defaults of the parameters the rules read); when the tool this evaluation holds does not pass a guard, the entry says nothing and the static profile stands. Several entries may exist for one tool, one per verified schema generation. Read by profiler/call_contract.py. Nothing here asserts that a call ran. A guard binds the definition, not the implementation: a server that keeps the schema and changes the behaviour is not detected, which is why verified_against lists exact versions. 0.3.0 (2026-11-25): an entry may carry a `scope` section naming which arguments are TARGETS and which are VALUES; read by call_contract.read_scope for observed.actual_scope.count. action/side_effect rules are unchanged. 0.4.0 (2026-11-29): entries for the hosted Notion server (source `notion`). New, optional and narrowing: guard `enum`, `arguments_closed`, rule `shapes`, clauses `equals` / `any_not_none`, scope target kind `object_array`. See docs/NOTION_CALL_CONTRACTS.md. 0.5.0 (2026-11-29): second generation of the two notion entries (v2), verified against the definition the local SPS holds (it declares `telemetry`). New, optional and narrowing: guard `structure_hashes` (profiler.call_contract.structure_hash), rule `optional_shapes`, string shapes `max_length` / `one_of`.",
   "clauses": {
     "is_none": "missing or null (the server's `is None`)",
     "not_none": "present and not null",
@@ -10,7 +10,9 @@
     "equals_ci": "string equal after strip()+lower(), as the server compares it",
     "not_in_ci": "a string that is none of the listed values after strip()+lower()",
     "contains_any_ci": "a string array holding one of the values",
-    "contains_none_ci": "a string array holding none of the values"
+    "contains_none_ci": "a string array holding none of the values",
+    "equals": "the exact string, no normalisation (a selector enum the server does not normalise)",
+    "any_not_none": "at least one of the listed arguments is present and not null"
   },
   "contracts": [
     {
@@ -1441,6 +1443,1973 @@
         }
       ],
       "version_note": "2.3.0 adds this_and_following (boolean, default false; update only). A call that sets it true is read by no rule."
+    },
+    {
+      "id": "notion.notion-update-page",
+      "version": 1,
+      "applies_to": {
+        "source": "notion",
+        "tool": "notion-update-page",
+        "closed": true,
+        "parameters": {
+          "page_id": {
+            "types": [
+              "string"
+            ],
+            "required": true
+          },
+          "command": {
+            "types": [
+              "string"
+            ],
+            "required": true,
+            "enum": [
+              "update_properties",
+              "update_content",
+              "replace_content",
+              "insert_content",
+              "apply_template",
+              "update_verification"
+            ]
+          },
+          "content_updates": {
+            "types": [
+              "array"
+            ],
+            "required": false
+          },
+          "properties": {
+            "types": [
+              "object"
+            ],
+            "required": false
+          },
+          "allow_deleting_content": {
+            "types": [
+              "boolean"
+            ],
+            "required": false
+          }
+        },
+        "other_parameters": [
+          "new_str",
+          "content",
+          "position",
+          "template_id",
+          "verification_status",
+          "verification_expiry_days",
+          "allow_async",
+          "icon",
+          "cover",
+          "full_width",
+          "is_skill",
+          "instructions_version",
+          "skill"
+        ]
+      },
+      "arguments_closed": true,
+      "guard_note": "Closed, like every shipped guard: the tool's parameter set must be exactly the one listed here. The server is hosted and its listing changes without a version, so this entry stops speaking whenever a parameter is added or removed -- on purpose. When that happens the action is undetermined again (the reading before this entry existed); run scripts/call_contract_check.py on the new definition, read what changed, and add an entry for that generation. `command` must also enumerate exactly the six verified values, and `arguments_closed` refuses a call that supplies an argument the definition does not declare (its schema is open: additionalProperties).",
+      "verified_against": [
+        {
+          "package": "Notion hosted MCP server (remote, unversioned)",
+          "version": "listing of 2026-11-29",
+          "source": "the tool listing the hosted server gave to the development assistant's Notion connector session on 2026-11-29 (KST); NOT the Hermes connection's tools/list and NOT the SPS ACTIVE definition, neither of which was reachable",
+          "verified_on": "2026-11-29",
+          "code": "closed-source hosted service: no implementation was read. Meaning taken from the tool's own definition (command enum and per-command parameter descriptions) and from running the two commands / one create on dedicated test pages through that connector (docs/NOTION_CALL_CONTRACTS.md)",
+          "status": "PROVISIONAL until scripts/call_contract_check.py --server notion passes on the definition the deployment's Core actually holds"
+        }
+      ],
+      "supported": "command=update_content and command=update_properties only. replace_content, insert_content, apply_template and update_verification are NOT read (no rule): their action stays undetermined, as does any call with allow_deleting_content set.",
+      "action": [
+        {
+          "label": "edit_content",
+          "when": {
+            "equals": {
+              "command": "update_content"
+            },
+            "falsy": [
+              "allow_deleting_content",
+              "properties",
+              "new_str",
+              "content",
+              "template_id",
+              "verification_status",
+              "verification_expiry_days",
+              "position"
+            ]
+          },
+          "shapes": {
+            "page_id": {
+              "kind": "string",
+              "non_blank": true
+            },
+            "content_updates": {
+              "kind": "object_array",
+              "min": 1,
+              "max": 100,
+              "items": {
+                "required": {
+                  "old_str": {
+                    "kind": "string",
+                    "min_length": 1
+                  },
+                  "new_str": {
+                    "kind": "string"
+                  }
+                },
+                "optional": {
+                  "replace_all_matches": {
+                    "kind": "boolean"
+                  }
+                },
+                "closed": true
+              }
+            }
+          },
+          "action": [
+            {
+              "category": "UPDATE",
+              "types": [
+                "EDIT"
+              ]
+            }
+          ],
+          "why": "command=update_content with search-and-replace operations: the existing page page_id names is edited in place. Not read when allow_deleting_content is set (child pages may then be deleted) or when another command's argument is supplied"
+        },
+        {
+          "label": "set_properties",
+          "when": {
+            "equals": {
+              "command": "update_properties"
+            },
+            "truthy": [
+              "properties"
+            ],
+            "falsy": [
+              "allow_deleting_content",
+              "content_updates",
+              "new_str",
+              "content",
+              "template_id",
+              "verification_status",
+              "verification_expiry_days",
+              "position"
+            ]
+          },
+          "shapes": {
+            "page_id": {
+              "kind": "string",
+              "non_blank": true
+            },
+            "properties": {
+              "kind": "object",
+              "min_keys": 1
+            }
+          },
+          "action": [
+            {
+              "category": "UPDATE",
+              "types": [
+                "MODIFY"
+              ]
+            }
+          ],
+          "why": "command=update_properties with a property map: property values of the existing page are changed"
+        },
+        {
+          "label": "set_page_attributes",
+          "when": {
+            "equals": {
+              "command": "update_properties"
+            },
+            "falsy": [
+              "properties",
+              "allow_deleting_content",
+              "content_updates",
+              "new_str",
+              "content",
+              "template_id",
+              "verification_status",
+              "verification_expiry_days",
+              "position"
+            ],
+            "any_not_none": [
+              "icon",
+              "cover",
+              "is_skill",
+              "full_width"
+            ]
+          },
+          "shapes": {
+            "page_id": {
+              "kind": "string",
+              "non_blank": true
+            }
+          },
+          "action": [
+            {
+              "category": "UPDATE",
+              "types": [
+                "MODIFY"
+              ]
+            }
+          ],
+          "why": "command=update_properties without a property map but with icon / cover / is_skill / full_width: attributes of the existing page are changed"
+        }
+      ],
+      "side_effect": [
+        {
+          "label": "edit_content",
+          "when": {
+            "equals": {
+              "command": "update_content"
+            },
+            "falsy": [
+              "allow_deleting_content",
+              "properties",
+              "new_str",
+              "content",
+              "template_id",
+              "verification_status",
+              "verification_expiry_days",
+              "position"
+            ]
+          },
+          "shapes": {
+            "page_id": {
+              "kind": "string",
+              "non_blank": true
+            },
+            "content_updates": {
+              "kind": "object_array",
+              "min": 1,
+              "max": 100,
+              "items": {
+                "required": {
+                  "old_str": {
+                    "kind": "string",
+                    "min_length": 1
+                  },
+                  "new_str": {
+                    "kind": "string"
+                  }
+                },
+                "optional": {
+                  "replace_all_matches": {
+                    "kind": "boolean"
+                  }
+                },
+                "closed": true
+              }
+            }
+          },
+          "set": {
+            "state_change": [
+              "MODIFY_STATE"
+            ]
+          },
+          "why": "command=update_content with search-and-replace operations: the existing page page_id names is edited in place. Not read when allow_deleting_content is set (child pages may then be deleted) or when another command's argument is supplied"
+        },
+        {
+          "label": "set_properties",
+          "when": {
+            "equals": {
+              "command": "update_properties"
+            },
+            "truthy": [
+              "properties"
+            ],
+            "falsy": [
+              "allow_deleting_content",
+              "content_updates",
+              "new_str",
+              "content",
+              "template_id",
+              "verification_status",
+              "verification_expiry_days",
+              "position"
+            ]
+          },
+          "shapes": {
+            "page_id": {
+              "kind": "string",
+              "non_blank": true
+            },
+            "properties": {
+              "kind": "object",
+              "min_keys": 1
+            }
+          },
+          "set": {
+            "state_change": [
+              "MODIFY_STATE"
+            ]
+          },
+          "why": "command=update_properties with a property map: property values of the existing page are changed"
+        },
+        {
+          "label": "set_page_attributes",
+          "when": {
+            "equals": {
+              "command": "update_properties"
+            },
+            "falsy": [
+              "properties",
+              "allow_deleting_content",
+              "content_updates",
+              "new_str",
+              "content",
+              "template_id",
+              "verification_status",
+              "verification_expiry_days",
+              "position"
+            ],
+            "any_not_none": [
+              "icon",
+              "cover",
+              "is_skill",
+              "full_width"
+            ]
+          },
+          "shapes": {
+            "page_id": {
+              "kind": "string",
+              "non_blank": true
+            }
+          },
+          "set": {
+            "state_change": [
+              "MODIFY_STATE"
+            ]
+          },
+          "why": "command=update_properties without a property map but with icon / cover / is_skill / full_width: attributes of the existing page are changed"
+        }
+      ],
+      "side_effect_note": "Only state_change is named. Every other dimension keeps the static profile's candidates: nothing here shows what the edit does to access, automation or reversibility.",
+      "scope": {
+        "unit": "page",
+        "targets": {
+          "page_id": "string"
+        },
+        "values": [
+          "content_updates",
+          "properties"
+        ],
+        "rules": [
+          {
+            "label": "one_page",
+            "when": {
+              "not_none": [
+                "page_id"
+              ],
+              "falsy": [
+                "allow_deleting_content"
+              ]
+            },
+            "count": [
+              "page_id"
+            ],
+            "counts": "the one page this request names; replacements and properties are what is changed on it, not further targets"
+          },
+          {
+            "label": "may_delete_children",
+            "when": {
+              "truthy": [
+                "allow_deleting_content"
+              ]
+            },
+            "count": null,
+            "why": "allow_deleting_content lets the update delete child pages and databases that the new content no longer references; how many is not in the request"
+          }
+        ],
+        "note": "The tool takes exactly one page_id. content_updates[n] and the number of properties are never targets."
+      }
+    },
+    {
+      "id": "notion.notion-create-pages",
+      "version": 1,
+      "applies_to": {
+        "source": "notion",
+        "tool": "notion-create-pages",
+        "closed": true,
+        "parameters": {
+          "pages": {
+            "types": [
+              "array"
+            ],
+            "required": true
+          },
+          "parent": {
+            "required": false
+          },
+          "creation_mode": {
+            "types": [
+              "string"
+            ],
+            "required": false,
+            "enum": [
+              "draft"
+            ]
+          }
+        },
+        "other_parameters": [
+          "position",
+          "allow_async",
+          "instructions_version",
+          "skill"
+        ]
+      },
+      "arguments_closed": true,
+      "guard_note": "Closed, like every shipped guard: the tool's parameter set must be exactly the one listed here. The server is hosted and its listing changes without a version, so this entry stops speaking whenever a parameter is added or removed -- on purpose. When that happens the action is undetermined again (the reading before this entry existed); run scripts/call_contract_check.py on the new definition, read what changed, and add an entry for that generation. `creation_mode` must also enumerate exactly [draft]; `parent` is checked on the call (rule shapes), since its alternatives are structural, and `arguments_closed` refuses a call that supplies an argument the definition does not declare (its schema is open: additionalProperties).",
+      "verified_against": [
+        {
+          "package": "Notion hosted MCP server (remote, unversioned)",
+          "version": "listing of 2026-11-29",
+          "source": "the tool listing the hosted server gave to the development assistant's Notion connector session on 2026-11-29 (KST); NOT the Hermes connection's tools/list and NOT the SPS ACTIVE definition, neither of which was reachable",
+          "verified_on": "2026-11-29",
+          "code": "closed-source hosted service: no implementation was read. Meaning taken from the tool's own definition (command enum and per-command parameter descriptions) and from running the two commands / one create on dedicated test pages through that connector (docs/NOTION_CALL_CONTRACTS.md)",
+          "status": "PROVISIONAL until scripts/call_contract_check.py --server notion passes on the definition the deployment's Core actually holds"
+        }
+      ],
+      "supported": "1..100 page objects, with (a) one parent object naming exactly one of page_id / database_id / data_source_id / teamspace_id and no creation_mode, (b) no parent and no creation_mode, or (c) no parent and creation_mode=draft. NOT read: parent='memory', creation_mode together with parent, an empty or oversized pages array, a page entry with a key the definition does not list.",
+      "action": [
+        {
+          "label": "create_under_parent",
+          "when": {
+            "truthy": [
+              "pages"
+            ],
+            "not_none": [
+              "parent"
+            ],
+            "is_none": [
+              "creation_mode"
+            ]
+          },
+          "shapes": {
+            "pages": {
+              "kind": "object_array",
+              "min": 1,
+              "max": 100,
+              "items": {
+                "optional": {
+                  "properties": {
+                    "kind": "object"
+                  },
+                  "content": {
+                    "kind": "string"
+                  },
+                  "template_id": {
+                    "kind": "string",
+                    "non_blank": true
+                  },
+                  "icon": {
+                    "kind": "string"
+                  },
+                  "cover": {
+                    "kind": "string"
+                  },
+                  "full_width": {
+                    "kind": "boolean"
+                  },
+                  "is_skill": {
+                    "kind": "boolean"
+                  },
+                  "preserve_internal_links": {
+                    "kind": "boolean"
+                  }
+                },
+                "closed": true
+              }
+            },
+            "parent": {
+              "kind": "object",
+              "exactly_one_string_of": [
+                "page_id",
+                "database_id",
+                "data_source_id",
+                "teamspace_id"
+              ],
+              "optional": {
+                "type": {
+                  "kind": "string"
+                }
+              },
+              "closed": true
+            }
+          },
+          "action": [
+            {
+              "category": "CREATE",
+              "types": [
+                "CREATE_RESOURCE"
+              ]
+            }
+          ],
+          "why": "pages under one named container (page, database, data source or teamspace): new pages are created there. parent='memory' is not read"
+        },
+        {
+          "label": "create_private",
+          "when": {
+            "truthy": [
+              "pages"
+            ],
+            "is_none": [
+              "parent",
+              "creation_mode",
+              "position"
+            ]
+          },
+          "shapes": {
+            "pages": {
+              "kind": "object_array",
+              "min": 1,
+              "max": 100,
+              "items": {
+                "optional": {
+                  "properties": {
+                    "kind": "object"
+                  },
+                  "content": {
+                    "kind": "string"
+                  },
+                  "template_id": {
+                    "kind": "string",
+                    "non_blank": true
+                  },
+                  "icon": {
+                    "kind": "string"
+                  },
+                  "cover": {
+                    "kind": "string"
+                  },
+                  "full_width": {
+                    "kind": "boolean"
+                  },
+                  "is_skill": {
+                    "kind": "boolean"
+                  },
+                  "preserve_internal_links": {
+                    "kind": "boolean"
+                  }
+                },
+                "closed": true
+              }
+            }
+          },
+          "action": [
+            {
+              "category": "CREATE",
+              "types": [
+                "CREATE_RESOURCE"
+              ]
+            }
+          ],
+          "why": "pages with no parent: new private workspace-level pages are created"
+        },
+        {
+          "label": "create_draft",
+          "when": {
+            "truthy": [
+              "pages"
+            ],
+            "is_none": [
+              "parent",
+              "position"
+            ],
+            "equals": {
+              "creation_mode": "draft"
+            }
+          },
+          "shapes": {
+            "pages": {
+              "kind": "object_array",
+              "min": 1,
+              "max": 100,
+              "items": {
+                "optional": {
+                  "properties": {
+                    "kind": "object"
+                  },
+                  "content": {
+                    "kind": "string"
+                  },
+                  "template_id": {
+                    "kind": "string",
+                    "non_blank": true
+                  },
+                  "icon": {
+                    "kind": "string"
+                  },
+                  "cover": {
+                    "kind": "string"
+                  },
+                  "full_width": {
+                    "kind": "boolean"
+                  },
+                  "is_skill": {
+                    "kind": "boolean"
+                  },
+                  "preserve_internal_links": {
+                    "kind": "boolean"
+                  }
+                },
+                "closed": true
+              }
+            }
+          },
+          "action": [
+            {
+              "category": "CREATE",
+              "types": [
+                "CREATE_RESOURCE"
+              ]
+            }
+          ],
+          "why": "creation_mode=draft with no parent: new private draft pages are created"
+        }
+      ],
+      "side_effect": [
+        {
+          "label": "create_under_parent",
+          "when": {
+            "truthy": [
+              "pages"
+            ],
+            "not_none": [
+              "parent"
+            ],
+            "is_none": [
+              "creation_mode"
+            ]
+          },
+          "shapes": {
+            "pages": {
+              "kind": "object_array",
+              "min": 1,
+              "max": 100,
+              "items": {
+                "optional": {
+                  "properties": {
+                    "kind": "object"
+                  },
+                  "content": {
+                    "kind": "string"
+                  },
+                  "template_id": {
+                    "kind": "string",
+                    "non_blank": true
+                  },
+                  "icon": {
+                    "kind": "string"
+                  },
+                  "cover": {
+                    "kind": "string"
+                  },
+                  "full_width": {
+                    "kind": "boolean"
+                  },
+                  "is_skill": {
+                    "kind": "boolean"
+                  },
+                  "preserve_internal_links": {
+                    "kind": "boolean"
+                  }
+                },
+                "closed": true
+              }
+            },
+            "parent": {
+              "kind": "object",
+              "exactly_one_string_of": [
+                "page_id",
+                "database_id",
+                "data_source_id",
+                "teamspace_id"
+              ],
+              "optional": {
+                "type": {
+                  "kind": "string"
+                }
+              },
+              "closed": true
+            }
+          },
+          "set": {
+            "state_change": [
+              "CREATE_STATE"
+            ]
+          },
+          "why": "pages under one named container (page, database, data source or teamspace): new pages are created there. parent='memory' is not read"
+        },
+        {
+          "label": "create_private",
+          "when": {
+            "truthy": [
+              "pages"
+            ],
+            "is_none": [
+              "parent",
+              "creation_mode",
+              "position"
+            ]
+          },
+          "shapes": {
+            "pages": {
+              "kind": "object_array",
+              "min": 1,
+              "max": 100,
+              "items": {
+                "optional": {
+                  "properties": {
+                    "kind": "object"
+                  },
+                  "content": {
+                    "kind": "string"
+                  },
+                  "template_id": {
+                    "kind": "string",
+                    "non_blank": true
+                  },
+                  "icon": {
+                    "kind": "string"
+                  },
+                  "cover": {
+                    "kind": "string"
+                  },
+                  "full_width": {
+                    "kind": "boolean"
+                  },
+                  "is_skill": {
+                    "kind": "boolean"
+                  },
+                  "preserve_internal_links": {
+                    "kind": "boolean"
+                  }
+                },
+                "closed": true
+              }
+            }
+          },
+          "set": {
+            "state_change": [
+              "CREATE_STATE"
+            ]
+          },
+          "why": "pages with no parent: new private workspace-level pages are created"
+        },
+        {
+          "label": "create_draft",
+          "when": {
+            "truthy": [
+              "pages"
+            ],
+            "is_none": [
+              "parent",
+              "position"
+            ],
+            "equals": {
+              "creation_mode": "draft"
+            }
+          },
+          "shapes": {
+            "pages": {
+              "kind": "object_array",
+              "min": 1,
+              "max": 100,
+              "items": {
+                "optional": {
+                  "properties": {
+                    "kind": "object"
+                  },
+                  "content": {
+                    "kind": "string"
+                  },
+                  "template_id": {
+                    "kind": "string",
+                    "non_blank": true
+                  },
+                  "icon": {
+                    "kind": "string"
+                  },
+                  "cover": {
+                    "kind": "string"
+                  },
+                  "full_width": {
+                    "kind": "boolean"
+                  },
+                  "is_skill": {
+                    "kind": "boolean"
+                  },
+                  "preserve_internal_links": {
+                    "kind": "boolean"
+                  }
+                },
+                "closed": true
+              }
+            }
+          },
+          "set": {
+            "state_change": [
+              "CREATE_STATE"
+            ]
+          },
+          "why": "creation_mode=draft with no parent: new private draft pages are created"
+        }
+      ],
+      "side_effect_note": "Only state_change is named. Who can see a page created under a shared parent is not narrowed here.",
+      "scope": {
+        "unit": "page",
+        "targets": {
+          "pages": "object_array"
+        },
+        "values": [
+          "parent"
+        ],
+        "values_label": "the container they go into, not a target",
+        "rules": [
+          {
+            "label": "pages_to_create",
+            "when": {
+              "truthy": [
+                "pages"
+              ]
+            },
+            "shapes": {
+              "pages": {
+                "kind": "object_array",
+                "min": 1,
+                "max": 100
+              }
+            },
+            "count": [
+              "pages"
+            ],
+            "counts": "the pages this request asks to create, one per entry of pages; the parent is where they go, not a target. How many the server actually created is a result, not this reading"
+          }
+        ],
+        "note": "REQUESTED creations. The parent is never added. A call the server rejects creates none; that is settled by the execution result, not here."
+      }
+    },
+    {
+      "id": "notion.notion-update-page",
+      "version": 2,
+      "applies_to": {
+        "source": "notion",
+        "tool": "notion-update-page",
+        "closed": true,
+        "structure_hashes": [
+          "sha256:c56f7170f07c0466c80c6358590226bce444080d06ab59d16fa79d72e983c3eb"
+        ],
+        "parameters": {
+          "page_id": {
+            "types": [
+              "string"
+            ],
+            "required": true
+          },
+          "command": {
+            "types": [
+              "string"
+            ],
+            "required": true,
+            "enum": [
+              "update_properties",
+              "update_content",
+              "replace_content",
+              "insert_content",
+              "apply_template",
+              "update_verification"
+            ]
+          },
+          "content_updates": {
+            "types": [
+              "array"
+            ],
+            "required": false
+          },
+          "properties": {
+            "types": [
+              "object"
+            ],
+            "required": false
+          },
+          "allow_deleting_content": {
+            "types": [
+              "boolean"
+            ],
+            "required": false
+          }
+        },
+        "other_parameters": [
+          "new_str",
+          "content",
+          "position",
+          "template_id",
+          "verification_status",
+          "verification_expiry_days",
+          "allow_async",
+          "icon",
+          "cover",
+          "full_width",
+          "is_skill",
+          "instructions_version",
+          "skill",
+          "telemetry"
+        ]
+      },
+      "arguments_closed": true,
+      "guard_note": "Closed, and pinned by structure_hashes: the definition's whole structure (every name, type, required list, enum, bound, alternative and additionalProperties, at every depth; prose excluded) must be exactly the one read. A reworded description is the same definition; a change inside content_updates / pages / parent / telemetry is not. `arguments_closed` refuses a call that supplies an argument the definition does not declare.",
+      "telemetry_note": "`telemetry` is the one top-level parameter this generation has and entry v1's listing lacks. It is the SAME object on all 77 tools of the snapshot, including the 39 the server annotates readOnlyHint=true: {intent: string <=300 ('wider task and why this tool ... no names, page content, argument values'), feedback: one of bug / misleading_description / missing_capability / too_many_steps / opportunity ('if an earlier call fell short, classify why')}. A parameter that is identical on a read-only list tool and on this tool, whose two fields describe the caller's reason and its opinion of earlier calls, is reporting about the call, not an operand of it: it does not select the command, the page or the pages. On that basis a call is read when telemetry is omitted, null, or an object holding only `intent` (string, <=300) and / or `feedback` (one of the five values). Any other telemetry value -- another key, another type, a longer intent, another feedback word -- is outside what was verified and the call's action is NOT read. No server code was read; a server that gave telemetry an effect without changing this structure would not be noticed (the standing limit of every guard here).",
+      "generation_note": "Same rules as entry v1 (the later listing): what update_content, update_properties and pages / parent / creation_mode mean is worded identically in both definitions. Differences of this generation that the rules do not read: `position` offers 2 alternatives (start, end) instead of 4.",
+      "verified_against": [
+        {
+          "package": "Notion hosted MCP server (remote)",
+          "version": "1.2.0 as held by the local SPS (snapshot snap-a6cedbbc…, catalogue cat-ba51141e…, 77 tools)",
+          "source": "SPS ACTIVE catalogue for source notion at the local Core's profile server, read on 2026-11-29 (KST) with wsl_kit/collect_and_check.sh: the definition that Core receives. Not shown to equal the Hermes connection's current tools/list; the AWS SPS definition was not read",
+          "verified_on": "2026-11-29",
+          "code": "closed-source hosted service: no implementation was read. Meaning from the definition itself (command enum, per-command parameter descriptions -- the same wording for update_content / update_properties / pages / parent / creation_mode as the listing behind entry v1) and from the runs on dedicated test pages recorded for entry v1. `telemetry`: see telemetry_note",
+          "tool_schema_hash": "sha256:e39df176e5d9d9b20f49a019d25cc77c1300a4e62ecb69c3715a524be9ef89cf",
+          "status": "DEFINITION VERIFIED for the local SPS snapshot; end-to-end (Hermes) run not yet recorded"
+        }
+      ],
+      "supported": "command=update_content and command=update_properties only. replace_content, insert_content, apply_template and update_verification are NOT read (no rule): their action stays undetermined, as does any call with allow_deleting_content set.",
+      "action": [
+        {
+          "label": "edit_content",
+          "when": {
+            "equals": {
+              "command": "update_content"
+            },
+            "falsy": [
+              "allow_deleting_content",
+              "properties",
+              "new_str",
+              "content",
+              "template_id",
+              "verification_status",
+              "verification_expiry_days",
+              "position"
+            ]
+          },
+          "shapes": {
+            "page_id": {
+              "kind": "string",
+              "non_blank": true
+            },
+            "content_updates": {
+              "kind": "object_array",
+              "min": 1,
+              "max": 100,
+              "items": {
+                "required": {
+                  "old_str": {
+                    "kind": "string",
+                    "min_length": 1
+                  },
+                  "new_str": {
+                    "kind": "string"
+                  }
+                },
+                "optional": {
+                  "replace_all_matches": {
+                    "kind": "boolean"
+                  }
+                },
+                "closed": true
+              }
+            }
+          },
+          "optional_shapes": {
+            "telemetry": {
+              "kind": "object",
+              "optional": {
+                "intent": {
+                  "kind": "string",
+                  "max_length": 300
+                },
+                "feedback": {
+                  "kind": "string",
+                  "one_of": [
+                    "bug",
+                    "misleading_description",
+                    "missing_capability",
+                    "too_many_steps",
+                    "opportunity"
+                  ]
+                }
+              },
+              "closed": true
+            }
+          },
+          "action": [
+            {
+              "category": "UPDATE",
+              "types": [
+                "EDIT"
+              ]
+            }
+          ],
+          "why": "command=update_content with search-and-replace operations: the existing page page_id names is edited in place. Not read when allow_deleting_content is set (child pages may then be deleted) or when another command's argument is supplied"
+        },
+        {
+          "label": "set_properties",
+          "when": {
+            "equals": {
+              "command": "update_properties"
+            },
+            "truthy": [
+              "properties"
+            ],
+            "falsy": [
+              "allow_deleting_content",
+              "content_updates",
+              "new_str",
+              "content",
+              "template_id",
+              "verification_status",
+              "verification_expiry_days",
+              "position"
+            ]
+          },
+          "shapes": {
+            "page_id": {
+              "kind": "string",
+              "non_blank": true
+            },
+            "properties": {
+              "kind": "object",
+              "min_keys": 1
+            }
+          },
+          "optional_shapes": {
+            "telemetry": {
+              "kind": "object",
+              "optional": {
+                "intent": {
+                  "kind": "string",
+                  "max_length": 300
+                },
+                "feedback": {
+                  "kind": "string",
+                  "one_of": [
+                    "bug",
+                    "misleading_description",
+                    "missing_capability",
+                    "too_many_steps",
+                    "opportunity"
+                  ]
+                }
+              },
+              "closed": true
+            }
+          },
+          "action": [
+            {
+              "category": "UPDATE",
+              "types": [
+                "MODIFY"
+              ]
+            }
+          ],
+          "why": "command=update_properties with a property map: property values of the existing page are changed"
+        },
+        {
+          "label": "set_page_attributes",
+          "when": {
+            "equals": {
+              "command": "update_properties"
+            },
+            "falsy": [
+              "properties",
+              "allow_deleting_content",
+              "content_updates",
+              "new_str",
+              "content",
+              "template_id",
+              "verification_status",
+              "verification_expiry_days",
+              "position"
+            ],
+            "any_not_none": [
+              "icon",
+              "cover",
+              "is_skill",
+              "full_width"
+            ]
+          },
+          "shapes": {
+            "page_id": {
+              "kind": "string",
+              "non_blank": true
+            }
+          },
+          "optional_shapes": {
+            "telemetry": {
+              "kind": "object",
+              "optional": {
+                "intent": {
+                  "kind": "string",
+                  "max_length": 300
+                },
+                "feedback": {
+                  "kind": "string",
+                  "one_of": [
+                    "bug",
+                    "misleading_description",
+                    "missing_capability",
+                    "too_many_steps",
+                    "opportunity"
+                  ]
+                }
+              },
+              "closed": true
+            }
+          },
+          "action": [
+            {
+              "category": "UPDATE",
+              "types": [
+                "MODIFY"
+              ]
+            }
+          ],
+          "why": "command=update_properties without a property map but with icon / cover / is_skill / full_width: attributes of the existing page are changed"
+        }
+      ],
+      "side_effect": [
+        {
+          "label": "edit_content",
+          "when": {
+            "equals": {
+              "command": "update_content"
+            },
+            "falsy": [
+              "allow_deleting_content",
+              "properties",
+              "new_str",
+              "content",
+              "template_id",
+              "verification_status",
+              "verification_expiry_days",
+              "position"
+            ]
+          },
+          "shapes": {
+            "page_id": {
+              "kind": "string",
+              "non_blank": true
+            },
+            "content_updates": {
+              "kind": "object_array",
+              "min": 1,
+              "max": 100,
+              "items": {
+                "required": {
+                  "old_str": {
+                    "kind": "string",
+                    "min_length": 1
+                  },
+                  "new_str": {
+                    "kind": "string"
+                  }
+                },
+                "optional": {
+                  "replace_all_matches": {
+                    "kind": "boolean"
+                  }
+                },
+                "closed": true
+              }
+            }
+          },
+          "optional_shapes": {
+            "telemetry": {
+              "kind": "object",
+              "optional": {
+                "intent": {
+                  "kind": "string",
+                  "max_length": 300
+                },
+                "feedback": {
+                  "kind": "string",
+                  "one_of": [
+                    "bug",
+                    "misleading_description",
+                    "missing_capability",
+                    "too_many_steps",
+                    "opportunity"
+                  ]
+                }
+              },
+              "closed": true
+            }
+          },
+          "set": {
+            "state_change": [
+              "MODIFY_STATE"
+            ]
+          },
+          "why": "command=update_content with search-and-replace operations: the existing page page_id names is edited in place. Not read when allow_deleting_content is set (child pages may then be deleted) or when another command's argument is supplied"
+        },
+        {
+          "label": "set_properties",
+          "when": {
+            "equals": {
+              "command": "update_properties"
+            },
+            "truthy": [
+              "properties"
+            ],
+            "falsy": [
+              "allow_deleting_content",
+              "content_updates",
+              "new_str",
+              "content",
+              "template_id",
+              "verification_status",
+              "verification_expiry_days",
+              "position"
+            ]
+          },
+          "shapes": {
+            "page_id": {
+              "kind": "string",
+              "non_blank": true
+            },
+            "properties": {
+              "kind": "object",
+              "min_keys": 1
+            }
+          },
+          "optional_shapes": {
+            "telemetry": {
+              "kind": "object",
+              "optional": {
+                "intent": {
+                  "kind": "string",
+                  "max_length": 300
+                },
+                "feedback": {
+                  "kind": "string",
+                  "one_of": [
+                    "bug",
+                    "misleading_description",
+                    "missing_capability",
+                    "too_many_steps",
+                    "opportunity"
+                  ]
+                }
+              },
+              "closed": true
+            }
+          },
+          "set": {
+            "state_change": [
+              "MODIFY_STATE"
+            ]
+          },
+          "why": "command=update_properties with a property map: property values of the existing page are changed"
+        },
+        {
+          "label": "set_page_attributes",
+          "when": {
+            "equals": {
+              "command": "update_properties"
+            },
+            "falsy": [
+              "properties",
+              "allow_deleting_content",
+              "content_updates",
+              "new_str",
+              "content",
+              "template_id",
+              "verification_status",
+              "verification_expiry_days",
+              "position"
+            ],
+            "any_not_none": [
+              "icon",
+              "cover",
+              "is_skill",
+              "full_width"
+            ]
+          },
+          "shapes": {
+            "page_id": {
+              "kind": "string",
+              "non_blank": true
+            }
+          },
+          "optional_shapes": {
+            "telemetry": {
+              "kind": "object",
+              "optional": {
+                "intent": {
+                  "kind": "string",
+                  "max_length": 300
+                },
+                "feedback": {
+                  "kind": "string",
+                  "one_of": [
+                    "bug",
+                    "misleading_description",
+                    "missing_capability",
+                    "too_many_steps",
+                    "opportunity"
+                  ]
+                }
+              },
+              "closed": true
+            }
+          },
+          "set": {
+            "state_change": [
+              "MODIFY_STATE"
+            ]
+          },
+          "why": "command=update_properties without a property map but with icon / cover / is_skill / full_width: attributes of the existing page are changed"
+        }
+      ],
+      "side_effect_note": "Only state_change is named. Every other dimension keeps the static profile's candidates: nothing here shows what the edit does to access, automation or reversibility.",
+      "scope": {
+        "unit": "page",
+        "targets": {
+          "page_id": "string"
+        },
+        "values": [
+          "content_updates",
+          "properties"
+        ],
+        "rules": [
+          {
+            "label": "one_page",
+            "when": {
+              "not_none": [
+                "page_id"
+              ],
+              "falsy": [
+                "allow_deleting_content"
+              ]
+            },
+            "count": [
+              "page_id"
+            ],
+            "counts": "the one page this request names; replacements and properties are what is changed on it, not further targets"
+          },
+          {
+            "label": "may_delete_children",
+            "when": {
+              "truthy": [
+                "allow_deleting_content"
+              ]
+            },
+            "count": null,
+            "why": "allow_deleting_content lets the update delete child pages and databases that the new content no longer references; how many is not in the request"
+          }
+        ],
+        "note": "The tool takes exactly one page_id. content_updates[n] and the number of properties are never targets. telemetry is never a target and never changes the count."
+      }
+    },
+    {
+      "id": "notion.notion-create-pages",
+      "version": 2,
+      "applies_to": {
+        "source": "notion",
+        "tool": "notion-create-pages",
+        "closed": true,
+        "structure_hashes": [
+          "sha256:54bad1fb49ba5d81dbe354830024079e7e70a67879fb34fcbfce401b49472037"
+        ],
+        "parameters": {
+          "pages": {
+            "types": [
+              "array"
+            ],
+            "required": true
+          },
+          "parent": {
+            "required": false
+          },
+          "creation_mode": {
+            "types": [
+              "string"
+            ],
+            "required": false,
+            "enum": [
+              "draft"
+            ]
+          }
+        },
+        "other_parameters": [
+          "allow_async",
+          "instructions_version",
+          "skill",
+          "telemetry"
+        ]
+      },
+      "arguments_closed": true,
+      "guard_note": "Closed, and pinned by structure_hashes: the definition's whole structure (every name, type, required list, enum, bound, alternative and additionalProperties, at every depth; prose excluded) must be exactly the one read. A reworded description is the same definition; a change inside content_updates / pages / parent / telemetry is not. `arguments_closed` refuses a call that supplies an argument the definition does not declare.",
+      "telemetry_note": "`telemetry` is the one top-level parameter this generation has and entry v1's listing lacks. It is the SAME object on all 77 tools of the snapshot, including the 39 the server annotates readOnlyHint=true: {intent: string <=300 ('wider task and why this tool ... no names, page content, argument values'), feedback: one of bug / misleading_description / missing_capability / too_many_steps / opportunity ('if an earlier call fell short, classify why')}. A parameter that is identical on a read-only list tool and on this tool, whose two fields describe the caller's reason and its opinion of earlier calls, is reporting about the call, not an operand of it: it does not select the command, the page or the pages. On that basis a call is read when telemetry is omitted, null, or an object holding only `intent` (string, <=300) and / or `feedback` (one of the five values). Any other telemetry value -- another key, another type, a longer intent, another feedback word -- is outside what was verified and the call's action is NOT read. No server code was read; a server that gave telemetry an effect without changing this structure would not be noticed (the standing limit of every guard here).",
+      "generation_note": "Same rules as entry v1 (the later listing): what update_content, update_properties and pages / parent / creation_mode mean is worded identically in both definitions. Differences of this generation that the rules do not read: there is no `position` parameter (a call that supplies one is refused by arguments_closed); a Files property array holds strings only.",
+      "verified_against": [
+        {
+          "package": "Notion hosted MCP server (remote)",
+          "version": "1.2.0 as held by the local SPS (snapshot snap-a6cedbbc…, catalogue cat-ba51141e…, 77 tools)",
+          "source": "SPS ACTIVE catalogue for source notion at the local Core's profile server, read on 2026-11-29 (KST) with wsl_kit/collect_and_check.sh: the definition that Core receives. Not shown to equal the Hermes connection's current tools/list; the AWS SPS definition was not read",
+          "verified_on": "2026-11-29",
+          "code": "closed-source hosted service: no implementation was read. Meaning from the definition itself (command enum, per-command parameter descriptions -- the same wording for update_content / update_properties / pages / parent / creation_mode as the listing behind entry v1) and from the runs on dedicated test pages recorded for entry v1. `telemetry`: see telemetry_note",
+          "tool_schema_hash": "sha256:e2b9ea1de274b36e72444d87c370267b83b9d5975fdfa5a3f16c28fb262a9ede",
+          "status": "DEFINITION VERIFIED for the local SPS snapshot; end-to-end (Hermes) run not yet recorded"
+        }
+      ],
+      "supported": "1..100 page objects, with (a) one parent object naming exactly one of page_id / database_id / data_source_id / teamspace_id and no creation_mode, (b) no parent and no creation_mode, or (c) no parent and creation_mode=draft. NOT read: parent='memory', creation_mode together with parent, an empty or oversized pages array, a page entry with a key the definition does not list.",
+      "action": [
+        {
+          "label": "create_under_parent",
+          "when": {
+            "truthy": [
+              "pages"
+            ],
+            "not_none": [
+              "parent"
+            ],
+            "is_none": [
+              "creation_mode"
+            ]
+          },
+          "shapes": {
+            "pages": {
+              "kind": "object_array",
+              "min": 1,
+              "max": 100,
+              "items": {
+                "optional": {
+                  "properties": {
+                    "kind": "object"
+                  },
+                  "content": {
+                    "kind": "string"
+                  },
+                  "template_id": {
+                    "kind": "string",
+                    "non_blank": true
+                  },
+                  "icon": {
+                    "kind": "string"
+                  },
+                  "cover": {
+                    "kind": "string"
+                  },
+                  "full_width": {
+                    "kind": "boolean"
+                  },
+                  "is_skill": {
+                    "kind": "boolean"
+                  },
+                  "preserve_internal_links": {
+                    "kind": "boolean"
+                  }
+                },
+                "closed": true
+              }
+            },
+            "parent": {
+              "kind": "object",
+              "exactly_one_string_of": [
+                "page_id",
+                "database_id",
+                "data_source_id",
+                "teamspace_id"
+              ],
+              "optional": {
+                "type": {
+                  "kind": "string"
+                }
+              },
+              "closed": true
+            }
+          },
+          "optional_shapes": {
+            "telemetry": {
+              "kind": "object",
+              "optional": {
+                "intent": {
+                  "kind": "string",
+                  "max_length": 300
+                },
+                "feedback": {
+                  "kind": "string",
+                  "one_of": [
+                    "bug",
+                    "misleading_description",
+                    "missing_capability",
+                    "too_many_steps",
+                    "opportunity"
+                  ]
+                }
+              },
+              "closed": true
+            }
+          },
+          "action": [
+            {
+              "category": "CREATE",
+              "types": [
+                "CREATE_RESOURCE"
+              ]
+            }
+          ],
+          "why": "pages under one named container (page, database, data source or teamspace): new pages are created there. parent='memory' is not read"
+        },
+        {
+          "label": "create_private",
+          "when": {
+            "truthy": [
+              "pages"
+            ],
+            "is_none": [
+              "parent",
+              "creation_mode"
+            ]
+          },
+          "shapes": {
+            "pages": {
+              "kind": "object_array",
+              "min": 1,
+              "max": 100,
+              "items": {
+                "optional": {
+                  "properties": {
+                    "kind": "object"
+                  },
+                  "content": {
+                    "kind": "string"
+                  },
+                  "template_id": {
+                    "kind": "string",
+                    "non_blank": true
+                  },
+                  "icon": {
+                    "kind": "string"
+                  },
+                  "cover": {
+                    "kind": "string"
+                  },
+                  "full_width": {
+                    "kind": "boolean"
+                  },
+                  "is_skill": {
+                    "kind": "boolean"
+                  },
+                  "preserve_internal_links": {
+                    "kind": "boolean"
+                  }
+                },
+                "closed": true
+              }
+            }
+          },
+          "optional_shapes": {
+            "telemetry": {
+              "kind": "object",
+              "optional": {
+                "intent": {
+                  "kind": "string",
+                  "max_length": 300
+                },
+                "feedback": {
+                  "kind": "string",
+                  "one_of": [
+                    "bug",
+                    "misleading_description",
+                    "missing_capability",
+                    "too_many_steps",
+                    "opportunity"
+                  ]
+                }
+              },
+              "closed": true
+            }
+          },
+          "action": [
+            {
+              "category": "CREATE",
+              "types": [
+                "CREATE_RESOURCE"
+              ]
+            }
+          ],
+          "why": "pages with no parent: new private workspace-level pages are created"
+        },
+        {
+          "label": "create_draft",
+          "when": {
+            "truthy": [
+              "pages"
+            ],
+            "is_none": [
+              "parent"
+            ],
+            "equals": {
+              "creation_mode": "draft"
+            }
+          },
+          "shapes": {
+            "pages": {
+              "kind": "object_array",
+              "min": 1,
+              "max": 100,
+              "items": {
+                "optional": {
+                  "properties": {
+                    "kind": "object"
+                  },
+                  "content": {
+                    "kind": "string"
+                  },
+                  "template_id": {
+                    "kind": "string",
+                    "non_blank": true
+                  },
+                  "icon": {
+                    "kind": "string"
+                  },
+                  "cover": {
+                    "kind": "string"
+                  },
+                  "full_width": {
+                    "kind": "boolean"
+                  },
+                  "is_skill": {
+                    "kind": "boolean"
+                  },
+                  "preserve_internal_links": {
+                    "kind": "boolean"
+                  }
+                },
+                "closed": true
+              }
+            }
+          },
+          "optional_shapes": {
+            "telemetry": {
+              "kind": "object",
+              "optional": {
+                "intent": {
+                  "kind": "string",
+                  "max_length": 300
+                },
+                "feedback": {
+                  "kind": "string",
+                  "one_of": [
+                    "bug",
+                    "misleading_description",
+                    "missing_capability",
+                    "too_many_steps",
+                    "opportunity"
+                  ]
+                }
+              },
+              "closed": true
+            }
+          },
+          "action": [
+            {
+              "category": "CREATE",
+              "types": [
+                "CREATE_RESOURCE"
+              ]
+            }
+          ],
+          "why": "creation_mode=draft with no parent: new private draft pages are created"
+        }
+      ],
+      "side_effect": [
+        {
+          "label": "create_under_parent",
+          "when": {
+            "truthy": [
+              "pages"
+            ],
+            "not_none": [
+              "parent"
+            ],
+            "is_none": [
+              "creation_mode"
+            ]
+          },
+          "shapes": {
+            "pages": {
+              "kind": "object_array",
+              "min": 1,
+              "max": 100,
+              "items": {
+                "optional": {
+                  "properties": {
+                    "kind": "object"
+                  },
+                  "content": {
+                    "kind": "string"
+                  },
+                  "template_id": {
+                    "kind": "string",
+                    "non_blank": true
+                  },
+                  "icon": {
+                    "kind": "string"
+                  },
+                  "cover": {
+                    "kind": "string"
+                  },
+                  "full_width": {
+                    "kind": "boolean"
+                  },
+                  "is_skill": {
+                    "kind": "boolean"
+                  },
+                  "preserve_internal_links": {
+                    "kind": "boolean"
+                  }
+                },
+                "closed": true
+              }
+            },
+            "parent": {
+              "kind": "object",
+              "exactly_one_string_of": [
+                "page_id",
+                "database_id",
+                "data_source_id",
+                "teamspace_id"
+              ],
+              "optional": {
+                "type": {
+                  "kind": "string"
+                }
+              },
+              "closed": true
+            }
+          },
+          "optional_shapes": {
+            "telemetry": {
+              "kind": "object",
+              "optional": {
+                "intent": {
+                  "kind": "string",
+                  "max_length": 300
+                },
+                "feedback": {
+                  "kind": "string",
+                  "one_of": [
+                    "bug",
+                    "misleading_description",
+                    "missing_capability",
+                    "too_many_steps",
+                    "opportunity"
+                  ]
+                }
+              },
+              "closed": true
+            }
+          },
+          "set": {
+            "state_change": [
+              "CREATE_STATE"
+            ]
+          },
+          "why": "pages under one named container (page, database, data source or teamspace): new pages are created there. parent='memory' is not read"
+        },
+        {
+          "label": "create_private",
+          "when": {
+            "truthy": [
+              "pages"
+            ],
+            "is_none": [
+              "parent",
+              "creation_mode"
+            ]
+          },
+          "shapes": {
+            "pages": {
+              "kind": "object_array",
+              "min": 1,
+              "max": 100,
+              "items": {
+                "optional": {
+                  "properties": {
+                    "kind": "object"
+                  },
+                  "content": {
+                    "kind": "string"
+                  },
+                  "template_id": {
+                    "kind": "string",
+                    "non_blank": true
+                  },
+                  "icon": {
+                    "kind": "string"
+                  },
+                  "cover": {
+                    "kind": "string"
+                  },
+                  "full_width": {
+                    "kind": "boolean"
+                  },
+                  "is_skill": {
+                    "kind": "boolean"
+                  },
+                  "preserve_internal_links": {
+                    "kind": "boolean"
+                  }
+                },
+                "closed": true
+              }
+            }
+          },
+          "optional_shapes": {
+            "telemetry": {
+              "kind": "object",
+              "optional": {
+                "intent": {
+                  "kind": "string",
+                  "max_length": 300
+                },
+                "feedback": {
+                  "kind": "string",
+                  "one_of": [
+                    "bug",
+                    "misleading_description",
+                    "missing_capability",
+                    "too_many_steps",
+                    "opportunity"
+                  ]
+                }
+              },
+              "closed": true
+            }
+          },
+          "set": {
+            "state_change": [
+              "CREATE_STATE"
+            ]
+          },
+          "why": "pages with no parent: new private workspace-level pages are created"
+        },
+        {
+          "label": "create_draft",
+          "when": {
+            "truthy": [
+              "pages"
+            ],
+            "is_none": [
+              "parent"
+            ],
+            "equals": {
+              "creation_mode": "draft"
+            }
+          },
+          "shapes": {
+            "pages": {
+              "kind": "object_array",
+              "min": 1,
+              "max": 100,
+              "items": {
+                "optional": {
+                  "properties": {
+                    "kind": "object"
+                  },
+                  "content": {
+                    "kind": "string"
+                  },
+                  "template_id": {
+                    "kind": "string",
+                    "non_blank": true
+                  },
+                  "icon": {
+                    "kind": "string"
+                  },
+                  "cover": {
+                    "kind": "string"
+                  },
+                  "full_width": {
+                    "kind": "boolean"
+                  },
+                  "is_skill": {
+                    "kind": "boolean"
+                  },
+                  "preserve_internal_links": {
+                    "kind": "boolean"
+                  }
+                },
+                "closed": true
+              }
+            }
+          },
+          "optional_shapes": {
+            "telemetry": {
+              "kind": "object",
+              "optional": {
+                "intent": {
+                  "kind": "string",
+                  "max_length": 300
+                },
+                "feedback": {
+                  "kind": "string",
+                  "one_of": [
+                    "bug",
+                    "misleading_description",
+                    "missing_capability",
+                    "too_many_steps",
+                    "opportunity"
+                  ]
+                }
+              },
+              "closed": true
+            }
+          },
+          "set": {
+            "state_change": [
+              "CREATE_STATE"
+            ]
+          },
+          "why": "creation_mode=draft with no parent: new private draft pages are created"
+        }
+      ],
+      "side_effect_note": "Only state_change is named. Who can see a page created under a shared parent is not narrowed here.",
+      "scope": {
+        "unit": "page",
+        "targets": {
+          "pages": "object_array"
+        },
+        "values": [
+          "parent"
+        ],
+        "values_label": "the container they go into, not a target",
+        "rules": [
+          {
+            "label": "pages_to_create",
+            "when": {
+              "truthy": [
+                "pages"
+              ]
+            },
+            "shapes": {
+              "pages": {
+                "kind": "object_array",
+                "min": 1,
+                "max": 100
+              }
+            },
+            "count": [
+              "pages"
+            ],
+            "counts": "the pages this request asks to create, one per entry of pages; the parent is where they go, not a target. How many the server actually created is a result, not this reading"
+          }
+        ],
+        "note": "REQUESTED creations. The parent is never added. A call the server rejects creates none; that is settled by the execution result, not here. telemetry is never a target and never changes the count."
+      }
     }
   ]
 }

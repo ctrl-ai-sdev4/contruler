@@ -83,6 +83,26 @@ fact about one schema generation, not about its role. A `scope` section states t
   * A tool with no scope section, another server, or an unknown source: the generic reading
     stands exactly as before. It is a heuristic and says so in its basis.
 
+SELECTOR TOOLS ON A HOSTED SERVER (2026-11-29)
+
+`notion-update-page(command=...)` names its operation in an explicit selector, but with the
+server's own word (`update_content`), which is not in the action vocabulary and must not become
+a global alias: the same word on another tool is another fact. Its contract maps the verified
+values of THAT tool. Three additions serve it, all optional and all narrowing:
+
+  guard `enum`          a guarded parameter's declared enum must be exactly the verified one
+                        (a new command is a new mode: the entry stops speaking);
+  `arguments_closed`    a call that supplies an argument the entry does not list is not read
+                        (the definition may grow -- the server is hosted and unversioned -- but a
+                        call that USES what nobody read is outside the verified combination);
+  guard `structure_hashes`  the definition's whole structure, prose excluded (structure_hash):
+                        a change inside a nested object or array is a change of the definition;
+  rule `optional_shapes`    like `shapes`, for an argument the call may omit (`telemetry`);
+  rule `shapes`         the structure a rule needs before it names an action: a non-blank id, a
+                        non-empty array of {old_str, new_str} objects, a parent that names
+                        exactly one container. A rule whose `when` holds and whose shapes do not
+                        derives nothing and says which argument failed.
+
 Nothing here knows a vendor: the contracts are data (taxonomy/call_contracts.json).
 """
 
@@ -122,6 +142,34 @@ def schema_hash(tool: dict) -> str:
     return "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+_PROSE_KEYS = frozenset({"description", "title"})
+_NAME_MAPS = frozenset({"properties", "patternProperties", "$defs", "definitions", "dependentSchemas"})
+
+
+def _without_prose(node: Any, names: bool = False) -> Any:
+    """The schema with its prose annotations (`description`, `title`) removed at every depth.
+    Inside a map of NAMES (`properties` and the like) every key is a name and is kept: a
+    property CALLED `title` is structure, the `title` annotation of a schema is not."""
+    if isinstance(node, dict):
+        return {k: _without_prose(v, k in _NAME_MAPS) for k, v in node.items()
+                if names or k not in _PROSE_KEYS}
+    if isinstance(node, list):
+        return [_without_prose(v) for v in node]
+    return node
+
+
+def structure_hash(tool: dict) -> str:
+    """sha256 over the canonical JSON of the tool's inputSchema WITHOUT prose (2026-11-29).
+
+    `schema_hash` changes when a description is reworded; the parameter-level guard does not
+    see inside a nested object. This binds everything in between: every name, type, required
+    list, enum, bound, alternative and additionalProperties at every depth -- and nothing a
+    rewording touches. It is a statement about the definition's STRUCTURE only."""
+    value = {"inputSchema": _without_prose(tool.get("inputSchema", tool.get("input_schema")))}
+    raw = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 def contracts(config: Config) -> list[dict]:
     doc = config.taxonomy.get("call_contracts") or {}
     found = doc.get("contracts")
@@ -135,6 +183,15 @@ def _declared_types(spec: dict) -> set[str]:
             declared = one.get("type")
             types |= set(declared if isinstance(declared, list) else [declared] if declared else [])
     return types - {"null"}
+
+
+def _declared_enum(spec: dict) -> set:
+    """Every value the parameter's schema enumerates (its own `enum` and those of its alternatives)."""
+    values: set = set()
+    for one in [spec, *(spec.get("anyOf") or []), *(spec.get("oneOf") or [])]:
+        if isinstance(one, dict) and isinstance(one.get("enum"), list):
+            values |= {v for v in one["enum"] if isinstance(v, (str, int, float, bool))}
+    return values
 
 
 def _guard(contract: dict, tool: dict) -> tuple[str | None, str]:
@@ -151,6 +208,15 @@ def _guard(contract: dict, tool: dict) -> tuple[str | None, str]:
         if schema_hash(tool) not in hashes:
             return None, "the tool's schema hash is not one this contract was verified against"
         kind = "HASH"
+    structures = applies.get("structure_hashes")
+    if structures:
+        # Nested structure, pinned (see structure_hash): a changed item shape, a new alternative
+        # of a parent, a new key of a nested object all fail here although the top-level
+        # parameter set is the verified one.
+        if structure_hash(tool) not in structures:
+            return None, ("the tool's schema structure (names, types, required, enums, bounds at every depth; "
+                          "prose excluded) is not one this contract was verified against")
+        kind = kind or "STRUCTURE_HASH"
     params = applies.get("parameters")
     if not isinstance(params, dict) or not params:
         return (kind, "schema hash") if kind else (None, "the contract declares no schema guard")
@@ -175,6 +241,9 @@ def _guard(contract: dict, tool: dict) -> tuple[str | None, str]:
             return None, f"parameter {name!r} required flag differs from the verified schema"
         if "default" in want and spec.get("default", _MISSING) != want["default"]:
             return None, f"parameter {name!r} default differs from the verified schema"
+        if "enum" in want and _declared_enum(spec) != set(want["enum"] or []):
+            return None, (f"parameter {name!r} declares the values {sorted(map(str, _declared_enum(spec)))}, "
+                          f"not the verified {sorted(map(str, want['enum'] or []))}")
     return kind or "STRUCTURAL", "every guarded parameter matches the verified schema"
 
 
@@ -201,6 +270,14 @@ def _holds(when: dict, args: dict) -> bool:
         elif clause == "falsy":
             if any(bool(args.get(n)) for n in spec):
                 return False
+        elif clause == "equals":           # the exact string: an enum the server does not normalise
+            for n, want in spec.items():
+                got = args.get(n)
+                if not isinstance(got, str) or got != want:
+                    return False
+        elif clause == "any_not_none":     # at least one of these was supplied (false and "" count)
+            if all(_is_none(args, n) for n in spec):
+                return False
         elif clause == "equals_ci":        # the server lower()/strip()s the value
             for n, want in spec.items():
                 got = args.get(n)
@@ -226,6 +303,114 @@ def _holds(when: dict, args: dict) -> bool:
         else:
             return False
     return True
+
+
+def _shape_problem(name: str, spec: Any, value: Any) -> str | None:
+    """Why `value` is not the structure a rule needs at `name`, or None when it is.
+
+    kind string        non_blank, min_length, max_length, one_of [exact values]
+         boolean / integer / number
+         object        required {key: spec}, optional {key: spec}, closed (no other key),
+                       min_keys, exactly_one_string_of [keys] (one of them, a non-blank string)
+         object_array  min, max (item count), items (an object spec applied to every item)
+    A spec this reader does not know never passes."""
+    if not isinstance(spec, dict):
+        return f"argument {name!r} has a shape rule this reader cannot use"
+    kind = spec.get("kind")
+    if kind == "string":
+        if not isinstance(value, str):
+            return f"argument {name!r} is a {type(value).__name__}, not a string"
+        if spec.get("non_blank") and not value.strip():
+            return f"argument {name!r} is blank"
+        if len(value) < int(spec.get("min_length") or 0):
+            return f"argument {name!r} is shorter than {spec['min_length']}"
+        if spec.get("max_length") is not None and len(value) > int(spec["max_length"]):
+            return f"argument {name!r} is longer than {spec['max_length']}"
+        if spec.get("one_of") is not None and value not in list(spec["one_of"]):
+            return f"argument {name!r} is not one of the verified values {list(spec['one_of'])}"
+        return None
+    if kind in ("boolean", "integer", "number"):
+        return None if _JSON_TYPES[kind](value) else f"argument {name!r} is a {type(value).__name__}, not a {kind}"
+    if kind == "object":
+        if not isinstance(value, dict):
+            return f"argument {name!r} is a {type(value).__name__}, not an object"
+        required, optional = spec.get("required") or {}, spec.get("optional") or {}
+        one_of = list(spec.get("exactly_one_string_of") or [])
+        if len(value) < int(spec.get("min_keys") or 0):
+            return f"argument {name!r} holds fewer than {spec['min_keys']} entries"
+        for key, sub in required.items():
+            if key not in value:
+                return f"argument {name!r} lacks {key!r}"
+            problem = _shape_problem(f"{name}.{key}", sub, value[key])
+            if problem:
+                return problem
+        for key, sub in optional.items():
+            if value.get(key) is not None:
+                problem = _shape_problem(f"{name}.{key}", sub, value[key])
+                if problem:
+                    return problem
+        if one_of:
+            named = [k for k in one_of if value.get(k) is not None]
+            if len(named) != 1:
+                return f"argument {name!r} names {len(named)} of {one_of}, not exactly one"
+            problem = _shape_problem(f"{name}.{named[0]}", {"kind": "string", "non_blank": True}, value[named[0]])
+            if problem:
+                return problem
+        if spec.get("closed"):
+            extra = sorted(str(k) for k in value if k not in required and k not in optional and k not in one_of)
+            if extra:
+                return f"argument {name!r} carries {extra}, which the verified shape does not have"
+        return None
+    if kind == "object_array":
+        if not isinstance(value, list):
+            return f"argument {name!r} is a {type(value).__name__}, not an array"
+        if len(value) < int(spec.get("min") or 0):
+            return f"argument {name!r} holds {len(value)} item(s), fewer than {spec['min']}"
+        if spec.get("max") is not None and len(value) > int(spec["max"]):
+            return f"argument {name!r} holds {len(value)} items, more than {spec['max']}"
+        item_spec = {"kind": "object", **(spec.get("items") or {})}
+        for index, item in enumerate(value):
+            problem = _shape_problem(f"{name}[{index}]", item_spec, item)
+            if problem:
+                return problem
+        return None
+    return f"argument {name!r} has a shape rule ({kind!r}) this reader does not know"
+
+
+def _shapes_problem(rule: dict, args: dict) -> str | None:
+    """The first shape of this rule that the arguments do not have. A shaped argument that is
+    missing or null fails: a rule lists a shape only for what it needs."""
+    shapes = rule.get("shapes") or {}
+    if not isinstance(shapes, dict):
+        return "the rule carries a shapes section this reader cannot use"
+    for name, spec in shapes.items():
+        if args.get(name) is None:
+            return f"argument {name!r} is required by this rule and was not supplied"
+        problem = _shape_problem(name, spec, args[name])
+        if problem:
+            return problem
+    # `optional_shapes`: checked only when the argument is supplied. An argument the call may
+    # omit, but whose value -- when present -- must be the verified structure to be read.
+    optional = rule.get("optional_shapes")
+    if optional is None:
+        return None
+    if not isinstance(optional, dict):
+        return "the rule carries an optional_shapes section this reader cannot use"
+    for name, spec in optional.items():
+        if args.get(name) is not None:
+            problem = _shape_problem(name, spec, args[name])
+            if problem:
+                return problem
+    return None
+
+
+def _unlisted_arguments(contract: dict, args: dict) -> list[str]:
+    """Supplied (non-null) arguments an `arguments_closed` entry does not list."""
+    if not contract.get("arguments_closed"):
+        return []
+    applies = contract.get("applies_to") or {}
+    known = set(applies.get("parameters") or {}) | set(applies.get("other_parameters") or [])
+    return sorted(str(k) for k, v in args.items() if v is not None and k not in known)
 
 
 def _argument_types_ok(contract: dict, args: dict) -> tuple[bool, str]:
@@ -306,6 +491,11 @@ def read_call(tool: dict, arguments: dict, config: Config, *, server: str | None
         if not ok:
             why = f"call contract {cid!r} not applied: {type_why}"
             return {**nothing, "action_why": why, "side_effect_why": why}
+        unlisted = _unlisted_arguments(contract, args)
+        if unlisted:
+            why = (f"call contract {cid!r} not applied: the call supplies {unlisted}, which the verified "
+                   "contract does not list; what such an argument selects was not read")
+            return {**nothing, "action_why": why, "side_effect_why": why}
         basis = {"kind": KIND_CONTRACT, "contract": cid, "contract_version": contract.get("version"),
                  "schema_guard": guard, "tool_schema_hash": schema_hash(tool),
                  "verified_against": _verified(contract)}
@@ -317,7 +507,11 @@ def read_call(tool: dict, arguments: dict, config: Config, *, server: str | None
             f"call contract {cid!r} holds no rule for this combination of arguments")
         for index, rule in enumerate(contract.get("action") or []):
             if isinstance(rule, dict) and _holds(rule.get("when") or {}, args):
-                if _valid_action(rule.get("action"), config):
+                malformed = _shapes_problem(rule, args)
+                if malformed:
+                    out["action_why"] = (f"call contract {cid} rule {rule.get('label') or index} recognises the call "
+                                         f"but reads no action: {malformed}")
+                elif _valid_action(rule.get("action"), config):
                     out["action"] = json.loads(json.dumps(rule["action"]))
                     out["action_why"] = (f"call contract {cid} rule {rule.get('label') or index}: "
                                          f"{rule.get('why') or ''}".strip())
@@ -327,7 +521,11 @@ def read_call(tool: dict, arguments: dict, config: Config, *, server: str | None
                 break
         for index, rule in enumerate(contract.get("side_effect") or []):
             if isinstance(rule, dict) and _holds(rule.get("when") or {}, args):
-                if _valid_side_effect(rule.get("set"), config):
+                malformed = _shapes_problem(rule, args)
+                if malformed:
+                    out["side_effect_why"] = (f"call contract {cid} rule {rule.get('label') or index} recognises the "
+                                              f"call but reads no side effect: {malformed}")
+                elif _valid_side_effect(rule.get("set"), config):
                     out["side_effect"] = json.loads(json.dumps(rule["set"]))
                     out["side_effect_why"] = (f"call contract {cid} rule {rule.get('label') or index}: "
                                               f"{rule.get('why') or ''}".strip())
@@ -345,7 +543,7 @@ def read_call(tool: dict, arguments: dict, config: Config, *, server: str | None
 
 # --- scope: which arguments are targets, and how many of them this call lists ----------------
 
-_TARGET_KINDS = ("string", "string_array")
+_TARGET_KINDS = ("string", "string_array", "object_array")
 
 
 def _target_problem(name: str, kind: str, value: Any) -> str | None:
@@ -354,6 +552,14 @@ def _target_problem(name: str, kind: str, value: Any) -> str | None:
         if not isinstance(value, str):
             return f"target argument {name!r} is a {type(value).__name__}, not one identifier string"
         return None if value.strip() else f"target argument {name!r} is blank"
+    if kind == "object_array":
+        # 2026-11-29. Targets given as objects rather than identifiers: the pages a create call
+        # asks for. Each entry is one requested target; what an entry holds is the rule's business.
+        if not isinstance(value, list):
+            return f"target argument {name!r} is a {type(value).__name__}, not a list of objects"
+        if not all(isinstance(x, dict) for x in value):
+            return f"target argument {name!r} holds an item that is not an object"
+        return None
     if not isinstance(value, list):
         return f"target argument {name!r} is a {type(value).__name__}, not a list of identifiers"
     if not all(isinstance(x, str) for x in value):
@@ -446,13 +652,18 @@ def read_scope(tool: dict, arguments: dict, config: Config, *, server: str | Non
         if distinct:
             basis["distinct"] = distinct
         values_text = ", ".join(f"{n}[{c}]" if c is not None else n for n, c in basis["not_counted"].items())
-        tail = f"; change values, not targets: {values_text}" if values_text else ""
+        values_label = scope.get("values_label") or "change values, not targets"
+        tail = f"; {values_label}: {values_text}" if values_text else ""
         for index, rule in enumerate(scope["rules"]):
             if not _holds(rule["when"], raw):
                 continue
             label = rule.get("label") or index
             basis["scope_rule"] = label
             head = f"call contract {cid} v{contract.get('version')} rule {label}"
+            malformed = _shapes_problem(rule, raw)
+            if malformed:
+                out["why"] = f"targets not counted -- {head} recognises the call but counts nothing: {malformed}{tail}"
+                return out
             if rule.get("count") is None:
                 seen = ", ".join(f"{t}[{c}]" for t, c in listed.items())
                 out["why"] = (f"targets not counted ({seen} listed) -- {head}: "
@@ -468,10 +679,12 @@ def read_scope(tool: dict, arguments: dict, config: Config, *, server: str | Non
             for t, c in counted.items():
                 if targets[t] == "string":
                     parts.append(f"{t} (one {scope.get('unit') or 'target'})")
+                elif targets[t] == "object_array":
+                    parts.append(f"{t}[{c}] (one {scope.get('unit') or 'target'} per entry)")
                 else:
                     parts.append(f"{t}[{c}]" + (f" ({distinct[t]} distinct; counted as listed)" if t in distinct else ""))
-            out["why"] = (" + ".join(parts) + f" -- {head}: the {scope.get('unit') or 'target'} identifiers "
-                          f"this request lists{tail}")
+            what = rule.get("counts") or f"the {scope.get('unit') or 'target'} identifiers this request lists"
+            out["why"] = " + ".join(parts) + f" -- {head}: {what}{tail}"
             return out
         out["why"] = (f"targets not counted -- call contract {cid!r} holds no rule for this combination of "
                       f"target arguments (a call that names no target is one the server rejects){tail}")
