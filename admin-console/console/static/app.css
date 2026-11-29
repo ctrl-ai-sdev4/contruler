@@ -490,6 +490,9 @@ a.nd:hover{background:var(--soft2);color:var(--ink)}
 .m-foot{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:16px 36px;border-top:1px solid var(--line);background:var(--card)}
 /* ---------- Sessions (ss-*, 11-06 목업 VSessions). 카드·머리줄은 v3 틀, 글자는 목업 그대로 ---------- */
 .ss{display:grid;grid-template-columns:minmax(320px,360px) minmax(0,1fr);gap:20px;align-items:start}
+/* 목록 접기 (11-29): 목록을 빼고 상세가 전체 폭. 좁은 화면(1100 이하)에서도 같은 규칙 */
+.ss.fold{grid-template-columns:minmax(0,1fr)}
+.ss.fold .ss-list{display:none}
 .v3 .card.ss-list{padding:0;gap:0;overflow:hidden}
 /* 목록만 따로 스크롤: 화면 높이에 붙여 두고 세션이 많으면 목록 안에서 스크롤. 상세는 페이지와 함께 내려감. 칩·검색은 목록 위에 고정 */
 @media (min-width:1101px){.v3 .card.ss-list{position:sticky;top:calc(var(--hd-h) + 20px);max-height:calc(100vh - 106px);   /* 106 = 머리줄 68 + 위 여백 18 + 아래 20: 처음 화면에서도 목록 끝(더 보기)이 보이게 */
