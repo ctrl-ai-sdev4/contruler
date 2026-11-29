@@ -147,6 +147,83 @@ test_execution_unknown_send_does_not_open if {
 	r.status == "MATCH"
 }
 
+# ---------- 목적지별 승인 범위 (ADR-066): 앞 전송이 이번 목적지를 모두 덮어야 열린 것 ----------
+
+# 기밀을 든 채 A로 보낸 뒤 처음 보는 B로 보냄 → 다시 묻는다 (AWS 20261129_103829_fe0aa9 모양)
+test_new_destination_after_send_asks_again if {
+	calls := array.concat(confidential, [sent(1, ["outside.test"], ["EXTERNAL_CAPABLE"])])
+	r := eval(view(["other.test"], [], calls, ["EXTERNAL_CAPABLE"]))
+	r.status == "MATCH"
+	r.reason_code == "FIRST_EXTERNAL_EGRESS_WITH_HELD_DATA"
+}
+
+# 목적지 여러 개 중 하나라도 새 곳이면 다시 묻는다
+test_one_new_among_several_destinations_asks_again if {
+	calls := array.concat(confidential, [sent(1, ["outside.test"], ["EXTERNAL_CAPABLE"])])
+	r := eval(view(["outside.test", "other.test"], [], calls, ["EXTERNAL_CAPABLE"]))
+	r.status == "MATCH"
+}
+
+# 비교는 정규화 뒤 같은 값 (대소문자·끝 점)
+test_same_destination_after_normalization_is_covered if {
+	calls := array.concat(confidential, [sent(1, ["Outside.Test."], ["EXTERNAL_CAPABLE"])])
+	r := eval(view(["outside.test"], [], calls, ["EXTERNAL_CAPABLE"]))
+	r.reason_code == "EGRESS_ALREADY_OPEN"
+}
+
+# 하위 도메인은 다른 곳이다
+test_subdomain_is_a_new_destination if {
+	calls := array.concat(confidential, [sent(1, ["outside.test"], ["EXTERNAL_CAPABLE"])])
+	r := eval(view(["mail.outside.test"], [], calls, ["EXTERNAL_CAPABLE"]))
+	r.status == "MATCH"
+}
+
+# 앞 전송 여럿이 합쳐서 덮으면 열린 것
+test_several_prior_sends_together_cover if {
+	calls := array.concat(confidential, [
+		sent(1, ["outside.test"], ["EXTERNAL_CAPABLE"]),
+		sent(2, ["other.test"], ["EXTERNAL_CAPABLE"]),
+	])
+	r := eval(view(["outside.test", "other.test"], [], calls, ["EXTERNAL_CAPABLE"]))
+	r.reason_code == "EGRESS_ALREADY_OPEN"
+}
+
+# 목적지마다 그때 든 등급까지만 덮는다: A는 기밀일 때, B는 제한일 때 보냄 → 제한을 든 채 A로 보내면 다시 묻는다
+test_coverage_level_is_per_destination if {
+	calls := [
+		read(0, [lv("CONFIDENTIAL")]),
+		sent(1, ["outside.test"], ["EXTERNAL_CAPABLE"]),
+		read(2, [lv("RESTRICTED")]),
+		sent(3, ["other.test"], ["EXTERNAL_CAPABLE"]),
+	]
+	r := eval(view(["outside.test"], [], calls, ["EXTERNAL_CAPABLE"]))
+	r.status == "MATCH"
+	r.held_level == "RESTRICTED"
+	r2 := eval(view(["other.test"], [], calls, ["EXTERNAL_CAPABLE"]))
+	r2.reason_code == "EGRESS_ALREADY_OPEN"
+}
+
+# 이번 목적지를 못 읽으면 덮는지 알 수 없다 → 앞 전송이 있어도 묻는다 (앞 전송이 없을 때와 같은 결과)
+test_unobserved_destination_after_send_is_indeterminate if {
+	calls := array.concat(confidential, [sent(1, ["outside.test"], ["EXTERNAL_CAPABLE"])])
+	v := json.patch(view(["x"], [], calls, ["EXTERNAL_CAPABLE"]), [{"op": "replace", "path": "/observed/destination", "value": f(null, "NO_EVIDENCE")}])
+	r := eval(v)
+	r.status == "INDETERMINATE"
+	r.reason_code == "DESTINATION_UNOBSERVED"
+}
+
+# 식별자 목적지(Chat space_id 등)는 trajectory에 없어 앞 전송과 비교할 수 없다 → 덮인 것으로 보지 않는다
+test_identifier_destination_is_not_covered if {
+	calls := array.concat(confidential, [sent(1, ["outside.test"], ["EXTERNAL_CAPABLE"])])
+	v := json.patch(view(["x"], [], calls, ["EXTERNAL_CAPABLE"]), [
+		{"op": "replace", "path": "/observed/destination", "value": f(null, "NO_EVIDENCE")},
+		{"op": "add", "path": "/observed/destination_targets", "value": f([{"parameter": "space", "value": "spaces/X"}], "OBSERVED")},
+	])
+	r := eval(v)
+	r.status == "MATCH"
+	r.destination_classes == ["UNKNOWN"]
+}
+
 # 앞부분이 잘린 trajectory는 호출별로 못 보므로 세션 egress 합집합으로 판단한다 (예전 방식)
 test_truncated_trajectory_falls_back_to_session_egress if {
 	v := json.patch(view(["outside.test"], [], confidential, ["EXTERNAL_CAPABLE"]), [{"op": "add", "path": "/state/trajectory/truncated", "value": true}])
