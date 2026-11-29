@@ -107,16 +107,39 @@ def digests_of(text: str, key: bytes, config: Config) -> list[dict]:
                   key=lambda e: e["digest"])
 
 
+#: Nesting below which an argument value is not walked, and how many values one call's
+#: arguments may contribute. The Runtime API already bounds a request's nesting and size
+#: (validation.MAX_NESTING, MAX_BODY_BYTES); these keep this module bounded on its own.
+_ARGUMENT_MAX_DEPTH = 16
+_ARGUMENT_MAX_VALUES = 20_000
+
+
 def argument_strings(arguments: dict | None) -> Iterable[tuple[str, str]]:
-    """(parameter, value) for every string an argument carries, lists included."""
+    """(parameter, value) for every string an argument carries, at any depth.
+
+    The parameter is always the TOP-LEVEL one: `pages[0].properties.title` is reported
+    as `pages`, the name its role was computed for.
+
+    2026-11-29: the walk stopped one object below a list element, so a string at
+    `pages[].properties.title` (notion-create-pages) or `properties.title.value` was
+    never tokenised -- neither read for a recurrence nor folded into the
+    prior-argument exclusion. Object keys are still not read; they are schema, not
+    what the call carries.
+    """
+    emitted = 0
     for name, value in (arguments or {}).items():
-        for one in (value if isinstance(value, list) else [value]):
+        stack = [(value, 0)]
+        while stack:
+            one, depth = stack.pop()
             if isinstance(one, str):
+                emitted += 1
+                if emitted > _ARGUMENT_MAX_VALUES:
+                    return
                 yield name, one
-            elif isinstance(one, dict):
-                for inner in one.values():
-                    if isinstance(inner, str):
-                        yield name, inner
+            elif depth < _ARGUMENT_MAX_DEPTH and isinstance(one, (list, dict)):
+                children = list(one.values()) if isinstance(one, dict) else one
+                # reversed: the stack then yields values in document order
+                stack.extend((child, depth + 1) for child in reversed(children))
 
 
 def recurrences(arguments: dict | None, held: dict[str, Any], key: bytes,

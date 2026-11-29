@@ -144,7 +144,9 @@ def _content_blocks(result: Any) -> tuple[str, list[str], str] | None:
         else:
             other += 1
     joined = "\n".join(texts)
-    return joined, [joined], (f"{len(texts)} text block(s) read" +
+    # The data texts are the blocks themselves (their join is `joined`, as before), so
+    # a block that is a JSON document can be recognised as one by `data_readings`.
+    return joined, (texts or [joined]), (f"{len(texts)} text block(s) read" +
                               (f", {other} non-text block(s) not read" if other else ""))
 
 
@@ -189,6 +191,85 @@ def normalized_result(result: Any) -> tuple[str, list[str], str | None]:
             return content, [content], "thread form"
     flat = str(result)
     return flat, [flat], None
+
+
+#: `[label](target)` of Markdown, label and target on one line. Bounded lengths keep the
+#: search linear on a long run of brackets.
+_MARKDOWN_LINK = re.compile(r"\[([^\]\n]{1,300})\]\(([^)\s]{1,2000})\)")
+#: A JSON document decoded for its strings is walked this far and no further.
+_DOCUMENT_MAX_NODES = 200_000
+
+
+def _document_strings(text: str) -> str | None:
+    """The string leaves and keys of a text that IS a JSON object or array, decoded.
+
+    None when the text is not such a document. Notion's hosted MCP server returns
+    one text block whose text is `{"metadata": ..., "title": ..., "text": "<page>"}`;
+    read undecoded, every line break inside `text` is the two characters backslash-n,
+    and the letter runs straight into whatever opens the next line.
+    """
+    if text.lstrip()[:1] not in ("{", "["):
+        return None
+    try:
+        document = json.loads(text)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(document, (dict, list)):
+        return None
+    out: list[str] = []
+    stack, nodes = [document], 0
+    while stack:
+        node = stack.pop()
+        nodes += 1
+        if nodes > _DOCUMENT_MAX_NODES:
+            return None
+        if isinstance(node, str):
+            out.append(node)
+        elif isinstance(node, dict):
+            out.extend(k for k in node if isinstance(k, str))
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    return "\n".join(out)
+
+
+def data_readings(texts: list[str]) -> tuple[list[str], list[str]]:
+    """(the texts data shapes and content tokens are read from, which readings were added).
+
+    2026-11-29. ADDITIVE ONLY: every text given comes back first and unchanged, so
+    nothing that was found before is lost. Two further readings of the same result
+    are appended when they differ from it, because a declared shape was measurably
+    lost to the packaging rather than absent from the content:
+
+      * `json document`: the decoded strings of a text that is itself a JSON object
+        or array. In the escaped text a token or address that opens a line is glued
+        to the `n` of the preceding backslash-n (`\\nNR-INC-1031` tokenises as
+        `nNR-INC-1031`), so its digest never matches the same token in a later
+        argument.
+      * `markdown link labels`: `[label](target)` replaced by `label`. Notion's
+        Markdown writes the address `minsu.kim@corp.example` as
+        `[minsu.kim](http://minsu.kim)@corp.example`, which no address pattern can
+        match.
+
+    NOT used for identifiers: `returned_identity` keeps reading the single text
+    `normalized_result` chose, exactly as before. A category and a token digest carry
+    no position, so reading one result in two forms cannot invent a handover; an
+    identifier does, and `as_text` says why a string is never edited for it.
+    """
+    out, notes = list(texts), []
+    for text in texts:
+        decoded = _document_strings(text)
+        if decoded is not None and decoded not in out:
+            out.append(decoded)
+            if "json document" not in notes:
+                notes.append("json document")
+    for text in list(out):
+        plain = _MARKDOWN_LINK.sub(r"\1", text)
+        if plain != text and plain not in out:
+            out.append(plain)
+            if "markdown link labels" not in notes:
+                notes.append("markdown link labels")
+    return out, notes
 
 
 def as_text(result: Any) -> str:
@@ -340,6 +421,8 @@ def read_result(result: Any, config: Config, arguments: dict | None = None,
     length per candidate token; no token string leaves this call.
     """
     text, data_texts, form_note = normalized_result(result)
+    returned_text = "\n".join(data_texts)
+    data_texts, added_readings = data_readings(data_texts)
     data_text = "\n".join(data_texts)
     identities = labelled_identities(text, config)
     known = {e["value"] for e in identities}
@@ -374,7 +457,7 @@ def read_result(result: Any, config: Config, arguments: dict | None = None,
         # of a result is not the content of one.
         # A non-text content block (an image) is something returned even though
         # it has no text to read (2026-11-22: blocks are no longer str()-flattened).
-        "returned_anything": bool(data_text.strip()) or _has_non_text_block(result),
+        "returned_anything": bool(returned_text.strip()) or _has_non_text_block(result),
         # Keyed digests of this result's distinctive tokens, or None when the
         # channel is off. taxonomy/runtime.json content_evidence.
         "content_digests": (digests_of(data_text, content_key, config)
@@ -394,5 +477,6 @@ def read_result(result: Any, config: Config, arguments: dict | None = None,
             "returned_data": shape_read or ["no returned value matched a declared shape"],
             "cardinality_caveat": _block(config).get("known_limitation", {}).get("truncation", ""),
             **({"result_form": form_note} if form_note else {}),
+            **({"data_readings": "also read as: " + ", ".join(added_readings)} if added_readings else {}),
         },
     }

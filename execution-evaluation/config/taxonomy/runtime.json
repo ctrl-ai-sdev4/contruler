@@ -410,7 +410,8 @@
     "prior_argument_exclusion": {
       "rule": "A token that already appeared in an EARLIER call's arguments in this trajectory, or at a routing position of the call being read, is not reported as a recurrence.",
       "why": "Those strings were in the exchange before the result existed, so their reappearance proves nothing. Measured instance: across A3b, 5 of 7 containment rows were the nine-character local part shared by the fixture sender and the external recipient -- a string the operator supplied.",
-      "its_own_limit": "It cannot remove a token the user typed before the trajectory began. The gateway sees tool calls, not the conversation above them."
+      "its_own_limit": "It cannot remove a token the user typed before the trajectory began. The gateway sees tool calls, not the conversation above them.",
+      "argument_strings": "2026-11-29: every string of an argument is read at any depth (bounded), reported under its top-level parameter. The walk used to stop one object below a list element, so `pages[].properties.title` was neither read for a recurrence nor excluded as a prior argument. Object keys are not read."
     },
     "counts": {
       "TOTAL_RECURRENCE": "every recurrence found",
@@ -469,7 +470,14 @@
       "comma_separated_lists": "An identifier list introduced by something other than an ID label is not recovered at all. The measured server writes `Unchanged (12): m0, m1, m2, ...` -- twelve identifiers, none of them labelled, and the phrase in front of them is `Unchanged`, not `ID`. Recognising it would mean guessing that a parenthesised count followed by a colon introduces identifiers, which is a pattern read off one server and would be wrong on the next. Measured on the example results: the batch call recovers 0 of the 12 identifiers its result names.",
       "what_this_costs": "Together, truncation and unlabelled lists mean the extracted set is a LOWER BOUND on what a call made available, never the set itself. Every consumer has to read returned_cardinality that way. A flow the graph does not draw is not evidence that no flow happened."
     },
-    "data_in_result": "Read with the same declared value shapes as an argument, in found_within mode. A result is where an address is most likely to be: the arguments of a mailbox search carry none, and its result carries every sender it found."
+    "data_in_result": "Read with the same declared value shapes as an argument, in found_within mode. A result is where an address is most likely to be: the arguments of a mailbox search carry none, and its result carries every sender it found.",
+    "data_in_result_readings": {
+      "declared_on": "2026-11-29",
+      "rule": "Data shapes and content tokens are read from the result text AND from two further readings of the same result, appended when they differ: (1) json document -- the decoded strings and keys of a text that is itself a JSON object or array; (2) markdown link labels -- `[label](target)` replaced by `label`. Additive only: the original text is always read first and unchanged.",
+      "measured": "Notion hosted MCP `fetch`, 2026-11-29, synthetic pages. Its one text block is a JSON document, so undecoded every line break is backslash-n and a token opening a line tokenises as `nNR-INC-1031`; its Markdown returns the address minsu.kim@synthetic-corp.example as `[minsu.kim](http://minsu.kim)@synthetic-corp.example`. Before this rule that page read returned_data none and the next call's returned_sensitivity was [].",
+      "not_for_identifiers": "returned_identity keeps reading the one text the wire-form reader chose. A category and a digest carry no position; an identifier does, and reading it from a second form could invent a handover.",
+      "limit": "Other markup (HTML entities, tables that split a value across cells, percent-encoding) is not undone. A shape the packaging breaks in a way not listed here is still not read."
+    }
   },
   "flow_graph": {
     "status": "implemented",
