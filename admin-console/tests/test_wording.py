@@ -150,7 +150,7 @@ def test_allowed_send_says_why_rules_passed(client, rows):
     page = client.get(f"/decisions?decision=&selected={r['decision_id']}").text
     top = flat_part(page, 'aria-label="판정 상세"', "함께 검사한 규칙")
     assert "가진 기밀이 이 호출에 실렸다는 기록 없음" in top and "목적지가 금지 목록에 없음" in top
-    assert "이 세션은 앞에서 이미 외부로 보냄 (첫 외부 전송 아님)" in top and "NO_RESPONDED_VIOLATION" not in top
+    assert "이 목적지로는 앞서 같은 등급 이상을 이미 보냄 (승인된 곳)" in top and "NO_RESPONDED_VIOLATION" not in top
 
 
 def test_allow_reasons_cover_every_pass_code_and_show_untranslated():
@@ -166,7 +166,7 @@ def test_allow_reasons_cover_every_pass_code_and_show_untranslated():
     r2 = row(domains=["x.test"], classes=["EXTERNAL"], rule_results={
         "TRJ-080": nm("SENSITIVITY_UNKNOWN_NOT_COUNTED"), "TRJ-010": nm("NEW_CODE_X"), "INV-010": nm("NO_RESPONDED_VIOLATION")})
     assert explain.allow_reasons(r2) == ["(번역 없음) TRJ-010 NEW_CODE_X",
-                                         "앞서 읽은 데이터 등급을 몰라 첫 외부 전송 검사에서 뺌"]
+                                         "앞서 읽은 데이터 등급을 몰라 새 목적지 검사에서 뺌"]
 
 
 def test_destination_scope_names(client):

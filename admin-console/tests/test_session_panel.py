@@ -66,7 +66,7 @@ def test_compare_block_under_panel(client, rows):
     assert "첫 호출 · 비교할 앞 호출 없음" in panel(text, 1) and 'class="cp-vs"' not in panel(text, 1)
     p2 = panel(text, 2)
     assert "같은 도구의 앞 호출과 비교" in p2
-    assert re.findall(r'<span class="cp-d cp-rule">([^<]+)</span>', p2) == ["세션 첫 외부 전송"] and "앞 호출에만 걸림" in p2
+    assert re.findall(r'<span class="cp-d cp-rule">([^<]+)</span>', p2) == ["새 외부 목적지로 보유 데이터 첫 전송"] and "앞 호출에만 걸림" in p2
     assert re.findall(r'<div class="cp-vr chg"><span class="cp-k">([^<]+)</span>', p2) == ["확인 못 한 입력"]
     assert re.findall(r'<div class="cp-vr"><span class="cp-k">([^<]+)</span>', p2) == ["가진 데이터", "목적지", "실린 자료"]
     assert "#1은 목적지 확인 못 해 보류" in p2 and "달라진 입력" not in p2
