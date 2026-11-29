@@ -65,14 +65,16 @@ def test_sensitive_threshold_follows_core_order():
         False, False, True, True, False]
 
 
-def test_session_review_reasons():
-    allow = first(decision="ALLOW")
+def test_session_checks_skip_internal_partner_and_plain_deny():
+    # 11-29: 확인 필요 = session_checks. 사내·등록된 외부로 간 기밀, 차단만 있는 세션은 아님 (참고 표시만)
+    allow = {**first(decision="ALLOW"), "execution_tracked": False}
     sensitive = {**allow, "held_level": "CONFIDENTIAL", "destination_classes": ["INTERNAL"]}
-    assert review.review_reasons([allow]) in ([], ["held_sensitive_out"])
-    assert review.review_reasons([sensitive]) == []   # 사내로만 보낸 기밀은 확인 필요 아님, 참고 표시만 (리뷰 S-1)
     partner = {**sensitive, "destination_classes": ["TRUSTED_EXTERNAL"]}
-    assert review.review_reasons([partner]) == ["held_sensitive_out"]
-    assert review.review_reasons([first(decision="DENY")]) == ["non_allow"]
+    outside = {**sensitive, "destination_classes": ["EXTERNAL"]}
+    assert review.session_checks([sensitive]) == review.session_checks([partner]) == {}
+    assert review.held_sensitive_out(partner) and not review.held_sensitive_out(sensitive)   # 참고 표시는 남음
+    assert list(review.session_checks([outside])) == ["sensitive_sent"]
+    assert review.session_checks([first(decision="DENY")]) == {}
 
 
 def test_retry_rows_keep_latest_and_repeats_group():

@@ -1,5 +1,5 @@
 """2-4 (11-13): Sessions [직원별] 보기 = 직원마다 세션·멈춘 호출·확인 필요 세션·기밀 가진 채 회사 밖 시도.
-숫자 기준은 세션 목록과 같다 (확인 필요 = review_reasons, 회사 밖 = held_sensitive_out). 파일 모드는 칩이 없다."""
+숫자 기준은 세션 목록과 같다 (확인 필요 = review.session_checks, 회사 밖 = held_sensitive_out). 파일 모드는 칩이 없다."""
 
 import html
 import re
@@ -28,7 +28,8 @@ def test_summary_per_employee(rows):
     got = {u["user_id"]: u for u in store.users_summary("today")}
     a, b = got["emp-001"], got["emp-002"]
     assert (a["devices"], a["sessions"], a["stopped"], a["needs_review"], a["sensitive_out"]) == (2, 2, 0, 0, 0)
-    assert (b["devices"], b["sessions"], b["stopped"], b["needs_review"], b["sensitive_out"]) == (1, 2, 2, 2, 1)
+    # s-3(차단·승인 요청만)은 확인 필요 아님, s-4(기밀 → 등록 안 된 외부 허용)만 (11-29)
+    assert (b["devices"], b["sessions"], b["stopped"], b["needs_review"], b["sensitive_out"]) == (1, 2, 2, 1, 1)
     assert (b["deny"], b["escalate"]) == (1, 1)
     assert [u["user_id"] for u in store.users_summary("today")] == ["emp-002", "emp-001"]   # 확인 필요 많은 순
 

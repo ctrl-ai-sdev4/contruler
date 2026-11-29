@@ -14,8 +14,8 @@ def held_sensitive_allowed(row: dict[str, Any]) -> bool:
 
 
 def held_sensitive_out(row: dict[str, Any]) -> bool:
-    """기밀 이상을 들고 회사 밖(사내가 아닌 곳)으로 보냈는데 허용된 호출. 확인 필요 기준 (리뷰 S-1).
-    사내만은 받는 사람(개인·전사 목록)을 몰라 위험을 판단할 수 없어 경고하지 않고 참고로만 보인다."""
+    """기밀 이상을 들고 회사 밖(사내가 아닌 곳, 등록된 외부 포함)으로 보냈는데 허용된 호출. 참고 표시·Reports 숫자용.
+    확인 필요 기준은 아님 (11-29: 확인 필요 = session_checks, 등록된 외부는 뺌)."""
     return held_sensitive_allowed(row) and any(c != "INTERNAL" for c in row["destination_classes"])
 
 
@@ -25,18 +25,7 @@ def unknown_escalated(row: dict[str, Any]) -> bool:
     return row["decision"] == "ESCALATE" and rep.get("status") == "INDETERMINATE"
 
 
-def review_reasons(rows: Iterable[dict[str, Any]]) -> list[str]:
-    """세션 "확인 필요" 이유. 빈 목록이면 확인 필요 아님."""
-    rows = list(rows)
-    reasons = []
-    if any(r["decision"] != "ALLOW" for r in rows):
-        reasons.append("non_allow")
-    if any(held_sensitive_out(r) for r in rows):
-        reasons.append("held_sensitive_out")
-    return reasons
-
-
-# ---------- Overview '확인할 호출' (11-27): 세션 "확인 필요"보다 좁은 4종류. 급한 순 ----------
+# ---------- '확인할 호출' 4종류 (11-27). 급한 순. 세션 "확인 필요" = 이 중 하나라도 있음 (11-29, 모든 화면 같은 기준) ----------
 CHECK_KINDS = ("out_of_control", "sensitive_sent", "repeat", "judge_failed")
 REPEAT_MIN = 3   # shortcut: 제안값. 차단 뒤 같은 도구·같은 목적지로 다시 요청한 횟수, 팀이 정하면 바꾼다
 

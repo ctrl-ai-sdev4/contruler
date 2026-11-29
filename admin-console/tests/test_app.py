@@ -178,8 +178,10 @@ def test_sessions_layout(client):
     assert "window.print" not in page   # PDF 버튼 없음
     # 목업 v3: 목록에 도구 경로 줄 없음, 상세 머리 pill은 '확인 필요'만 (건수는 요약 카드)
     assert "send_gmail_message" not in listing
-    assert "확인 필요" in detail.split("</header>")[0]
-    subs = re.findall(r'<div class="ss-what">(.*?)</div>', detail, re.S)
+    assert "확인 필요" not in detail.split("</header>")[0]   # 11-29: 확인할 호출 4종류가 없는 세션
+    flagged = client.get("/sessions?flag=all&selected=s-extra-label_delete").text.split('aria-label="세션 상세"')[1]
+    assert "확인 필요 · 통제 밖 실행" in flagged.split("</header>")[0]   # pill = 확인 필요 + 종류
+    subs =re.findall(r'<div class="ss-what">(.*?)</div>', detail, re.S)
     # 타임라인 둘째 줄 = 목적지만 (11-26, 대상 ID는 '실린 자료' 열). 목적지 없는 #1 · #2는 줄 없음 → 첫 줄이 #3
     assert re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", subs[0])).strip() == "→ external-partner.test 외부"
 
@@ -359,7 +361,7 @@ def test_sessions_list_explains_needs_review(client):
     login(client)
     listing = client.get("/sessions").text.split('aria-label="세션 상세"')[0]
     text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", listing))
-    assert "허용이 아닌 판정(차단·승인 요청·변환·시스템 오류)" in text and "기밀 정보가 포함된 채 외부로 나가려 한 허용 요청" in text
+    assert "Overview '지금 확인할 것'과 같은 기준" in text and "반복 시도(차단 뒤 같은 곳으로 3번 이상)" in text
 
 
 def test_read_call_shows_handled_data_in_basic_info(client):
@@ -604,7 +606,7 @@ def test_session_summary_sentence_and_facts(client, untracked):
     assert ("2번째 호출에서 기밀 데이터(message-A)를 읽은 뒤, 외부(external-partner.test)로 1번 보내려 했고 "
             "모두 실행 전에 멈췄어요 (승인 요청 1).") in detail
     assert "호출 3번 판정" in detail and "기밀 (일부 미확인) #3 호출부터" in detail and "회사 밖 1곳 external-partner.test" in detail
-    assert "확인 필요" in detail.split("JSON 내려받기")[0]
+    assert "확인 필요" not in detail.split("JSON 내려받기")[0]   # 11-29: 모두 멈춤 = 확인할 호출 없음
 
 
 def test_session_summary_without_external_send_has_no_sentence(client, rows):

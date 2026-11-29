@@ -1,5 +1,5 @@
 """Overview '확인할 호출' 4종류 기준 (11-27 목업 최종안 2단계). 급한 순: 통제 밖 실행 · 기밀 반출 · 반복 시도 · 판단 실패.
-세션 "확인 필요"(review_reasons = 허용이 아닌 판정이 있음)와는 다른, 더 좁은 기준이다."""
+11-29부터 세션 "확인 필요"도 이 기준 하나 (Sessions·직원별 표·Reports 모두, test_one_criterion)."""
 
 from factory import deny, escalate, row
 

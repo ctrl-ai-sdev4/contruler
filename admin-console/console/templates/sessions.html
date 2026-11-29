@@ -34,7 +34,7 @@
           <input type="search" name="q" value="{{ q }}" placeholder="세션 ID · 직원 · 목적지 · 대상 ID" aria-label="세션 ID · 직원 · 목적지 · 대상 ID 검색"></label>
       </form>
       <details class="howto"><summary>읽는 법</summary>
-      <p class="ss-hint">확인 필요 = 허용이 아닌 판정(차단·승인 요청·변환·시스템 오류)이 있거나, 기밀 정보가 포함된 채 외부로 나가려 한 허용 요청이 있는 세션 · 기밀이 사내로만 간 세션은 참고 표시만 · 최근순</p></details>
+      <p class="ss-hint">확인 필요 = Overview '지금 확인할 것'과 같은 기준: 통제 밖 실행(멈췄는데 실행됨) · 기밀 포함 외부 요청(등록 안 된 외부로 나감) · 반복 시도(차단 뒤 같은 곳으로 {{ REPEAT_MIN }}번 이상) · 판단 실패 중 하나라도 있는 세션 · 차단만 있는 세션, 기밀이 사내·등록된 외부로 간 세션은 참고 표시만 · 최근순</p></details>
     </div>
     {% for s in page["items"] %}
     {% if period != "today" and (loop.first or loop.previtem.day != s.day) %}<div class="ss-day">{{ L.day(s.day, page.today) }}<span>세션 {{ "{:,}".format(page.day_counts[s.day]) }}개</span></div>{% endif %}
@@ -44,7 +44,7 @@
       <span class="ss-dots" aria-hidden="true">{% for d in s.dots[:30] %}<i class="d-{{ d or 'NONE' }}"></i>{% endfor %}{% if s.dots | length > 30 %}<small>+{{ s.dots | length - 30 }}</small>{% endif %}</span>
       <span class="ss-tags">{{ lv(s.max_held_level, s.held_unknown, "가진 데이터 ") }}
         {%- if s.external_destinations %}<span class="ss-ext">회사 밖 {{ s.external_destinations | length }}곳</span>{% endif %}
-        {%- if "held_sensitive_out" in s.review_reasons %}<span class="ss-ext">· 기밀 포함 외부 전송</span>
+        {%- if s.held_out %}<span class="ss-ext">· 기밀 포함 외부 전송</span>
         {%- elif s.held_internal %}<span class="ss-note">· 기밀 사내 이동</span>{% endif %}</span>
       <span class="ss-c">{{ counts(s.counts) }}{% if s.user_id %}<span class="ss-who" title="직원 {{ s.user_id }} · 기기 {{ s.device_id }}">{{ s.user_id }}</span>{% endif %}</span>
     </a>
@@ -60,7 +60,7 @@
       <div><h2 class="ss-hid">{{ s.session_id }}</h2>
         <div class="ss-sub">{% if s.user_id %}{{ s.user_id }} · {{ s.device_id }} · {% endif %}{{ s.started_at | kst("%m/%d %H:%M") }}–{{ s.ended_at | kst("%H:%M") }}{% if s.rows %} · 정책 {{ s.rows | map(attribute="policy_version") | unique | join(", ") }}{% else %} · 판정 없음{% endif %}</div></div>
       <div class="ss-hr">
-        {% if s.review_reasons %}<span class="ss-rv">확인 필요</span>{% endif %}
+        {% if s.checks %}<span class="ss-rv">확인 필요 · {% for k in s.checks %}{{ " · " if not loop.first }}{{ L.CHECK_CARDS[k][0] }}{% endfor %}</span>{% endif %}
         <a class="btn" href="/sessions/{{ s.get("session_ref", s.session_id) | urlencode }}.json">JSON 내려받기</a>
       </div>
     </header>

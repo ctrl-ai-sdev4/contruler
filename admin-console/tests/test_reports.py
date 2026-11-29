@@ -133,7 +133,7 @@ def test_kpi_review_sessions_and_fail_closed(rows, policy):
     rows += [deny(**at(1), session_id="a"), row(**at(1), session_id="a"), row(**at(1), session_id="b"),
              deny(**at(1), session_id="c", fail_closed=True)]
     rep = store.report("7d", now=NOW)
-    assert kpi(rep, "review_sessions")["cur"] == 2
+    assert kpi(rep, "review_sessions")["cur"] == 1   # 11-29: c(판단 실패)만, a(차단만)는 아님
     assert kpi(rep, "fail_closed")["cur"] == 1
 
 

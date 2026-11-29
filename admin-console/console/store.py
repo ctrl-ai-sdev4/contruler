@@ -244,7 +244,7 @@ def _undecided_session(calls: list[dict[str, Any]]) -> dict[str, Any]:
             "counts": Counter(), "tool_sequence": [c["tool_name"] for c in calls],
             "path": [(tool, len(list(run))) for tool, run in groupby(c["tool_name"] for c in calls)],
             "max_held_level": None, "held_unknown": None,   # 근거 수집 전에 끝남 → '미수집'
-            "review_reasons": [], "held_internal": False, "external_destinations": [], "rows": [],
+            "checks": {}, "held_out": False, "held_internal": False, "external_destinations": [], "rows": [],
             "dots": [None] * len(calls), "undecided_calls": calls}
 
 
@@ -587,7 +587,8 @@ def _session(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "path": [(tool, len(list(run))) for tool, run in groupby(r["tool_name"] for r in rows)],   # 연속 같은 도구는 ×N
         "max_held_level": max(known, key=labels.level_rank) if known else None,
         "held_unknown": _held_unknown(rows),
-        "review_reasons": review.review_reasons(rows),
+        "checks": review.session_checks(rows),   # 확인 필요 = Overview '확인할 호출'과 같은 기준 (11-29)
+        "held_out": any(map(review.held_sensitive_out, rows)),   # 참고: 기밀 가진 채 사내 밖 허용 (등록된 외부 포함)
         # 참고: 기밀을 사내로만 보낸 허용 호출이 있음 (확인 필요는 아님)
         "held_internal": any(review.held_sensitive_allowed(r) and not review.held_sensitive_out(r) for r in rows),
         "external_destinations": sorted({d for r in rows if _outside(r) for d in r["destination_domains"]}),
@@ -699,7 +700,7 @@ def _execution_counts(rows) -> dict[str, int]:
 
 def users_summary(period: str) -> list[dict[str, Any]]:
     """Sessions [직원별]: 직원마다 세션·멈춘 호출·확인 필요 세션·기밀 가진 채 회사 밖 허용 호출.
-    확인 필요·회사 밖 기준은 세션 목록과 같다 (review). 직원 값이 없는 행(파일 모드)은 뺀다.
+    확인 필요 = 세션 목록·Overview와 같은 기준 (review.session_checks), 회사 밖 = held_sensitive_out. 직원 값이 없는 행(파일 모드)은 뺀다.
     확인 필요 세션이 많은 직원부터 (담당자가 먼저 볼 사람)."""
     by_user: dict[str, list] = defaultdict(list)
     for s in _sessions(period):
@@ -711,7 +712,7 @@ def users_summary(period: str) -> list[dict[str, Any]]:
         c = Counter(r["decision"] for r in rows)
         out.append({"user_id": user, "devices": len({s["device_id"] for s in ss}), "sessions": len(ss),
                     "deny": c["DENY"], "escalate": c["ESCALATE"], "stopped": sum(c[d] for d in STOPPED),
-                    "needs_review": sum(bool(s["review_reasons"]) for s in ss),
+                    "needs_review": sum(bool(s["checks"]) for s in ss),
                     "sensitive_out": sum(review.held_sensitive_out(r) for r in rows),
                     "last_at": max(s["ended_at"] for s in ss)})
     return sorted(out, key=lambda u: (-u["needs_review"], -u["stopped"], u["user_id"]))
@@ -849,10 +850,10 @@ def list_sessions(period: str = "today", flag: str = "needs_review", q: str | No
     known = {s["session_ref"] for s in sessions}
     sessions = sorted(sessions + [_undecided_session(c) for ref, c in by_ref.items() if ref not in known],
                       key=lambda s: s["ended_at"], reverse=True)
-    counts = {"total": len(sessions), "needs_review": sum(bool(s["review_reasons"]) for s in sessions),
+    counts = {"total": len(sessions), "needs_review": sum(bool(s["checks"]) for s in sessions),
               "undecided": None if und is None else len(by_ref)}
     matched = [s for s in sessions
-               if (flag != "needs_review" or s["review_reasons"]) and (flag != "undecided" or s["session_ref"] in by_ref)
+               if (flag != "needs_review" or s["checks"]) and (flag != "undecided" or s["session_ref"] in by_ref)
                and (not q or _session_hit(s, q))
                and (not user_id or s.get("user_id") == user_id)]   # 직원 = 정확 일치 (검색 q는 부분 일치)
     n = max(1, min(n, LIST_MAX))
@@ -1625,7 +1626,7 @@ def _report_kpis(rows: list[dict[str, Any]]) -> dict[str, int]:
     return {"total": len(rows), "stopped": sum(r["decision"] in STOPPED for r in rows),
             "sensitive_out": sum(map(_sensitive_out, rows)),
             "sensitive_allowed_out": sum(map(review.held_sensitive_out, rows)),
-            "review_sessions": sum(bool(review.review_reasons(v)) for v in _by_session(rows).values()),
+            "review_sessions": sum(bool(review.session_checks(sorted(v, key=_call_order))) for v in _by_session(rows).values()),
             "fail_closed": sum(r["fail_closed"] for r in rows)}
 
 
