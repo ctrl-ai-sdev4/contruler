@@ -197,7 +197,9 @@ class Session:
         executed = execution == EXECUTED
         result = read_result(raw_result, gw.config, event.arguments,
                              gw.suppression_for(gw.identify(event.tool, event.server)[0]),
-                             content_key=self.state.content_key
+                             content_key=self.state.content_key,
+                             trusted=getattr(gw, "trusted_sensitivity", None),
+                             call=gw.identify(event.tool, event.server),
                              ) if executed and raw_result is not None else None
         # After the recurrence read, for the same reason the identity fold is:
         # a call cannot hand something to itself, and cannot exclude itself.

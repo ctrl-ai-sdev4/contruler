@@ -12,6 +12,7 @@ from .owner_identity import session_key
 from .postgres_store import owner_key
 from .gc_pause import gc_paused
 from .state_codec import dump_evaluator, load_evaluator, encode, decode, SnapshotError, VERSION
+from .content_key import ContentKeyError, ContentKeyRing
 from .store import canonical_body, UnknownEvaluation
 
 
@@ -52,12 +53,60 @@ class PostgresEvaluationEngine(EvaluationEngine):
             self._working = ContextVar('runtime_working_' + str(id(self)), default={})
         self._working.set(value)
 
-    def __init__(self, db, **kwargs):
+    def __init__(self, db, *, content_keys=None, **kwargs):
         kwargs['session_registry'] = DBSessionRegistry()
+        # 2026-11-30: content evidence on PostgreSQL needs a key every worker can
+        # derive again (content_key.py). Without a key ring the engine is not
+        # built: a worker with a private random key would restore sessions whose
+        # digests it can never match, and report "nothing recurred".
         if kwargs.get('content_evidence'):
-            raise ValueError('PostgreSQL Runtime currently requires ARSF_CONTENT_EVIDENCE=off')
+            if not isinstance(content_keys, ContentKeyRing):
+                raise ValueError('PostgreSQL Runtime with ARSF_CONTENT_EVIDENCE=on requires a content key '
+                                 '(ARSF_CONTENT_KEY_FILE or ARSF_CONTENT_KEY_SECRET)')
+        else:
+            content_keys = None
         super().__init__(**kwargs)
         self.db = db
+        self.content_keys = content_keys
+
+    # ---- content evidence (2026-11-30) -----------------------------------
+    #
+    # The session row stores a DESCRIPTOR under payload.content_evidence
+    # (None when the session runs with the channel off) and never the key.
+    # A session is run only when its descriptor and this server agree; every
+    # other combination is a SnapshotError (STATE_SNAPSHOT_UNSUPPORTED), the
+    # same answer a changed multi-source or authorization setting gets. There
+    # is no path on which a session with stored digests is evaluated without
+    # its key, and none on which it silently starts again empty.
+
+    def _content_descriptor_problem(self, descriptor):
+        """Why a stored descriptor cannot be served by this server, or None."""
+        if descriptor is None:
+            return ('Session content evidence configuration differs' if self.content_evidence else None)
+        if not self.content_evidence:
+            return 'Session content evidence configuration differs'
+        if (not isinstance(descriptor, dict) or set(descriptor) != {'scheme', 'key_id', 'rule'}
+                or not all(isinstance(v, str) and v for v in descriptor.values())):
+            return 'Malformed session content evidence descriptor'
+        if not self.content_keys.knows(descriptor['key_id']):
+            return 'Session content key is not available on this server'
+        return None
+
+    def _attach_content_key(self, state, key, generation):
+        """Hand the restored (or new) session's RuntimeState its derived key."""
+        runtime_state = state.evaluator.session.state
+        enabled = bool(runtime_state._content_enabled)
+        if enabled != (state.content is not None) or enabled != bool(state.evaluator.gateway.content_evidence):
+            raise SnapshotError('Session content evidence state is inconsistent')
+        if not enabled:
+            return
+        from .content_key import rule_version
+        if state.content['rule'] != rule_version(state.evaluator.config.taxonomy):
+            raise SnapshotError('Session content evidence rule version differs')
+        try:
+            runtime_state.adopt_content_key(self.content_keys.session_key(state.content, key, generation))
+        except (ContentKeyError, ValueError):
+            raise SnapshotError('Session content key is not available on this server') from None
 
     def _continuity_check(self, key, continuity):
         row = self.db.row('runtime_sessions', key, key_column='session_key',
@@ -105,8 +154,7 @@ class PostgresEvaluationEngine(EvaluationEngine):
                 raise SnapshotError('Unsupported persisted session snapshot version')
             if row and row['payload'] is not None:
                 payload = row['payload']
-                expected = {'build_id', 'cbase_configured', 'evaluator', 'server', 'catalogue_key',
-                            'claimed_source', 'pending_call', 'pending_evaluation', 'multi_source', 'pins'}
+                expected = self._SNAPSHOT_KEYS
                 if not isinstance(payload, dict) or set(payload) != expected:
                     raise SnapshotError('Incomplete durable session snapshot')
                 if payload.get('build_id') != self.db.build_id:
@@ -118,6 +166,11 @@ class PostgresEvaluationEngine(EvaluationEngine):
                                       claimed_source=payload['claimed_source'])
                 if payload.get('multi_source') != self.multi_source:
                     raise SnapshotError('Session multi-source configuration differs')
+                problem = self._content_descriptor_problem(payload['content_evidence'])
+                if problem:
+                    raise SnapshotError(problem)
+                state.content = payload['content_evidence']
+                self._attach_content_key(state, key, row['generation'])
                 pins = decode(payload['pins'])
                 if (not isinstance(pins, dict) or state.server not in pins
                         or pins[state.server] != state.catalogue_key
@@ -133,7 +186,12 @@ class PostgresEvaluationEngine(EvaluationEngine):
                 yield conn
                 state = working.get(key)
                 if save and state is not None:
+                    # The key leaves the state before the snapshot is taken: the
+                    # codec refuses to write one, and this is the only place that
+                    # may hold it. The working copy is dropped below either way.
+                    state.evaluator.session.state.detach_content_key()
                     payload = {'build_id': self.db.build_id, 'cbase_configured': self.cbase_configured,
+                               'content_evidence': state.content,
                                'evaluator': dump_evaluator(state.evaluator),
                                'multi_source': self.multi_source, 'pins': encode(state.pins),
                                'server': state.server, 'catalogue_key': encode(state.catalogue_key),
@@ -157,7 +215,8 @@ class PostgresEvaluationEngine(EvaluationEngine):
 
     # Snapshot fields operation() requires; see the checks there.
     _SNAPSHOT_KEYS = frozenset({'build_id', 'cbase_configured', 'evaluator', 'server', 'catalogue_key',
-                                'claimed_source', 'pending_call', 'pending_evaluation', 'multi_source', 'pins'})
+                                'claimed_source', 'pending_call', 'pending_evaluation', 'multi_source', 'pins',
+                                'content_evidence'})
 
     def _session_probe(self, key, conn):
         """The session row WITHOUT its evaluator snapshot (2026-11-22, perf).
@@ -229,6 +288,9 @@ class PostgresEvaluationEngine(EvaluationEngine):
                 raise SnapshotError('Incomplete state snapshot')
         if head.get('multi_source') != self.multi_source:
             raise SnapshotError('Session multi-source configuration differs')
+        problem = self._content_descriptor_problem(head['content_evidence'])
+        if problem:
+            raise SnapshotError(problem)
         pins = decode(head['pins'])
         servers = decode(probe['servers'])
         catalogue_key = decode(head['catalogue_key'])
@@ -310,7 +372,14 @@ class PostgresEvaluationEngine(EvaluationEngine):
                                      'WHERE payload IS NOT NULL').fetchone()[0]
                 if count >= self.max_sessions:
                     raise _SessionCapacity()
-        return super()._get_or_create_session(session_id, *args, **kwargs)
+        state, created = super()._get_or_create_session(session_id, *args, **kwargs)
+        if created and self.content_evidence:
+            # A NEW session: nothing was digested under the random key its
+            # RuntimeState drew, so it is replaced by the derivable one before
+            # the first evaluation. `state_epoch` is this session row's generation.
+            state.content = self.content_keys.descriptor(state.evaluator.config.taxonomy)
+            self._attach_content_key(state, session_id, self.state_epoch)
+        return state, created
 
     @staticmethod
     def _replay(record, callback, fingerprint):

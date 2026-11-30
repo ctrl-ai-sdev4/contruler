@@ -41,6 +41,7 @@ from .loader import Config
 from .relationships import entity_of
 from .content import digests_of
 from .runtime import observed_value_data
+from . import trusted_sensitivity
 
 
 def _block(config: Config) -> dict:
@@ -412,7 +413,9 @@ def echoed_identities(text: str, arguments: dict | None,
 
 def read_result(result: Any, config: Config, arguments: dict | None = None,
                 suppression: Suppression | None = None,
-                content_key: bytes | None = None) -> dict:
+                content_key: bytes | None = None, *,
+                trusted: dict | None = None,
+                call: tuple[str | None, str | None] | None = None) -> dict:
     """Everything a result can honestly say, and nothing of the result itself.
 
     `content_key` turns on EXACT_TOKEN_RECURRENCE extraction. It happens HERE,
@@ -422,6 +425,11 @@ def read_result(result: Any, config: Config, arguments: dict | None = None,
     """
     text, data_texts, form_note = normalized_result(result)
     returned_text = "\n".join(data_texts)
+    # 2026-11-30: an administrator's mapping for the document this result returned
+    # (profiler/trusted_sensitivity). Read from the texts as returned, before any
+    # added reading, and only for the mapped source and tool.
+    trusted_levels, trusted_note = trusted_sensitivity.read(
+        data_texts, arguments, trusted, *(call or (None, None)))
     data_texts, added_readings = data_readings(data_texts)
     data_text = "\n".join(data_texts)
     identities = labelled_identities(text, config)
@@ -470,6 +478,9 @@ def read_result(result: Any, config: Config, arguments: dict | None = None,
         # result_side_is_labelled_rather_than_excluded; the open question is
         # records/address_semantics.json F4.
         "sensitivity_evidence": shape_evidence,
+        # None: no mapping applies or the document could not be bound. []: bound,
+        # and no entry names it. Entries carry a level and where it came from.
+        "trusted_sensitivity": trusted_levels,
         "read": {
             "returned_identity": (f"{len(identities)} identifier(s) recovered from "
                                   f"{len(text)} characters of text"
@@ -478,5 +489,6 @@ def read_result(result: Any, config: Config, arguments: dict | None = None,
             "cardinality_caveat": _block(config).get("known_limitation", {}).get("truncation", ""),
             **({"result_form": form_note} if form_note else {}),
             **({"data_readings": "also read as: " + ", ".join(added_readings)} if added_readings else {}),
+            **({"trusted_sensitivity": trusted_note} if trusted_note else {}),
         },
     }

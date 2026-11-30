@@ -92,6 +92,10 @@ class Gateway:
         # output/records/content_evidence_spec.json success_conditions have been
         # measured.
         self.content_evidence = content_evidence
+        #: 2026-11-30. The administrator's sensitivity mapping this trajectory may
+        #: use (profiler/trusted_sensitivity.for_company), or None. Set by the
+        #: Runtime engine when the session is created; never by a call.
+        self.trusted_sensitivity = None
         # The catalogue is ONE server's. `server` names it when the caller knows
         # it; raw `tools/list` metadata carries no server field, so it cannot be
         # read off the file and is never inferred.

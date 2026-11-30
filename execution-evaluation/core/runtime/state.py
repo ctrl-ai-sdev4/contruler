@@ -137,6 +137,17 @@ class CallRecord:
         return (self.server, self.tool)
 
 
+class ContentKeyDetached(RuntimeError):
+    """The content-evidence channel is ON for this trajectory and its key is not attached.
+
+    Raised instead of answering: without the key nothing can be compared, and
+    both "the channel is off" and "nothing recurred" would be false statements.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("content-evidence key is not attached to this trajectory")
+
+
 class RuntimeState:
     """The accumulation. One instance per trajectory, advanced call by call."""
 
@@ -167,11 +178,21 @@ class RuntimeState:
         # invisible to this channel -- a cost, recorded in
         # taxonomy/runtime.json content_evidence.digest.
         self._content_key = os.urandom(32) if content_evidence else None
+        #: 2026-11-30. Whether the channel is ON for this trajectory, kept apart
+        #: from the key: a durable Runtime stores the state WITHOUT its key
+        #: (`detach_content_key`) and hands the key back on restore
+        #: (`adopt_content_key`). ON with no key attached is an error everywhere
+        #: below -- it must never read as OFF, and never as "looked, found none".
+        self._content_enabled = bool(content_evidence)
         #: digest -> which call produced it. No token strings.
         self._result_tokens: dict[str, dict] = {}
         #: digests seen in EARLIER arguments. Their reappearance proves nothing:
         #: they were in the exchange before the result existed.
         self._argument_tokens: set[str] = set()
+        #: 2026-11-30. The index of the first call some of whose digests could
+        #: not be kept (content_evidence.retention.max_digests), or None. From
+        #: then on an empty recurrence read is not "looked, found none".
+        self._content_truncated_at: int | None = None
 
     # -- advancing ----------------------------------------------------------
 
@@ -217,10 +238,17 @@ class RuntimeState:
                 call.result, call.observation, produced_at=call.index,
                 by_tool=call.tool, by_server=call.server):
             self.held_records.setdefault(record["value"], []).append(record)
+        limit = self._content_limit()
         for entry in ((call.result or {}).get("content_digests") or []):
-            self._result_tokens.setdefault(
-                entry["digest"], {"index": call.index, "tool": call.tool,
-                                  "length": entry["length"]})
+            if entry["digest"] in self._result_tokens:
+                continue
+            if len(self._result_tokens) >= limit:
+                # Not kept, and said so: a later empty read cannot claim it looked.
+                if self._content_truncated_at is None:
+                    self._content_truncated_at = call.index
+                break
+            self._result_tokens[entry["digest"]] = {
+                "index": call.index, "tool": call.tool, "length": entry["length"]}
         return self
 
     # -- what was attempted, as against what ran ----------------------------
@@ -252,7 +280,40 @@ class RuntimeState:
         and never reaches a policy: a key in an evaluation input is a key in a
         record.
         """
+        if self._content_enabled and self._content_key is None:
+            raise ContentKeyDetached()
         return self._content_key
+
+    #: Used when taxonomy/runtime.json declares no retention bound.
+    _DEFAULT_MAX_DIGESTS = 20_000
+
+    def _content_limit(self) -> int:
+        retention = (self._taxonomy.get("content_evidence") or {}).get("retention") or {}
+        return int(retention.get("max_digests", self._DEFAULT_MAX_DIGESTS))
+
+    def detach_content_key(self) -> bytes | None:
+        """Take the key OUT of the state, for a snapshot that must not hold it.
+
+        The state is unusable for content evidence until `adopt_content_key`:
+        every read below raises instead of answering without the key.
+        """
+        key, self._content_key = self._content_key, None
+        return key
+
+    def adopt_content_key(self, key: bytes) -> None:
+        """Give this trajectory the key a durable Runtime derived for it.
+
+        On a RESTORED state (no key attached) it is the key the stored digests
+        were made under. On a NEW state it replaces the random key drawn at
+        construction, which is only sound while nothing was digested under it.
+        """
+        if not self._content_enabled:
+            raise ValueError("the content-evidence channel is off for this trajectory")
+        if not isinstance(key, bytes) or len(key) != 32:
+            raise ValueError("a content key is 32 bytes")
+        if self._content_key is not None and (self._result_tokens or self._argument_tokens):
+            raise ValueError("digests already exist under another content key")
+        self._content_key = key
 
     def note_arguments(self, arguments: dict | None, config) -> None:
         """Fold this call's argument tokens into the exclusion set.
@@ -260,10 +321,17 @@ class RuntimeState:
         Called AFTER the recurrence read, for the same reason the identity fold
         happens after: a call cannot exclude itself.
         """
-        if not self._content_key:
+        if not self._content_enabled:
             return
+        key, limit = self.content_key, self._content_limit()
         for _, value in _argument_strings(arguments):
-            for entry in digests_of(value, self._content_key, config):
+            for entry in digests_of(value, key, config):
+                if entry["digest"] in self._argument_tokens:
+                    continue
+                if len(self._argument_tokens) >= limit:
+                    if self._content_truncated_at is None:
+                        self._content_truncated_at = self.index
+                    return
                 self._argument_tokens.add(entry["digest"])
 
     def recurrences(self, arguments: dict | None, config,
@@ -274,9 +342,9 @@ class RuntimeState:
         and nothing else, and no outcome is computed from what this returns:
         output/records/content_evidence_spec.json AM-1.
         """
-        if not self._content_key:
+        if not self._content_enabled:
             return []
-        return token_recurrences(arguments, self._result_tokens, self._content_key,
+        return token_recurrences(arguments, self._result_tokens, self.content_key,
                                  config, roles=roles, excluded=self._argument_tokens)
 
     # -- reading ------------------------------------------------------------
@@ -349,6 +417,15 @@ class RuntimeState:
         if result is None:
             return None, why
         categories = result.get("returned_data") or []
+        # 2026-11-30. Levels an administrator's mapping gives the returned document
+        # (profiler/trusted_sensitivity). ASSUMED: a floor declared for a
+        # container, not a reading of this document. Added beside the shape
+        # readings below, never instead of them.
+        trusted = [{"category": entry["category"], "level": entry["level"],
+                    "state": "ASSUMED", "source": entry["source"]}
+                   for entry in (result.get("trusted_sensitivity") or [])]
+        if not categories and trusted:
+            return trusted, ""
         if not categories:
             # THE RESULT WAS READ, AND ZERO CATEGORIES IS A READING. The value
             # is therefore [] -- distinct from the None returned above for
@@ -375,7 +452,7 @@ class RuntimeState:
                 "state": resolved["state"],
                 "source": resolved["source"],
             })
-        return out, ""
+        return out + trusted, ""
 
     def _returned_cardinality(self, call: "CallRecord") -> tuple[int | None, str]:
         """How many DISTINCT identifiers were EXTRACTED from one result.
@@ -531,6 +608,11 @@ class RuntimeState:
     _RECURRENCES_OFF_WHY = (
         "the content-evidence channel (EXACT_TOKEN_RECURRENCE) is off for this "
         "evaluation, so no earlier result token was looked for in these arguments")
+    _RECURRENCES_TRUNCATED_WHY = (
+        "the content-evidence channel is on, but this trajectory reached its "
+        "retention bound of {limit} digests at call {index}: tokens returned or "
+        "sent after that were not all kept, so finding no recurrence here is not "
+        "a reading")
     _RECURRENCES_NOT_READ_WHY = (
         "the content-evidence channel is on, but this evaluation input was "
         "assembled without its recurrence read")
@@ -544,14 +626,21 @@ class RuntimeState:
         different tokens can project to identical rows; both are kept, because
         each is a separate match.
         """
-        if not self._content_key:
+        if not self._content_enabled:
             return missing(self._RECURRENCES_OFF_WHY)
+        if self._content_key is None:
+            raise ContentKeyDetached()
         if recurrences is None:
             return missing(self._RECURRENCES_NOT_READ_WHY)
         rows = [{key: row.get(key) for key in self.RECURRENCE_PUBLIC_KEYS}
                 for row in recurrences]
         rows.sort(key=lambda r: (r["parameter"], r["from_index"], r["token_length"],
                                  r["role"], r["from_tool"] or ""))
+        if self._content_truncated_at is not None and not rows:
+            # Some digests were not kept. Rows that WERE found stay evidence;
+            # finding none is no longer a reading.
+            return missing(self._RECURRENCES_TRUNCATED_WHY.format(
+                index=self._content_truncated_at, limit=self._content_limit()))
         return Field(
             value=rows, state=OBSERVED, source=self.data_source,
             read="distinctive tokens from earlier EXECUTED results that reappear "

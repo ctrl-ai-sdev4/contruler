@@ -22,7 +22,9 @@ from runtime.trace import RuntimeEvent
 
 from .gc_pause import gc_paused
 
-VERSION = 2
+#: 3 (2026-11-30): RuntimeState gained `_content_enabled` and `_content_truncated_at`;
+#: the Gateway gained `trusted_sensitivity`.
+VERSION = 3
 
 
 class SnapshotError(ValueError):
@@ -35,7 +37,8 @@ OBJECT_FIELDS = {
     SuppliedCatalogue: {'entries', 'tools', 'source', 'server', 'refs', 'index', 'tool_index'},
     Boundary: {'tools', 'capability', 'note'},
     RuntimeState: {'data_source', '_taxonomy', '_taxonomy_full', 'calls', 'held',
-                   'held_records', 'capability', '_content_key', '_result_tokens', '_argument_tokens'},
+                   'held_records', 'capability', '_content_key', '_result_tokens', '_argument_tokens',
+                   '_content_enabled', '_content_truncated_at'},
 }
 
 
@@ -113,7 +116,7 @@ def _attrs(obj, expected, excluded=()):
 
 
 EVALUATOR_FIELDS = ('config', 'server', 'boundary', '_steps', '_pending')
-GATEWAY_FIELDS = ('catalogue', 'tools', 'policy', 'mode', 'server', 'content_evidence',
+GATEWAY_FIELDS = ('catalogue', 'tools', 'policy', 'mode', 'server', 'content_evidence', 'trusted_sensitivity',
                   'suppression', 'classification_source', 'invariants', 'profiles',
                   'beliefs', '_metadata_by_identity', 'servers', '_suppression_by_server',
                   '_catalogues_by_server')

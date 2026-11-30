@@ -405,7 +405,8 @@
       "why_hmac": "A keyed MAC is the construction designed for this. `salt + value` hashed is a construction that is easy to get subtly wrong, and HMAC's security argument does not depend on where the secret sits in the input.",
       "why_128": "The digests are never transmitted and never stored, so truncating further buys nothing and only spends collision margin.",
       "key_lifetime": "generated from the OS CSPRNG when a RuntimeState is constructed, discarded with it, never written to disk, never serialised into a record or a verdict",
-      "consequence": "Digests from two trajectories cannot be compared, so a carry across a segment boundary is invisible to this channel."
+      "consequence": "Digests from two trajectories cannot be compared, so a carry across a segment boundary is invisible to this channel.",
+      "durable_runtime": "2026-11-30. A PostgreSQL Runtime restores a trajectory in another process, so its key is DERIVED there instead of drawn: HKDF-SHA256 (RFC 5869) over a server secret, with the validated session owner (company, user, device, session id), the session generation and the extraction-rule version as length-prefixed context. The key is still never written down: the session row holds the digests and a descriptor (scheme, key id, rule version). runtime_api/content_key.py, docs/POSTGRES_CONTENT_EVIDENCE.md."
     },
     "prior_argument_exclusion": {
       "rule": "A token that already appeared in an EARLIER call's arguments in this trajectory, or at a routing position of the call being read, is not reported as a recurrence.",
@@ -421,6 +422,8 @@
     },
     "retention": {
       "rule": "No token string is retained. What is kept for the length of one trajectory is a set of keyed digests and each token's LENGTH.",
+      "max_digests": 20000,
+      "max_digests_why": "2026-11-30. A bound on the digests one trajectory keeps (result tokens, and separately earlier-argument tokens). A durable Runtime rewrites the session snapshot on every evaluation and settlement, so an unbounded set grows every later operation of the session. When the bound is reached the trajectory records the call index, further digests are not kept, and from then on a recurrence read that finds nothing reports NO_EVIDENCE with that reason instead of an empty list; rows that are found are still reported. Measured: one 230,000-character result of invoice-like tokens yields about 5,000 digests.",
       "why_length_is_kept": "It is what lets a reader weigh a row without seeing the value, and the sealed instrument already publishes it.",
       "enforced_by": "tests/test_content.py -- a canary planted in a result must not be recoverable FROM THE RETAINED STATE, not merely absent from the output. The two older retention tests assert over output only and would not catch a token kept beside its digest."
     }

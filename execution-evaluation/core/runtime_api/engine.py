@@ -288,12 +288,16 @@ class _SessionState:
 
     __slots__ = ("evaluator", "lock", "server", "catalogue_key",
                  "claimed_source", "pending_call", "pending_evaluation",
-                 "created_at", "pins")
+                 "created_at", "pins", "content")
 
     def __init__(self, evaluator: Evaluator, *, server, catalogue_key,
                  claimed_source) -> None:
         self.evaluator = evaluator
         self.lock = threading.Lock()
+        #: 2026-11-30. The content-evidence descriptor a DURABLE Runtime stores
+        #: with this session (scheme, key id, rule version), or None. The
+        #: memory engine never sets it: its key lives and dies with the process.
+        self.content = None
         #: What this session's Evaluator was BUILT for. A later call that
         #: names another MCP server, another metadata snapshot or another set
         #: of profile versions is refused (SESSION_CONTEXT_MISMATCH) rather
@@ -337,8 +341,13 @@ class EvaluationEngine:
                  cbase_configured: bool | None = None,
                  content_evidence: bool = False,
                  session_registry: SessionRegistry | None = None,
-                 multi_source: bool = False) -> None:
+                 multi_source: bool = False,
+                 trusted_sensitivity: dict | None = None) -> None:
         self.boundary = boundary if boundary is not None else load_cbase()
+        #: 2026-11-30. A validated administrator mapping
+        #: (profiler/trusted_sensitivity.validate), or None. Each NEW session
+        #: is handed the part that is its company's, and keeps it.
+        self.trusted_sensitivity = trusted_sensitivity
         #: The state generation this session registry IS (module doc). Drawn
         #: here, with the registry dict, so a new registry is a new epoch and
         #: no code path replaces `_sessions` while keeping the epoch. Random
@@ -464,6 +473,11 @@ class EvaluationEngine:
         except _SessionCapacity:
             self._fail(store, evaluation_id, "SESSION_CAPACITY", retryable=True)
             return
+        if created and self.trusted_sensitivity is not None:
+            from profiler.trusted_sensitivity import for_company
+            identity = request.get("context", {}).get("identity") or {}
+            state.evaluator.gateway.trusted_sensitivity = for_company(
+                self.trusted_sensitivity, identity.get("company_id"))
 
         with state.lock:
             # 2026-11-11 (overlay E1): the session's binding is per SOURCE.
@@ -778,7 +792,18 @@ def engine_from_environment(environ: Mapping[str, str] | None = None
         session_registry=SessionRegistry(
             None if (env.get("ARSF_STATE_BACKEND") or "").strip().lower() == "postgres"
             else ((env.get(ENV_SESSION_REGISTRY_PATH) or "").strip() or None)),
-        multi_source=multi_source_from_environment(env))
+        multi_source=multi_source_from_environment(env),
+        trusted_sensitivity=_trusted_sensitivity_from_environment(env))
+
+
+def _trusted_sensitivity_from_environment(env):
+    """ARSF_TRUSTED_SENSITIVITY_FILE, validated against the shipped taxonomy; None when unset.
+    A file that cannot be used stops the start (ValueError)."""
+    from profiler.loader import default_config
+    from profiler.trusted_sensitivity import ENV_FILE, mapping_from_environment
+    if not (env.get(ENV_FILE) or "").strip():
+        return None
+    return mapping_from_environment(default_config().taxonomy, env)
 
 
 _UNPINNED = object()

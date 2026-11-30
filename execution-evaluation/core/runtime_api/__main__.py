@@ -162,7 +162,11 @@ def main(argv: Sequence[str] | None = None, *,
                  "control": {"decision_source": control.describe()},
                  # EV request 5: on/off only -- no key, token or digest exists here.
                  "evaluation": {"content_evidence":
-                                "on" if content_evidence_from_environment(env) else "off"},
+                                "on" if content_evidence_from_environment(env) else "off",
+                                # 2026-11-30, durable backend with the channel on only: key ids
+                                # (label and check value). Never a secret.
+                                **({"content_key_ids": app.state.engine.content_keys.key_ids}
+                                   if getattr(app.state.engine, "content_keys", None) is not None else {})},
                  "profile_supply": {"mode": supply_mode_from_environment(env)},
                  # Restart protection (2026-11-05): registry on/off only; the
                  # epoch is per process and is logged at start, not printed here.
