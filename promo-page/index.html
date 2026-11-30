@@ -136,18 +136,25 @@ const COMPARE = [
 ];
 
 const SHOTS = {
-  overview: { src: 'img/overview-dark.webp', w: 2000, h: 1057, alt: 'CONTRULER 관리 콘솔 Overview 화면. 최근 30일 동안 실행 전에 멈춘 호출 수, 판단 결과별 건수와 추이, 날짜별 멈춘 호출 막대그래프, 행동 유형별 분포가 보인다.' },
-  decision: { src: 'img/decision.webp', w: 1100, h: 1301, alt: 'CONTRULER 관리 콘솔의 판정 상세 화면. 승인 요청 판정의 사유 문장, 함께 검사한 규칙 13개와 결과, 같은 세션·도구·규칙 패턴 링크가 보인다.' },
-  sessions: { src: 'img/sessions.webp', w: 2000, h: 1085, alt: 'CONTRULER 관리 콘솔 Sessions 화면. 왼쪽에 세션 목록, 오른쪽에 선택한 세션의 데이터 흐름(읽은 자료, 보내려 한 호출, 목적지)과 호출 순서가 보인다.' },
+  overview: { src: 'img/overview-demo-poster.webp', w: 1874, h: 760,
+    video: ['img/overview-demo.webm', 'img/overview-demo.mp4'],
+    alt: 'CONTRULER 관리 콘솔 Overview 화면 영상. 판정 결과별 건수 카드가 차례로 강조되고, 직원별 세션의 호출 흐름(동그라미 연쇄)을 확대해 보여준 뒤, 지금 확인할 것 · 정책 근거별 판정 · 세션 상태를 차례로 보여준다.' },
+  decision: { src: 'img/decision-demo-poster.webp', w: 1656, h: 866,
+    video: ['img/decision-demo.webm', 'img/decision-demo.mp4'],
+    alt: 'CONTRULER 관리 콘솔의 판정 상세 화면 영상. 허용 · 변환 · 승인 요청(사용자 승인 / 사용자 거부) · 차단 다섯 사례를 차례로 보여주고, 각 판정의 결과와 함께 검사한 규칙, 차단 사유 문장을 강조한다.' },
+  sessions: { src: 'img/sessions-demo-poster.webp', w: 1920, h: 972, video: ['img/sessions-demo.webm', 'img/sessions-demo.mp4'], alt: 'CONTRULER 관리 콘솔 Sessions 화면의 호출 순서. 1번부터 6번 호출이 차례로 쌓이며, 기밀 자료를 읽은 뒤 외부 gmail.com으로 보내려던 6번 호출이 승인 요청 후 사용자 거부로 실행되지 않는 과정을 보여준다.' },
+  policy: { src: 'img/policy-demo-poster.webp', w: 1920, h: 960, video: ['img/policy-demo.webm', 'img/policy-demo.mp4'], alt: 'CONTRULER 관리 콘솔 AI 정책 도우미 화면. 문장 한 줄을 입력해 정책을 만들고 지난 30일 영향을 확인한 뒤, 지난 기록을 분석해 업무 요약과 근거가 붙은 정책 제안을 받는 과정을 보여준다.' },
 };
 
 const SHOWCASE = [
   { key: 'overview', tab: '한눈에 보기', title: '얼마나 멈췄고, 무엇을 멈췄는지.',
     points: ['기간별 멈춘 호출 수와 추이', '판단 결과별 · 행동 유형별 분포'] },
   { key: 'decision', tab: '멈춘 이유', title: '왜 멈췄는지 근거까지.',
-    points: ['사람이 읽을 수 있는 판정 사유', '항목별 검사 결과: 걸림 · 판단 불가 · 통과', '같은 세션 · 도구로 바로 이동'] },
+    points: ['판정은 4가지: 허용 · 차단 · 변환 · 승인 요청(사용자가 허용 또는 거부)', '사람이 읽을 수 있는 판정 사유', '항목별 검사 결과: 일치 · 판단 보류 · 통과', '같은 세션 · 도구로 바로 이동'] },
   { key: 'sessions', tab: '데이터 흐름', title: '읽은 자료가 어디로 가려 했는지.',
     points: ['읽은 자료 → 보내려 한 호출 → 목적지', '세션 안 호출 순서와 각 판정'] },
+  { key: 'policy', tab: 'AI 정책 도우미', title: '문장 한 줄로 정책을, 기록에서 다음 정책을.',
+    points: ['문장으로 쓰면 바로 설정이 되고, 지난 30일에 미칠 영향까지 보여줘요', '지난 기록을 읽고 업무를 요약해, 맞는 정책을 근거와 함께 제안해요'] },
 ];
 
 const SCENARIOS = {
@@ -298,6 +305,19 @@ function Btn({ href, children, variant = 'primary' }) {
 
 function Shot({ id, className = '', eager }) {
   const s = SHOTS[id];
+  const ref = React.useRef(null);
+  useEffect(() => {   // 자동 재생: muted를 속성으로 확실히 켠 뒤 재생 (React는 muted 속성을 늦게 붙임)
+    const v = ref.current; if (!v) return;
+    v.muted = true;
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reduce) { const pr = v.play(); if (pr && pr.catch) pr.catch(() => {}); }
+  }, [id]);
+  if (s.video) return (
+    <video ref={ref} key={id} width={s.w} height={s.h} poster={s.src} aria-label={s.alt}
+      muted loop playsInline preload="auto" className={`block w-full h-auto ${className}`}>
+      {s.video.map(v => <source key={v} src={v} type={v.endsWith('.webm') ? 'video/webm' : 'video/mp4'} />)}
+    </video>
+  );
   return <img src={s.src} width={s.w} height={s.h} alt={s.alt} loading={eager ? 'eager' : 'lazy'} decoding="async"
     className={`block w-full h-auto ${className}`} />;
 }
@@ -658,30 +678,32 @@ function Product() {
         <H2 dark>{'무엇을 왜 멈췄는지,\n콘솔에서 바로 확인해요.'}</H2>
         <Lead dark>멈춘 호출마다 이유와, 그 호출까지 이어진 흐름이 남아요.<br className="hidden md:inline" />보안 관리자는 언제든 다시 확인하고 그대로 보여줄 수 있어요.</Lead>
 
-        <div role="tablist" aria-label="제품 화면" className="mt-12 flex flex-wrap gap-2">
+
+        <div role="tablist" aria-label="제품 화면" className="mt-12 flex flex-wrap gap-2.5">
           {SHOWCASE.map((x, i) => (
             <button key={x.key} role="tab" aria-selected={i === k} aria-controls="showcase-panel" onClick={() => setK(i)}
-              className={`btn px-4 py-2.5 text-[15.5px] font-semibold transition-colors ${i === k ? 'bg-white text-navy' : 'bg-white/[0.08] text-[#AEB9CC] hover:text-white'}`}>
+              className={`btn px-5 py-3 text-[17px] md:text-[18px] font-semibold transition-colors ${i === k ? 'bg-white text-navy' : 'bg-white/[0.08] text-[#AEB9CC] hover:text-white'}`}>
               {x.tab}
             </button>
           ))}
         </div>
 
-        <div id="showcase-panel" role="tabpanel" key={c.key} className="mt-8 settle grid lg:grid-cols-[0.75fr_1.25fr] gap-10 items-start">
-          <div className="min-w-0 lg:pt-4">
-            <h3 className="text-[24px] md:text-[30px] leading-[1.35] font-bold">{c.title}</h3>
-            <ul className="mt-5 grid gap-2.5">
-              {c.points.map(p => <li key={p} className="flex gap-3 text-[16px] text-[#C9D2E0]"><span className="mt-[9px] h-[6px] w-[7px] shrink-0 bg-mint" aria-hidden="true" />{p}</li>)}
+        <div id="showcase-panel" role="tabpanel" key={c.key} className="mt-8 settle">
+          <div>
+            <h3 className="text-[26px] md:text-[36px] leading-[1.3] font-bold md:whitespace-nowrap">{c.title}</h3>
+            <ul className="mt-4 flex flex-wrap gap-x-8 gap-y-2.5">
+              {c.points.map(p => <li key={p} className="flex gap-3 text-[17px] md:text-[19px] leading-[1.55] text-[#C9D2E0]"><span className="mt-[11px] h-[7px] w-[8px] shrink-0 bg-mint" aria-hidden="true" />{p}</li>)}
             </ul>
-            <a href={s.src} target="_blank" rel="noopener" className="mt-6 inline-block text-[15px] font-semibold text-white underline underline-offset-4 decoration-white/40 hover:decoration-white">원본 크기로 보기</a>
           </div>
-          <div className="zoom min-w-0 panel bg-white/[0.06] p-3 md:p-5">
-            <div className={portrait ? 'mx-auto max-w-[440px]' : ''}>
+          <div>
+          <div className="mt-8 min-w-0 panel bg-white/[0.06] p-2 md:p-3">
+            <div className={portrait ? 'mx-auto max-w-[520px]' : ''}>
               <Shot id={c.key} className="rounded-[10px]" />
             </div>
           </div>
+          </div>
         </div>
-        <p className="mt-5 text-[13.5px] text-[#7E8DA6]">관리 콘솔 실제 화면 · 시연용 데이터. 개발 중이라 화면이 바뀔 수 있어요.</p>
+        <p className="mt-5 text-[14.5px] text-[#7E8DA6]">관리 콘솔 실제 화면 · 시연용 데이터. 개발 중이라 화면이 바뀔 수 있어요.</p>
 
         <div id="technology" className="mt-28 md:mt-36 border-t border-white/10 pt-20 md:pt-24">
           <Eyebrow dark>동작 방식</Eyebrow>
