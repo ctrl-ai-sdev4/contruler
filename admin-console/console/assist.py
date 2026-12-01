@@ -219,8 +219,13 @@ def _union(a: list | None, b: list | None) -> list:
     return out
 
 
-def merge(active: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
-    """적용 중 기업 설정에 changes의 항목을 바꿔 끼운 새 설정. 적용 중 설정의 금지 항목은 빠졌으면 다시 넣는다."""
+UNBLOCKABLE = ("tool_policy", "destination_policy")   # (가) 12-01 사용자: 관리자 요청이면 회사 금지를 풀 수 있는 칸
+
+
+def merge(active: dict[str, Any], changes: dict[str, Any], unblock: Any = None) -> dict[str, Any]:
+    """적용 중 기업 설정에 changes의 항목을 바꿔 끼운 새 설정. 적용 중 설정의 금지 항목은 빠졌으면 다시 넣는다
+    (모델이 값을 통째로 다시 쓰다 빠뜨린 금지). unblock = {설정: [항목]}에 적힌 금지만 되살리지 않는다 — 부르는 쪽이
+    관리자 요청일 때만 넘긴다."""
     out = copy.deepcopy(active)
     pol = out.setdefault("policy", {})
     before = active.get("policy") or {}
@@ -230,9 +235,10 @@ def merge(active: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
         val = new.get("value") if isinstance(new, dict) else None
         if not isinstance(old, dict) or not isinstance(val, dict):
             continue
+        lifted = set(_unblocked(unblock, key))
         for field in {"tool_policy": ("deny",), "destination_policy": ("deny",), "resource_policy": ("deny_resources",)}.get(key, ()):
             if old.get(field):
-                val[field] = _union(old[field], val.get(field))
+                val[field] = [x for x in _union(old[field], val.get(field)) if not (field == "deny" and x in lifted)]
         if key == "operation_policy":
             rules = val.setdefault("rules", [])
             for r in old.get("rules") or []:
@@ -244,6 +250,11 @@ def merge(active: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
                 else:
                     same["deny"] = _union(r["deny"], same.get("deny"))
     return out
+
+
+def _unblocked(unblock: Any, key: str) -> list[str]:
+    items = unblock.get(key) if isinstance(unblock, dict) and key in UNBLOCKABLE else None
+    return [x for x in items if isinstance(x, str)] if isinstance(items, list) else []
 
 
 def _value(item: dict[str, Any] | None) -> dict[str, Any]:
@@ -266,6 +277,8 @@ def is_relax(setting: str, before: dict[str, Any] | None, after: dict[str, Any])
         ids = lambda item: {r.get("id") for r in (item or {}).get("value") or [] if isinstance(r, dict)}
         return bool(ids(before) - ids(after))
     on = lambda v: v.get("allow_enforced") is True
+    if setting in UNBLOCKABLE and _grows(a.get("deny"), b.get("deny")):   # (가) 회사 금지를 푼다
+        return True
     if setting == "tool_policy":
         return (on(b) and not on(a)) or (on(b) and on(a) and _grows(b.get("allow"), a.get("allow")))
     if setting == "operation_policy":
@@ -324,15 +337,17 @@ def _allowed_tool(t: Any, tools: set[str], servers: set[str], spoken: set[str]) 
     return t in tools or t in spoken or (name == "*" and server in servers)
 
 
-def _filter_tools(setting: str, value: dict[str, Any], tools, servers, spoken) -> bool:
-    """허용 목록에서 기록에도 관리자 문장에도 없는 도구를 뺀다. 빼고 나서 목록이 비면 False (제안 버림)."""
-    ok = lambda xs: [t for t in xs if _allowed_tool(t, tools, servers, spoken)]
+def _filter_tools(setting: str, value: dict[str, Any], tools, servers, spoken, kept: frozenset = frozenset()) -> bool:
+    """허용 목록에서 기록에도 관리자 문장에도 없는 도구를 뺀다 (모르는 도구로 넓히기 막기). 빼고 나서 목록이 비면 False.
+    kept = 회사 설정에 원래 있던 도구: 빼면 숨은 차단이 된다 (12-02 채점 E35). 금지만 있는 행동 규칙은 넓힐 일이 없어
+    거르지 않는다 (12-02 채점 E03: 모델이 from_text를 빠뜨림)."""
+    ok = lambda xs: [t for t in xs if t in kept or _allowed_tool(t, tools, servers, spoken)]
     if setting == "tool_policy" and value.get("allow"):
         value["allow"] = ok(value["allow"])
         return bool(value["allow"])
     if setting == "operation_policy":
         for r in value.get("rules") or []:
-            if r.get("tools"):
+            if r.get("tools") and (r.get("allow") or r.get("allow_enforced") is True):
                 r["tools"] = ok(r["tools"])
         value["rules"] = [r for r in value.get("rules") or [] if r.get("tools")]
         return bool(value["rules"])
@@ -359,6 +374,7 @@ def _meaning(item: Any) -> Any:
     return {k: v for k, v in item.items() if k not in ("source", "version", "floor") and not k.startswith("_")}
 
 
+FIXED_APPROVAL = "CORE-APR-ACCESS"   # 12-02 사용자: 끄면 실질적으로 권한 풀기 → 권한 · 자원과 같이 고정 막기 (11-29)
 UNCOUNTABLE_RELAX = ("privilege_policy", "resource_policy")   # 권한 변경 종류 · 자원 ID가 기록에 없다 (11-28)
 
 
@@ -413,6 +429,38 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpre
     if not evidence or not all(isinstance(i, dict) and isinstance(i.get("value"), (dict, list)) for i in p["changes"].values()):
         return drop("근거로 든 줄이 기록 표에 없어요")
     changes = copy.deepcopy(p["changes"])
+    asked = dict(p["unblock"]) if isinstance(p.get("unblock"), dict) else {}
+    for k, item in changes.items():   # 12-02 채점 E37: 모델이 unblock을 설정 항목 안에도 썼다 (PD가 모르는 칸이라 검증 실패)
+        inner = item.pop("unblock", None) if isinstance(item, dict) else None
+        if isinstance(inner, dict):
+            asked = {**inner, **asked}
+    if "approval_requirements" in changes:
+        changes["approval_requirements"] = _core_copy_to_disable(changes["approval_requirements"], p.get("reason"))
+        relax = changes["approval_requirements"].get("relax") if isinstance(changes["approval_requirements"], dict) else None
+        if isinstance(relax, dict) and FIXED_APPROVAL in (relax.get("disable") or []):
+            unexpressible.append("권한 변경 승인은 AI 제안으로 끌 수 없어요. 꼭 필요하면 정책 설정 화면에서 직접 바꿔 주세요")
+            return drop("권한 변경 승인 끄기", listed=False)
+    plain = next((x.strip()[:200] for x in (p.get("reason"), p.get("title")) if isinstance(x, str) and x.strip()), None)
+    for item in changes.values():   # 완화 사유는 질문 폼 '완화 사유' 칸에 보인다 → 관리자용으로 쓴 이유 문장으로 (12-02 채점: 'Q1에서 …')
+        if isinstance(item, dict) and isinstance(item.get("relax"), dict) and plain:
+            item["relax"]["reason"] = plain
+    res = _value(changes.get("resource_policy")).get("deny_resources")
+    if isinstance(res, list):
+        old = {r.get("id_pattern") for r in _value(_policy(active).get("resource_policy")).get("deny_resources") or [] if isinstance(r, dict)}
+        new = [r.get("id_pattern") for r in res if isinstance(r, dict) and r.get("id_pattern") not in old]
+        seen = [_spoken_pattern(x, text) for x in new]
+        if not all(seen):   # 문장에 없는 글자로 지어낸 패턴
+            unexpressible.append("폴더나 파일을 막으려면 경로나 ID를 요청 문장에 적어 주세요")
+            return drop("요청에 없는 자원 패턴", listed=False)
+        guessed = [x for x, how in zip(new, seen) if how == "name"]
+        if guessed:   # 12-02 사용자: 이름으로 추측한 패턴도 받되, 정확한 경로가 아니라고 알린다
+            unexpressible.append(f"'{', '.join(guessed)[:60]}'는 이름으로 추측한 패턴이에요. "
+                                 "실제 폴더 경로나 ID를 알려 주시면 그 자료를 정확히 막을 수 있어요")
+    requested = bool(text.strip())   # 11-29 사용자: 관리자 문장 요청의 풀기는 기록 기준 면제 (본인 의도는 위협 범위 밖)
+    company = _policy(active)
+    unblock = {k: [x for x in _unblocked(asked, k) if x in (_value(company.get(k)).get("deny") or [])]
+               for k in changes if requested} if requested else {}
+    unblock = {k: v for k, v in unblock.items() if v}
     tools = {t["tool"] for t in f["tables"]["T"]}
     for setting, item in changes.items():
         if setting in _TOOL_SETTINGS:
@@ -420,9 +468,11 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpre
                 return drop("기록에 서버 이름이 없어 도구를 맞출 수 없어요")
             spoken = {t for t in p.get("from_text") or [] if isinstance(t, str)} if text.strip() else set()
             servers = {t.rpartition("/")[0] for t in tools if "/" in t}
-            if not _filter_tools(setting, item["value"], tools, servers, spoken):
+            v = _value(company.get(setting))
+            kept = frozenset(v.get("allow") or []) | {t for r in v.get("rules") or [] if isinstance(r, dict) for t in r.get("tools") or []}
+            if not _filter_tools(setting, item["value"], tools, servers, spoken, kept):
                 return drop("기록에 없는 도구만 들어 있었어요")
-    merged = merge(active, changes)
+    merged = merge(active, changes, unblock)
     try:
         policy_check.check(json.dumps(merged, ensure_ascii=False).encode(), enterprise_version="assist-draft")
     except policy_check.PolicyError as exc:
@@ -441,7 +491,6 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpre
     effect = impact(setting, after.get(setting), f["rows"], before.get(setting), policy=after)
     if effect["released"]:   # 설정 비교로는 조이기여도 기록상 멈췄던 호출이 풀리면 풀기 (11-29: 예전 금지가 빠진 도구 허용)
         kind = "relax"
-    requested = bool(text.strip())   # 11-29 사용자: 관리자 문장 요청의 풀기는 기록 기준 면제 (본인 의도는 위협 범위 밖)
     if kind == "relax" and not requested:
         why = _gate(effect)
         if why:
@@ -452,7 +501,41 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpre
             "evidence": evidence, "title": title.strip()[:120] if isinstance(title, str) and title.strip() else setting,
             "reason": reason.strip()[:500] if isinstance(reason, str) else "",
             "lines": [x for k in changes for x in _changed_lines(k, _value(before.get(k)) or None, _value(after.get(k)))],
-            "impact": effect, "turn_on": any(k in off for k in changes), "requested": requested}, None
+            "impact": effect, "turn_on": any(k in off for k in changes), "requested": requested, "unblock": unblock}, None
+
+
+def _policy(config: dict[str, Any]) -> dict[str, Any]:
+    return config.get("policy") or {}
+
+
+def _core_copy_to_disable(item: Any, reason: Any) -> Any:
+    """12-02 채점 E16: 모델이 Core 승인 요건을 회사 값에 통째로 복사하고 하나를 뺐다 (PD는 Core id를 회사 값에 받지 않는다).
+    값에 Core id가 있으면 그 모양으로 본다: 빠진 Core id = 끄기(relax.disable), 값에는 회사 자신의 요건만 남긴다."""
+    v = item.get("value") if isinstance(item, dict) else None
+    core = [r["id"] for r in policy_check.core()["policy"]["approval_requirements"]["value"]]
+    if not isinstance(v, list) or not any(isinstance(r, dict) and r.get("id") in core for r in v):
+        return item
+    present = {r.get("id") for r in v if isinstance(r, dict)}
+    relax = item.get("relax") if isinstance(item.get("relax"), dict) else {}
+    disable = _union(relax.get("disable"), [i for i in core if i not in present])
+    out = {"status": "AVAILABLE", "source": "enterprise", "value": [r for r in v if not (isinstance(r, dict) and r.get("id") in core)]}
+    if disable:
+        out["relax"] = {"disable": disable, "reason": str(relax.get("reason") or reason or "관리자 요청")[:200]}
+    return out
+
+
+def _spoken_pattern(pattern: Any, text: str) -> str | None:
+    """자원 패턴이 관리자 문장에서 왔는지 (12-02 채점 E23 · 사용자). "exact" = 문장에 그대로 있는 경로(/ 포함)나 ID,
+    "name" = 문장의 이름에서 추측 ('HR 폴더' → hr/*, '인사팀' → .*인사.*), None = 문장에 없는 글자로 지어냄."""
+    if not isinstance(pattern, str):
+        return None
+    core = re.sub(r"^[\^.*/]+|[.*$/]+$", "", pattern)
+    if not core:
+        return None
+    exact = re.sub(r"[.*$]+$", "", pattern.lstrip("^.*"))
+    if exact in text and ("/" in exact or re.fullmatch(r"[A-Za-z0-9_-]{6,}", exact)):
+        return "exact"
+    return "name" if core.lower() in text.lower() else None
 
 
 # ---------- 영향 검산 (설계 5.4-4, Task 5) ----------
@@ -635,7 +718,7 @@ def draft(f: dict[str, Any], chosen: list[Any], add_tools: list[str]) -> dict[st
         if not isinstance(changes, dict) or not changes or any(
                 k not in SETTINGS or not isinstance(v, dict) for k, v in changes.items()):
             raise ValueError("제안 모양이 맞지 않아요")
-        merged = merge(merged, changes)   # 앞서 고른 제안의 금지도 merge가 다시 넣는다
+        merged = merge(merged, changes, p.get("unblock") if p.get("requested") is True else None)   # 금지는 merge가 다시 넣는다
     if add_tools:
         tool = (merged.get("policy") or {}).get("tool_policy")
         if not isinstance(tool, dict) or not isinstance(tool.get("value"), dict):

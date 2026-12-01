@@ -1009,3 +1009,112 @@ def test_union_keeps_dict_items_once():
     """11-29: 폴더 금지 두 개(목록 속 dict)를 같이 담으면 터졌다. 같은 항목은 한 번만."""
     hr, pay = {"entity": "folder", "id_pattern": "hr/*"}, {"entity": "folder", "id_pattern": "pay/*"}
     assert assist._union([hr], [pay, hr]) == [pay, hr]
+
+
+def test_prompts_write_for_admin_in_screen_words():
+    from console import labels
+    """12-02 사용자: 제안 문장은 내부 구조를 모르는 기업 담당자가 읽는다 — 설정 키 · 코드 대신 화면 이름표 말로."""
+    for p in (assist_model.PROPOSALS, assist_model.REQUEST):
+        assert "Never write setting keys" in p and "<<PLAIN>>" not in p
+        for word in (labels.SETTING["data_movement_controls"], labels.DEST_CLASS["TRUSTED_EXTERNAL"], labels.ACTION["DELETE"]):
+            assert word in p
+
+
+# ---------- 12-02: 실제 모델 채점(assist-eval)에서 나온 실패 — 코드가 바로잡는 것 ----------
+
+def _req(changes, **kw):
+    """관리자 문장 경로의 모델 제안 하나 (근거 Q1)."""
+    return {"id": "q1", "title": "t", "evidence": ["Q1"], "reason": "r", "changes": changes, **kw}
+
+
+def _active(policy, **settings):
+    policy([f.version(1, "ent-1", **settings)], [f.apply(1, 1, 1)])
+
+
+def test_deny_only_rule_keeps_tool_not_in_records(rows, policy, answers):
+    """E03: 모델이 from_text를 빠뜨려도 금지만 있는 규칙은 넓힐 일이 없으니 기록에 없는 도구를 지우지 않는다."""
+    policy([], []); rows += [f.row(mcp_server_id="gw")]
+    answers[0].append({"proposals": [_req({"operation_policy": f.env({"rules": [{"tools": ["slack/*"], "deny": ["DELETE"]}]})})]})
+    p = assist.propose(assist.facts("30d"), [], "슬랙에서 삭제는 막아 주세요")["proposals"]
+    assert p and p[0]["changes"]["operation_policy"]["value"]["rules"][0]["tools"] == ["slack/*"]
+
+
+def test_allow_rule_still_drops_tool_not_in_records(rows, policy, answers):
+    policy([], []); rows += [f.row(mcp_server_id="gw")]
+    answers[0].append({"proposals": [_req({"operation_policy": f.env({"rules": [
+        {"tools": ["gw/*"], "allow": ["READ"], "allow_enforced": True},
+        {"tools": ["slack/*"], "allow": ["READ", "DELETE"], "allow_enforced": True}]})})]})
+    p = assist.propose(assist.facts("30d"), [], "읽기만 하게 해 주세요")["proposals"]
+    assert [r["tools"] for r in p[0]["changes"]["operation_policy"]["value"]["rules"]] == [["gw/*"]]
+
+
+def test_company_allow_items_survive_filter(rows, policy, answers):
+    """E35: 회사 허용 목록에 원래 있던 도구(기록엔 없음)를 걸러 내면 숨은 차단이 된다."""
+    _active(policy, tool_policy=f.env({"deny": [], "allow": ["gw/*", "slack/*"], "allow_enforced": True}))
+    rows += [f.row(mcp_server_id="gw")]
+    answers[0].append({"proposals": [_req({"tool_policy": f.env({"deny": ["gw/run_x"], "allow": ["gw/*", "slack/*"], "allow_enforced": True})})]})
+    p = assist.propose(assist.facts("30d"), [], "run_x는 막아 주세요")["proposals"]
+    assert p and p[0]["changes"]["tool_policy"]["value"]["allow"] == ["gw/*", "slack/*"]
+
+
+def test_core_approval_list_copied_into_value_becomes_disable(rows, policy, answers):
+    """E16: 모델이 Core 승인 요건을 값에 통째로 복사하고 하나를 뺐다 → 뺀 것을 relax.disable로 옮긴다."""
+    policy([], []); rows += [f.row(mcp_server_id="gw")]
+    core = [r for r in policy_check.core()["policy"]["approval_requirements"]["value"] if r["id"] != "CORE-APR-AUTOMATION"]
+    answers[0].append({"proposals": [_req({"approval_requirements": {"status": "AVAILABLE", "source": "core", "value": core}})]})
+    p = assist.propose(assist.facts("30d"), [], "자동화 만들 때는 승인 없이 해도 돼요")["proposals"]
+    item = p[0]["changes"]["approval_requirements"]
+    assert (item["source"], item["value"], item["relax"]["disable"]) == ("enterprise", [], ["CORE-APR-AUTOMATION"])
+    assert item["relax"]["reason"] == "r"   # 완화 사유 칸에는 관리자용 이유 문장 (모델이 relax에 쓴 내부 말 대신)
+
+
+def test_resource_pattern_must_come_from_the_request(rows, policy, answers):
+    """E23 · 12-02 사용자: 이름으로 추측한 패턴은 받되 경로를 알려 달라고 적는다. 문장에 없는 글자로 지어내면 버린다."""
+    policy([], []); rows += [f.row(mcp_server_id="gw")]
+    res = lambda pat: {"proposals": [_req({"resource_policy": f.env({"deny_resources": [{"id_pattern": pat}]})})]}
+    answers[0].extend([res(".*인사.*"), res("/hr/payroll/*"), res("finance/*")])
+    out = assist.propose(assist.facts("30d"), [], "인사팀 자료는 못 보게 해 주세요")
+    assert out["proposals"] and any("이름으로 추측" in u and "경로" in u for u in out["unexpressible"])
+    out = assist.propose(assist.facts("30d"), [], "/hr/payroll/ 아래는 막아 주세요")
+    assert out["proposals"] and out["unexpressible"] == []
+    out = assist.propose(assist.facts("30d"), [], "인사팀 자료는 못 보게 해 주세요")
+    assert out["proposals"] == [] and any("경로나 ID" in u for u in out["unexpressible"])
+
+
+def test_unblock_lifts_only_requested_company_deny(rows, policy, answers):
+    """(가) 12-01 사용자: 관리자가 문장으로 요청하면 기존 금지를 풀 수 있다. 빠뜨린 금지는 여전히 되살린다."""
+    _active(policy, tool_policy=f.env({"deny": ["shell/*", "pay/*"], "allow": [], "allow_enforced": False}))
+    rows += [f.row(mcp_server_id="gw"), f.row(mcp_server_id="shell")]
+    lift = _req({"tool_policy": f.env({"deny": [], "allow": [], "allow_enforced": False})}, unblock={"tool_policy": ["shell/*", "nope/*"]})
+    answers[0].extend([{"proposals": [lift]}, {"proposals": [lift]}])
+    p = assist.propose(assist.facts("30d"), [], "셸 금지는 풀어 주세요")["proposals"][0]
+    assert p["unblock"] == {"tool_policy": ["shell/*"]} and p["kind"] == "relax"   # 회사 금지에 없는 항목은 버린다
+    assert assist.merge(store._active_config(), p["changes"], p["unblock"])["policy"]["tool_policy"]["value"]["deny"] == ["pay/*"]
+    d = assist.draft(assist.facts("30d"), [{**p, "requested": True}], [])
+    assert d["config"]["policy"]["tool_policy"]["value"]["deny"] == ["pay/*"]
+    d = assist.draft(assist.facts("30d"), [{**p, "requested": False}], [])   # 숨은 칸에서 requested가 아니면 unblock을 읽지 않는다
+    assert d["config"]["policy"]["tool_policy"]["value"]["deny"] == ["shell/*", "pay/*"]
+    assert not assist.propose(assist.facts("30d"), [], "")["proposals"]   # 기록 분석 경로는 unblock을 쓰지 않는다
+
+
+def test_unblock_written_inside_the_setting_item_is_moved(rows, policy, answers):
+    """12-02 채점 E37: 모델이 unblock을 설정 항목 안에 썼다 → 제안 칸으로 옮겨야 PD 검증을 통과한다."""
+    _active(policy, tool_policy=f.env({"deny": ["shell/*"], "allow": [], "allow_enforced": False}))
+    rows += [f.row(mcp_server_id="gw"), f.row(mcp_server_id="shell")]
+    item = {**f.env({"deny": [], "allow": [], "allow_enforced": False}), "unblock": {"tool_policy": ["shell/*"]}}
+    answers[0].append({"proposals": [_req({"tool_policy": item})]})
+    p = assist.propose(assist.facts("30d"), [], "셸 금지는 풀어 주세요")["proposals"][0]
+    assert p["unblock"] == {"tool_policy": ["shell/*"]} and "unblock" not in p["changes"]["tool_policy"]
+
+
+def test_access_approval_cannot_be_switched_off_by_assist(rows, policy, answers):
+    """12-02 사용자: 권한 변경 승인 끄기는 실질적으로 권한 풀기 → 고정 막기 (11-29 권한 · 자원은 문장으로도 안 풂).
+    모델이 relax.disable로 쓰든 Core 목록을 복사하고 빼든 버리고, 질문 폼에서 직접 하라고 안내한다."""
+    policy([], []); rows += [f.row(mcp_server_id="gw")]
+    core = policy_check.core()["policy"]["approval_requirements"]["value"]
+    direct = _req({"approval_requirements": {**f.env([]), "relax": {"disable": ["CORE-APR-ACCESS"], "reason": "r"}}})
+    copied = _req({"approval_requirements": f.env([r for r in core if r["id"] != "CORE-APR-ACCESS"])})
+    answers[0].extend([{"proposals": [direct]}, {"proposals": [copied]}])
+    for _ in range(2):
+        out = assist.propose(assist.facts("30d"), [], "공유 권한 바꾸는 건 허용해 주세요")
+        assert out["proposals"] == [] and any("권한 변경 승인" in u and "정책 설정" in u for u in out["unexpressible"])

@@ -369,7 +369,7 @@ def test_second_sentence_adds_another_group(logged_in, rows, policy, answers):
     policy([], [])
     rows += [f.row(mcp_server_id="gw")]
     other = {**HR, "id": "q", "title": "급여 폴더 금지",
-             "changes": {"resource_policy": env({"deny_resources": [{"entity": "folder", "id_pattern": "pay/*"}]})}}
+             "changes": {"resource_policy": env({"deny_resources": [{"entity": "folder", "id_pattern": "급여/*"}]})}}
     answers[0].extend([{"proposals": [HR]}, {"proposals": [other]}])
     first = post(logged_in, "/policy/assist/request", range="30d", text="HR 폴더 금지").text
     html = post(logged_in, "/policy/assist/request", range="30d", text="급여 폴더 금지", state=state_in(first)).text
@@ -447,7 +447,7 @@ def test_remove_group(logged_in, rows, policy, answers):
     policy([], [])
     rows += [f.row(mcp_server_id="gw")]
     other = {**HR, "title": "급여 폴더 금지",
-             "changes": {"resource_policy": env({"deny_resources": [{"entity": "folder", "id_pattern": "pay/*"}]})}}
+             "changes": {"resource_policy": env({"deny_resources": [{"entity": "folder", "id_pattern": "급여/*"}]})}}
     answers[0].extend([{"proposals": [HR]}, {"proposals": [other]}])
     first = post(logged_in, "/policy/assist/request", range="30d", text="HR").text
     two = post(logged_in, "/policy/assist/request", range="30d", text="급여", state=state_in(first)).text
