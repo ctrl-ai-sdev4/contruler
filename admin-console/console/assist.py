@@ -497,7 +497,7 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], gaps: l
         changes["approval_requirements"] = _core_copy_to_disable(changes["approval_requirements"], p.get("reason"))
         relax = changes["approval_requirements"].get("relax") if isinstance(changes["approval_requirements"], dict) else None
         if isinstance(relax, dict) and FIXED_APPROVAL in (relax.get("disable") or []):
-            gaps.append({"text": "권한 변경 승인은 AI 제안으로 끌 수 없어요. 꼭 필요하면 정책 설정 화면에서 직접 바꿔 주세요",
+            gaps.append({"text": "AI 제안에 권한 변경 승인을 끄는 내용이 있어 뺐어요. 권한 변경 승인은 정책 설정 화면에서만 바꿀 수 있어요",
                          "needs": "OTHER"})
             return drop("권한 변경 승인 끄기", listed=False)
     plain = next((x.strip()[:200] for x in (p.get("reason"), p.get("title")) if isinstance(x, str) and x.strip()), None)
@@ -533,6 +533,10 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], gaps: l
             if not _filter_tools(setting, item["value"], tools, servers, spoken, kept):
                 return drop("기록에 없는 도구만 들어 있었어요")
     merged = merge(active, changes, unblock)
+    if "data_movement_controls" in changes and _partner_lowered(_value(company.get("data_movement_controls")),
+                                                              _value(_policy(merged).get("data_movement_controls"))):
+        gaps.append({"text": PARTNER_NOTE, "needs": "SCOPE"})   # 12-02 채점 E21: relax가 아니라 값의 행을 낮춰도 같다
+        return drop("등록된 외부 칸 완화는 지금 설정으로 못 해요", listed=False)
     try:
         policy_check.check(json.dumps(merged, ensure_ascii=False).encode(), enterprise_version="assist-draft")
     except policy_check.PolicyError as exc:
@@ -564,6 +568,27 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], gaps: l
             "lines": [x for k in changes for x in _changed_lines(k, _value(before.get(k)) or None, _value(after.get(k)))],
             "diff": [x for k in changes for x in _diff(k, _value(before.get(k)) or None, _value(after.get(k)))],
             "impact": effect, "turn_on": any(k in off for k in changes), "requested": requested, "unblock": unblock}, None
+
+
+def _partner_lowered(before: dict[str, Any], after: dict[str, Any]) -> bool:
+    """회사 통제표에서 등록된 외부(협력사) 칸이 어느 등급에서든 낮아졌는지. 등급 계산은 PD와 같은 _control."""
+    return any(_control(after, "TRUSTED_EXTERNAL", lv) < _control(before, "TRUSTED_EXTERNAL", lv) for lv in labels.LEVELS)
+
+
+def _split(raw: list[Any]) -> list[Any]:
+    """12-02 사용자 (채점 E25 · E37): 설정 여러 개를 한 제안에 섞으면 설정별로 나눠 각각 검산한다.
+    협력사 쌍(목적지 + 통제표)은 나누지 않는다 — _check가 고정 막기로 알린다."""
+    out = []
+    for p in raw:
+        ch = p.get("changes") if isinstance(p, dict) else None
+        if not isinstance(ch, dict) or len(ch) < 2 or set(ch) == PARTNER:
+            out.append(p)
+            continue
+        ub = p.get("unblock") if isinstance(p.get("unblock"), dict) else {}
+        for k, v in ch.items():
+            out.append({**p, "id": f"{p.get('id')}-{k}", "changes": {k: v}, "unblock": {k: ub[k]} if k in ub else {},
+                        "title": f"{_title(p)} ({labels.SETTING.get(k, k)})"})
+    return out
 
 
 def _policy(config: dict[str, Any]) -> dict[str, Any]:
@@ -728,7 +753,7 @@ def propose(f: dict[str, Any], summary: list[dict[str, Any]], text: str = "") ->
     else:
         user, prompt = {"summary": summary, **user}, assist_model.PROPOSALS
     answer = assist_model.ask(prompt, user)
-    raw = answer.get("proposals") if isinstance(answer.get("proposals"), list) else []
+    raw = _split(answer.get("proposals") if isinstance(answer.get("proposals"), list) else [])
     said = answer.get("unexpressible") if isinstance(answer.get("unexpressible"), list) else []
     gaps = [g for g in map(gap, said) if g][:10]
     n_model = len(gaps)   # 뒤에 붙는 것은 코드가 정한 이유 (화면 요청 결과 줄은 이것만, 11-29)
@@ -741,7 +766,7 @@ def propose(f: dict[str, Any], summary: list[dict[str, Any]], text: str = "") ->
             failed[str(p.get("id"))] = (err, p)
     if failed:   # PD 검증 실패만 한 번 더 묻는다. 돌아온 답에서 그 id들만 본다
         again = assist_model.ask(prompt, {**user, "errors": [{"id": k, "error": v} for k, (v, _) in failed.items()]})
-        retried = {str(p.get("id")): p for p in again.get("proposals") or [] if isinstance(p, dict)}
+        retried = {str(p.get("id")): p for p in _split(again.get("proposals") or []) if isinstance(p, dict)}
         for pid, (err, first) in failed.items():
             ok, again_err = _check(retried[pid], f, text, active, gaps, dropped) if pid in retried else (None, "답 없음")
             if ok:

@@ -176,12 +176,14 @@ def test_setting_outside_list_goes_to_unexpressible(gw, answers):
     assert out["proposals"] == [] and any("retry_controls" in u for u in out["unexpressible"])
 
 
-def test_two_settings_in_one_proposal_dropped(gw, answers):
+def test_two_settings_in_one_proposal_are_split(gw, answers):
+    """12-02 사용자 (채점 E25 · E37): 설정 두 개를 한 제안에 섞으면 버리지 않고 설정별로 나눠 각각 검산한다."""
     p = tool_proposal(["gw/send_gmail_message"])
-    p["changes"]["secret_policy"] = f.env({"categories": ["CREDENTIAL"]})
+    p["changes"]["secret_policy"] = f.env({"categories": ["CREDENTIAL"], "destinations": ["EXTERNAL"]})
     answers[0].append({"proposals": [p]})
     out = assist.propose(assist.facts("30d"), [], "")
-    assert out["proposals"] == [] and [d["why"] for d in out["dropped"]] == ["설정 두 개를 한 번에 바꾸려 했어요"]
+    assert sorted(x["setting"] for x in out["proposals"]) == ["secret_policy", "tool_policy"] and out["dropped"] == []
+    assert len({x["id"] for x in out["proposals"]}) == 2 and all(x["title"].startswith("업무 도구만 허용") for x in out["proposals"])
 
 
 def test_existing_deny_is_kept(rows, policy, answers):
@@ -458,11 +460,12 @@ def test_destination_allowlist_enforced_blocks_unregistered_work():
     assert assist.impact("destination_policy", v, rows, None)["blocked_work"] == 1
 
 
-def test_other_two_setting_pairs_still_dropped(gw, answers):
+def test_other_two_setting_pairs_are_checked_one_by_one(gw, answers):
+    """12-02 사용자: 협력사 쌍이 아닌 두 설정은 나눠서 각각 검산 (전에는 통째로 버림). 도구 조이기는 남고 근거 없는 목적지 풀기는 관문에서 빠진다."""
     p = tool_proposal(["gw/send_gmail_message"])
     p["changes"]["destination_policy"] = env({"allow": ["x.test"]})
     answers[0].append({"proposals": [p]})
-    assert assist.propose(assist.facts("30d"), [], "")["proposals"] == []
+    assert [x["setting"] for x in assist.propose(assist.facts("30d"), [], "")["proposals"]] == ["tool_policy"]
 
 
 def test_schema_sent_to_model_includes_relax(gw, answers):
@@ -1173,7 +1176,7 @@ def test_access_approval_cannot_be_switched_off_by_assist(rows, policy, answers)
     answers[0].extend([{"proposals": [direct]}, {"proposals": [copied]}])
     for _ in range(2):
         out = assist.propose(assist.facts("30d"), [], "공유 권한 바꾸는 건 허용해 주세요")
-        assert out["proposals"] == [] and any("권한 변경 승인" in u and "정책 설정" in u for u in out["unexpressible"])
+        assert out["proposals"] == [] and any("권한 변경 승인" in u and "뺐어요" in u for u in out["unexpressible"])
 
 
 # ---------- 요약 문장 꼬리표 (12-02): 절반 넘게 막힘 · 관련 제안. 모델이 아니라 코드가 센다 ----------
@@ -1199,3 +1202,18 @@ def test_annotate_links_record_proposals_sharing_a_line(rows):
               {"text": "HR 폴더 금지", "proposals": [p("c", ["T1"])]}]
     out = assist.annotate([{"text": "메일을 보내요.", "evidence": ["T1"]}], assist.facts("30d"), groups)
     assert out[0]["related"] == [{"id": "a", "title": "제안 a"}] and out[0]["text"] == "메일을 보내요."
+
+
+def test_partner_column_cannot_be_lowered_in_value_either(rows, policy, answers):
+    """12-02 채점 E21: 등록된 외부(협력사) 칸은 relax뿐 아니라 회사 값의 행을 낮춰도 풀린다 → 같이 막는다 (11-29 고정 막기).
+    다른 칸을 낮추는 것은 그대로 된다."""
+    rows_ = [{"min_level": "CONFIDENTIAL", "destination": "TRUSTED_EXTERNAL", "control": "ESCALATE"},
+             {"min_level": "INTERNAL", "destination": "EXTERNAL", "control": "ESCALATE"}]
+    _active(policy, data_movement_controls=f.env({"matrix": rows_}))
+    rows += [f.row(mcp_server_id="gw")]
+    lower = lambda dest: _req({"data_movement_controls": f.env({"matrix": [dict(r, control="NONE") if r["destination"] == dest else r
+                                                                          for r in rows_]})})
+    answers[0].extend([{"proposals": [lower("TRUSTED_EXTERNAL")]}, {"proposals": [lower("EXTERNAL")]}])
+    out = assist.propose(assist.facts("30d"), [], "협력사로 보내는 메일은 승인 없이 보내지게 해 주세요")
+    assert out["proposals"] == [] and assist.PARTNER_NOTE in out["unexpressible"]
+    assert assist.propose(assist.facts("30d"), [], "사내 자료 외부 전송 승인은 빼 주세요")["proposals"]
