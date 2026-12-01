@@ -22,7 +22,7 @@ def arcs(steps):
 def test_change_and_grant_fields():
     # s-label_change_then_delete · s-drive_grant_then_send 모양 (fixture 실제 값)
     assert arcs([step(0), step(1, "DENY", {"TRJ-050": {"status": "MATCH", "change_indexes": [0]}})]) == \
-        [(0, 1, "같은 자원 바꾼 뒤", 0)]
+        [(0, 1, "같은 폴더 · 파일 바꾼 뒤", 0)]
     assert arcs([step(0), step(1, "ESCALATE", {"TRJ-030": {"status": "MATCH", "grant_indexes": [0]}})]) == \
         [(0, 1, "권한 준 뒤", 0)]
 
@@ -53,7 +53,7 @@ def test_no_arc_for_allow_not_match_missing_or_undecided():
 def test_positions_skip_undecided_calls():
     # 판정 없는 호출이 끼면 띠 칸 위치(0,1,2)와 trajectory_index(0,1)가 다르다 → 칸 위치로 그린다
     steps = [step(0), {"undecided": True, "tool_name": "x"}, step(1, "DENY", {"TRJ-050": {"status": "MATCH", "change_indexes": [0]}})]
-    assert arcs(steps) == [(0, 2, "같은 자원 바꾼 뒤", 0)]
+    assert arcs(steps) == [(0, 2, "같은 폴더 · 파일 바꾼 뒤", 0)]
 
 
 # 띠 위에 그리던 판정 근거 아치는 11-27 '자료 연결'로 바뀜 (test_carried_links). cause_arcs는 판정 패널 재료로 남음

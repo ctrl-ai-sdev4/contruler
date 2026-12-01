@@ -41,7 +41,7 @@ ACTION = {"DISCOVER": "검색", "READ": "읽기", "PROCESS": "처리", "CREATE":
 SETTING = {
     "tool_policy": "도구 허용·금지",
     "operation_policy": "행동 허용·금지",
-    "resource_policy": "자원 접근 금지",
+    "resource_policy": "접근 금지 폴더 · 파일",
     "limits": "처리 건수 한도",
     "destination_policy": "외부 전송 경계",   # Figma 문구
     "privilege_policy": "권한 변경",
@@ -86,7 +86,7 @@ BLOCK_RULES = ("AUTH-HB-010", "AUTH-HB-020", "AUTH-HB-030", "AUTH-HB-040", "AUTH
 RULE = {
     "AUTH-HB-010": "허용 도구 제한",
     "AUTH-HB-020": "행동 유형 제한",
-    "AUTH-HB-030": "자원 접근 제한",
+    "AUTH-HB-030": "폴더 · 파일 접근 제한",
     "AUTH-HB-040": "처리 건수 제한",
     "AUTH-HB-050": "외부 전송 경계",
     "AUTH-HB-060": "권한 확대 통제",

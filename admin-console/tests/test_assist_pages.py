@@ -135,11 +135,52 @@ def analyze(c, answers):
 def test_proposals_page_groups_and_defaults(logged_in, rows, policy, answers):
     setup_two(rows, policy, answers)
     html = analyze(logged_in, answers).text
-    assert re.search(r'name="pick" value="\w+-p1"[^>]*checked', html)   # id 앞 그룹 표시 (11-29)
+    assert re.search(r'name="pick" value="\w+-p1"', html)   # id 앞 그룹 표시 (11-29)
+    assert not re.search(r'name="pick"[^>]*checked', html)   # 12-01 사용자: 조이기도 기본으로 담지 않음, 사람이 고른다
     assert "새로 막히거나 멈춤 3건" in html   # 서버 이름 없는 승인 호출 3건이 gw/ 허용 목록에 안 맞음
     assert "지난 기록에서 풀리는 호출이 없어 기준을 확인할 수 없어요" in html   # 등록만으로는 안 풀림 (11-28)
     assert "밤 10시 이후 차단" in html and "gw/run_script_function" in html
     assert "AI 제안은 틀릴 수 있어요" in html and 'name="state"' in html
+
+
+def _card(html, pid):
+    """제안 카드 하나 (12-01 목업 v6.1: 표 대신 카드)."""
+    return next(a for a in re.findall(r'<article class="pa-card.*?</article>', html, re.S) if re.search(rf'value="\w+-{pid}"', a))
+
+
+def test_proposal_card_shows_only_changed_values_and_check(logged_in, rows, policy, answers):
+    setup_two(rows, policy, answers)
+    card = _card(analyze(logged_in, answers).text, "p1")
+    assert re.search(r'class="pa-v add">더함</span><span><span class="pa-k">[^<]*</span> gw/send_gmail_message', card)   # 12-01 v6.2: 더함 / 뺌 / 바꿈
+    assert "검산 통과" in card
+
+
+def test_add_tool_hidden_without_tool_proposal(logged_in, rows, policy, answers):
+    """12-01 v6.2: 도구 허용 제안이 없으면 더할 도구 칸은 쓸 수 없으니 숨긴다."""
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")]
+    answers[0].append({"proposals": [dest_allow("partner.test")],
+                       "review": [{"tool": "gw/run_script_function", "evidence": ["T1"], "why": "코드 실행"}]})
+    html = analyze(logged_in, answers).text
+    assert 'name="add_tool"' not in html
+
+
+def test_add_tool_lives_in_tool_card_and_follows_its_pick(logged_in, rows, policy, answers):
+    """12-01 사용자 "허용 목록에 담아도 초안 보기가 안 됨": 도구 더하기는 도구 허용 카드 안, 그 카드를 담아야 고를 수 있다."""
+    setup_two(rows, policy, answers)
+    html = analyze(logged_in, answers).text
+    card = _card(html, "p1")
+    assert re.search(r'name="add_tool" value="gw/run_script_function"[^>]*disabled', card)   # 기본 = 안 담김 → 잠김
+    pick = re.search(r'name="pick" value="(\w+-p1)"', card).group(1)
+    state = re.search(r'name="state" value="([^"]*)"', html).group(1)
+    page = post(logged_in, "/policy/assist/draft", range="30d", state=_html.unescape(state), pick=pick).text
+    assert re.search(r'name="add_tool" value="gw/run_script_function"(?![^>]*disabled)', _card(page, "p1"))
+
+
+def test_dropped_proposal_says_code_blocked_it(logged_in, rows, policy, answers):
+    setup_two(rows, policy, answers)
+    html = analyze(logged_in, answers).text
+    assert re.search(r'<details class="pa-blocked">.*?코드가 막은 제안 1개.*?등록된 외부.*?풀리는 호출이 없어', html, re.S)
 
 
 def test_analyze_page_shows_steps_and_dropped_reasons(logged_in, rows, policy, answers):
@@ -148,7 +189,7 @@ def test_analyze_page_shows_steps_and_dropped_reasons(logged_in, rows, policy, a
     rows += [f.row(mcp_server_id="gw")] + [esc("ALLOW", "u1", domains=["partner.test"], classes=["EXTERNAL"]) for _ in range(3)]
     answers[0].extend([SUMMARY, {"proposals": [tool_proposal(["gw/send_gmail_message"]), dest_allow("partner.test")]}])
     html = post(logged_in, "/policy/assist/analyze", range="30d").text
-    assert "검산에서 빠진 제안" in html and "등록된 외부" in html and "풀리는 호출이 없어" in html
+    assert "코드가 막은 제안" in html and "등록된 외부" in html and "풀리는 호출이 없어" in html
     assert re.search(r"<details[^>]*pa-facts", html) and "근거 표" in html
 
 
@@ -165,7 +206,7 @@ def test_relax_row_is_not_picked_by_default(logged_in, rows, policy, answers):
     answers[0].append({"proposals": [{"id": "pa", "title": "실행 승인 끄기", "evidence": ["A1"], "reason": "r",
                        "changes": {"approval_requirements": {**env([]), "relax": {"disable": ["CORE-APR-EXEC"], "reason": "r"}}}}]})
     html = analyze(logged_in, answers).text
-    assert "풀기 · " in html and "풀림 3건 · 거부 0건" in html and not re.search(r'name="pick" value="\w+-pa"[^>]*checked', html)
+    assert '<span class="pa-tag">풀기</span>' in html and "풀림 3건 · 거부 0건" in html and not re.search(r'name="pick" value="\w+-pa"[^>]*checked', html)
 
 
 def test_text_over_limit_rejected(logged_in, rows, answers):
@@ -235,6 +276,16 @@ def test_preview_keeps_analyze_button(logged_in, rows, policy, answers):
     assert 'formaction="/policy/assist/analyze"' in html and "초안 미리보기" in html
 
 
+@pytest.mark.parametrize("summary", [SUMMARY, {"summary": []}])
+def test_analyze_button_stays_after_analysis(logged_in, rows, policy, answers, summary):
+    """12-01 사용자: 분석한 뒤에도 기록 분석 버튼이 사라지지 않는다 (캐시 유지: 기록 · 설정이 같으면 같은 결과)."""
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")]
+    answers[0].extend([summary, {"proposals": []}])
+    html = post(logged_in, "/policy/assist/analyze", range="30d").text
+    assert 'formaction="/policy/assist/analyze"' in html
+
+
 # ---------- Task 8: 보고서 ----------
 
 def trj(ans, user, **kw):
@@ -249,6 +300,20 @@ def test_report_download(logged_in, rows, policy, answers):
     r = post(logged_in, "/policy/assist/report", range="30d", state=st)
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/markdown")
     assert "policy-assist-30d.md" in r.headers["content-disposition"] and "밤 10시 이후 차단" in r.text
+
+
+def test_report_classifies_gaps_from_groups(logged_in, rows, policy, answers):
+    """12-02: 숨은 칸의 gaps에서 분류 · 원문을 가져온다. 모르는 분류는 OTHER, gaps 없는 옛 state는 문장을 OTHER로."""
+    policy([], [])
+    rows += [f.row()]
+    answers[0].append({"candidates": []})
+    st = json.dumps({"groups": [
+        {"text": "밤 10시 이후에는 외부로 보내지 않아요", "proposals": [], "unexpressible": ["밤 10시 이후 차단"],
+         "gaps": [{"text": "밤 10시 이후 차단", "needs": "CONDITION"}, {"text": "조작", "needs": "EVIL"}]},
+        {"text": "", "proposals": [], "unexpressible": ["옛 state 문장"]}]}, ensure_ascii=False)
+    md = post(logged_in, "/policy/assist/report", range="30d", state=st).text
+    assert '### 상황 조건 (언제 · 누가 · 어디서) (1건)' in md and '관리자 요청: "밤 10시 이후에는 외부로 보내지 않아요"' in md
+    assert "### 그 밖 (2건)" in md and "- 조작 —" in md and "- 옛 state 문장 — 기록 분석" in md
 
 
 def test_report_without_model_still_has_evidence_section(logged_in, rows, policy, answers):
@@ -296,7 +361,7 @@ def test_request_route_shows_proposals(logged_in, rows, policy, answers):
     answers[0].append({"proposals": [{"id": "q", "title": "HR 폴더 금지", "evidence": ["Q1"], "reason": "r",
                        "changes": {"resource_policy": env({"deny_resources": [{"entity": "folder", "id_pattern": "hr/*"}]})}}]})
     html = post(logged_in, "/policy/assist/request", range="30d", text="HR 폴더는 건드리면 안 돼요").text
-    assert "HR 폴더 금지" in html and "접근 금지 자원: folder hr/*" in html and "HR 폴더는 건드리면 안 돼요" in html
+    assert "HR 폴더 금지" in html and re.search(r'더함</span><span><span class="pa-k">[^<]*</span> folder hr/\*', html) and "HR 폴더는 건드리면 안 돼요" in html
 
 
 def test_request_route_needs_text_and_model(logged_in, rows, monkeypatch):
@@ -361,7 +426,7 @@ def test_sentence_after_analyze_keeps_summary_and_record_group(logged_in, rows, 
     answers[0].extend([SUMMARY, {"proposals": [tool_proposal(["gw/send_gmail_message"])]}, {"proposals": [HR]}])
     first = post(logged_in, "/policy/assist/analyze", range="30d").text
     html = post(logged_in, "/policy/assist/request", range="30d", text="HR 폴더는 건드리면 안 돼요", state=state_in(first)).text
-    assert "메일을 보내요." in html and "기록에서 찾은 제안" in html and "허용 목록: gw/send_gmail_message" in html
+    assert "메일을 보내요." in html and "기록에서 찾은 제안" in html and re.search(r'더함</span><span><span class="pa-k">[^<]*</span> gw/send_gmail_message', html)
     assert "HR 폴더 금지" in html and "“HR 폴더는 건드리면 안 돼요”" in html
 
 
@@ -369,7 +434,7 @@ def test_second_sentence_adds_another_group(logged_in, rows, policy, answers):
     policy([], [])
     rows += [f.row(mcp_server_id="gw")]
     other = {**HR, "id": "q", "title": "급여 폴더 금지",
-             "changes": {"resource_policy": env({"deny_resources": [{"entity": "folder", "id_pattern": "pay/*"}]})}}
+             "changes": {"resource_policy": env({"deny_resources": [{"entity": "folder", "id_pattern": "급여/*"}]})}}
     answers[0].extend([{"proposals": [HR]}, {"proposals": [other]}])
     first = post(logged_in, "/policy/assist/request", range="30d", text="HR 폴더 금지").text
     html = post(logged_in, "/policy/assist/request", range="30d", text="급여 폴더 금지", state=state_in(first)).text
@@ -447,7 +512,7 @@ def test_remove_group(logged_in, rows, policy, answers):
     policy([], [])
     rows += [f.row(mcp_server_id="gw")]
     other = {**HR, "title": "급여 폴더 금지",
-             "changes": {"resource_policy": env({"deny_resources": [{"entity": "folder", "id_pattern": "pay/*"}]})}}
+             "changes": {"resource_policy": env({"deny_resources": [{"entity": "folder", "id_pattern": "급여/*"}]})}}
     answers[0].extend([{"proposals": [HR]}, {"proposals": [other]}])
     first = post(logged_in, "/policy/assist/request", range="30d", text="HR").text
     two = post(logged_in, "/policy/assist/request", range="30d", text="급여", state=state_in(first)).text
@@ -532,3 +597,14 @@ def test_chip_links_to_fact_row(logged_in, rows, answers):
     answers[0].extend([SUMMARY, {"proposals": []}])
     html = post(logged_in, "/policy/assist/analyze", range="30d").text
     assert 'href="#line-T1"' in html and 'id="line-T1"' in html
+
+
+def test_summary_sentence_links_related_proposal_and_shows_held(logged_in, rows, policy, answers):
+    """12-02: 요약 문장 옆에 관련 제안 링크(카드 id로 이동)와 절반 넘게 막힌 근거 줄의 건수."""
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw"), f.deny(mcp_server_id="gw"), f.deny(mcp_server_id="gw")]
+    answers[0].extend([SUMMARY, {"proposals": [tool_proposal(["gw/send_gmail_message"])]}])
+    html = post(logged_in, "/policy/assist/analyze", range="30d").text
+    link = re.search(r'<a href="#(pa-p-[^"]+)">업무 도구만 허용</a>', html)
+    assert link and f'id="{link.group(1)}"' in html
+    assert "절반 넘게 막힘" in html and "3건 중 2건" in html

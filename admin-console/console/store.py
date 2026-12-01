@@ -936,7 +936,7 @@ def dest_short(t: dict[str, Any]) -> tuple[str, bool]:
 # 판정 근거 아치 (11-26): PD 규칙 결과에서 "이 판정을 만든 앞 호출" 번호를 담는 필드 → (번호 꺼내기, 이유 이름).
 # 규칙별 코드 없이 이 표만 늘린다. 번호는 trajectory_index (0부터). 새 규칙이 같은 모양 필드를 남기면 한 줄 추가.
 CAUSE_FIELDS: dict[str, tuple[Any, Any]] = {
-    "change_indexes": (lambda v: v, lambda src: "같은 자원 바꾼 뒤"),              # TRJ-050
+    "change_indexes": (lambda v: v, lambda src: "같은 폴더 · 파일 바꾼 뒤"),              # TRJ-050
     "grant_indexes": (lambda v: v, lambda src: "권한 준 뒤"),                       # TRJ-030
     "source_indexes": (lambda v: v, lambda src: "앞 결과 값 사용"),                 # TRJ-020
     "recurrences": (lambda v: [x.get("from_index") for x in v], lambda src: "앞 결과 값 사용"),   # TRJ-010

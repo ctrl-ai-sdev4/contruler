@@ -69,7 +69,7 @@
       <span>승인 요청 규칙 {{ guard.total }}개 중 {{ guard.running }}개 동작 중 · 나머지는 회사 설정으로 켜요</span>
       <a class="ui-more" href="/policy/rules">규칙 상태 보기 →</a></div>
     <div><span class="badge b-DENY">차단</span><b>회사가 정한 금지선 {{ guard.blocks_set | length }} / {{ guard.blocks | length }}</b>
-      <span>{% if guard.blocks_set %}금지선 설정 {{ guard.blocks | length }}가지 중: {% for k in guard.blocks_set %}{{ L.SETTING.get(k, k) }}{{ " · " if not loop.last }}{% endfor %}{% else %}금지선 설정 {{ guard.blocks | length }}가지(도구·행동·자원·한도·목적지)는 회사가 정해야 생겨요{% endif %}</span>
+      <span>{% if guard.blocks_set %}금지선 설정 {{ guard.blocks | length }}가지 중: {% for k in guard.blocks_set %}{{ L.SETTING.get(k, k) }}{{ " · " if not loop.last }}{% endfor %}{% else %}금지선 설정 {{ guard.blocks | length }}가지(도구, 행동, 폴더 · 파일, 한도, 목적지)는 회사가 정해야 생겨요{% endif %}</span>
       <a class="ui-more" href="/policy?all=1#settings">설정 항목 보기 →</a></div>
   </div>
   {#- 결과 합치기: PD resolver/resolve.py 처리 순서 (DENY → 평가 오류 DENY → TRANSFORM → ESCALATE·INDETERMINATE → ALLOW) -#}

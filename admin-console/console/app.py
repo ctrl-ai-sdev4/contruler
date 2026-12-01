@@ -674,9 +674,9 @@ def _assist_page(request: Request, period: str | None, facts: dict | None = None
     period = period if period in store.RULE_PERIODS else "30d"   # 기간을 세션에 기억하지 않는다 (이 화면 기본 30일)
     facts = facts or assist.facts(period)
     st = st or {"summary": None, "groups": [], "preview": False}
-    if st["summary"] is not None:
-        ctx["summary"] = st["summary"]
     groups = st["groups"]
+    if st["summary"] is not None:
+        ctx["summary"] = assist.annotate(st["summary"], facts, groups)   # 화면용 꼬리표만. state에는 원래 문장 그대로
     used = {e for g in groups for x in g["proposals"] for e in x["evidence"]}
     return render(request, "policy_assist.html", status_code, period=period, facts=facts, groups=groups,
                   stuck=assist.targets(facts, used) if groups else [],   # 고객 화면: 건수와 한 줄 이유만 (조건은 보고서에)
@@ -729,8 +729,11 @@ def _group(g: dict, facts: dict) -> dict:
               for r in g.get("review") or [] if isinstance(r, dict) and isinstance(r.get("tool"), str) and (ev := assist._cited(r, ids))]
     dropped = [{"title": str(d.get("title") or "")[:80], "why": str(d.get("why") or "")[:200]}
                for d in g.get("dropped") or [] if isinstance(d, dict)]
+    notes = _strs(g.get("unexpressible"), 200)[:10]
+    said = g.get("gaps") if isinstance(g.get("gaps"), list) else notes   # gaps 없는 옛 state: 문장을 OTHER로
     return {"text": text[:assist.TEXT_MAX], "proposals": props, "review": review[:10], "dropped": dropped[:20],
-            "unexpressible": _strs(g.get("unexpressible"), 200)[:10], "blocked": _strs(g.get("blocked"), 200)[:10]}
+            "unexpressible": notes, "gaps": [x for x in map(assist.gap, said) if x][:10],
+            "blocked": _strs(g.get("blocked"), 200)[:10]}
 
 
 async def _assist_form(request: Request) -> tuple:
@@ -769,7 +772,7 @@ def _new_group(result: dict, text: str) -> dict:
     """모델이 방금 낸 제안 묶음. id 앞에 그룹 표시를 붙여 그룹끼리 체크박스가 섞이지 않게 한다."""
     tag = secrets.token_hex(2)
     for p in result["proposals"]:
-        p["id"], p["on"] = f"{tag}-{p['id']}", p["kind"] == "tighten"   # 조이기는 기본으로 담고, 풀기는 사람이 고른다
+        p["id"], p["on"] = f"{tag}-{p['id']}", False   # 12-01 사용자: 조이기 · 풀기 모두 사람이 고른다 (기본 담김 없음)
     return {"text": text, **result}
 
 
@@ -871,8 +874,8 @@ async def policy_assist_report(request: Request):
         rules = assist.rule_candidates(facts, used, model=assist_model.enabled())
     except assist_model.ModelError:
         rules = assist.rule_candidates(facts, used, model=False)
-    notes = [u for g in st["groups"] for u in g["unexpressible"]][:20]
-    md = assist.report_md(facts, rules, assist.core_candidates(facts, props), notes)
+    gaps = [{**x, "request": g["text"]} for g in st["groups"] for x in g["gaps"]][:20]
+    md = assist.report_md(facts, rules, assist.core_candidates(facts, props), gaps)
     return Response(md, media_type="text/markdown; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="policy-assist-{period}.md"'})
 
