@@ -1065,3 +1065,28 @@ def test_union_keeps_dict_items_once():
     """11-29: 폴더 금지 두 개(목록 속 dict)를 같이 담으면 터졌다. 같은 항목은 한 번만."""
     hr, pay = {"entity": "folder", "id_pattern": "hr/*"}, {"entity": "folder", "id_pattern": "pay/*"}
     assert assist._union([hr], [pay, hr]) == [pay, hr]
+
+
+# ---------- 요약 문장 꼬리표 (12-02): 절반 넘게 막힘 · 관련 제안. 모델이 아니라 코드가 센다 ----------
+
+def test_annotate_marks_only_lines_held_more_than_half(rows):
+    """줄마다 따로 센다: 잘 되는 도구(T1)와 섞여도 절반 넘게 막힌 도구(T2)가 묻히지 않는다. 딱 절반은 아님."""
+    rows += [f.row(mcp_server_id="gw"), f.row(mcp_server_id="gw"), f.row(mcp_server_id="gw"), f.deny(mcp_server_id="gw"),
+             f.row(mcp_server_id="drive"), f.deny(mcp_server_id="drive"), f.deny(mcp_server_id="drive"),
+             f.row(mcp_server_id="cal"), f.deny(mcp_server_id="cal")]
+    facts = assist.facts("30d")
+    ids = {x["tool"].split("/")[0]: x["id"] for x in facts["tables"]["T"]}
+    s = [{"text": "메일과 드라이브를 써요.", "evidence": [ids["gw"], ids["drive"], ids["cal"], "T99"]}]
+    held = assist.annotate(s, facts, [])[0]["held"]
+    assert [(h["id"], h["stopped"], h["total"]) for h in held] == [(ids["drive"], 2, 3)]
+    assert held[0]["name"].startswith("drive/")
+
+
+def test_annotate_links_record_proposals_sharing_a_line(rows):
+    """근거 줄이 하나라도 겹치는 기록 제안만 잇는다. 문장으로 만든 제안(text 있음)은 잇지 않는다."""
+    rows += [f.row(mcp_server_id="gw")]
+    p = lambda i, ev: {"id": i, "title": f"제안 {i}", "evidence": ev}
+    groups = [{"text": "", "proposals": [p("a", ["T1", "S1"]), p("b", ["D1"])]},
+              {"text": "HR 폴더 금지", "proposals": [p("c", ["T1"])]}]
+    out = assist.annotate([{"text": "메일을 보내요.", "evidence": ["T1"]}], assist.facts("30d"), groups)
+    assert out[0]["related"] == [{"id": "a", "title": "제안 a"}] and out[0]["text"] == "메일을 보내요."

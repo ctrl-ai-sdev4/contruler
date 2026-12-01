@@ -674,9 +674,9 @@ def _assist_page(request: Request, period: str | None, facts: dict | None = None
     period = period if period in store.RULE_PERIODS else "30d"   # 기간을 세션에 기억하지 않는다 (이 화면 기본 30일)
     facts = facts or assist.facts(period)
     st = st or {"summary": None, "groups": [], "preview": False}
-    if st["summary"] is not None:
-        ctx["summary"] = st["summary"]
     groups = st["groups"]
+    if st["summary"] is not None:
+        ctx["summary"] = assist.annotate(st["summary"], facts, groups)   # 화면용 꼬리표만. state에는 원래 문장 그대로
     used = {e for g in groups for x in g["proposals"] for e in x["evidence"]}
     return render(request, "policy_assist.html", status_code, period=period, facts=facts, groups=groups,
                   stuck=assist.targets(facts, used) if groups else [],   # 고객 화면: 건수와 한 줄 이유만 (조건은 보고서에)

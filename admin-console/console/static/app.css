@@ -1182,6 +1182,9 @@ header.top .hd-t h1{margin:0;white-space:nowrap}
 .pa-start{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
 .pa-lines{flex-basis:100%;margin:0;word-break:keep-all;overflow-wrap:anywhere;padding-left:22px;display:flex;flex-direction:column;gap:12px;font-size:var(--fs-title);line-height:1.55;color:var(--ink)}
 .pa-refs{display:inline-flex;gap:4px;white-space:nowrap;vertical-align:1px}   /* 칩 묶음은 한 덩어리로 줄바꿈 */
+/* 요약 문장 꼬리표 (12-02): 문장 아래 한 줄. 링크로 간 제안 카드는 머리글에 안 가리고 바탕으로 표시 (.pc-set tr:target과 같은 방식) */
+.pa-more{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:4px;font-size:var(--fs-cap);color:var(--ink2)}
+.pa-card[id]{scroll-margin-top:calc(var(--hd-h) + 16px)}.pa-card:target{background:var(--info-bg)}
 /* 문장 입력 (11-28): 입력칸 · 예시 · 버튼을 한 상자로. 초점은 상자 테두리로 보인다 */
 .pa-hide{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .pa-compose{display:flex;flex-direction:column;border:1px solid var(--line3);border-radius:var(--r-card);background:var(--card);overflow:hidden;transition:border-color .15s,box-shadow .15s}

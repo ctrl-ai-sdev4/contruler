@@ -597,3 +597,14 @@ def test_chip_links_to_fact_row(logged_in, rows, answers):
     answers[0].extend([SUMMARY, {"proposals": []}])
     html = post(logged_in, "/policy/assist/analyze", range="30d").text
     assert 'href="#line-T1"' in html and 'id="line-T1"' in html
+
+
+def test_summary_sentence_links_related_proposal_and_shows_held(logged_in, rows, policy, answers):
+    """12-02: 요약 문장 옆에 관련 제안 링크(카드 id로 이동)와 절반 넘게 막힌 근거 줄의 건수."""
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw"), f.deny(mcp_server_id="gw"), f.deny(mcp_server_id="gw")]
+    answers[0].extend([SUMMARY, {"proposals": [tool_proposal(["gw/send_gmail_message"])]}])
+    html = post(logged_in, "/policy/assist/analyze", range="30d").text
+    link = re.search(r'<a href="#(pa-p-[^"]+)">업무 도구만 허용</a>', html)
+    assert link and f'id="{link.group(1)}"' in html
+    assert "절반 넘게 막힘" in html and "3건 중 2건" in html

@@ -177,6 +177,25 @@ def summarize(f: dict[str, Any]) -> list[dict[str, Any]]:
     return keep[:6]
 
 
+def annotate(summary: list[dict[str, Any]], f: dict[str, Any], groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """요약 문장에 화면용 꼬리표 (12-02 사용자). 모델이 아니라 코드가 사실표에서 센다.
+    held = 근거 줄 중 절반 넘게 막힌 줄 (줄마다 따로: 합치면 잘 되는 도구에 묻힌다). 건수를 같이 줘 1건 중 1건도 보이게.
+    related = 근거 줄이 하나라도 겹치는 기록 제안 (문장으로 만든 제안의 근거는 관리자 요청이라 잇지 않는다)."""
+    lines = {x["id"]: x for table in f["tables"].values() for x in table}
+    props = [p for g in groups if not g["text"] for p in g["proposals"]]
+    out = []
+    for s in summary:
+        held = []
+        for e in s["evidence"]:
+            x = lines.get(e, {})   # 기록이 늘어 번호가 밀린 옛 문장: 없는 줄은 건너뜀
+            work, stopped = x.get("work", x.get("sent")), x.get("stopped")
+            if work is not None and stopped is not None and stopped > work:
+                held.append({"id": e, "name": x.get("tool") or x.get("domain") or e, "stopped": stopped, "total": work + stopped})
+        out.append({**s, "held": held,
+                    "related": [{"id": p["id"], "title": p["title"]} for p in props if set(p["evidence"]) & set(s["evidence"])]})
+    return out
+
+
 # ---------- 설정 제안 (설계 5.3 · 5.4) ----------
 
 SETTINGS = ("tool_policy", "operation_policy", "limits", "privilege_policy", "destination_policy",

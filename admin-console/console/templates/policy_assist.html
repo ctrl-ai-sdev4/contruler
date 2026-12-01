@@ -80,7 +80,10 @@
     </div>
     <p class="pa-legend"><span><i class="w"></i>업무 {{ n(facts.work) }}</span><span><i class="d"></i>차단 {{ n(deny) }}</span><span><i class="e"></i>승인 안 됨 {{ n(facts.stopped - deny) }}</span></p>{% endif %}
   </dl>
-  {% if facts.calls and summary is defined and summary %}<ul class="pa-lines">{% for s in summary %}<li><span>{{ s.text }}</span> <span class="pa-refs">{% for e in s.evidence %}{{ ref(e) }}{% endfor %}</span></li>{% endfor %}</ul>{% endif %}
+  {% if facts.calls and summary is defined and summary %}<ul class="pa-lines">{% for s in summary %}<li><span>{{ s.text }}</span> <span class="pa-refs">{% for e in s.evidence %}{{ ref(e) }}{% endfor %}</span>
+    {#- 12-02: 코드가 센 꼬리표. 절반 넘게 막힌 근거 줄(건수 그대로) · 근거 줄이 겹치는 기록 제안으로 가는 링크 -#}
+    {%- if s.held or s.related %}<span class="pa-more">{% for h in s.held %}<span class="pa-tag">절반 넘게 막힘 · {{ h.name }} {{ n(h.total) }}건 중 {{ n(h.stopped) }}건</span>{% endfor %}
+      {%- if s.related %}<span>관련 제안{% for p in s.related %} <a href="#pa-p-{{ p.id }}">{{ p.title }}</a>{{ "," if not loop.last }}{% endfor %}</span>{% endif %}</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
 </section>
 
 {% if facts.calls %}
@@ -141,7 +144,7 @@
       <div class="pa-gh"><i class="pa-who">AI</i>{{ "문장으로 만든 정책" if g.text else "기록에서 찾은 제안" }}{% if g.text %} <span class="pa-said">“{{ g.text }}”</span>{% endif %}
         <button class="pa-drop" type="submit" formaction="/policy/assist/remove" formnovalidate name="group" value="{{ loop.index0 }}" aria-label="{{ '“%s” 묶음' % g.text if g.text else '기록 제안 묶음' }} 빼기">빼기</button></div>
       {% for kind, name in [("tighten", "조이기"), ("relax", "풀기")] %}{% for p in g.proposals if p.kind == kind %}
-      <article class="pa-card{{ ' on' if p.on }}">
+      <article class="pa-card{{ ' on' if p.on }}" id="pa-p-{{ p.id }}">
         <div class="pa-head">
           <div class="pa-ttl"><b>{{ p.title }}</b><span class="pa-tag">{{ name }}</span>{% if p.requested and kind == "relax" %}<span class="pa-tag req">관리자 요청</span>{% endif %}<span class="pa-tag">{{ L.SETTING.get(p.setting, p.setting) }}</span>{% if p.turn_on %}<span class="pa-tag">꺼진 설정 켜기</span>{% endif %}<span class="pa-tag ok">✓ 검산 통과</span></div>
           <div class="pa-eff" title="지난 {{ days }} 기록 기준">{{ effect(p.impact, kind == "relax") }}</div>
