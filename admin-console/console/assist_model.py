@@ -80,7 +80,17 @@ Rules:
 {"summary": [{"text": "...", "evidence": ["T1", "T2"]}]}"""
 
 
-PROPOSALS = """You help a company admin set their AI-agent policy so it fits the company's real work.
+# 못 쓴 요구의 분류 (12-02). 값 목록은 assist.NEEDS와 같아야 한다 (test_needs_rule_matches_code)
+NEEDS_RULE = """- Each "unexpressible" item is {"text": one short Korean sentence, "needs": the kind of setting the policy engine lacks}.
+  "needs" is the kind of gap, exactly one of:
+  "CONDITION" (a condition the settings cannot check: time, weekday, user, team or role, device, place),
+  "SCOPE" (a target the settings cannot single out: one domain or partner, a folder, file or record, a tool feature),
+  "RESPONSE" (a response the settings cannot give: ask instead of block, notify only, an exception with an end date, a named approver),
+  "INFORMATION" (the records or request lack the information needed to decide or count it),
+  "OTHER" (anything else)."""
+
+
+PROPOSALS = """You are a famous security solution architect helping a company admin set their AI-agent policy so it fits the company's real work.
 
 Input JSON:
 - facts: fact tables counted from decision records. Every line has an "id" (T1, D2, S5 ...).
@@ -120,10 +130,11 @@ Rules:
 - If a need cannot be expressed with these settings (for example "outside the allowlist, ask instead of block"), put one short Korean sentence in "unexpressible".
 <<PLAIN>>
 - On a retry, send corrected proposals with the same "id".
+""" + NEEDS_RULE + """
 Output only this JSON:
 {"proposals": [{"id": "p1", "title": "...", "changes": {"<setting>": {...}}, "evidence": ["T1"], "reason": "...", "from_text": []}],
  "review": [{"tool": "server/tool", "evidence": ["T9"], "why": "..."}],
- "unexpressible": ["..."]}"""
+ "unexpressible": [{"text": "...", "needs": "RESPONSE"}]}"""
 
 
 RULES = """You help the policy engine team improve a deterministic rule. You do NOT write rule code (no Rego).
@@ -189,10 +200,11 @@ Rules:
 - Never mention systems, screens or steps outside these settings.
 <<PLAIN>>
 - On a retry ("errors" present), send corrected proposals with the same "id".
+""" + NEEDS_RULE + """
 
 Examples:
 1. "근무 시간이 아닐 때는 결제 도구를 막아 주세요" / "하루에 50건까지만 처리하게 해 주세요" -> no proposal;
-   unexpressible ["근무 시간 · 하루 단위 같은 시간 조건은 지금 정할 수 없어요"]
+   unexpressible [{"text": "근무 시간 · 하루 단위 같은 시간 조건은 지금 정할 수 없어요", "needs": "CONDITION"}]
 2. "트렐로에서 카드 지우는 건 막아 주세요" (not in T) -> operation_policy: existing rules + {"tools": ["trello/*"], "deny": ["DELETE"]}, from_text ["trello/*"]
 3. "막아 둔 제한 등급 자료의 외부 전송을 승인만 받게 바꿔 주세요" (company row RESTRICTED x EXTERNAL = DENY)
    -> data_movement_controls value: same rows, that row's control "ESCALATE"; no relax
@@ -200,7 +212,7 @@ Examples:
 Output only this JSON:
 {"proposals": [{"id": "q1", "title": "...", "changes": {"<setting>": {...}}, "evidence": ["Q1"], "reason": "...", "from_text": [], "unblock": {}}],
  "review": [],
- "unexpressible": ["..."]}"""
+ "unexpressible": [{"text": "...", "needs": "SCOPE"}]}"""
 
 
 def _plain() -> str:
@@ -216,7 +228,7 @@ def _plain() -> str:
   {words(labels.ACTION)}; NONE = 허용, ESCALATE = 사람 승인 요청, DENY = 차단; {words(approvals)}.
   Tools by service name (노션, 슬랙 ...); "server/*" = 그 서비스의 도구 전체.
 - "title": one line, e.g. "노션 도구에서 삭제를 막아요". "reason": one or two sentences, e.g. "앞으로 에이전트가 노션 문서를 지우려 하면 바로 막혀요".
-- "unexpressible": what cannot be set now, and which part of the request was set if any.
+- "unexpressible" text: what cannot be set now, and which part of the request was set if any.
 - Polite "~해요", short. Do not write counts; the screen computes them."""
 
 

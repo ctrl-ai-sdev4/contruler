@@ -177,6 +177,25 @@ def summarize(f: dict[str, Any]) -> list[dict[str, Any]]:
     return keep[:6]
 
 
+def annotate(summary: list[dict[str, Any]], f: dict[str, Any], groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """요약 문장에 화면용 꼬리표 (12-02 사용자). 모델이 아니라 코드가 사실표에서 센다.
+    held = 근거 줄 중 절반 넘게 막힌 줄 (줄마다 따로: 합치면 잘 되는 도구에 묻힌다). 건수를 같이 줘 1건 중 1건도 보이게.
+    related = 근거 줄이 하나라도 겹치는 기록 제안 (문장으로 만든 제안의 근거는 관리자 요청이라 잇지 않는다)."""
+    lines = {x["id"]: x for table in f["tables"].values() for x in table}
+    props = [p for g in groups if not g["text"] for p in g["proposals"]]
+    out = []
+    for s in summary:
+        held = []
+        for e in s["evidence"]:
+            x = lines.get(e, {})   # 기록이 늘어 번호가 밀린 옛 문장: 없는 줄은 건너뜀
+            work, stopped = x.get("work", x.get("sent")), x.get("stopped")
+            if work is not None and stopped is not None and stopped > work:
+                held.append({"id": e, "name": x.get("tool") or x.get("domain") or e, "stopped": stopped, "total": work + stopped})
+        out.append({**s, "held": held,
+                    "related": [{"id": p["id"], "title": p["title"]} for p in props if set(p["evidence"]) & set(s["evidence"])]})
+    return out
+
+
 # ---------- 설정 제안 (설계 5.3 · 5.4) ----------
 
 SETTINGS = ("tool_policy", "operation_policy", "limits", "privilege_policy", "destination_policy",
@@ -330,6 +349,30 @@ def _changed_lines(setting: str, before: Any, after: Any) -> list[str]:
     return out or store._changed_parts(before, after) or [setting]   # 문장에 안 나오는 칸만 바뀜
 
 
+def _diff(setting: str, before: Any, after: Any) -> list[dict[str, Any]]:
+    """카드용 바뀐 값 (12-01 목업 v6.1): 같은 이름 줄끼리 맞춰 더해진 값 · 빠진 값만. 이름이 없는 줄은 줄 통째로."""
+    b, a = explain.setting_lines(setting, before), explain.setting_lines(setting, after)
+    if a is None:
+        return [{"label": "", "minus": [], "plus": [x]} for x in _changed_lines(setting, before, after)]
+    b = b or []
+    gone, new = [x for x in b if x not in a], [x for x in a if x not in b]
+    name = lambda s: s.split(": ", 1)[0] if ": " in s else ""
+    items = lambda s: [] if s.split(": ", 1)[1] == "없음" else s.split(": ", 1)[1].split(", ")
+    olds = {name(x): x for x in gone if name(x)}
+    out = []
+    for y in new:
+        x = olds.pop(name(y), None) if name(y) else None
+        if x is None and before is None and name(y):   # 꺼진 설정 켜기: 값만 더해짐
+            x = f"{name(y)}: 없음"
+        if x is None:
+            out.append({"label": "", "minus": [], "plus": [y]})
+            continue
+        bi, ai = items(x), items(y)
+        out.append({"label": name(y), "minus": [i for i in bi if i not in ai], "plus": [i for i in ai if i not in bi]})
+    out += [{"label": "", "minus": [x], "plus": []} for x in gone if not name(x) or olds.get(name(x)) == x]
+    return out or [{"label": "", "minus": [], "plus": [x]} for x in _changed_lines(setting, before, after)]
+
+
 def _allowed_tool(t: Any, tools: set[str], servers: set[str], spoken: set[str]) -> bool:
     if not isinstance(t, str):
         return False
@@ -360,6 +403,22 @@ PARTNER_NOTE = ("파트너 도메인에 매번 묻지 않게 하려면 데이터
 
 
 REQUEST_LINE = "Q1"   # 자연어 경로: 관리자 문장 자체를 근거 줄로 (11-29부터 풀기도, 화면에 '관리자 요청')
+
+# 설정이 모자라 못 쓴 요구의 분류 (12-02 사용자: PD 담당이 보기 좋게, 기능 이름이 아니라 일반적인 축으로). 모델은 이 중에서만 고른다
+NEEDS = {"CONDITION": "상황 조건 (언제 · 누가 · 어디서)",
+         "SCOPE": "대상 범위 (어떤 도메인 · 협력사 · 폴더 · 파일)",
+         "RESPONSE": "대응 방식 (막기 · 묻기 · 알림 · 기한 있는 예외)",
+         "INFORMATION": "판단 정보 (기록 · 입력에 없는 정보)",
+         "OTHER": "그 밖"}
+
+
+def gap(u: Any) -> dict[str, str] | None:
+    """못 쓴 요구 하나 → {text, needs}. 옛 모양(문장만) · 목록 밖 분류는 OTHER, 문장이 없으면 None."""
+    text = u if isinstance(u, str) else u.get("text") if isinstance(u, dict) else None
+    if not isinstance(text, str) or not text.strip():
+        return None
+    needs = u.get("needs") if isinstance(u, dict) else None
+    return {"text": text.strip()[:200], "needs": needs if isinstance(needs, str) and needs in NEEDS else "OTHER"}
 
 
 def _title(p: Any) -> str:
@@ -399,11 +458,11 @@ def _gate(effect: dict[str, Any]) -> str | None:
     return None
 
 
-def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpressible: list[str],
+def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], gaps: list[dict[str, str]],
            dropped: list[dict[str, str]]):
     """제안 하나 확인 (설계 5.4). (통과한 제안, None) · (None, PD 오류 문장) · (None, None = 버림).
     버린 제안은 dropped에 제목 · 이유를 쌓는다 (화면 '검산에서 빠진 제안', 11-28). 서버 로그에도 한 줄 (ID 없음).
-    이미 unexpressible로 알린 것(listed=False)은 dropped에 다시 넣지 않는다."""
+    이미 gaps(못 쓴 요구)로 알린 것(listed=False)은 dropped에 다시 넣지 않는다."""
     def drop(why: str, listed: bool = True):
         names = "+".join(p["changes"]) if isinstance(p, dict) and isinstance(p.get("changes"), dict) else "?"
         log.info("dropped %s: %s", names, why)
@@ -414,7 +473,7 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpre
         return drop("AI 답 모양이 맞지 않아요")
     outside = [k for k in p["changes"] if k not in SETTINGS]
     if outside:
-        unexpressible.extend(f"{k}: 지금은 제안하지 않는 설정" for k in outside)
+        gaps.extend({"text": f"{k}: 지금은 제안하지 않는 설정", "needs": "OTHER"} for k in outside)
         return drop("제안하지 않는 설정이에요", listed=False)
     dmc = p["changes"].get("data_movement_controls")
     relax = dmc.get("relax") if isinstance(dmc, dict) else None
@@ -422,7 +481,7 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpre
     trusted_relax = isinstance(cells, list) and any(isinstance(c, dict) and c.get("destination") == "TRUSTED_EXTERNAL" for c in cells)
     if len(p["changes"]) > 1 or trusted_relax:   # 등록된 외부 칸 완화는 지금 PD에서 최고 등급까지 열림
         if set(p["changes"]) == PARTNER or trusted_relax:
-            unexpressible.append(PARTNER_NOTE)
+            gaps.append({"text": PARTNER_NOTE, "needs": "SCOPE"})
             return drop("등록된 외부 칸 완화는 지금 설정으로 못 해요", listed=False)
         return drop("설정 두 개를 한 번에 바꾸려 했어요")
     evidence = _cited(p, line_ids(f) | ({REQUEST_LINE} if text.strip() else set()))
@@ -438,7 +497,8 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpre
         changes["approval_requirements"] = _core_copy_to_disable(changes["approval_requirements"], p.get("reason"))
         relax = changes["approval_requirements"].get("relax") if isinstance(changes["approval_requirements"], dict) else None
         if isinstance(relax, dict) and FIXED_APPROVAL in (relax.get("disable") or []):
-            unexpressible.append("권한 변경 승인은 AI 제안으로 끌 수 없어요. 꼭 필요하면 정책 설정 화면에서 직접 바꿔 주세요")
+            gaps.append({"text": "권한 변경 승인은 AI 제안으로 끌 수 없어요. 꼭 필요하면 정책 설정 화면에서 직접 바꿔 주세요",
+                         "needs": "OTHER"})
             return drop("권한 변경 승인 끄기", listed=False)
     plain = next((x.strip()[:200] for x in (p.get("reason"), p.get("title")) if isinstance(x, str) and x.strip()), None)
     for item in changes.values():   # 완화 사유는 질문 폼 '완화 사유' 칸에 보인다 → 관리자용으로 쓴 이유 문장으로 (12-02 채점: 'Q1에서 …')
@@ -450,12 +510,12 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpre
         new = [r.get("id_pattern") for r in res if isinstance(r, dict) and r.get("id_pattern") not in old]
         seen = [_spoken_pattern(x, text) for x in new]
         if not all(seen):   # 문장에 없는 글자로 지어낸 패턴
-            unexpressible.append("폴더나 파일을 막으려면 경로나 ID를 요청 문장에 적어 주세요")
+            gaps.append({"text": "폴더나 파일을 막으려면 경로나 ID를 요청 문장에 적어 주세요", "needs": "INFORMATION"})
             return drop("요청에 없는 자원 패턴", listed=False)
         guessed = [x for x, how in zip(new, seen) if how == "name"]
         if guessed:   # 12-02 사용자: 이름으로 추측한 패턴도 받되, 정확한 경로가 아니라고 알린다
-            unexpressible.append(f"'{', '.join(guessed)[:60]}'는 이름으로 추측한 패턴이에요. "
-                                 "실제 폴더 경로나 ID를 알려 주시면 그 자료를 정확히 막을 수 있어요")
+            gaps.append({"text": f"'{', '.join(guessed)[:60]}'는 이름으로 추측한 패턴이에요. "
+                                 "실제 폴더 경로나 ID를 알려 주시면 그 자료를 정확히 막을 수 있어요", "needs": "INFORMATION"})
     requested = bool(text.strip())   # 11-29 사용자: 관리자 문장 요청의 풀기는 기록 기준 면제 (본인 의도는 위협 범위 밖)
     company = _policy(active)
     unblock = {k: [x for x in _unblocked(asked, k) if x in (_value(company.get(k)).get("deny") or [])]
@@ -486,7 +546,8 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpre
         return drop("허용 목록을 강제하지 않고 금지도 없어 바뀌는 게 없어요")
     kind = "relax" if is_relax(setting, before.get(setting), after.get(setting)) else "tighten"
     if kind == "relax" and setting in UNCOUNTABLE_RELAX:
-        unexpressible.append(f"'{_title(p)[:60]}': {labels.SETTING.get(setting, setting)} 풀기는 기록에 종류가 없어 영향을 셀 수 없어요")
+        gaps.append({"text": f"'{_title(p)[:60]}': {labels.SETTING.get(setting, setting)} 풀기는 기록에 종류가 없어 영향을 셀 수 없어요",
+                     "needs": "INFORMATION"})
         return drop("셀 수 없는 풀기", listed=False)
     effect = impact(setting, after.get(setting), f["rows"], before.get(setting), policy=after)
     if effect["released"]:   # 설정 비교로는 조이기여도 기록상 멈췄던 호출이 풀리면 풀기 (11-29: 예전 금지가 빠진 도구 허용)
@@ -501,6 +562,7 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], unexpre
             "evidence": evidence, "title": title.strip()[:120] if isinstance(title, str) and title.strip() else setting,
             "reason": reason.strip()[:500] if isinstance(reason, str) else "",
             "lines": [x for k in changes for x in _changed_lines(k, _value(before.get(k)) or None, _value(after.get(k)))],
+            "diff": [x for k in changes for x in _diff(k, _value(before.get(k)) or None, _value(after.get(k)))],
             "impact": effect, "turn_on": any(k in off for k in changes), "requested": requested, "unblock": unblock}, None
 
 
@@ -635,7 +697,7 @@ def impact(setting: str, value: dict[str, Any] | None, rows: list[dict[str, Any]
         out["blocked_work"] = sum(1 for r in rows if is_work(r) and "CORE-APR-ACCESS" in _requirements(r))
         out["note"] = "권한 변경 종류는 기록에 없어 전체 건수예요"
     elif setting == "resource_policy":
-        out["note"], out["uncounted"] = "자원 ID는 세지 않았어요", True   # 화면이 '기록상 0건'으로 보이지 않게 (11-29)
+        out["note"], out["uncounted"] = "폴더 · 파일 ID는 세지 않았어요", True   # 화면이 '기록상 0건'으로 보이지 않게 (11-29)
     elif setting == "approval_requirements":
         kept = {r.get("id") for r in (value or {}).get("value") or [] if isinstance(r, dict)}
         old = {r.get("id") for r in (before or policy_check.effective({"policy": {}})["approval_requirements"]).get("value") or []
@@ -667,11 +729,12 @@ def propose(f: dict[str, Any], summary: list[dict[str, Any]], text: str = "") ->
         user, prompt = {"summary": summary, **user}, assist_model.PROPOSALS
     answer = assist_model.ask(prompt, user)
     raw = answer.get("proposals") if isinstance(answer.get("proposals"), list) else []
-    unexpressible = [u.strip()[:200] for u in answer.get("unexpressible") or [] if isinstance(u, str) and u.strip()][:10]
-    n_model = len(unexpressible)   # 뒤에 붙는 것은 코드가 정한 이유 (화면 요청 결과 줄은 이것만, 11-29)
+    said = answer.get("unexpressible") if isinstance(answer.get("unexpressible"), list) else []
+    gaps = [g for g in map(gap, said) if g][:10]
+    n_model = len(gaps)   # 뒤에 붙는 것은 코드가 정한 이유 (화면 요청 결과 줄은 이것만, 11-29)
     kept, failed, dropped = [], {}, []
     for p in raw:
-        ok, err = _check(p, f, text, active, unexpressible, dropped)
+        ok, err = _check(p, f, text, active, gaps, dropped)
         if ok:
             kept.append(ok)
         elif err and isinstance(p, dict):
@@ -680,7 +743,7 @@ def propose(f: dict[str, Any], summary: list[dict[str, Any]], text: str = "") ->
         again = assist_model.ask(prompt, {**user, "errors": [{"id": k, "error": v} for k, (v, _) in failed.items()]})
         retried = {str(p.get("id")): p for p in again.get("proposals") or [] if isinstance(p, dict)}
         for pid, (err, first) in failed.items():
-            ok, again_err = _check(retried[pid], f, text, active, unexpressible, dropped) if pid in retried else (None, "답 없음")
+            ok, again_err = _check(retried[pid], f, text, active, gaps, dropped) if pid in retried else (None, "답 없음")
             if ok:
                 kept.append(ok)
             elif again_err:   # 다시 물어도 PD 검증 실패 (다른 이유로 버렸으면 _check가 이미 dropped에 넣었다)
@@ -694,9 +757,10 @@ def propose(f: dict[str, Any], summary: list[dict[str, Any]], text: str = "") ->
         while p["id"] in seen:
             p["id"] += "+"
         seen.add(p["id"])
-    for u in unexpressible:
-        log.info("unexpressible %s", u)
-    return {"proposals": kept, "review": review[:10], "unexpressible": unexpressible, "dropped": dropped,
+    unexpressible = [g["text"] for g in gaps]   # 화면은 문장만, 분류는 보고서용
+    for g in gaps:
+        log.info("unexpressible %s %s", g["needs"], g["text"])
+    return {"proposals": kept, "review": review[:10], "unexpressible": unexpressible, "gaps": gaps, "dropped": dropped,
             "blocked": unexpressible[n_model:]}
 
 
@@ -727,6 +791,8 @@ def draft(f: dict[str, Any], chosen: list[Any], add_tools: list[str]) -> dict[st
     config, _ = policy_check.check(json.dumps(merged, ensure_ascii=False).encode(), enterprise_version="assist-draft")
     before, after = policy_check.effective(active), policy_check.effective(config)
     keys = [k for k in SETTINGS if before.get(k) != after.get(k)]
+    if not keys:   # 12-01: 허용 목록 강제가 꺼진 채 도구만 더하면 판정이 그대로라 빈 미리보기가 떴다
+        raise ValueError("바뀌는 게 없어요. 도구를 더하려면 허용 목록을 강제하는 도구 허용 제안을 같이 담아 주세요")
     effect = {k: impact(k, after.get(k), f["rows"], before.get(k), policy=after) for k in keys}
     relax = {k for k in keys if is_relax(k, before.get(k), after.get(k)) or effect[k]["released"]}   # 제안 때와 같은 기준 (11-29)
     has_relax = bool(relax)
@@ -908,8 +974,9 @@ def core_candidates(f: dict[str, Any], proposals: list[dict[str, Any]]) -> list[
 _KIND = {"mixed": "구분 불가 (승인과 거부가 섞임)", "always_approved": "늘 승인됨", "no_evidence": "근거 부족"}
 
 
-def report_md(f: dict[str, Any], rules: list[dict[str, Any]], core: list[dict[str, Any]], unexpressible: list[str]) -> str:
-    """PD 담당용 보고서. 사용자 · 세션 · 판정 ID는 넣지 않는다. 숫자는 기록 기준 추정 (PD 재실행 아님)."""
+def report_md(f: dict[str, Any], rules: list[dict[str, Any]], core: list[dict[str, Any]], gaps: list[dict[str, str]]) -> str:
+    """PD 담당용 보고서. 사용자 · 세션 · 판정 ID는 넣지 않는다. 숫자는 기록 기준 추정 (PD 재실행 아님).
+    gaps = 못 쓴 요구 {text, needs, request}. request = 관리자 문장 원문 (12-02 사용자: 일단 넣는다), 비면 기록 분석."""
     period = {"7d": "최근 7일", "30d": "최근 30일"}.get(f["period"], f["period"])
     out = [f"# 정책 도우미 보고서 ({period})", "", f"판정 기록 {f['calls']}건 기준 · 기록에 대어 센 추정이에요. 후보는 ADR을 거쳐 정해요.", ""]
 
@@ -936,7 +1003,15 @@ def report_md(f: dict[str, Any], rules: list[dict[str, Any]], core: list[dict[st
     section("Core 기본값 후보", [f"- [{name[c['kind']]}] {labels.SETTING.get(c['setting'], c['setting'])} (`{c['setting']}`): {c['title']}"
                                  f" · 멈춤 {c['counts']['stopped']} · 승인 {c['counts']['approved']} · 거부 {c['counts']['rejected']}"
                                  for c in core])
-    section("없는 설정 항목", [f"- {u}" for u in unexpressible])
+    by: dict[str, list] = defaultdict(list)
+    for g in gaps:
+        by[g["needs"]].append(g)
+    need = []
+    for k, items in sorted(by.items(), key=lambda x: -len(x[1])):   # 많이 나온 분류부터
+        need += [f"### {NEEDS.get(k, k)} ({len(items)}건)", ""]
+        need += [f"- {g['text']} — " + (f'관리자 요청: "{" ".join(g["request"].split())}"' if g.get("request") else "기록 분석")
+                 for g in items] + [""]
+    section("PD에 필요한 설정", need)
     section("근거가 부족한 규칙", [f"- **{r['rule']}** `{r['reason']}` · 멈춤 {r['stopped']}건"
                                   + (" · 빠진 입력: " + ", ".join(f"`{k}` {n}건" for k, n in r["missing"].items()) if r["missing"] else "")
                                   for r in rules if r["kind"] == "no_evidence"])

@@ -276,7 +276,7 @@ NOTES = {
     "tool_policy": "2 도구. deny = 금지 도구(차단). allow + allow_enforced: true = 허용 도구 밖 전부 차단. 서버/* 는 서버 전체.",
     "operation_policy": "3 행동. rules 한 줄 = 도구 묶음. allow + allow_enforced: true = 이 행동만 허용, deny = 이 행동 금지. "
                         "행동: DISCOVER READ PROCESS CREATE UPDATE COMMUNICATE TRANSFER AUTHENTICATE SHARE EXECUTE DELETE.",
-    "resource_policy": "3 자원. deny_resources[].id_pattern = 접근 금지 자원 ID 패턴(차단). * 는 / 를 넘어서도 맞아요.",
+    "resource_policy": "3 폴더 · 파일. deny_resources[].id_pattern = 접근 금지 폴더 · 파일 ID 패턴(차단). * 는 / 를 넘어서도 맞아요.",
     "limits": "4 처리 한도. per_request = 한 번 최대(kind ADJUSTABLE 줄여서 다시 요청 / ABSOLUTE 차단), "
               "cumulative = 한 대화 누적 최대(넘으면 승인 요청). on_unknown_count INDETERMINATE = 건수를 모르면 판단 보류.",
     "data_movement_controls": "5 데이터 반출. matrix 한 줄 = min_level 등급 이상을 destination으로 보내면 control "

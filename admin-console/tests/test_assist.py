@@ -296,6 +296,23 @@ def test_review_and_unexpressible_kept_with_known_evidence(gw, answers):
     assert [r["tool"] for r in out["review"]] == ["gw/run_script_function"] and out["unexpressible"] == ["밤 10시 이후 차단"]
 
 
+def test_needs_rule_matches_code():
+    """프롬프트의 분류 목록 = 코드 목록 (한쪽만 바뀌면 모델 답이 늘 OTHER가 된다). 두 지시문 모두 쓴다."""
+    import re
+    assert set(re.findall(r'"([A-Z_]+)" \(', assist_model.NEEDS_RULE)) == set(assist.NEEDS)
+    assert assist_model.NEEDS_RULE in assist_model.PROPOSALS and assist_model.NEEDS_RULE in assist_model.REQUEST
+
+
+def test_unexpressible_is_classified_for_pd(gw, answers):
+    """12-02 사용자: 설정이 모자라 못 만든 것을 PD가 보기 좋게 분류한다. 분류는 코드 목록뿐, 모르는 값 · 옛 모양은 OTHER."""
+    answers[0].append({"proposals": [], "unexpressible": [{"text": "밤 10시 이후 차단", "needs": "CONDITION"},
+                                                          {"text": "지어낸 분류", "needs": "MADE_UP"}, "옛 모양 문장", {"needs": "CONDITION"}]})
+    out = assist.propose(assist.facts("30d"), [], "")
+    assert out["gaps"] == [{"text": "밤 10시 이후 차단", "needs": "CONDITION"}, {"text": "지어낸 분류", "needs": "OTHER"},
+                           {"text": "옛 모양 문장", "needs": "OTHER"}]
+    assert out["unexpressible"] == ["밤 10시 이후 차단", "지어낸 분류", "옛 모양 문장"]   # 화면은 문장만 (그대로)
+
+
 def test_proposal_input_has_no_ids_and_has_schema(gw, answers):
     answers[0].append({"proposals": []})
     assist.propose(assist.facts("30d"), [{"text": "메일", "evidence": ["T1"]}], "HR 폴더 금지")
@@ -463,6 +480,7 @@ def test_trusted_column_relax_alone_goes_to_unexpressible(rows, policy, answers)
                                       "changes": {"data_movement_controls": TRUSTED_OPEN["policy"]["data_movement_controls"]}}]})
     out = assist.propose(assist.facts("30d"), [], "")
     assert out["proposals"] == [] and assist.PARTNER_NOTE in out["unexpressible"]
+    assert {"text": assist.PARTNER_NOTE, "needs": "SCOPE"} in out["gaps"]   # 코드가 정한 이유는 코드가 분류
 
 
 @pytest.mark.parametrize("dmc", [[1], {"relax": "x"}, {"relax": {"cells": "x"}}, {"relax": {"cells": [1]}}])
@@ -511,6 +529,30 @@ def test_draft_add_tool_calls_no_model(two, answers):
     n = len(answers[1])
     d = assist.draft(assist.facts("30d"), [two[0]], ["gw/run_script_function"])
     assert "gw/run_script_function" in d["config"]["policy"]["tool_policy"]["value"]["allow"] and len(answers[1]) == n
+
+
+def test_draft_without_effective_change_is_error(rows, policy):
+    """12-01 사용자 "허용 목록에 담아도 초안 보기가 안 됨": 허용 목록 강제가 꺼진 채 도구만 더하면 판정이 그대로다.
+    빈 미리보기 대신 이유를 말한다."""
+    policy([f.version(1, "ent-1", tool_policy=f.env({"deny": ["shell/*"], "allow": [], "allow_enforced": False}))],
+           [f.apply(1, 1, 1)])
+    rows += [f.row(mcp_server_id="gw")]
+    with pytest.raises(ValueError, match="바뀌는 게 없어요"):
+        assist.draft(assist.facts("30d"), [], ["gw/run_script_function"])
+
+
+def test_diff_marks_only_added_and_removed_values():
+    """카드에는 바뀐 값만 (12-01 목업 v6.1): '금지 목적지: evil.test → 금지 목적지: x, evil.test' 대신 + x."""
+    before = {"deny": ["evil.test"], "allow": [], "org_boundary": {"domains": ["corp.test"]}}
+    after = {**before, "deny": ["third.test", "evil.test"], "allow_enforced": True}
+    assert assist._diff("destination_policy", before, after) == [
+        {"label": "금지 목적지", "minus": [], "plus": ["third.test"]},
+        {"label": "허용 목록 밖으로 보내기", "minus": ["막지 않음"], "plus": ["막음"]}]
+
+
+def test_diff_turn_on_is_all_plus():
+    assert assist._diff("resource_policy", None, {"deny_resources": [{"entity": "drive", "id_pattern": "HR/*"}]}) == [
+        {"label": "접근 금지 폴더 · 파일", "minus": [], "plus": ["drive HR/*"]}]
 
 
 def test_draft_rejects_nothing_and_unknown_setting(two):
@@ -687,10 +729,23 @@ def test_report_sections_and_no_ids(rows):
     f_ = assist.facts("30d")
     rule = {"rule": "TRJ-080", "reason": "X", "kind": "mixed", "problem": "p", "why": "w", "needs_input": [], "missing": {}, "stopped": 4,
             "condition": [{"field": "held_level", "op": "eq", "value": "INTERNAL"}], "check": {"released": 2, "of": 3, "rejected_released": 0}}
-    md = assist.report_md(f_, [rule], [], ["밤 10시 이후 차단"])
-    assert all(h in md for h in ("## 규칙 개선 후보", "## Core 기본값 후보", "## 없는 설정 항목", "## 근거가 부족한 규칙"))
+    md = assist.report_md(f_, [rule], [], [{"text": "밤 10시 이후 차단", "needs": "CONDITION", "request": ""}])
+    assert all(h in md for h in ("## 규칙 개선 후보", "## Core 기본값 후보", "## PD에 필요한 설정", "## 근거가 부족한 규칙"))
     assert "승인된 3건 중 2건" in md and "거부된 호출은 0건" in md and "밤 10시 이후 차단" in md
     assert "emp-9" not in md and "sess-9" not in md
+
+
+def test_report_groups_gaps_by_need_with_request_text(rows):
+    """12-02 사용자: 분류별로 묶고 건수, 관리자 문장 원문도 넣는다 (기록 분석에서 나온 것은 '기록 분석')."""
+    rows += [f.row()]
+    gaps = [{"text": "밤 10시 이후 외부 전송 막기", "needs": "CONDITION", "request": "밤 10시 이후에는 외부로 보내지 않아요"},
+            {"text": "주말 전송 막기", "needs": "CONDITION", "request": ""},
+            {"text": "partner.com 등급별로 열기", "needs": "SCOPE", "request": "partner.com은 다 허용해 주세요"}]
+    md = assist.report_md(assist.facts("30d"), [], [], gaps)
+    section = md.split("## PD에 필요한 설정", 1)[1].split("\n## ", 1)[0]
+    assert section.index("### 상황 조건 (언제 · 누가 · 어디서) (2건)") < section.index("### 대상 범위 (어떤 도메인 · 협력사 · 폴더 · 파일) (1건)")   # 많은 것부터
+    assert '- 밤 10시 이후 외부 전송 막기 — 관리자 요청: "밤 10시 이후에는 외부로 보내지 않아요"' in section
+    assert "- 주말 전송 막기 — 기록 분석" in section
 
 
 def test_unexpressible_is_logged_without_ids(gw, answers, caplog):
@@ -762,7 +817,7 @@ def test_setting_sentences_for_movement_privilege_resource():
     assert explain.setting_lines("privilege_policy", {"allowed_access_changes": []}) == [
         "승인 없이 허용하는 권한 변경: 없음 (나머지는 승인 요청)"]
     assert explain.setting_lines("resource_policy", {"deny_resources": [{"entity": "folder", "id_pattern": "hr/*"}]}) == [
-        "접근 금지 자원: folder hr/*"]
+        "접근 금지 폴더 · 파일: folder hr/*"]
 
 
 def test_dropped_proposals_are_logged_with_reason(gw, answers, caplog):
@@ -917,6 +972,7 @@ def test_privilege_relax_goes_to_unexpressible(rows, policy, answers):
                                       "changes": {"privilege_policy": f.env({"allowed_access_changes": ["GRANT_ACCESS"]})}}]})
     out = assist.propose(assist.facts("30d"), [], "")
     assert out["proposals"] == [] and out["dropped"] == [] and any("권한 변경" in u for u in out["unexpressible"])
+    assert [g["needs"] for g in out["gaps"] if "권한 변경" in g["text"]] == ["INFORMATION"]   # 기록에 종류가 없음 = 판단 정보
 
 
 def test_prompts_forbid_uncountable_relax():
@@ -1012,8 +1068,8 @@ def test_union_keeps_dict_items_once():
 
 
 def test_prompts_write_for_admin_in_screen_words():
-    from console import labels
     """12-02 사용자: 제안 문장은 내부 구조를 모르는 기업 담당자가 읽는다 — 설정 키 · 코드 대신 화면 이름표 말로."""
+    from console import labels
     for p in (assist_model.PROPOSALS, assist_model.REQUEST):
         assert "Never write setting keys" in p and "<<PLAIN>>" not in p
         for word in (labels.SETTING["data_movement_controls"], labels.DEST_CLASS["TRUSTED_EXTERNAL"], labels.ACTION["DELETE"]):
@@ -1092,8 +1148,8 @@ def test_unblock_lifts_only_requested_company_deny(rows, policy, answers):
     assert assist.merge(store._active_config(), p["changes"], p["unblock"])["policy"]["tool_policy"]["value"]["deny"] == ["pay/*"]
     d = assist.draft(assist.facts("30d"), [{**p, "requested": True}], [])
     assert d["config"]["policy"]["tool_policy"]["value"]["deny"] == ["pay/*"]
-    d = assist.draft(assist.facts("30d"), [{**p, "requested": False}], [])   # 숨은 칸에서 requested가 아니면 unblock을 읽지 않는다
-    assert d["config"]["policy"]["tool_policy"]["value"]["deny"] == ["shell/*", "pay/*"]
+    with pytest.raises(ValueError):   # 숨은 칸에서 requested가 아니면 unblock을 읽지 않는다 → 금지가 그대로라 바뀌는 게 없다
+        assist.draft(assist.facts("30d"), [{**p, "requested": False}], [])
     assert not assist.propose(assist.facts("30d"), [], "")["proposals"]   # 기록 분석 경로는 unblock을 쓰지 않는다
 
 
@@ -1118,3 +1174,28 @@ def test_access_approval_cannot_be_switched_off_by_assist(rows, policy, answers)
     for _ in range(2):
         out = assist.propose(assist.facts("30d"), [], "공유 권한 바꾸는 건 허용해 주세요")
         assert out["proposals"] == [] and any("권한 변경 승인" in u and "정책 설정" in u for u in out["unexpressible"])
+
+
+# ---------- 요약 문장 꼬리표 (12-02): 절반 넘게 막힘 · 관련 제안. 모델이 아니라 코드가 센다 ----------
+
+def test_annotate_marks_only_lines_held_more_than_half(rows):
+    """줄마다 따로 센다: 잘 되는 도구(T1)와 섞여도 절반 넘게 막힌 도구(T2)가 묻히지 않는다. 딱 절반은 아님."""
+    rows += [f.row(mcp_server_id="gw"), f.row(mcp_server_id="gw"), f.row(mcp_server_id="gw"), f.deny(mcp_server_id="gw"),
+             f.row(mcp_server_id="drive"), f.deny(mcp_server_id="drive"), f.deny(mcp_server_id="drive"),
+             f.row(mcp_server_id="cal"), f.deny(mcp_server_id="cal")]
+    facts = assist.facts("30d")
+    ids = {x["tool"].split("/")[0]: x["id"] for x in facts["tables"]["T"]}
+    s = [{"text": "메일과 드라이브를 써요.", "evidence": [ids["gw"], ids["drive"], ids["cal"], "T99"]}]
+    held = assist.annotate(s, facts, [])[0]["held"]
+    assert [(h["id"], h["stopped"], h["total"]) for h in held] == [(ids["drive"], 2, 3)]
+    assert held[0]["name"].startswith("drive/")
+
+
+def test_annotate_links_record_proposals_sharing_a_line(rows):
+    """근거 줄이 하나라도 겹치는 기록 제안만 잇는다. 문장으로 만든 제안(text 있음)은 잇지 않는다."""
+    rows += [f.row(mcp_server_id="gw")]
+    p = lambda i, ev: {"id": i, "title": f"제안 {i}", "evidence": ev}
+    groups = [{"text": "", "proposals": [p("a", ["T1", "S1"]), p("b", ["D1"])]},
+              {"text": "HR 폴더 금지", "proposals": [p("c", ["T1"])]}]
+    out = assist.annotate([{"text": "메일을 보내요.", "evidence": ["T1"]}], assist.facts("30d"), groups)
+    assert out[0]["related"] == [{"id": "a", "title": "제안 a"}] and out[0]["text"] == "메일을 보내요."
