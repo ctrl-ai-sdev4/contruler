@@ -729,8 +729,11 @@ def _group(g: dict, facts: dict) -> dict:
               for r in g.get("review") or [] if isinstance(r, dict) and isinstance(r.get("tool"), str) and (ev := assist._cited(r, ids))]
     dropped = [{"title": str(d.get("title") or "")[:80], "why": str(d.get("why") or "")[:200]}
                for d in g.get("dropped") or [] if isinstance(d, dict)]
+    notes = _strs(g.get("unexpressible"), 200)[:10]
+    said = g.get("gaps") if isinstance(g.get("gaps"), list) else notes   # gaps 없는 옛 state: 문장을 OTHER로
     return {"text": text[:assist.TEXT_MAX], "proposals": props, "review": review[:10], "dropped": dropped[:20],
-            "unexpressible": _strs(g.get("unexpressible"), 200)[:10], "blocked": _strs(g.get("blocked"), 200)[:10]}
+            "unexpressible": notes, "gaps": [x for x in map(assist.gap, said) if x][:10],
+            "blocked": _strs(g.get("blocked"), 200)[:10]}
 
 
 async def _assist_form(request: Request) -> tuple:
@@ -769,7 +772,7 @@ def _new_group(result: dict, text: str) -> dict:
     """모델이 방금 낸 제안 묶음. id 앞에 그룹 표시를 붙여 그룹끼리 체크박스가 섞이지 않게 한다."""
     tag = secrets.token_hex(2)
     for p in result["proposals"]:
-        p["id"], p["on"] = f"{tag}-{p['id']}", p["kind"] == "tighten"   # 조이기는 기본으로 담고, 풀기는 사람이 고른다
+        p["id"], p["on"] = f"{tag}-{p['id']}", False   # 12-01 사용자: 조이기 · 풀기 모두 사람이 고른다 (기본 담김 없음)
     return {"text": text, **result}
 
 
@@ -871,8 +874,8 @@ async def policy_assist_report(request: Request):
         rules = assist.rule_candidates(facts, used, model=assist_model.enabled())
     except assist_model.ModelError:
         rules = assist.rule_candidates(facts, used, model=False)
-    notes = [u for g in st["groups"] for u in g["unexpressible"]][:20]
-    md = assist.report_md(facts, rules, assist.core_candidates(facts, props), notes)
+    gaps = [{**x, "request": g["text"]} for g in st["groups"] for x in g["gaps"]][:20]
+    md = assist.report_md(facts, rules, assist.core_candidates(facts, props), gaps)
     return Response(md, media_type="text/markdown; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="policy-assist-{period}.md"'})
 

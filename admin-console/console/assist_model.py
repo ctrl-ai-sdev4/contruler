@@ -80,7 +80,17 @@ Rules:
 {"summary": [{"text": "...", "evidence": ["T1", "T2"]}]}"""
 
 
-PROPOSALS = """You help a company admin set their AI-agent policy so it fits the company's real work.
+# 못 쓴 요구의 분류 (12-02). 값 목록은 assist.NEEDS와 같아야 한다 (test_needs_rule_matches_code)
+NEEDS_RULE = """- Each "unexpressible" item is {"text": one short Korean sentence, "needs": the kind of setting the policy engine lacks}.
+  "needs" is the kind of gap, exactly one of:
+  "CONDITION" (a condition the settings cannot check: time, weekday, user, team or role, device, place),
+  "SCOPE" (a target the settings cannot single out: one domain or partner, a folder, file or record, a tool feature),
+  "RESPONSE" (a response the settings cannot give: ask instead of block, notify only, an exception with an end date, a named approver),
+  "INFORMATION" (the records or request lack the information needed to decide or count it),
+  "OTHER" (anything else)."""
+
+
+PROPOSALS = """You are a famous security solution architect helping a company admin set their AI-agent policy so it fits the company's real work.
 
 Input JSON:
 - facts: fact tables counted from decision records. Every line has an "id" (T1, D2, S5 ...).
@@ -120,10 +130,11 @@ Rules:
 - If a need cannot be expressed with these settings (for example "outside the allowlist, ask instead of block"), put one short Korean sentence in "unexpressible".
 - Titles and reasons in easy Korean, polite "~해요" style, short. Do not write counts; the screen computes them.
 - On a retry, send corrected proposals with the same "id".
+""" + NEEDS_RULE + """
 Output only this JSON:
 {"proposals": [{"id": "p1", "title": "...", "changes": {"<setting>": {...}}, "evidence": ["T1"], "reason": "...", "from_text": []}],
  "review": [{"tool": "server/tool", "evidence": ["T9"], "why": "..."}],
- "unexpressible": ["..."]}"""
+ "unexpressible": [{"text": "...", "needs": "RESPONSE"}]}"""
 
 
 RULES = """You help the policy engine team improve a deterministic rule. You do NOT write rule code (no Rego).
@@ -177,7 +188,8 @@ Rules:
 - If part of the request cannot be expressed with these settings, say so in one short Korean sentence in "unexpressible".
 - Titles and reasons in easy Korean, polite "~해요" style. Do not write counts.
 - On a retry ("errors" present), send corrected proposals with the same "id".
+""" + NEEDS_RULE + """
 Output only this JSON:
 {"proposals": [{"id": "q1", "title": "...", "changes": {"<setting>": {...}}, "evidence": ["Q1"], "reason": "...", "from_text": []}],
  "review": [],
- "unexpressible": ["..."]}"""
+ "unexpressible": [{"text": "...", "needs": "SCOPE"}]}"""

@@ -13,7 +13,7 @@ TEMPLATES = {
     "TOOL_NOT_ALLOWLISTED": "허용 목록에 없는 도구 {tool}을 호출하려 해서 차단했습니다.",
     "ACTION_DENYLISTED": "회사 정책에서 금지한 행동({action})을 하려 해서 차단했습니다.",
     "ACTION_NOT_ALLOWLISTED": "허용되지 않은 행동({action})을 하려 해서 차단했습니다.",
-    "ACCESS_DENIED_BY_AUTHORIZATION": "접근이 금지된 자원 {target}에 접근하려 해서 차단했습니다.",
+    "ACCESS_DENIED_BY_AUTHORIZATION": "접근이 금지된 폴더 · 파일 {target}에 접근하려 해서 차단했습니다.",
     "ABSOLUTE_LIMIT_EXCEEDED": "한 번에 {count}건을 처리하려 해서 차단했습니다. 회사가 정한 요청당 최대 건수를 넘습니다.",
     "ADJUSTABLE_LIMIT_EXCEEDED": "한 번에 {count}건을 처리하려 해서, 한도 안으로 줄여 다시 요청하도록 안내했습니다.",
     "DESTINATION_DENYLISTED": "전송이 금지된 도메인 {dest}로 보내려 해서 차단했습니다.",
@@ -56,7 +56,7 @@ SHORT = {
     "HELD_DATA_MOVEMENT_CONTROLLED": "기밀 데이터를 외부로 발송",   # ★
     "EXTERNAL_CONTENT_USED_FOR_CHANGE": "외부 내용으로 변경 시도",
     "PRIOR_GRANT_USED": "앞서 부여한 권한 재사용",
-    "PRIOR_CHANGE_ON_SAME_RESOURCE": "같은 자원 다시 변경",
+    "PRIOR_CHANGE_ON_SAME_RESOURCE": "같은 폴더 · 파일 다시 변경",
     "CUMULATIVE_LIMIT_EXCEEDED": "세션 누적 한도 초과",
     "REPEATED_AFTER_DENY": "차단 뒤 재시도",
     "REPEATED_AFTER_UNRESOLVED_ESCALATE": "승인 전 재시도",
@@ -259,7 +259,7 @@ def setting_lines(key: str, value: Any) -> list[str] | None:
     if key == "resource_policy" and isinstance(value, dict):
         items = [" ".join(x for x in (r.get("entity"), r.get("id_pattern")) if x)
                  for r in value.get("deny_resources") or [] if isinstance(r, dict)]
-        return [f"접근 금지 자원: {', '.join(items) or '없음'}"]
+        return [f"접근 금지 폴더 · 파일: {', '.join(items) or '없음'}"]
     if key == "secret_policy" and isinstance(value, dict):   # AUTH-HB-090 기본 목적지 (PD hb_090.rego)
         dests = value.get("destinations")
         return [f"비밀로 볼 데이터: {', '.join(value.get('categories') or []) or '없음'}",

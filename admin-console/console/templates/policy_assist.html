@@ -58,14 +58,16 @@
   <div class="pa-sum">
     {% if model_failed %}<p class="pr-note" role="status">지금은 제안을 만들 수 없어요. 아래 근거 표는 그대로 볼 수 있어요.</p>{% endif %}
     {% if not facts.calls %}<p class="empty">이 기간에는 판정 기록이 없어요.</p>
-    {% elif summary is defined and summary %}{# 문장은 카드 아래 전체 폭 (.pa-lines) #}
-    {% elif summary is defined and not model_failed %}<p class="pc-s">근거를 댈 수 있는 문장이 없었어요.</p>
-    {% elif model_on %}
+    {% else %}{# 요약 문장은 카드 아래 전체 폭 (.pa-lines) #}
+    {% if summary is defined and not summary and not model_failed %}<p class="pc-s">근거를 댈 수 있는 문장이 없었어요.</p>{% endif %}
+    {#- 12-01 사용자: 분석 뒤에도 버튼이 남는다. 답 캐시는 그대로라 기록 · 설정이 같으면 같은 결과 -#}
+    {% if model_on %}
     <div class="pa-cta">
       <button class="btn primary" type="submit" formaction="/policy/assist/analyze" formnovalidate data-step="업무 요약 · 설정 제안 받는 중"
               data-load="AI가 기록을 읽고 있어요|업무를 요약하고 맞는 설정을 고른 뒤, 코드가 검산해요 · 30초쯤 걸려요">기록 분석</button>
-      <p><b>업무 요약과 설정 제안을 함께 받아요</b><span>분석하면 여기에 우리 회사 업무 요약이 근거 줄과 함께 나와요 · 30초쯤 걸려요</span></p>
-    </div>{% endif %}
+      {% if summary is defined %}<p><b>기록이 늘었거나 설정을 바꿨다면 다시 눌러 보세요</b><span>기록 · 설정이 그대로면 같은 결과가 나와요 · 문장으로 만든 제안은 남아요</span></p>
+      {% else %}<p><b>업무 요약과 설정 제안을 함께 받아요</b><span>분석하면 여기에 우리 회사 업무 요약이 근거 줄과 함께 나와요 · 30초쯤 걸려요</span></p>{% endif %}
+    </div>{% endif %}{% endif %}
   </div>
   <dl class="pc-stats pa-stats" role="group" aria-label="호출 {{ n(facts.calls) }}건 · 업무 {{ n(facts.work) }}건 · 막힘 {{ n(facts.stopped) }}건">
     <div><dt><i class="t"></i>호출</dt><dd>{{ n(facts.calls) }}<small>건</small></dd><dd class="pa-cap">지난 {{ days }} 판정 전체</dd></div>
@@ -116,38 +118,56 @@
 {% if asked %}
 {% set n_stuck = stuck | sum(attribute="line.stopped") if stuck else 0 %}
 {% set notes = groups | rejectattr("text") | map(attribute="unexpressible") | sum(start=[]) %}{# 문장 그룹 메모는 그 그룹 안에서만 #}
-  <section class="card table-card pc-table" id="pa-table">
+{#- 12-01 목업 v6.2: 제안 카드 = 머리 한 줄(제목 · 태그 · 영향 · 담기) + 바뀐 값(더함 / 뺌 / 바꿈).
+    도구 더하기는 도구 허용 카드 안 (그 카드를 담아야 고름, 없으면 숨김). 코드가 막은 제안은 묶음 끝에 접어 둔다 -#}
+{% macro changes(diff) %}<ul class="pa-chg">
+  {%- for d in diff %}{% set k %}{% if d.label %}<span class="pa-k">{{ d.label }}:</span> {% endif %}{% endset %}
+  {%- if d.minus and d.plus %}<li><span class="pa-v mod">바꿈</span><span>{{ k }}{{ d.minus | join(", ") }} → {{ d.plus | join(", ") }}</span></li>
+  {%- elif d.plus %}<li><span class="pa-v add">더함</span><span>{{ k }}{{ d.plus | join(", ") }}</span></li>
+  {%- else %}<li><span class="pa-v del">뺌</span><span>{{ k }}{{ d.minus | join(", ") }}</span></li>{% endif %}
+  {%- endfor %}</ul>
+{%- endmacro %}
+  <section class="card" id="pa-table">
     <div class="pc-h"><div><h2>정책 제안</h2><p class="pc-s">기록 {{ days }} 기준 추정 · 코드 검산을 통과한 것만 담을 수 있어요</p></div>
       <button class="btn" type="submit" formaction="/policy/assist/reset" formnovalidate>처음부터</button></div>
-    <div class="table-wrap"><table class="pc-tb pa-tb">
-      <thead><tr><th class="pa-c1">정책</th><th>바뀌는 설정</th><th class="pa-c3">지난 {{ days }} 영향</th><th class="pa-c4" aria-label="초안에 담기"></th></tr></thead>
-      {% for g in groups %}
-      <tbody id="pa-g{{ loop.index }}">
-      <tr class="pc-gh"><td colspan="4"><i class="pa-who">AI</i>{{ "문장으로 만든 정책" if g.text else "기록에서 찾은 제안" }}{% if g.text %} <span class="pa-said">“{{ g.text }}”</span>{% endif %}
-        <button class="pa-drop" type="submit" formaction="/policy/assist/remove" formnovalidate name="group" value="{{ loop.index0 }}" aria-label="{{ '“%s” 묶음' % g.text if g.text else '기록 제안 묶음' }} 빼기">빼기</button></td></tr>
+    <ol class="pa-route" aria-label="제안이 지나는 순서">
+      <li><i class="pa-who">AI</i>기록 · 문장을 읽고 설정을 제안</li>
+      <li><i class="pa-who code">코드</i>정책 엔진 검증 · 영향 건수 다시 셈</li>
+      <li><i class="pa-who me">사람</i>담을지 고르고 초안에 저장</li>
+    </ol>
+    {% for g in groups %}
+    {% set host = (g.proposals | selectattr("setting", "equalto", "tool_policy") | first) if g.review else none %}
+    <div class="pa-grp" id="pa-g{{ loop.index }}">
+      <div class="pa-gh"><i class="pa-who">AI</i>{{ "문장으로 만든 정책" if g.text else "기록에서 찾은 제안" }}{% if g.text %} <span class="pa-said">“{{ g.text }}”</span>{% endif %}
+        <button class="pa-drop" type="submit" formaction="/policy/assist/remove" formnovalidate name="group" value="{{ loop.index0 }}" aria-label="{{ '“%s” 묶음' % g.text if g.text else '기록 제안 묶음' }} 빼기">빼기</button></div>
       {% for kind, name in [("tighten", "조이기"), ("relax", "풀기")] %}{% for p in g.proposals if p.kind == kind %}
-      <tr><td><div class="pc-sn"><b>{{ p.title }}</b></div><span class="pc-mut">{{ name }}{% if p.requested and kind == "relax" %} · 관리자 요청{% endif %} · {{ L.SETTING.get(p.setting, p.setting) }}{% if p.turn_on %} · 꺼진 설정 켜기{% endif %}</span></td>
-        <td><ul class="pc-say">{% for l in p.lines %}<li>{{ l }}</li>{% endfor %}</ul>
-          <details><summary>근거와 이유 보기</summary>
-            {% if p.reason %}<p class="pc-s">AI가 적은 이유: {{ p.reason }}</p>{% endif %}
-            <p class="pc-s">근거 {% for e in p.evidence %}{{ ref(e) }} {% endfor %}</p></details></td>
-        <td>{{ effect(p.impact, kind == "relax") }}<span class="pc-mut">코드 검산 통과</span></td>
-        <td><label class="btn pa-pick"><input type="checkbox" name="pick" value="{{ p.id }}" data-block="{{ p.impact.blocked_work or 0 }}" data-unk="{{ p.impact.more_asks or 0 }}" data-released="{{ (p.impact.released or 0) if kind == 'relax' else 0 }}" data-unc="{{ 1 if p.impact.uncounted else 0 }}"{{ " checked" if p.on }}>{{ CHECK }}<span>초안에 담기</span></label></td></tr>
+      <article class="pa-card{{ ' on' if p.on }}">
+        <div class="pa-head">
+          <div class="pa-ttl"><b>{{ p.title }}</b><span class="pa-tag">{{ name }}</span>{% if p.requested and kind == "relax" %}<span class="pa-tag req">관리자 요청</span>{% endif %}<span class="pa-tag">{{ L.SETTING.get(p.setting, p.setting) }}</span>{% if p.turn_on %}<span class="pa-tag">꺼진 설정 켜기</span>{% endif %}<span class="pa-tag ok">✓ 검산 통과</span></div>
+          <div class="pa-eff" title="지난 {{ days }} 기록 기준">{{ effect(p.impact, kind == "relax") }}</div>
+          <label class="btn pa-pick"><input type="checkbox" name="pick" value="{{ p.id }}" data-block="{{ p.impact.blocked_work or 0 }}" data-unk="{{ p.impact.more_asks or 0 }}" data-released="{{ (p.impact.released or 0) if kind == 'relax' else 0 }}" data-unc="{{ 1 if p.impact.uncounted else 0 }}"{{ " checked" if p.on }}>{{ CHECK }}<span>초안에 담기</span></label>
+        </div>
+        {{ changes(p.diff or []) }}
+        {% if host and p is sameas host %}
+        <div class="pa-sub{{ '' if p.on else ' off' }}" data-sub>
+          <h4>허용 목록에 더할 도구 <span>· AI가 쓰임은 봤지만 확인이 필요해요</span></h4>
+          <p class="pa-lock">이 제안을 담으면 고를 수 있어요</p>
+          {% for r in g.review %}<label class="pa-tool"><input type="checkbox" name="add_tool" value="{{ r.tool }}"{{ " checked" if r.on and p.on }}{{ " disabled" if not p.on }}>
+            <span><b>{{ r.tool }}</b> <span class="pa-said">· {{ r.why }}</span>{% for e in r.evidence %} {{ ref(e) }}{% endfor %}</span></label>{% endfor %}
+        </div>{% endif %}
+        <details class="pa-why-d"><summary>근거와 이유 보기</summary>
+          {% if p.reason %}<p class="pc-s">AI가 적은 이유: {{ p.reason }}</p>{% endif %}
+          <p class="pc-s">근거 {% for e in p.evidence %}{{ ref(e) }} {% endfor %}</p></details>
+      </article>
       {% endfor %}{% endfor %}
       {#- 11-29: 문장 그룹은 그 요청의 결과를 바로 아래에. 코드가 정한 이유가 있으면 모델 메모(지어낸 말이 섞임)는 안 보인다 -#}
       {% if not g.proposals %}{% set why = g.blocked if g.blocked else ([] if g.dropped or not g.text else g.unexpressible) %}
-      {% for u in why %}<tr><td colspan="4">{{ u }}</td></tr>
-      {% else %}{% if not g.dropped %}<tr><td colspan="4" class="empty">검산을 통과한 제안이 없어요.</td></tr>{% endif %}{% endfor %}{% endif %}
-
-      {% if g.review %}<tr class="pc-gh"><td colspan="4">넣기 전에 확인하세요 <span class="pa-said">고르면 허용 목록에 넣어요</span></td></tr>
-      {% for r in g.review %}<tr><td><b>{{ r.tool }}</b></td><td colspan="2">{{ r.why }}{% for e in r.evidence %} {{ ref(e) }}{% endfor %}</td>
-        <td><label class="btn pa-pick"><input type="checkbox" name="add_tool" value="{{ r.tool }}"{{ " checked" if r.on }}>{{ CHECK }}<span>허용 목록에</span></label></td></tr>{% endfor %}{% endif %}
-
-      {% if g.dropped %}<tr class="pc-gh"><td colspan="4">검산에서 빠진 제안</td></tr>
-      {% for d in g.dropped %}<tr class="pa-off"><td>{{ d.title }}</td><td colspan="3">{{ d.why }}</td></tr>{% endfor %}{% endif %}
-      </tbody>
-      {% endfor %}
-    </table></div>
+      {% for u in why %}<p class="pa-none">{{ u }}</p>
+      {% else %}{% if not g.dropped %}<p class="pa-none empty">검산을 통과한 제안이 없어요.</p>{% endif %}{% endfor %}{% endif %}
+      {% if g.dropped %}<details class="pa-blocked"><summary><i class="pa-who code">코드</i>코드가 막은 제안 {{ g.dropped | length }}개</summary>
+        <ul>{% for d in g.dropped %}<li><b>{{ d.title }}</b> — {{ d.why }}</li>{% endfor %}</ul></details>{% endif %}
+    </div>
+    {% endfor %}
     <p class="pc-foot">AI 제안은 틀릴 수 있어요. 숫자는 지난 기록에 대어 센 추정이고, 정책 엔진을 다시 돌린 결과가 아니에요.</p>
   </section>
   {#- 11-29: PD 몫(설정으로 못 고치는 것 · 보고서)은 제안 표와 나눠 접어 둔다 -#}
@@ -288,6 +308,11 @@
     form.querySelector(".pa-tray button").disabled = !on.length;   // formnovalidate라 빈 문장 칸은 상관없음
   }
   form.addEventListener("change", function (e) {
+    var sub = e.target.name === "pick" && e.target.closest(".pa-card") && e.target.closest(".pa-card").querySelector("[data-sub]");
+    if (sub) {   // 도구 허용 카드를 빼면 더할 도구도 고를 수 없음 (12-01: 혼자 담으면 바뀌는 게 없음)
+      sub.classList.toggle("off", !e.target.checked);
+      sub.querySelectorAll("input").forEach(function (x) { x.disabled = !e.target.checked; if (!e.target.checked) x.checked = false; });
+    }
     tally();
     var st = document.getElementById("pa-stale");   // 체크가 바뀌면 미리보기가 옛것 (문장 칸 입력은 상관없음)
     if (st && e.target.type === "checkbox") st.hidden = false;
