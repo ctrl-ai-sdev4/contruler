@@ -173,7 +173,9 @@ Which setting means what:
   The number is the largest allowed: "no more than 20" -> 20.
 - destination_policy: domains. deny / allow; allow_enforced true blocks external domains not in allow; allow = registered partners.
 - data_movement_controls: matrix rows {"min_level", "destination", "control"} = data level x destination -> control.
-- secret_policy: secret categories that may not leave, per destination. privilege_policy: allowed access changes ([] = none).
+- secret_policy: secret categories that may not leave, per destination.
+- privilege_policy: which access changes the agent may make. "Never let the agent give others access" -> allowed_access_changes [].
+  Do not use approval_requirements for it.
 - resource_policy: deny_resources [{"id_pattern"}]. approval_requirements: which actions need a person's approval.
 
 How to write a change:
