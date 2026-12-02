@@ -90,10 +90,11 @@
 {#- 영향 (assist.impact, 기록 기준 추정). 11-28 검토: 0건은 '기록상 0건', 행동 정보가 없어 못 센 것은 '영향 미확인' -#}
 {% macro effect(i, relax) -%}
 {%- if relax %}<span class="pa-fx{{ ' d' if i.released_rejected }}">풀림 {{ i.released }}건 · 거부 {{ i.released_rejected }}건</span>{% endif -%}
+{%- if i.caught %}<span class="pa-fx">직원이 거부한 호출 {{ i.caught }}건을 막아요</span>{% endif -%}
 {%- if i.blocked_work %}<span class="pa-fx d">새로 막히거나 멈춤 {{ i.blocked_work }}건</span>{% endif -%}
 {%- if i.more_asks %}<span class="pa-fx">영향 미확인 {{ i.more_asks }}건</span>{% endif -%}
 {%- if i.uncounted and not i.blocked_work and not i.more_asks and not i.released %}<span class="pa-fx">영향 못 셈</span>
-{%- elif not relax and not i.blocked_work and not i.more_asks %}<span class="pa-fx">기록상 0건</span>{% endif -%}
+{%- elif not relax and not i.blocked_work and not i.more_asks and not i.caught %}<span class="pa-fx">기록상 0건</span>{% endif -%}
 {%- if i.note %}<span class="pc-mut">{{ i.note }}</span>{% endif -%}
 {%- endmacro %}
 
@@ -157,7 +158,7 @@
 {% set said = groups | selectattr("text") | list %}
 {% if rec.i %}
   <section class="card" id="pa-table">
-    <div class="pc-h"><div><h2>기록에서 찾은 제안</h2><p class="pc-s">기록 {{ days }} 기준 추정 · 코드 검산을 통과한 것만 담을 수 있어요</p></div>
+    <div class="pc-h"><div><h2>기록에서 찾은 제안</h2><p class="pc-s">기록 {{ days }} 기준 추정 · 코드 검산을 통과한 것만 담을 수 있어요 · 기록에서 바꾸는 게 많은 제안부터</p></div>
       <button class="pa-drop" type="submit" formaction="/policy/assist/remove" formnovalidate name="group" value="{{ rec.i - 1 }}" aria-label="기록 제안 묶음 빼기">빼기</button></div>
     {{ route() }}
     {{ group(groups[rec.i - 1], rec.i) }}

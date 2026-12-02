@@ -503,7 +503,7 @@ def two(rows, policy, answers):
     answers[0].append({"proposals": [tool_proposal(["gw/send_gmail_message"]), _disable()]})
     out = assist.propose(assist.facts("30d"), [], "")["proposals"]
     assert len(out) == 2
-    return out
+    return sorted(out, key=lambda p: p["kind"] == "relax")   # 조이기, 풀기 순 (보여 주는 순서와 따로)
 
 
 def test_draft_merges_picked_only_and_marks_relax(two):
@@ -1296,3 +1296,41 @@ def test_draft_adds_up_two_proposals_on_one_list(rows, policy, answers):
     b = assist.recheck(fx, {**dest_allow("gmail.com"), "evidence": ["Q1"]}, requested=True)
     allow = assist.draft(fx, [a, b], [])["config"]["policy"]["destination_policy"]["value"]["allow"]
     assert sorted(allow) == ["gmail.com", "sookmyung.ac.kr"]
+
+
+# ---------- 12-02 사용자 "의미 있는 제안": 기록에서 바꾸는 게 있는 제안부터 ----------
+
+def test_impact_counts_rejected_calls_the_setting_would_block(rows):
+    """직원이 거부한 호출을 앞으로 바로 막는 수 (caught). 업무를 막는 수(blocked_work)와 따로 센다."""
+    rows += [esc("DENY", domains=["evil.test"], classes=["EXTERNAL"]), esc("DENY", domains=["evil.test"], classes=["EXTERNAL"]),
+             esc("ALLOW", domains=["evil.test"], classes=["EXTERNAL"]), esc("DENY", domains=["other.test"], classes=["EXTERNAL"])]
+    out = assist.impact("destination_policy", f.env({"deny": ["evil.test"]}), assist.facts("30d")["rows"], None)
+    assert (out["caught"], out["blocked_work"]) == (2, 1)
+
+
+def test_record_proposals_come_in_order_of_meaning(rows, policy, answers):
+    """기록 경로: 기록에서 바꾸는 게 있는 제안이 위, 아무 호출도 안 바뀌는 제안이 아래. 모델이 낸 순서는 따르지 않는다."""
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw"), esc("DENY", domains=["evil.test"], classes=["EXTERNAL"])]
+    deny = lambda i, d: {"id": i, "title": d, "evidence": ["T1"], "reason": "r", "changes": {"destination_policy": f.env({"deny": [d]})}}
+    answers[0].append({"proposals": [deny("a", "never-seen.test"), deny("b", "evil.test")]})
+    out = assist.propose(assist.facts("30d"), [], "")["proposals"]
+    assert [p["title"] for p in out] == ["evil.test", "never-seen.test"]
+    assert [p["meaning"] for p in out] == ["caught", "none"]
+
+
+def test_request_proposals_keep_the_order_asked(rows, policy, answers):
+    """문장 경로는 관리자가 말한 순서 그대로."""
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw"), esc("DENY", domains=["evil.test"], classes=["EXTERNAL"])]
+    deny = lambda i, d: {"id": i, "title": d, "evidence": ["Q1"], "reason": "r", "changes": {"destination_policy": f.env({"deny": [d]})}}
+    answers[0].append({"proposals": [deny("a", "never-seen.test"), deny("b", "evil.test")]})
+    out = assist.propose(assist.facts("30d"), [], "never-seen.test랑 evil.test 막아 줘")["proposals"]
+    assert [p["title"] for p in out] == ["never-seen.test", "evil.test"]
+
+
+def test_blanket_block_is_not_ranked_as_catching(rows):
+    """거부된 호출을 막아도 그보다 많은 업무를 같이 막으면 '거부를 막는 제안'으로 올리지 않는다 (전부 막으면 거부도 다 막힌다)."""
+    base = {"kind": "tighten", "turn_on": False}
+    assert assist.meaning({**base, "impact": {"caught": 2, "blocked_work": 1}}) == "caught"
+    assert assist.meaning({**base, "impact": {"caught": 2, "blocked_work": 50}}) == "changes"

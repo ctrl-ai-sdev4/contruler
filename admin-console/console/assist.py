@@ -652,7 +652,9 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], gaps: l
             return drop(why)
     off = {s["setting"] for s in f["tables"]["S"] if s["state"] == "off"}
     title, reason = p.get("title"), p.get("reason")
+    turn_on = any(k in off for k in changes)
     return {"id": str(p.get("id")), "kind": kind, "setting": setting, "changes": changes,
+            "meaning": meaning({"impact": effect, "kind": kind, "turn_on": turn_on}),
             "evidence": evidence, "title": title.strip()[:120] if isinstance(title, str) and title.strip() else setting,
             "reason": reason.strip()[:500] if isinstance(reason, str) else "",
             "lines": [x for k in changes for x in _changed_lines(k, _value(before.get(k)) or None, _value(after.get(k)))],
@@ -745,12 +747,12 @@ def _only(r: dict[str, Any], rule: str) -> bool:
 
 
 def impact(setting: str, value: dict[str, Any] | None, rows: list[dict[str, Any]], before: dict[str, Any] | None,
-           policy: dict[str, Any] | None = None) -> dict[str, Any]:
+           policy: dict[str, Any] | None = None, _inner: bool = False) -> dict[str, Any]:
     """기록 기준 추정: 새 설정 항목(value)을 적용했다면 달라졌을 호출 수. PD 재실행이 아니라 이름 · 값 맞춤이다.
     policy = 합친 뒤 유효 설정 (다른 설정을 같이 봐야 할 때: 목적지 → 통제표). 없으면 Core."""
     v, b = _value(value), _value(before)
     policy = policy or policy_check.effective({"policy": {}})
-    out = {"blocked_work": 0, "more_asks": 0, "released": 0, "released_rejected": 0, "note": None, "uncounted": False}
+    out = {"blocked_work": 0, "more_asks": 0, "released": 0, "released_rejected": 0, "note": None, "uncounted": False, "caught": 0}
     released: list[dict[str, Any]] = []
     match = lambda patterns, r: any(store._tool_match(p, tool_key(r)) for p in patterns)
 
@@ -828,7 +830,26 @@ def impact(setting: str, value: dict[str, Any] | None, rows: list[dict[str, Any]
     approved = [r for r in released if r.get("user_decision") == "ALLOW"]
     out["released_approved"] = len(approved)
     out["released_users"] = len({r["user_id"] for r in approved if r.get("user_id")})   # ID 없는 기록(파일 모드)은 사람으로 안 센다
+    if not _inner:   # 12-02 "의미 있는 제안": 직원이 거부한 호출 중 이 설정이 앞으로 바로 막을 수 (업무를 막는 것과 같은 셈법)
+        said_no = [{**r, "decision": "ALLOW"} for r in rows if r["decision"] == "ESCALATE" and r.get("user_decision") == "DENY"]
+        out["caught"] = impact(setting, value, said_no, before, policy, True)["blocked_work"] if said_no else 0
     return out
+
+
+MEANING = ("caught", "released", "turn_on", "changes", "none")   # 기록 제안을 보여 주는 순서 (12-02 사용자: 의미 있는 제안부터)
+
+
+def meaning(p: dict[str, Any]) -> str:
+    """제안이 기록에서 바꾸는 것. caught = 거부된 호출을 막음, released = 승인되던 확인을 풂, turn_on = 꺼진 설정을 켬,
+    changes = 그 밖에 결과가 바뀌는 호출이 있음(못 센 것 포함), none = 기록상 아무 호출도 안 바뀜."""
+    i = p["impact"]
+    if i.get("caught") and i["caught"] >= (i.get("blocked_work") or 0):   # 업무를 더 많이 막으면 그냥 넓게 막는 제안
+        return "caught"
+    if p["kind"] == "relax" and i.get("released"):
+        return "released"
+    if p.get("turn_on"):
+        return "turn_on"
+    return "changes" if i.get("blocked_work") or i.get("more_asks") or i.get("uncounted") or i.get("released") else "none"
 
 
 def propose(f: dict[str, Any], summary: list[dict[str, Any]], text: str = "") -> dict[str, Any]:
@@ -869,6 +890,8 @@ def propose(f: dict[str, Any], summary: list[dict[str, Any]], text: str = "") ->
     review = [{"tool": r["tool"], "evidence": _cited(r, ids), "why": str(r.get("why") or "")[:200]}
               for r in answer.get("review") or [] if isinstance(r, dict) and isinstance(r.get("tool"), str) and _cited(r, ids)]
     seen = set()
+    if not text.strip():   # 기록 경로: 의미 있는 제안부터, 같으면 업무를 덜 막는 것부터. 문장 경로는 관리자가 말한 순서
+        kept.sort(key=lambda p: (MEANING.index(p["meaning"]), p["impact"]["blocked_work"]))
     for p in kept:   # id가 겹치면 화면 체크박스가 섞인다
         while p["id"] in seen:
             p["id"] += "+"
@@ -1087,10 +1110,10 @@ def repick(f: dict[str, Any], p: dict[str, Any], whole: dict[str, Any] | None = 
         try:
             d = draft(f, [p], [])
         except (ValueError, policy_check.PolicyError):
-            return p
-        if list(d["impact"]) == [p["setting"]]:
+            d = None
+        if d and list(d["impact"]) == [p["setting"]]:
             p["impact"] = d["impact"][p["setting"]]
-    return p
+    return {**p, "meaning": meaning(p)}
 
 
 def core_candidates(f: dict[str, Any], proposals: list[dict[str, Any]]) -> list[dict[str, Any]]:

@@ -672,3 +672,13 @@ def test_draft_uses_only_checked_entries(logged_in, rows, policy, answers):
     assert config["policy"]["destination_policy"]["value"]["allow"] == ["sookmyung.ac.kr"]
     card = _card(page, "q")   # 체크가 그대로 남는다
     assert re.search(rf'value="{re.escape(first)}"[^>]*checked', card) and not re.search(rf'value="{re.escape(second)}"[^>]*checked', card)
+
+
+def test_card_says_how_many_rejected_calls_it_would_block(logged_in, rows, policy, answers):
+    """12-02 "의미 있는 제안": 직원이 거부한 호출을 앞으로 막는 제안은 그 수를 보여 준다."""
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw"), esc("DENY", domains=["evil.test"], classes=["EXTERNAL"])]
+    answers[0].append({"proposals": [{"id": "p1", "title": "evil.test 금지", "evidence": ["T1"], "reason": "r",
+                                      "changes": {"destination_policy": env({"deny": ["evil.test"]})}}]})
+    html = analyze(logged_in, answers).text
+    assert "직원이 거부한 호출 1건을 막아요" in _card(html, "p1") and "바꾸는 게 많은 제안부터" in html
