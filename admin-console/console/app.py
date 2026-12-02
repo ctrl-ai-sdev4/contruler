@@ -760,9 +760,14 @@ async def _assist_form(request: Request) -> tuple:
         st["groups"] = [_group(g, facts) for g in s.get("groups", []) if isinstance(g, dict)]
         st["preview"] = s.get("preview") is True
     picks, tools = set(map(str, form.getlist("pick"))), set(map(str, form.getlist("add_tool")))
+    items = set(map(str, form.getlist("item")))
     for g in st["groups"]:
-        for p in g["proposals"]:
+        for n, p in enumerate(g["proposals"]):
             p["on"] = p["id"] in picks
+            mine = [f"{p['id']}:{i['key']}" in items for i in p["items"]]
+            for i, on in zip(p["items"], mine):   # 12-02 목록 항목 체크. 카드를 안 담았거나 하나도 안 골랐으면 전부
+                i["on"] = on or not p["on"] or not any(mine)
+            g["proposals"][n] = assist.repick(facts, p)   # 카드의 영향을 고른 항목 기준으로
         for r in g["review"]:
             r["on"] = r["tool"] in tools
     return form, period, facts, st

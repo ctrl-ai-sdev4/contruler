@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import logging
 import re
@@ -397,6 +398,95 @@ def _filter_tools(setting: str, value: dict[str, Any], tools, servers, spoken, k
     return True
 
 
+# ---------- 목록 항목 하나씩 고르기 (12-02 사용자: sookmyung.ac.kr · gmail.com을 한 번에 넣지 않게) ----------
+
+# 고를 수 있는 목록 칸 → 화면 이름 (explain.setting_lines와 같은 말). 행동 허용 · 금지는 규칙마다라 _lists에서 따로
+_ITEM_FIELDS = {"tool_policy": {"allow": "허용 목록", "deny": "금지 도구"},
+                "destination_policy": {"org_boundary.domains": "사내 도메인", "allow": "등록된 외부(허용 목록)", "deny": "금지 목적지"},
+                "resource_policy": {"deny_resources": "접근 금지 폴더 · 파일"},
+                "secret_policy": {"categories": "비밀로 볼 데이터"}}
+
+
+def _lists(setting: str, value: Any) -> dict[str, list]:
+    """고를 수 있는 목록 칸: 이름 → 목록 (value 안의 바로 그 목록, 고치면 value가 바뀐다)."""
+    out: dict[str, list] = {}
+    if not isinstance(value, dict):
+        return out
+    if setting == "operation_policy":
+        for r in value.get("rules") or []:
+            for k in ("deny", "allow"):
+                if isinstance(r, dict) and isinstance(r.get(k), list):
+                    out[f"{k}@{json.dumps(r.get('tools'), ensure_ascii=False)}"] = r[k]
+        return out
+    for name in _ITEM_FIELDS.get(setting, ()):
+        box: Any = value
+        for k in name.split("."):
+            box = box.get(k) if isinstance(box, dict) else None
+        if isinstance(box, list):
+            out[name] = box
+    return out
+
+
+def _item_key(setting: str, name: str, x: Any) -> str:
+    return hashlib.sha1(json.dumps([setting, name, x], sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:10]
+
+
+def _items(setting: str, before: Any, after: Any) -> list[dict[str, Any]]:
+    """제안이 목록에 더하는 항목. 둘 이상일 때만 (하나면 카드 체크와 같다). before · after = 설정 value."""
+    was, out = _lists(setting, before), []
+    for name, xs in _lists(setting, after).items():
+        kind, _, tools = name.partition("@")
+        field = (_ITEM_FIELDS.get(setting, {}).get(name) if setting != "operation_policy"
+                 else f"{', '.join(json.loads(tools) or ['모든'])} 도구 · {'금지' if kind == 'deny' else '허용'} 행동")
+        for x in xs:
+            if x in was.get(name, []):
+                continue
+            label = (labels.ACTION.get(x, x) if setting == "operation_policy" else x if isinstance(x, str)
+                     else " ".join(str(v) for v in (x.get("entity"), x.get("id_pattern")) if v) if isinstance(x, dict) else str(x))
+            out.append({"key": _item_key(setting, name, x), "field": field, "label": label, "on": True})
+    return out if len(out) > 1 else []
+
+
+def _picked(p: dict[str, Any], base: dict[str, Any]) -> dict[str, Any]:
+    """고른 항목만 남긴 changes. 항목 체크가 없거나 하나도 안 골랐으면 제안 그대로. base = 적용 중 유효 설정.
+    항목은 값에서 다시 세고, 숨은 칸에서는 '뺀 key'만 읽는다."""
+    changes = copy.deepcopy(p["changes"])
+    off = {i.get("key") for i in p.get("items") or [] if isinstance(i, dict) and i.get("on") is False}
+    for setting, item in changes.items():
+        value, was = item.get("value"), _lists(setting, _value(base.get(setting)))
+        keys = {i["key"] for i in _items(setting, _value(base.get(setting)), value)}
+        if not keys & off or keys <= off:
+            continue
+        for name, xs in _lists(setting, value).items():
+            xs[:] = [x for x in xs if x in was.get(name, []) or _item_key(setting, name, x) not in off]
+    return changes
+
+
+def _carry(setting: str, base: Any, prev: Any, new: Any) -> None:
+    """같은 설정을 고친 제안을 둘 이상 담았을 때: 앞 제안이 목록에 더한 항목을 뒤 제안 값(new)에 다시 넣는다.
+    merge는 설정을 통째로 바꿔 끼워서, 이게 없으면 뒤에 담은 제안만 남는다. base = 적용 중 회사 값, prev = 앞 제안까지 합친 값.
+    shortcut: 목록 항목만 합친다. 켜기 · 끄기 같은 값이 서로 다르면 뒤 제안 값, 그런 조합이 나오면 충돌을 알리는 쪽으로."""
+    if not isinstance(prev, dict) or not isinstance(new, dict):
+        return
+    base = base if isinstance(base, dict) else {}
+    if setting == "operation_policy":   # 뒤 제안에 없는 도구 묶음의 규칙은 통째로
+        tools = lambda v: [json.dumps(r.get("tools")) for r in v.get("rules") or []]
+        new.setdefault("rules", []).extend(copy.deepcopy(r) for r in prev.get("rules") or []
+                                           if json.dumps(r.get("tools")) not in tools(new) + tools(base))
+    was, now = _lists(setting, base), _lists(setting, new)
+    for name, xs in _lists(setting, prev).items():
+        added = [x for x in xs if x not in was.get(name, [])]
+        if not added or (setting == "operation_policy" and name not in now):
+            continue
+        if name not in now:   # 뒤 제안에 그 목록이 아예 없음: 만들어 넣는다
+            box = new
+            *head, last = name.split(".")
+            for k in head:
+                box = box.setdefault(k, {})
+            now[name] = box.setdefault(last, [])
+        now[name].extend(x for x in added if x not in now[name])
+
+
 PARTNER = {"destination_policy", "data_movement_controls"}
 PARTNER_NOTE = ("파트너 도메인에 매번 묻지 않게 하려면 데이터 등급별로 풀어야 하는데, "
                 "지금 설정은 최고 등급까지 한꺼번에만 열 수 있어요")   # PD 개선 후보 (11-28 사용자: 묶음 제안 안 함)
@@ -567,7 +657,8 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], gaps: l
             "reason": reason.strip()[:500] if isinstance(reason, str) else "",
             "lines": [x for k in changes for x in _changed_lines(k, _value(before.get(k)) or None, _value(after.get(k)))],
             "diff": [x for k in changes for x in _diff(k, _value(before.get(k)) or None, _value(after.get(k)))],
-            "impact": effect, "turn_on": any(k in off for k in changes), "requested": requested, "unblock": unblock}, None
+            "impact": effect, "turn_on": any(k in off for k in changes), "requested": requested, "unblock": unblock,
+            "items": _items(setting, _value(before.get(setting)), _value(after.get(setting)))}, None
 
 
 def _partner_lowered(before: dict[str, Any], after: dict[str, Any]) -> bool:
@@ -794,20 +885,25 @@ def propose(f: dict[str, Any], summary: list[dict[str, Any]], text: str = "") ->
 TEXT_MAX = 500
 
 
-def draft(f: dict[str, Any], chosen: list[Any], add_tools: list[str]) -> dict[str, Any]:
+def draft(f: dict[str, Any], chosen: list[Any], add_tools: list[str], picks: bool = True) -> dict[str, Any]:
     """고른 제안을 지금 적용 중 설정에 차례로 합친 초안 미리보기. 모델을 부르지 않는다.
     제안은 브라우저 숨은 칸에서 왔으므로 믿지 않는다 (11-28 사용자): 설정 종류 확인 + PD 검증을 다시 하고,
-    조이기/풀기 · 영향 · 바뀌는 설정은 설정 값으로 다시 계산한다. 숨은 칸의 kind · impact는 읽지 않는다."""
+    조이기/풀기 · 영향 · 바뀌는 설정은 설정 값으로 다시 계산한다. 숨은 칸의 kind · impact는 읽지 않는다.
+    picks = 목록 항목 체크를 따른다 (12-02). False면 제안 값 그대로 (recheck가 제안 자체를 볼 때)."""
     if not chosen and not add_tools:
         raise ValueError("고른 제안이 없어요")
     active = store._active_config()
-    merged = active
+    merged, base, touched = active, policy_check.effective(active), set()
     for p in chosen:
         changes = p.get("changes") if isinstance(p, dict) else None
         if not isinstance(changes, dict) or not changes or any(
                 k not in SETTINGS or not isinstance(v, dict) for k, v in changes.items()):
             raise ValueError("제안 모양이 맞지 않아요")
-        merged = merge(merged, changes, p.get("unblock") if p.get("requested") is True else None)   # 금지는 merge가 다시 넣는다
+        changes = _picked(p, base) if picks else changes
+        prev, merged = merged, merge(merged, changes, p.get("unblock") if p.get("requested") is True else None)   # 금지는 merge가 다시 넣는다
+        for k in touched & set(changes):   # 같은 설정을 또 고침: 앞 제안이 더한 목록 항목을 잇는다
+            _carry(k, _value((active.get("policy") or {}).get(k)), _value(prev["policy"].get(k)), merged["policy"][k].get("value"))
+        touched |= set(changes)
     if add_tools:
         tool = (merged.get("policy") or {}).get("tool_policy")
         if not isinstance(tool, dict) or not isinstance(tool.get("value"), dict):
@@ -966,15 +1062,35 @@ def recheck(f: dict[str, Any], p: Any, requested: bool = False) -> dict[str, Any
         return None
     p = {**p, "requested": requested}
     try:
-        d = draft(f, [p], [])
+        d = draft(f, [p], [], picks=False)   # 제안 자체가 맞는지는 항목 체크와 상관없이 본다
     except (ValueError, policy_check.PolicyError):
         return None
     if len(d["impact"]) != 1:
         return None
     (setting,) = d["impact"]
     off = {s["setting"] for s in f["tables"]["S"] if s["state"] == "off"}
-    return {**p, "evidence": evidence, "setting": setting, "kind": "relax" if d["has_relax"] else "tighten",
-            "turn_on": setting in off, "impact": d["impact"][setting]}
+    was = {i.get("key"): i.get("on") for i in p.get("items") or [] if isinstance(i, dict)}
+    items = _items(setting, _value(policy_check.effective(store._active_config()).get(setting)),
+                   _value(policy_check.effective(d["config"]).get(setting)))
+    for i in items:   # 항목은 값에서 다시 만들고, 숨은 칸에서는 고른 것만 key로 이어 받는다
+        i["on"] = was.get(i["key"]) is not False
+    return repick(f, {**p, "evidence": evidence, "setting": setting, "kind": "relax" if d["has_relax"] else "tighten",
+                      "turn_on": setting in off, "impact": d["impact"][setting], "items": items}, d["impact"][setting])
+
+
+def repick(f: dict[str, Any], p: dict[str, Any], whole: dict[str, Any] | None = None) -> dict[str, Any]:
+    """항목을 일부만 골랐으면 카드의 영향을 고른 것 기준으로 다시 센다. 못 세면(검증 · 관문) 제안 전체 기준 그대로.
+    whole = 제안 전체의 영향 (항목을 다시 다 골랐을 때 돌아갈 값)."""
+    whole = whole or p.get("whole") or p["impact"]
+    p = {**p, "whole": whole, "impact": whole}
+    if any(not i["on"] for i in p["items"]) and any(i["on"] for i in p["items"]):
+        try:
+            d = draft(f, [p], [])
+        except (ValueError, policy_check.PolicyError):
+            return p
+        if list(d["impact"]) == [p["setting"]]:
+            p["impact"] = d["impact"][p["setting"]]
+    return p
 
 
 def core_candidates(f: dict[str, Any], proposals: list[dict[str, Any]]) -> list[dict[str, Any]]:

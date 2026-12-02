@@ -1217,3 +1217,82 @@ def test_partner_column_cannot_be_lowered_in_value_either(rows, policy, answers)
     out = assist.propose(assist.facts("30d"), [], "협력사로 보내는 메일은 승인 없이 보내지게 해 주세요")
     assert out["proposals"] == [] and assist.PARTNER_NOTE in out["unexpressible"]
     assert assist.propose(assist.facts("30d"), [], "사내 자료 외부 전송 승인은 빼 주세요")["proposals"]
+
+
+# ---------- 12-02: 목록 항목 하나씩 고르기 ----------
+
+def _two_domains(rows, policy, answers):
+    """문장 경로: 등록된 외부에 도메인 둘을 한 번에 더하는 제안."""
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")]
+    p = {"id": "q", "title": "협력사 등록", "evidence": ["Q1"], "reason": "r",
+         "changes": {"destination_policy": f.env({"allow": ["sookmyung.ac.kr", "gmail.com"]})}}
+    answers[0].append({"proposals": [p]})
+    fx = assist.facts("30d")
+    (out,) = assist.propose(fx, [], "둘 다 등록해 줘")["proposals"]
+    return fx, out
+
+
+def test_proposal_lists_added_entries_as_items(rows, policy, answers):
+    _, p = _two_domains(rows, policy, answers)
+    assert [(i["field"], i["label"], i["on"]) for i in p["items"]] == [
+        ("등록된 외부(허용 목록)", "sookmyung.ac.kr", True), ("등록된 외부(허용 목록)", "gmail.com", True)]
+    assert len({i["key"] for i in p["items"]}) == 2
+
+
+def test_single_entry_has_no_items(rows, policy, answers):
+    """하나뿐이면 카드 체크와 같으니 항목 체크를 만들지 않는다."""
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")]
+    answers[0].append({"proposals": [{**dest_allow("partner.test"), "evidence": ["Q1"]}]})
+    (p,) = assist.propose(assist.facts("30d"), [], "등록해 줘")["proposals"]
+    assert p["items"] == []
+
+
+def test_draft_keeps_only_picked_items(rows, policy, answers):
+    fx, p = _two_domains(rows, policy, answers)
+    p["items"][1]["on"] = False
+    allow = assist.draft(fx, [p], [])["config"]["policy"]["destination_policy"]["value"]["allow"]
+    assert allow == ["sookmyung.ac.kr"]
+
+
+def test_draft_with_no_item_picked_takes_all(rows, policy, answers):
+    """항목을 전부 풀면 화면이 카드 체크를 푼다. 그래도 그렇게 오면(스크립트 없음) 카드만 담은 것으로 본다."""
+    fx, p = _two_domains(rows, policy, answers)
+    for i in p["items"]:
+        i["on"] = False
+    allow = assist.draft(fx, [p], [])["config"]["policy"]["destination_policy"]["value"]["allow"]
+    assert allow == ["sookmyung.ac.kr", "gmail.com"]
+
+
+def test_recheck_rebuilds_items_and_keeps_picks(rows, policy, answers):
+    """숨은 칸의 항목 글자는 믿지 않는다: 항목은 값에서 다시 만들고, 고른 것만 key로 이어 받는다."""
+    fx, p = _two_domains(rows, policy, answers)
+    off = p["items"][1]["key"]
+    again = assist.recheck(fx, {**p, "items": [{"key": off, "on": False, "label": "evil.test"}, {"key": "nope", "on": False}]}, requested=True)
+    assert [(i["label"], i["on"]) for i in again["items"]] == [("sookmyung.ac.kr", True), ("gmail.com", False)]
+
+
+def test_operation_rule_actions_are_items(rows, policy, answers):
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw", actions=["COMMUNICATE"])]
+    p = {"id": "q", "title": "삭제 · 공유 금지", "evidence": ["Q1"], "reason": "r", "from_text": ["gw/*"],
+         "changes": {"operation_policy": f.env({"rules": [{"tools": ["gw/*"], "deny": ["DELETE", "SHARE"]}]})}}
+    answers[0].append({"proposals": [p]})
+    fx = assist.facts("30d")
+    (out,) = assist.propose(fx, [], "삭제랑 공유 막아 줘")["proposals"]
+    assert len(out["items"]) == 2
+    out["items"][0]["on"] = False
+    rules = assist.draft(fx, [out], [])["config"]["policy"]["operation_policy"]["value"]["rules"]
+    assert rules == [{"tools": ["gw/*"], "deny": ["SHARE"]}]
+
+
+def test_draft_adds_up_two_proposals_on_one_list(rows, policy, answers):
+    """같은 목록을 고친 제안 둘을 담으면 뒤 것이 앞 것을 지우지 않는다."""
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")]
+    fx = assist.facts("30d")
+    a = assist.recheck(fx, {**dest_allow("sookmyung.ac.kr"), "evidence": ["Q1"]}, requested=True)
+    b = assist.recheck(fx, {**dest_allow("gmail.com"), "evidence": ["Q1"]}, requested=True)
+    allow = assist.draft(fx, [a, b], [])["config"]["policy"]["destination_policy"]["value"]["allow"]
+    assert sorted(allow) == ["gmail.com", "sookmyung.ac.kr"]

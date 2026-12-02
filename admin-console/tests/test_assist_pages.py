@@ -608,3 +608,67 @@ def test_summary_sentence_links_related_proposal_and_shows_held(logged_in, rows,
     link = re.search(r'<a href="#(pa-p-[^"]+)">업무 도구만 허용</a>', html)
     assert link and f'id="{link.group(1)}"' in html
     assert "절반 넘게 막힘" in html and "3건 중 2건" in html
+
+
+# ---------- 12-02: 기록 제안과 문장 제안을 나눠 보여 준다 ----------
+
+def test_record_and_sentence_proposals_in_separate_cards(logged_in, rows, policy, answers):
+    """기록 제안은 제 카드에, 문장 제안은 문장 입력칸 바로 아래에."""
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")]
+    answers[0].extend([SUMMARY, {"proposals": [tool_proposal(["gw/send_gmail_message"])]}, {"proposals": [HR]}])
+    first = post(logged_in, "/policy/assist/analyze", range="30d").text
+    html = post(logged_in, "/policy/assist/request", range="30d", text="HR 폴더는 건드리면 안 돼요", state=state_in(first)).text
+    rec, ask = html.index('id="pa-table"'), html.index('id="pa-ask"')
+    assert rec < ask   # 기록 카드가 위
+    record, sentence = html[rec:ask], html[ask:html.index("</section>", html.index('id="pa-g2"'))]
+    assert "gw/send_gmail_message" in record and "HR 폴더 금지" not in record
+    assert sentence.index('name="text"') < sentence.index("HR 폴더 금지")   # 입력칸 → 그 결과
+    assert html.count("제안이 지나는 순서") == 1 and html.count('formaction="/policy/assist/reset"') == 1
+
+
+def test_newest_sentence_group_comes_first(logged_in, rows, policy, answers):
+    """방금 넣은 문장의 결과가 입력칸 바로 아래. 빼기 번호는 쌓인 순서 그대로."""
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")]
+    other = {**HR, "title": "급여 폴더 금지",
+             "changes": {"resource_policy": env({"deny_resources": [{"entity": "folder", "id_pattern": "pay/*"}]})}}
+    answers[0].extend([{"proposals": [HR]}, {"proposals": [other]}])
+    first = post(logged_in, "/policy/assist/request", range="30d", text="HR").text
+    html = post(logged_in, "/policy/assist/request", range="30d", text="pay 폴더 금지", state=state_in(first)).text
+    assert html.index('id="pa-g2"') < html.index('id="pa-g1"')
+    newest = html[html.index('id="pa-g2"'):html.index('id="pa-g1"')]
+    assert "급여 폴더 금지" in newest and 'name="group" value="1"' in newest
+    assert 'id="pa-table"' not in html   # 기록 분석을 안 했으면 기록 카드가 없다
+    assert html.count("제안이 지나는 순서") == 1 and html.count('formaction="/policy/assist/reset"') == 1
+
+
+# ---------- 12-02: 목록 항목 하나씩 고르기 ----------
+
+TWO = {"id": "q", "title": "협력사 등록", "evidence": ["Q1"], "reason": "r",
+       "changes": {"destination_policy": env({"allow": ["sookmyung.ac.kr", "gmail.com"]})}}
+
+
+def test_card_has_one_check_per_added_entry(logged_in, rows, policy, answers):
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")]
+    answers[0].append({"proposals": [TWO]})
+    html = post(logged_in, "/policy/assist/request", range="30d", text="둘 다 등록해 줘").text
+    card = _card(html, "q")
+    items = re.findall(r'name="item" value="([^"]+)"[^>]*disabled', card)   # 카드를 담기 전에는 잠김
+    assert len(items) == 2 and "sookmyung.ac.kr" in card and "gmail.com" in card
+
+
+def test_draft_uses_only_checked_entries(logged_in, rows, policy, answers):
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")]
+    answers[0].append({"proposals": [TWO]})
+    html = post(logged_in, "/policy/assist/request", range="30d", text="둘 다 등록해 줘").text
+    card = _card(html, "q")
+    pick = re.search(r'name="pick" value="([^"]+)"', card).group(1)
+    first, second = re.findall(r'name="item" value="([^"]+)"', card)
+    page = post(logged_in, "/policy/assist/draft", range="30d", state=state_in(html), pick=pick, item=first).text
+    config = json.loads(_html.unescape(re.search(r'name="config" value="([^"]*)"', page).group(1)))
+    assert config["policy"]["destination_policy"]["value"]["allow"] == ["sookmyung.ac.kr"]
+    card = _card(page, "q")   # 체크가 그대로 남는다
+    assert re.search(rf'value="{re.escape(first)}"[^>]*checked', card) and not re.search(rf'value="{re.escape(second)}"[^>]*checked', card)
