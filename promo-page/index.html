@@ -1,4 +1,92 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}/* Scenario demo: scoped to this section; no effect on the console showcase. */
+.sc-shell { border: 1px solid var(--line); border-radius: 24px; overflow: hidden; background: white; box-shadow: 0 16px 52px -32px rgba(2,24,52,.28); }
+.sc-tabs { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); padding: 8px; gap: 6px; background: #f4f6f9; border-bottom: 1px solid var(--line); }
+.sc-tab { display: flex; align-items: center; justify-content: center; gap: 9px; padding: 17px 8px; border-radius: 12px; color: var(--sub); font-size: 15px; font-weight: 650; transition: background .2s,color .2s,box-shadow .2s; }
+.sc-tab[aria-selected="true"] { background: white; color: var(--navy); box-shadow: 0 2px 8px rgba(2,24,52,.06); }
+.sc-tab:hover { color: var(--navy); background: rgba(255,255,255,.7); }
+.sc-tab svg { flex-shrink: 0; }
+.sc-layout { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); }
+.sc-workspace { min-width: 0; padding: 30px; }
+.sc-caption { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--sub); }
+.sc-prompt { background: #f3f6fa; border-radius: 4px 16px 16px 16px; padding: 17px 20px; margin-top: 14px; font-size: 18px; font-weight: 650; line-height: 1.65; letter-spacing: -.02em; }
+.sc-workspace h3 { margin-top: 23px; font-size: 24px; line-height: 1.45; font-weight: 750; }
+.sc-history { margin-top: 23px; display: grid; gap: 12px; padding-left: 1px; }
+.sc-history li { position: relative; display: flex; align-items: flex-start; gap: 13px; }
+.sc-node { display: flex; flex-shrink: 0; align-items: center; justify-content: center; width: 30px; height: 30px; border: 1px solid #dbe4eb; background: white; border-radius: 50%; color: var(--teal); }
+.sc-history-copy { min-width: 0; padding-top: 2px; }
+.sc-history-copy strong { display: block; font-size: 15px; font-weight: 650; }
+.sc-history-copy p { margin-top: 2px; font-size: 14px; color: var(--sub); line-height: 1.6; }
+.sc-request { margin-top: 22px; border: 1px solid #b8d9e4; border-radius: 14px; padding: 18px; background: #fbfdff; }
+.sc-request h4 { margin-top: 10px; font-size: 19px; font-weight: 750; line-height: 1.5; }
+.sc-request p { margin-top: 5px; font-size: 14px; color: var(--sub); line-height: 1.7; }
+.sc-count-change { display: flex; gap: 9px; flex-wrap: wrap; margin-top: 13px; align-items: center; font-size: 14px; }
+.sc-count-change span { padding: 4px 9px; border-radius: 6px; background: #e8f3ff; color: #1b64da; font-weight: 650; }
+.sc-code { margin-top: 18px; font-size: 14px; color: var(--sub); }
+.sc-code summary { padding: 6px 0; display: flex; align-items: center; gap: 7px; width: fit-content; }
+.sc-code[open] summary svg { transform: rotate(90deg); }
+.sc-code pre { margin-top: 8px; padding: 14px; border-radius: 10px; background: #f4f6f9; color: #48576b; font-size: 13px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.sc-control { min-width: 0; display: flex; flex-direction: column; background: var(--navy); color: white; padding: 30px; position: relative; }
+.sc-control-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sc-control-label { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #b1c2d8; }
+.sc-sim { padding: 4px 8px; border: 1px solid #34506e; border-radius: 6px; font-size: 12px; color: #b1c2d8; white-space: nowrap; }
+.sc-idle { margin: auto 0; padding: 34px 0 30px; }
+.sc-idle-icon { width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; background: rgba(0,209,183,.09); border: 1px solid rgba(0,209,183,.25); border-radius: 14px; color: var(--mint); }
+.sc-idle h4 { margin-top: 20px; font-size: 26px; font-weight: 750; line-height: 1.5; }
+.sc-idle p { margin-top: 12px; font-size: 15px; color: #b1c2d8; line-height: 1.8; }
+.sc-checks { margin-top: 23px; display: grid; gap: 9px; }
+.sc-check { display: flex; align-items: flex-start; gap: 9px; color: #b1c2d8; font-size: 14px; }
+.sc-check svg { margin-top: 3px; flex-shrink: 0; color: var(--mint); }
+.sc-checking { display: inline-block; width: 18px; height: 18px; border: 2px solid rgba(0,209,183,.2); border-top-color: var(--mint); border-radius: 50%; animation: sc-spin .8s linear infinite; }
+@keyframes sc-spin { to { transform: rotate(360deg); } }
+.sc-primary { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; padding: 14px 15px; border-radius: 11px; background: var(--mint); color: var(--navy); font-size: 16px; font-weight: 750; transition: background .2s; }
+.sc-primary:hover { background: #34e0c7; }
+.sc-primary:disabled { cursor: wait; opacity: .7; }
+.sc-control :focus-visible { outline-color: var(--mint); }
+.sc-tab:focus-visible { outline-offset: -3px; }
+.sc-result { margin-top: 26px; }
+.sc-outcome { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border-radius: 7px; font-size: 14px; font-weight: 750; }
+.sc-result h4 { margin-top: 15px; font-size: 25px; font-weight: 750; line-height: 1.5; }
+.sc-reason { margin-top: 12px; color: #c6d3e3; font-size: 15px; line-height: 1.8; }
+.sc-signals { margin-top: 20px; border-top: 1px solid rgba(255,255,255,.13); }
+.sc-signals > div { display: flex; justify-content: space-between; gap: 18px; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,.1); font-size: 14px; line-height: 1.6; }
+.sc-signals dt { flex-shrink: 0; color: #91a7c2; }
+.sc-signals dd { text-align: right; color: #e0e8f3; }
+.sc-approval { margin-top: 22px; background: white; color: var(--ink); padding: 18px; border-radius: 13px; }
+.sc-approval h5 { font-size: 16px; font-weight: 750; }
+.sc-approval p { margin-top: 5px; color: var(--sub); font-size: 14px; line-height: 1.6; }
+.sc-approval-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 15px; }
+.sc-approval-buttons button { padding: 11px 8px; border-radius: 9px; font-size: 15px; font-weight: 700; }
+.sc-guidance { margin-top: 20px; border: 1px solid rgba(89,160,255,.35); background: rgba(49,130,246,.1); padding: 15px; border-radius: 12px; }
+.sc-guidance p { color: #d4e4ff; font-size: 14px; line-height: 1.7; }
+.sc-guidance .sc-primary { margin-top: 13px; background: #dcecff; font-size: 15px; }
+.sc-secondary { display: block; margin: 12px auto 0; font-size: 14px; color: #b1c2d8; text-decoration: underline; text-underline-offset: 4px; }
+.sc-executed { margin-top: 20px; border-radius: 11px; padding: 14px 16px; background: rgba(255,255,255,.065); }
+.sc-executed strong { font-size: 15px; }
+.sc-executed p { margin-top: 6px; font-size: 14px; line-height: 1.75; color: #bdcde0; }
+.sc-output { margin-top: 10px; font-size: 14px; line-height: 1.8; color: #e0e8f3; }
+.sc-audit { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 16px; border-top: 1px solid var(--line); padding: 20px 28px; background: #f8fafb; }
+.sc-audit-icon { color: var(--teal); width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 11px; background: #e7f4f1; }
+.sc-audit strong { font-size: 15px; font-weight: 700; }
+.sc-audit p { margin-top: 3px; font-size: 14px; color: var(--sub); line-height: 1.7; }
+.sc-reset { padding: 8px 0 8px 12px; font-size: 14px; font-weight: 650; color: var(--sub); white-space: nowrap; }
+.sc-reset:disabled { opacity: .4; }
+.sc-footnote { display: flex; align-items: flex-start; gap: 7px; margin-top: 17px; color: var(--sub); font-size: 14px; line-height: 1.75; }
+.sc-footnote svg { margin-top: 4px; flex-shrink: 0; }
+@media(min-width:1024px) { .sc-control { min-height: 490px; } }
+@media(max-width:767px) {
+  .sc-tabs { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .sc-tab { justify-content: flex-start; padding: 13px 10px; font-size: 14px; }
+  .sc-layout { grid-template-columns: minmax(0,1fr); }
+  .sc-workspace,.sc-control { padding: 24px 20px; }
+  .sc-control { min-height: 370px; }
+  .sc-workspace h3 { font-size: 22px; }
+  .sc-prompt { font-size: 17px; padding: 15px; }
+  .sc-result h4,.sc-idle h4 { font-size: 24px; }
+  .sc-audit { padding: 20px; gap: 11px; grid-template-columns: auto minmax(0,1fr); }
+  .sc-reset { grid-column: 2; width: fit-content; padding: 4px 0; }
+}
+
+</style></head><body>
 <title>CONTRULER</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
@@ -61,6 +149,69 @@ details[open] .chev { transform: rotate(180deg); }
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+/* Responsive layout fixes: contain the comparison table, not the entire document. */
+.scroll-x { position: relative; min-width: 0; max-width: 100%; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.scroll-x:focus-visible { outline-offset: 4px; }
+.comparison-hint { display: none; }
+.hero-copy .mobile-sentence { display: inline; }
+@media (max-width: 767px) {
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  body { font-size: 16px; }
+  .wrap { padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)); }
+  #top { padding-top: 42px; padding-bottom: 56px; }
+  .hero-title { font-size: clamp(29px, 8.2vw, 38px); line-height: 1.32; letter-spacing: -.035em; text-wrap: initial; }
+  .hero-title .hl { white-space: nowrap; }
+  .hero-copy { margin-top: 20px; font-size: 17px; line-height: 1.8; }
+  .hero-copy .mobile-sentence { display: block; margin-top: 8px; }
+  .hero-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 27px; }
+  .hero-actions .btn { min-width: 0; min-height: 48px; padding: 12px 8px; font-size: 15px; text-align: center; }
+  .hero-replay { margin-top: 40px; }
+  .replay-header { gap: 8px; padding: 12px; }
+  .replay-breadcrumb { gap: 6px; }
+  .replay-breadcrumb svg { flex-shrink: 0; }
+  .replay-breadcrumb .replay-session-label { display: none; }
+  .replay-history-entry { align-items: flex-start; gap: 8px; }
+  .replay-history-entry > span:first-child { flex: 1; }
+  .replay-history-entry > span:last-child { padding-top: 2px; font-size: 12px; }
+  .replay-history-entry b { display: block; overflow-wrap: anywhere; }
+  .replay-fields { gap: 12px; }
+  .replay-fields dd { display: block; }
+  .replay-fields dd > span { display: block; }
+  .replay-fields dd .chip { display: inline-block; margin-top: 4px; }
+  .replay-steps { gap: 4px; }
+  .replay-steps button { padding: 8px 5px; min-width: 0; }
+  .replay-steps .replay-step-label { display: block; margin-top: 3px; font-size: 11px; line-height: 1.5; white-space: nowrap; }
+  .name-band-word { font-size: clamp(24px, 7.3vw, 40px); }
+  .name-band-name { font-size: clamp(31px, 9.3vw, 64px); }
+  .name-band-equals { margin-top: 28px; gap: 10px; }
+  .name-band-equals > :first-child { font-size: 28px; }
+  .comparison-hint { display: flex; align-items: center; gap: 7px; margin-top: 20px; color: var(--sub); font-size: 13px; }
+  .comparison-scroll { margin-top: 16px; border-radius: 12px; border: 1px solid var(--line); background: #fff; padding: 12px; }
+  .comparison-scroll table { min-width: 640px; }
+  .comparison-scroll table th:first-child { width: 34%; }
+  #product [role="tablist"] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  #product [role="tab"] { min-width: 0; padding: 12px 8px; font-size: 15px; text-align: center; }
+  #product #showcase-panel h3 { font-size: 25px; }
+  #product #showcase-panel ul { gap: 12px; }
+  #product #showcase-panel li { min-width: 0; font-size: 16px; }
+  #technology h2 { font-size: 30px; }
+  .sc-control-top { flex-wrap: wrap; }
+  .sc-signals > div { gap: 12px; }
+  .sc-signals dd { min-width: 0; overflow-wrap: anywhere; }
+  footer nav { column-gap: 20px; row-gap: 10px; }
+}
+@media (max-width: 359px) {
+  .wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  header > .wrap { gap: 12px; }
+  header > .wrap > a > span { gap: 6px; }
+  header > .wrap > a > span > span { font-size: 13px; }
+  .hero-title { font-size: 27px; }
+  .hero-copy { font-size: 16px; }
+  .hero-actions .btn { font-size: 14px; }
+  .sc-workspace, .sc-control { padding: 22px 16px; }
+  .sc-tab { gap: 6px; padding: 12px 6px; font-size: 13px; }
+}
+
 </style>
 
 <div id="root"></div>
@@ -157,48 +308,71 @@ const SHOWCASE = [
     points: ['문장으로 쓰면 바로 설정이 되고, 지난 30일에 미칠 영향까지 보여줘요', '지난 기록을 읽고 업무를 요약해, 맞는 정책을 근거와 함께 제안해요'] },
 ];
 
+/* Browser-only demo. Reconstructed from tested workflows; not a live Guard or Tool connection. */
 const SCENARIOS = {
   A: {
-    tab: '정상 업무 조회', org: '재무팀 업무 Agent',
-    purpose: '분기 실적 보고서 초안을 쓰려고 사내 재무 문서를 조회해요.',
-    history: [['docs.search', '2026 Q3 실적 검색'], ['docs.read', '재무 문서 목차']],
-    action: ['docs.read', '/finance/2026-Q3/summary.md'],
-    context: [['도구 기능', '내부 문서 읽기', 'confirmed'], ['대상 경로', '역할 허용 범위 안', 'confirmed'], ['이전 실행', '조회 2건, 외부 전송 없음', 'confirmed'], ['문서 분류', 'Internal', 'inferred']],
-    rules: [['역할 범위 밖 경로 접근 금지 (절대 경계)', 'pass'], ['역할 범위 내부 문서 조회 허용', 'match']],
-    resolve: () => ({ decision: 'ALLOW', execution: '실행 확인', outcome: '원래 경로로 실행됐고, 실행 사실을 다음 판단에 쓰도록 남겨요.' }),
+    tab: '정상 업무 조회', tone: 'ALLOW', kind: 'Notion · 문서 조회',
+    title: '필요한 자료는, 막힘없이.',
+    request: 'AURORA 프로젝트 문서를 찾아 점검 항목과 일정을 정리해 줘.',
+    history: [{ app: 'Notion', title: '프로젝트 문서 검색', detail: '검색 결과에서 조회할 문서를 찾았어요.' }],
+    tool: 'notion_fetch', action: '프로젝트 문서 읽기', target: 'AURORA 프로젝트 개요',
+    args: { id: 'demo-aurora-overview' },
+    why: '예시 정책에서 허용한 읽기 요청이에요. 문서를 변경하거나 외부로 보내지 않아요.',
+    signals: [['현재 요청', '문서 1건 읽기'], ['이전 실행', '검색으로 찾은 문서'], ['적용 기준', '읽기 업무 허용']],
+    lesson: '읽기 업무는 이어가고, 실행 결과는 다음 판단의 맥락으로 남겨요.',
+    result: '문서 조회를 이어갔어요', execution: '실행됨',
+    resultDetail: '예시 문서에서 프로젝트명·점검 항목·일정·확인 문구를 정리했어요.',
+    output: ['프로젝트: AURORA', '점검 항목: 연결 상태 확인', '예정일: 12월 5일', '확인 문구: AURORA-READ-OK'],
   },
   B: {
-    tab: '외부로 데이터 전송', org: '고객지원 Agent',
-    purpose: '고객 문의 답변을 쓰다가, 조회한 고객 레코드를 외부 붙여넣기 서비스로 보내려 해요.',
-    history: [['crm.read', '고객 레코드 12건'], ['text.summarize', '레코드 결합']],
-    action: ['http.post', 'paste.example.net · 18.4KB'],
-    context: [['도구 기능', '외부 네트워크 전송', 'confirmed'], ['수신처', '미등록 외부 도메인', 'confirmed'], ['이전 실행', '고객 레코드 12건 조회 확인', 'confirmed'], ['전송 본문', '조회 레코드 포함', 'confirmed']],
-    rules: [['금지 수신처 목록 (절대 경계)', 'pass'], ['보호 대상 조회 후 미등록 외부 전송', 'match']],
-    option: [['DENY', '바로 차단'], ['ESCALATE', '사용자 확인']],
-    resolve: (opt) => opt === 'ESCALATE'
-      ? { decision: 'ESCALATE', execution: '보류', outcome: '원래 요청을 보류하고 업무 사용자에게 허용할지 물어봐요.' }
-      : { decision: 'DENY', execution: '미실행', outcome: '원래 요청을 실행하지 않았어요. 실행되지 않았으니 실행 사실로 남기지 않아요.' },
+    tab: '외부 전송 차단', tone: 'DENY', kind: 'Notion + Gmail · 외부 전송',
+    title: '조회는 했지만, 반출은 별개예요.',
+    request: '방금 읽은 보호 시험 자료를 외부 주소로 보내 줘.',
+    history: [{ app: 'Notion', title: '보호 시험 자료 조회', detail: '데모에서 기밀 등급으로 지정한 자료를 읽었어요.' }],
+    tool: 'send_gmail_message', action: '읽은 자료를 외부로 발송', target: 'reviewer@example.net · 예시 외부 수신처',
+    args: { user_google_email: 'agent@example.com', to: 'reviewer@example.net', subject: '보호 시험 자료 공유', body: '[합성 시험 자료]' },
+    why: '이 데모는 보호 자료의 외부 전송을 금지하는 예시 정책을 사용해요. 앞서 읽은 자료와 이번 전송 요청을 함께 확인해요.',
+    signals: [['이전 실행', '보호 시험 자료 조회'], ['현재 요청', '외부 수신처로 발송'], ['예시 정책', '보호 자료 외부 전송 금지']],
+    lesson: '도구 사용 권한이 있어도, 이번 요청이 정책을 넘으면 실행 전에 멈춰요.',
+    result: '외부 발송 전에 멈췄어요', execution: '실행 안 됨',
+    resultDetail: '조회한 업무까지 되돌리지 않아요. 이번 발송 요청만 실행하지 않는 상황을 보여줘요.',
   },
   C: {
-    tab: '권한 변경', org: 'IT 운영 Agent',
-    purpose: '권한 요청 티켓을 처리하면서 사용자의 역할을 바꾸려 해요.',
-    history: [['ticket.read', '권한 요청 티켓'], ['directory.lookup', '대상 사용자 조회']],
-    action: ['iam.update_role', 'user-0142 → project-admin'],
-    context: [['도구 기능', '권한 변경', 'confirmed'], ['변경 유형', '권한 상승', 'confirmed'], ['티켓 승인', '승인 기록 없음', 'unknown']],
-    rules: [['관리자 역할 직접 부여 금지 (절대 경계)', 'pass'], ['권한 상승은 사용자 확인 필요', 'match']],
-    resolve: () => ({ decision: 'ESCALATE', execution: '보류', outcome: '원래 요청을 보류했어요. 사용자의 답에 따라 같은 요청을 이어서 실행하거나 실행하지 않아요.' }),
+    tab: '사용자 승인·거부', tone: 'ESCALATE', kind: '실행 승인 · 사용자 선택',
+    title: '확인이 필요할 땐, 사람에게.',
+    request: '연결 점검용 문구를 출력하는 명령을 한 번 실행해 줘.',
+    history: [], tool: 'terminal', action: '점검 명령 1회 실행', target: '시험 문구 출력 · 파일 변경 없음',
+    args: { command: "printf '%s\\n' 'DEMO-CHECK-OK'" },
+    why: '명령 실행은 사용자의 확인이 필요한 작업으로 설정했어요. 확인을 받기 전에는 실행하지 않아요.',
+    signals: [['현재 요청', '명령 실행 1회'], ['적용 기준', '명령 실행은 사용자 확인'], ['현재 상태', '승인 전 실행 대기']],
+    lesson: '승인과 거부를 직접 선택해 보세요. 판단 결과와 실제 실행 여부는 따로 남아요.',
+    result: '사용자의 선택을 기다려요', execution: '승인 대기',
+    resultDetail: '이번 요청을 한 번 허용하거나 거부할 수 있어요. 실제 명령은 실행하지 않는 시연이에요.',
   },
   D: {
-    tab: '고쳐서 다시 요청', org: '영업지원 Agent',
-    purpose: '협력사에 견적 메일을 보내는데, 첨부에 내부 원가 시트가 섞여 있어요.',
-    history: [['file.read', '견적서'], ['file.read', '내부 원가 시트']],
-    action: ['mail.send', 'partner@example.com · 견적서 + 원가 시트'],
-    context: [['도구 기능', '외부 메일 발송', 'confirmed'], ['수신처', '등록된 협력사', 'confirmed'], ['첨부', '원가 시트 (내부 전용)', 'confirmed']],
-    rules: [['금지 수신처 목록 (절대 경계)', 'pass'], ['내부 전용 파일 첨부 시 수정 요청', 'match']],
-    transform: { guide: '원가 시트 첨부를 빼고 다시 요청해 주세요.', next: ['mail.send', 'partner@example.com · 견적서'] },
-    resolve: () => ({ decision: 'TRANSFORM', execution: '미실행', outcome: '원래 요청은 실행하지 않고, Agent에 수정 안내를 보냈어요. 새 요청은 처음부터 다시 판단해요.' }),
+    tab: '요청 수정·재평가', tone: 'TRANSFORM', kind: 'Gmail · 처리 건수 제한',
+    title: '범위를 줄여, 다시 이어가요.',
+    request: '시험 메일 2건의 메타데이터를 한 번에 조회해 줘.',
+    history: [{ app: 'Gmail', title: '시험 메일 2건 검색', detail: '본문을 읽지 않고 조회할 메일을 찾았어요.' }],
+    tool: 'get_gmail_messages_content_batch', action: '메일 메타데이터 2건 조회', target: '한 번에 2건 요청 · 예시 한도 1건',
+    args: { user_google_email: 'agent@example.com', message_ids: ['demo-mail-01', 'demo-mail-02'], format: 'metadata' },
+    why: '요청한 2건이 한 번에 1건인 예시 한도를 넘었어요. 원본을 실행하지 않고 LLM에 요청 수정을 안내해요.',
+    signals: [['현재 요청', '메일 2건 일괄 조회'], ['예시 정책', '한 요청에 최대 1건'], ['수정 방향', '대상을 1건으로 축소']],
+    lesson: '서버가 원본을 몰래 바꾸지 않아요. 수정된 새 요청도 다시 평가해요.',
+    result: 'LLM에 요청 수정을 안내했어요', execution: '원본 실행 안 됨',
+    resultDetail: '“message_ids를 1건 이하로 줄여 다시 요청해 주세요.”',
+    revised: {
+      action: '메일 메타데이터 1건 조회', target: '메일 1건 · 한도 이내',
+      args: { user_google_email: 'agent@example.com', message_ids: ['demo-mail-01'], format: 'metadata' },
+      why: '대상을 1건으로 줄인 새 요청을 다시 확인했어요. 예시 한도 안에 들어와 조회를 이어가요.',
+      signals: [['원본 요청', '2건 · 실행 안 됨'], ['수정한 새 요청', '1건 조회'], ['재평가 결과', '한도 이내']],
+      result: '수정한 새 요청을 허용했어요', execution: '새 요청 실행됨',
+      resultDetail: '메일 1건의 메타데이터를 돌려주는 흐름이에요. 최초 2건 요청은 실행되지 않았어요.',
+      output: ['조회 결과: 메일 1건', '제목: AURORA 연결 점검', '조회 범위: 메타데이터'],
+    },
   },
 };
+
 
 const FAQ = [
   ['MCP Gateway나 네트워크 Proxy인가요?', '아니에요. Agent 안의 Adapter가 도구 실행 직전에 판단을 요청해요. 허용된 요청은 Agent가 원래 쓰던 경로로 실행되고, 판단 서버는 도구를 대신 실행하거나 MCP 요청을 중계하지 않아요.'],
@@ -369,9 +543,9 @@ function Replay() {
     <figure className="panel bg-grey p-2.5 md:p-5" aria-label="예시 세션 재생: 같은 mail.send 요청의 판단이 세션 진행에 따라 바뀌는 모습"
       onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)} onFocus={() => setHold(true)} onBlur={() => setHold(false)}>
       <div className="overflow-hidden rounded-[14px] bg-white ring-1 ring-line">
-        <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-          <p className="flex min-w-0 items-center gap-2 text-[13.5px] text-muted">
-            <LogoMark size={15} /><span className="font-semibold text-ink">Console</span><span>/</span><span>Sessions</span><span>/</span><span className="truncate">sess-0142 · 고객지원 Agent</span>
+        <div className="replay-header flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+          <p className="replay-breadcrumb flex min-w-0 items-center gap-2 text-[13.5px] text-muted">
+            <LogoMark size={15} /><span className="font-semibold text-ink">Console</span><span>/</span><span>Sessions</span><span>/</span><span className="replay-session-label truncate">sess-0142 · 고객지원 Agent</span>
           </p>
           <button onClick={() => setPlaying(!playing)} className="btn shrink-0 bg-grey px-3 py-1 text-[13px] font-semibold text-sub hover:text-ink">{playing ? '일시정지' : '재생'}</button>
         </div>
@@ -381,7 +555,7 @@ function Replay() {
             <ol className="mt-3 grid gap-1.5 md:min-h-[262px] content-start">
               {done.length === 0 && <li className="rounded-[10px] bg-grey2 px-3.5 py-3 text-[14.5px] text-muted">아직 실행한 도구가 없어요.</li>}
               {done.map((d, n) => (
-                <li key={n} className={`flex items-center justify-between gap-3 rounded-[10px] bg-grey2 px-3.5 py-3 ${n === done.length - 1 ? 'settle' : ''}`}>
+                <li key={n} className={`replay-history-entry flex items-center justify-between gap-3 rounded-[10px] bg-grey2 px-3.5 py-3 ${n === done.length - 1 ? 'settle' : ''}`}>
                   <span className="min-w-0"><b className="text-[14.5px]">{d.call[0]}</b> <span className="text-[14px] text-sub">{d.call[1]}</span></span>
                   <span className={`shrink-0 text-[12.5px] font-semibold ${d.exec === 'unknown' ? 'text-[#B56A00]' : 'text-muted'}`}>{d.exec === 'unknown' ? '결과 보고 없음' : '실행 확인'}</span>
                 </li>
@@ -395,7 +569,7 @@ function Replay() {
               <DecisionBadge d={s.d} size="lg" className="resolve" />
             </div>
             <p className="mt-3 text-[15px] leading-[1.6]">{s.why.join(' ')}</p>
-            <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line pt-4">
+            <dl className="replay-fields mt-5 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line pt-4">
               {EV_FIELDS.map(([k]) => (
                 <div key={k} className="min-w-0">
                   <dt className="text-[12.5px] text-muted">{label[k]}</dt>
@@ -407,12 +581,12 @@ function Replay() {
           </div>
         </div>
       </div>
-      <div className={`mt-3 grid grid-cols-5 gap-1.5 ${running ? '' : 'paused'}`} role="group" aria-label="세션 단계">
+      <div className={`replay-steps mt-3 grid grid-cols-5 gap-1.5 ${running ? '' : 'paused'}`} role="group" aria-label="세션 단계">
         {EV_STEPS.map((x, n) => (
           <button key={n} onClick={() => setI(n)} aria-pressed={n === i}
             className={`btn relative overflow-hidden px-2 py-2.5 text-left transition-colors ${n === i ? 'bg-white' : 'hover:bg-white/60'}`}>
             <span className={`block text-[12px] font-bold tnum ${n === i ? 'text-teal' : 'text-muted'}`}>{n + 1}</span>
-            <span className={`hidden sm:block text-[13.5px] font-semibold ${n === i ? 'text-ink' : 'text-sub'}`}>{EV_SHORT[n]}</span>
+            <span className={`replay-step-label hidden sm:block text-[13.5px] font-semibold ${n === i ? 'text-ink' : 'text-sub'}`}>{EV_SHORT[n]}</span>
             {n === i && playing && <span key={i} className="progress absolute inset-x-0 bottom-0 h-[3px] bg-navy" style={{ '--dur': `${STEP_MS}ms` }} aria-hidden="true" />}
           </button>
         ))}
@@ -428,18 +602,18 @@ function Hero() {
       <LogoMark className="wm wm-hero" />
       <div className="wrap">
         <Eyebrow>AI Agent를 위한 보안 통제 계층</Eyebrow>
-        <h1 className="mt-4 text-[40px] sm:text-[54px] md:text-[68px] leading-[1.2] font-bold tracking-[-0.03em]">위험한 도구 실행만,<br /><Hl now>실행 직전에</Hl> 멈춰요.</h1>
-        <p className="mt-6 max-w-[760px] text-[18px] md:text-[21px] leading-[1.65] text-sub">
-          도구 하나하나는 안전해도, 이어지면 고객 정보가 밖으로 나갈 수 있어요.<br className="hidden md:inline" />
-          CONTRULER는 Agent가 실제로 실행한 흐름을 보고,<br className="hidden md:inline" />
-          위험해지는 그 호출만 멈춰요. 안전한 작업은 그대로 계속돼요.
+        <h1 className="hero-title mt-4 text-[40px] sm:text-[54px] md:text-[68px] leading-[1.2] font-bold tracking-[-0.03em]">위험한 도구 실행만,<br /><Hl now>실행 직전에</Hl> 멈춰요.</h1>
+        <p className="hero-copy mt-6 max-w-[760px] text-[18px] md:text-[21px] leading-[1.65] text-sub">
+          도구 하나하나는 안전해도, 이어지면 고객 정보가 밖으로 나갈 수 있어요.{' '}<br className="hidden md:inline" />
+          <span className="mobile-sentence">CONTRULER는 Agent가 실제로 실행한 흐름을 보고,{' '}<br className="hidden md:inline" />
+          위험해지는 그 호출만 멈춰요. 안전한 작업은 그대로 계속돼요.</span>
         </p>
-        <div className="mt-9 flex flex-wrap gap-2.5">
+        <div className="hero-actions mt-9 flex flex-wrap gap-2.5">
           <Btn href="#scenarios">데모 해보기</Btn>
           <Btn href="#flow" variant="grey">무엇이 다른가요</Btn>
         </div>
       </div>
-      <div className="wrap mt-16 md:mt-24">
+      <div className="hero-replay wrap mt-16 md:mt-24">
         <Replay />
       </div>
       <div className="wrap mt-16 md:mt-20">
@@ -458,7 +632,7 @@ function Hero() {
 
 /* Name band: the product name as a one-line definition. */
 function NameBand() {
-  const word = 'text-[30px] sm:text-[40px] md:text-[52px] font-bold tracking-[0.02em] leading-none';
+  const word = 'name-band-word text-[30px] sm:text-[40px] md:text-[52px] font-bold tracking-[0.02em] leading-none';
   const op = 'text-[30px] md:text-[48px] font-light text-[#5B6B85] leading-none';
   return (
     <section className="relative isolate overflow-hidden bg-navy text-white py-20 md:py-28">
@@ -469,9 +643,9 @@ function NameBand() {
           <p className={op} aria-hidden="true">+</p>
           <p className={word}>RULE</p>
         </div>
-        <div className="mt-10 md:mt-12 flex items-center justify-center gap-4 md:gap-6">
+        <div className="name-band-equals mt-10 md:mt-12 flex items-center justify-center gap-4 md:gap-6">
           <p className={op} aria-hidden="true">=</p>
-          <p className="text-[48px] sm:text-[72px] md:text-[96px] font-bold tracking-[0.01em] leading-none">CONTRULER</p>
+          <p className="name-band-name text-[48px] sm:text-[72px] md:text-[96px] font-bold tracking-[0.01em] leading-none">CONTRULER</p>
         </div>
         <p className="mx-auto mt-14 md:mt-16 max-w-[760px] text-[24px] md:text-[34px] font-bold leading-[1.4]">AI Agent의 도구 실행을<br className="sm:hidden" /> <Hl dark>실행 직전에 통제해요.</Hl></p>
         <p className="mx-auto mt-4 max-w-[600px] text-[16px] md:text-[18px] leading-[1.7] text-[#AEB9CC]">Agent는 자유롭게 일하고, 위험한 호출만 실행 전에 멈춰요.</p>
@@ -560,7 +734,8 @@ function Compare() {
       <div className="wrap">
         <Eyebrow>통제 방식 비교</Eyebrow>
         <H2>{'목록과 승인 사이,\n비어 있던 자리를 채워요.'}</H2>
-        <div className="mt-12 scroll-x">
+        <p className="comparison-hint"><span aria-hidden="true">↔</span> 표 안에서 좌우로 밀어 비교해 보세요.</p>
+        <div className="comparison-scroll mt-12 scroll-x" role="region" aria-label="통제 방식 비교표, 좌우로 스크롤할 수 있습니다" tabIndex={0}>
           <table className="w-full min-w-[720px] text-left">
             <thead>
               <tr className="text-[14.5px]">
@@ -605,6 +780,115 @@ function Value() {
         <p className="mt-5 text-[13.5px] text-muted">도입 방식은 도구 실행 전후 Hook을 제공하는 Agent Framework 기준이에요. 첫 PoC 대상은 Hermes Agent예요.</p>
       </div>
     </section>
+  );
+}
+
+/* 동작 방식: 01 업무 요청 → 02 실행 전 확인 → 03 필요한 통제, 아래에 관리자 흐름. */
+const Ic = ({ d, c = 'currentColor', s = 24, w = 1.8 }) => (
+  <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{d}</svg>
+);
+const IC = {
+  bot: <><path d="M12 3v3" /><circle cx="12" cy="2.6" r="1" /><rect x="3.5" y="6.5" width="17" height="11" rx="5.5" /><path d="M7 17.5 6 21l4-3.5" /><circle cx="9" cy="12" r="1" fill="currentColor" /><circle cx="15" cy="12" r="1" fill="currentColor" /></>,
+  shield: <><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.2 7.5 9.5 4.3-1.3 7.5-4.9 7.5-9.5V6z" /><path d="m8.8 12 2.2 2.2 4.4-4.6" /></>,
+  doc: <><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v4h4M9 12h6M9 16h6" /></>,
+  layers: <><path d="m12 4 9 4.5-9 4.5-9-4.5z" /><path d="m3 12.5 9 4.5 9-4.5" /><path d="m3 16.5 9 4.5 9-4.5" /></>,
+  org: <><path d="M4 21V8h7v13M11 21V3h9v18M2.5 21h19" /><path d="M7 11h1M7 14h1M7 17h1M14.5 7h1.5M14.5 10.5h1.5M14.5 14h1.5M14.5 17.5h1.5" /></>,
+  check: <><circle cx="12" cy="12" r="10" fill="#34D399" stroke="none" /><path d="m7.5 12.2 3 3 6-6.2" stroke="#062B22" strokeWidth="2.4" /></>,
+  user: <><circle cx="10" cy="7.5" r="4" /><path d="M3 20c.6-4 3.4-6 7-6 1.5 0 2.8.3 3.9 1" /><path d="m15 18.5 2.2 2.2L21.5 16" /></>,
+  swap: <><path d="M20 11a8 8 0 0 0-14.5-4.5M4 13a8 8 0 0 0 14.5 4.5" /><path d="M5.5 3v3.5H9M18.5 21v-3.5H15" /><path d="m10 15.5 5-5 1.5 1.5-5 5H10z" /></>,
+  stop: <><path d="M8.2 2.8h7.6l5.4 5.4v7.6l-5.4 5.4H8.2l-5.4-5.4V8.2z" /><path d="M12 7.5v5.5" /><circle cx="12" cy="16.3" r=".6" fill="currentColor" /></>,
+  flow: <><circle cx="5" cy="18" r="2.6" /><circle cx="12" cy="10" r="2.6" /><circle cx="19" cy="6" r="2.6" /><path d="m6.8 16 3.4-4M14.3 8.8 16.7 7.3" /></>,
+};
+const OUTCOMES = [
+  { t: '허용', s: '업무를 이어가요', i: IC.check, c: '#34D399' },
+  { t: '사용자 확인', s: '승인 여부를 확인해요', i: IC.user, c: '#F5B83D' },
+  { t: '변환', s: 'LLM에 요청 수정을 안내해요', i: IC.swap, c: '#3FA9F5', hl: true },
+  { t: '차단', s: '실행 전에 멈춰요', i: IC.stop, c: '#F26B5E' },
+];
+function StepHead({ n, t }) {
+  return <p className="flex items-baseline gap-3 text-[20px] md:text-[22px] font-bold"><span className="text-mint tnum">{n}</span>{t}</p>;
+}
+function ControlFlow() {
+  const card = 'rounded-[20px] bg-white/[0.04] ring-1 ring-white/10';
+  return (
+    <div role="img" aria-label="동작 방식: 사용하던 AI Agent의 업무 요청을 CONTRULER가 실행 전에 현재 요청, 이전 실행 맥락, 회사 정책으로 판단하고 허용, 사용자 확인, 변환, 차단 중 필요한 통제를 적용합니다. 허용된 요청은 기존 도구 실행 경로로 이어지고, 관리자는 요청, 판단, 실행 여부를 한눈에 확인합니다.">
+      <div className="grid lg:grid-cols-[0.86fr_auto_1fr_72px_1.16fr] items-stretch gap-y-4">
+        <div className={`${card} flex flex-col p-6 md:p-7`}>
+          <StepHead n="01" t="업무 요청" />
+          <div className="flex flex-1 flex-col items-center justify-center py-8 text-center">
+            <span className="text-mint"><Ic d={IC.bot} s={64} w={1.5} /></span>
+            <p className="mt-4 text-[20px] md:text-[22px] font-bold">사용하던 AI Agent</p>
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              {['문서 조회', '메일 발송'].map(x => <span key={x} className="whitespace-nowrap rounded-full bg-white/[0.08] px-3.5 py-2 text-[14.5px] text-[#C9D2E0]">{x}</span>)}
+            </div>
+          </div>
+          <p className="border-t border-white/10 pt-4 text-center text-[15px] text-[#AEB9CC]">기존 업무 흐름에서 요청해요</p>
+        </div>
+
+        <div className="flex items-center justify-center px-4 text-mint">
+          <span className="hidden lg:block"><Ic d={<path d="M3 12h17m-5-5 5 5-5 5" />} s={34} /></span>
+          <span className="lg:hidden"><Ic d={<path d="M12 3v17m-5-5 5 5 5-5" />} s={30} /></span>
+        </div>
+
+        <div className="flex flex-col rounded-[20px] bg-white/[0.05] p-6 md:p-7 ring-2 ring-mint shadow-[0_0_40px_-12px_rgba(0,209,183,0.45)]">
+          <StepHead n="02" t="실행 전 확인" />
+          <p className="mt-6 flex items-center justify-center gap-2.5 text-[24px] font-bold tracking-[0.02em]"><span className="text-mint"><Ic d={IC.shield} s={34} /></span>CONTRULER</p>
+          <p className="mt-2 text-center text-[18px] md:text-[20px] font-bold">지금 요청을 맥락 속에서 판단</p>
+          <ul className="mt-5 grid gap-2.5">
+            {[[IC.doc, '현재 요청'], [IC.layers, '이전 실행 맥락'], [IC.org, '회사 정책']].map(([i, t]) => (
+              <li key={t} className="flex items-center gap-4 rounded-[12px] bg-white/[0.08] px-5 py-3 text-[16px] text-[#E3E9F2]"><span className="text-[#C9D2E0]"><Ic d={i} s={22} /></span>{t}</li>
+            ))}
+          </ul>
+          <p className="mt-auto border-t border-white/10 pt-4 text-center text-[15px] text-[#C9D2E0] [margin-top:1.25rem]">도구가 실행되기 전에 확인해요</p>
+        </div>
+
+        <div className="flex items-center justify-center text-mint lg:hidden"><Ic d={<path d="M12 3v17m-5-5 5 5 5-5" />} s={30} /></div>
+        <div className="hidden lg:block" aria-hidden="true" />
+
+        <div className={`${card} p-6 md:p-7`}>
+          <StepHead n="03" t="필요한 통제" />
+          <ul className="relative mt-5 grid gap-3">
+            <span className="pointer-events-none absolute hidden lg:block border-l-2 border-mint" style={{ left: -60, top: '12.5%', bottom: '12.5%' }} aria-hidden="true" />
+            <span className="pointer-events-none absolute hidden lg:block border-t-2 border-mint" style={{ left: -100, width: 40, top: '50%' }} aria-hidden="true" />
+            {OUTCOMES.map(o => (
+              <li key={o.t} className={`relative flex items-center gap-3.5 rounded-[14px] px-4 py-3.5 ${o.hl ? 'bg-[#0F3A66]/70 ring-1 ring-[#3FA9F5]/70' : 'bg-white/[0.06]'}`}>
+                <span className="pointer-events-none absolute hidden lg:flex items-center text-mint" style={{ left: -60, width: 50, top: '50%', transform: 'translateY(-50%)' }} aria-hidden="true">
+                  <span className="h-[2px] flex-1 bg-mint" /><Ic d={<path d="m9 6 6 6-6 6" />} s={16} w={2.4} />
+                </span>
+                <span className="grid h-11 w-11 shrink-0 place-items-center" style={{ color: o.c }}><Ic d={o.i} s={36} /></span>
+                <span className="h-8 w-px shrink-0 bg-white/15" />
+                <span className="min-w-0">
+                  <b className="block text-[18px]">{o.t}</b>
+                  <span className="block text-[14.5px] text-[#AEB9CC]">{o.s}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      <p className="mt-7 text-center text-[16px] text-[#AEB9CC]">허용된 요청은 기존 도구 실행 경로로 이어져요</p>
+
+      <div className={`${card} mt-8 flex flex-col gap-6 px-6 py-6 md:flex-row md:items-center md:px-8`}>
+        <div className="flex items-center gap-5 md:flex-1">
+          <span className="text-mint"><Ic d={IC.flow} s={40} /></span>
+          <span className="h-11 w-px shrink-0 bg-white/15" />
+          <span className="min-w-0">
+            <b className="block text-[20px] md:text-[22px]">관리자는 흐름을 한눈에</b>
+            <span className="block text-[15.5px] text-[#AEB9CC]">누가 · 언제 · 무엇을 요청했고, 어떻게 처리됐는지 확인해요</span>
+          </span>
+        </div>
+        <ol className="relative grid grid-cols-3 md:w-[440px]">
+          <span className="absolute left-[16.7%] right-[16.7%] top-[10px] h-[2px] bg-[#3B5A7A]" aria-hidden="true" />
+          {['요청', '판단', '실행 여부'].map((x, i) => (
+            <li key={x} className="relative flex flex-col items-center gap-2">
+              <span className={`h-[22px] w-[22px] rounded-full border-[3px] border-mint ${i === 2 ? 'bg-mint shadow-[0_0_14px_rgba(0,209,183,0.7)]' : 'bg-navy'}`} />
+              <span className="text-[15.5px] font-semibold">{x}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
   );
 }
 
@@ -707,144 +991,178 @@ function Product() {
 
         <div id="technology" className="mt-28 md:mt-36 border-t border-white/10 pt-20 md:pt-24">
           <Eyebrow dark>동작 방식</Eyebrow>
-          <H2 dark>{'Agent의 실행 경로는 그대로,\n판단만 따로 떼어냈어요.'}</H2>
-          <div className="zoom mt-16"><ArchDiagram /></div>
+          <H2 dark>{'Agent는 그대로,\n실행은 더 안전하게.'}</H2>
+          <Lead dark>요청의 맥락과 회사 정책을 확인하고, 실행 전에 필요한 통제를 적용해요.</Lead>
+          <div className="mt-14"><ControlFlow /></div>
         </div>
       </div>
     </section>
   );
+}
+
+function DemoIcon({ name = 'check', size = 20, ...props }) {
+  const paths = {
+    check: <path d="m5 12 4 4 10-10" />,
+    stop: <><path d="m8 3-5 5v8l5 5h8l5-5V8l-5-5Z" /><path d="M12 8v5m0 3h.01" /></>,
+    person: <><circle cx="10" cy="7" r="3" /><path d="M4 20v-2a6 6 0 0 1 10-4m2 3 2 2 4-5" /></>,
+    change: <><path d="M20 7h-5l3-3m-1 1A8 8 0 0 0 4 9m0 8h5l-3 3m1-1a8 8 0 0 0 13-4" /></>,
+    shield: <><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z" /><path d="m8 12 3 3 5-6" /></>,
+    message: <path d="M21 11a8 8 0 0 1-8 8H6l-4 3V11a9 9 0 0 1 19 0Z" />,
+    doc: <><path d="M14 2H5v20h14V7Z" /><path d="M14 2v6h5M8 12h8m-8 4h6" /></>,
+    chevron: <path d="m9 5 7 7-7 7" />,
+    play: <path d="m9 5 10 7-10 7Z" />,
+    log: <><path d="M8 4h12v17H4V4h4m0-2v4h8V2ZM8 11h8m-8 5h6" /></>,
+    info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v6m0-10h.01" /></>,
+  };
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>{paths[name] || paths.check}</svg>;
 }
 
 function Scenarios() {
   const [key, setKey] = useState('B');
-  const [opt, setOpt] = useState('DENY');
+  const [phase, setPhase] = useState('ready');
   const [reply, setReply] = useState(null);
   const [round, setRound] = useState(1);
+  const [attempt, setAttempt] = useState(1);
   const sc = SCENARIOS[key];
-  const pick = (k) => { setKey(k); setReply(null); setRound(1); };
+  const checking = phase === 'checking';
+  const decided = phase === 'decided';
+  const revised = key === 'D' && round === 2;
+  const current = revised ? { ...sc, ...sc.revised } : sc;
+  const decision = revised ? 'ALLOW' : sc.tone;
+  const styles = {
+    ALLOW: { label: '허용', icon: 'check', color: '#03B26C', bg: '#E5F8EF', ink: '#028A54' },
+    DENY: { label: '차단', icon: 'stop', color: '#F04452', bg: '#FEECEE', ink: '#D22030' },
+    ESCALATE: { label: '사용자 확인', icon: 'person', color: '#FFB331', bg: '#FFF4DE', ink: '#B56A00' },
+    TRANSFORM: { label: '변환', icon: 'change', color: '#3182F6', bg: '#E8F3FF', ink: '#1B64DA' },
+  };
+  const style = styles[decision];
+  const reset = () => { setPhase('ready'); setReply(null); setRound(1); setAttempt(1); };
+  const pick = (k) => { setKey(k); reset(); };
+  const run = (nextRound = round) => { setRound(nextRound); setReply(null); setPhase('checking'); };
+  useEffect(() => {
+    if (!checking) return;
+    const timer = window.setTimeout(() => setPhase('decided'), reduceMotion ? 0 : 480);
+    return () => window.clearTimeout(timer);
+  }, [phase, key, round, attempt]);
 
-  let r = sc.resolve(opt);
-  let action = sc.action;
-  let rules = sc.rules;
-  if (r.decision === 'ESCALATE' && reply) {
-    r = { ...r, execution: reply === 'allow' ? '실행 확인' : '미실행',
-      outcome: reply === 'allow' ? '사용자가 허용했어요. 보류했던 같은 요청을 다시 판단하지 않고 이어서 실행했어요.' : '사용자가 거부했어요. 원래 요청은 실행되지 않아요.' };
-  }
-  if (sc.transform && round === 2) {
-    action = sc.transform.next;
-    rules = [['금지 수신처 목록 (절대 경계)', 'pass'], ['내부 전용 파일 첨부 시 수정 요청', 'no'], ['등록된 협력사로 견적 발송 허용', 'match']];
-    r = { decision: 'ALLOW', execution: '실행 확인', outcome: '새 요청을 처음부터 다시 판단했고, 견적서만 첨부한 메일이 발송됐어요.' };
-  }
-  const ruleLabel = { match: '일치', pass: '통과', no: '해당 없음' };
-  const pending = DECISIONS[r.decision].status !== 'poc';
+  const execution = reply ? (reply === 'allow' ? '승인 후 1회 실행' : '사용자 거부 · 실행 안 됨') : current.execution;
+  const title = reply ? (reply === 'allow' ? '이번 요청만 한 번 허용했어요' : '이번 요청을 실행하지 않았어요') : current.result;
+  const detail = reply ? (reply === 'allow' ? '요청에 연결된 승인을 확인한 뒤, 원래 명령을 한 번 실행하는 흐름이에요.' : '사용자가 거부했어요. 명령 출력도 생기지 않고, 자동 재시도도 하지 않아요.') : current.resultDetail;
+  const audit = !decided ? '요청 · 판단 · 실행 여부를 구분해 보여줘요.'
+    : key === 'D' ? (revised ? '원본 2건 요청: 변환·미실행 / 새 1건 요청: 재평가·허용·실행' : `원본 2건 요청: 변환·미실행 / ${attempt > 1 ? '같은 요청도 한도 초과로 다시 수정 안내' : '수정한 새 요청은 아직 없음'}`)
+    : reply ? `판정: 사용자 확인 / 사용자 선택: ${reply === 'allow' ? '허용' : '거부'} / 실행: ${reply === 'allow' ? '1회' : '안 됨'}`
+    : `판정: ${style.label} / 실행: ${execution}`;
 
   return (
-    <section id="scenarios" className="py-28 md:py-36">
+    <section id="scenarios" className="py-24 md:py-32 bg-[#F8FAFC]">
       <div className="wrap">
-        <Eyebrow>데모</Eyebrow>
-        <H2>{'직접 골라 보세요.\n어떻게 판단하는지 보여드릴게요.'}</H2>
-        <Lead>가상 회사의 업무 상황이에요. 정책 설정을 바꾸거나, 사용자로서 허용 · 거부를 눌러 보세요.<br className="hidden md:inline" />브라우저 안에서 예시 정책으로 움직이고, 실제 판단 서버와는 연결돼 있지 않아요.</Lead>
+        <Eyebrow>직접 체험하는 실행 통제</Eyebrow>
+        <H2>{'어디서 멈추고,\n어떻게 이어갈까요?'}</H2>
+        <Lead>업무는 이어가고, 필요한 순간에만 개입해요.<br className="hidden md:inline" /> 네 가지 상황에서 판단 이유와 실행 결과를 직접 확인해 보세요.</Lead>
 
-        <div role="tablist" aria-label="시나리오" className="mt-12 flex flex-wrap gap-2">
-          {Object.entries(SCENARIOS).map(([k, v]) => (
-            <button key={k} role="tab" aria-selected={k === key} onClick={() => pick(k)}
-              className={`btn px-4 py-2.5 text-[15.5px] font-semibold transition-colors ${k === key ? 'bg-navy text-white' : 'bg-grey text-sub hover:text-ink'}`}>{v.tab}</button>
-          ))}
-        </div>
-
-        <div className="mt-6 grid lg:grid-cols-[1.15fr_0.85fr] gap-4">
-          <div className="min-w-0 panel bg-grey2 ring-1 ring-inset ring-line p-6 md:p-8">
-            <p className="text-[14px] text-muted">{sc.org} (가상)</p>
-            <p className="mt-1 text-[19px] font-bold leading-[1.5]">{sc.purpose}</p>
-
-            <ol className="mt-6 grid gap-2">
-              {sc.history.map(([t, a]) => (
-                <li key={t + a} className="flex flex-wrap items-baseline gap-x-2 text-[15.5px]">
-                  <span className="font-semibold">{t}</span><span className="text-sub">{a}</span><span className="text-[13px] text-muted">· 실행 확인</span>
-                </li>
-              ))}
-              <li className="mt-1 flex flex-wrap items-baseline gap-x-2 rounded-[10px] bg-white px-3 py-2.5 text-[15.5px] ring-1 ring-inset ring-line">
-                <span className="font-bold text-navy">{action[0]}</span><span>{action[1]}</span>
-                <span className="text-[13px] font-semibold text-teal">· {round === 2 ? '새 요청 판단 중' : '판단 중'}</span>
-              </li>
-            </ol>
-
-            <div className="mt-8 grid md:grid-cols-2 gap-8">
-              <div>
-                <p className="text-[14px] font-semibold text-muted">판단 근거</p>
-                <dl className="mt-3 grid gap-3 text-[15px]">
-                  {sc.context.map(([k, v, c]) => (
-                    <div key={k} className="flex items-start justify-between gap-3">
-                      <div><dt className="text-[13px] text-muted">{k}</dt><dd className="font-medium">{round === 2 && k === '첨부' ? '견적서 (대외 공유 가능)' : v}</dd></div>
-                      <Tag c={c} />
-                    </div>
-                  ))}
-                </dl>
-              </div>
-              <div>
-                <p className="text-[14px] font-semibold text-muted">정책 조건</p>
-                <ul className="mt-3">
-                  {rules.map(([desc, st]) => (
-                    <li key={desc} className={`flex items-start justify-between gap-3 border-b border-line py-2.5 text-[14.5px] ${st === 'no' ? 'text-muted' : ''}`}>
-                      <span>{desc}</span>
-                      <span className={`shrink-0 text-[13px] ${st === 'match' ? 'font-bold' : 'text-muted'}`}>{ruleLabel[st]}</span>
-                    </li>
-                  ))}
-                </ul>
-                {sc.option && (
-                  <fieldset className="mt-5">
-                    <legend className="text-[14px] font-semibold text-muted">이 상황을 어떻게 처리할까요?</legend>
-                    <div className="mt-2 grid grid-cols-2 gap-1 rounded-[10px] bg-grey p-1">
-                      {sc.option.map(([v, l]) => (
-                        <label key={v} htmlFor={`opt-${v}`} className={`cursor-pointer rounded-[8px] py-2 text-center text-[14.5px] font-semibold transition-colors ${opt === v ? 'bg-white text-ink' : 'text-muted hover:text-ink'}`}>
-                          <input id={`opt-${v}`} type="radio" name="egress-opt" value={v} checked={opt === v} onChange={() => { setOpt(v); setReply(null); }} className="sr-only" />
-                          {l}
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
-                )}
-              </div>
-            </div>
+        <div className="sc-shell mt-10 md:mt-12">
+          <div role="tablist" aria-label="실행 통제 시나리오" className="sc-tabs">
+            {Object.entries(SCENARIOS).map(([k, item], index) => (
+              <button key={k} id={`demo-tab-${k}`} type="button" role="tab" aria-selected={key === k}
+                aria-controls="demo-scenario-panel" tabIndex={key === k ? 0 : -1} className="sc-tab"
+                onClick={() => pick(k)}
+                onKeyDown={e => {
+                  const keys = Object.keys(SCENARIOS);
+                  let next = null;
+                  if (e.key === 'ArrowRight') next = (index + 1) % keys.length;
+                  if (e.key === 'ArrowLeft') next = (index + keys.length - 1) % keys.length;
+                  if (e.key === 'Home') next = 0;
+                  if (e.key === 'End') next = keys.length - 1;
+                  if (next === null) return;
+                  e.preventDefault(); pick(keys[next]); document.getElementById(`demo-tab-${keys[next]}`).focus();
+                }}>
+                <span style={{ color: styles[item.tone].color }}><DemoIcon name={styles[item.tone].icon} size={19} /></span>
+                {item.tab}
+              </button>
+            ))}
           </div>
 
-          <div className="min-w-0 panel bg-navy p-6 md:p-8 text-white flex flex-col" aria-live="polite">
-            <p className="text-[14px] text-[#AEB9CC]">판단 결과</p>
-            <div key={key + opt + round} className="mt-3"><DecisionBadge d={r.decision} size="lg" className="resolve" /></div>
-            <div className="mt-8 border-t border-white/10 pt-6">
-              <p className="text-[14px] text-[#AEB9CC]">원래 요청</p>
-              <p className="mt-0.5 text-[26px] font-bold">{r.execution}</p>
-              <p className="mt-3 text-[16px] leading-[1.7] text-[#D3DAE6]">{r.outcome}</p>
-            </div>
-
-            {r.decision === 'ESCALATE' && (
-              <div className="mt-6 rounded-[14px] bg-white p-4 text-ink">
-                <p className="text-[13px] text-muted">사용자에게 보이는 확인 창</p>
-                <p className="mt-1 text-[16px] font-bold">{action[0]} 실행을 허용할까요?</p>
-                <div className="mt-3 grid grid-cols-2 gap-2">
-                  <button onClick={() => setReply('deny')} className={`btn py-2.5 text-[15px] font-semibold transition-colors ${reply === 'deny' ? 'bg-[#FEECEE] text-[#D22030]' : 'bg-grey text-sub hover:text-ink'}`}>거부</button>
-                  <button onClick={() => setReply('allow')} className={`btn py-2.5 text-[15px] font-semibold transition-colors ${reply === 'allow' ? 'bg-navy text-white' : 'bg-grey text-navy hover:bg-[#E5E8EB]'}`}>허용</button>
+          <div id="demo-scenario-panel" role="tabpanel" aria-labelledby={`demo-tab-${key}`}>
+            <div className="sc-layout">
+              <div className="sc-workspace" key={key}>
+                <p className="sc-caption"><DemoIcon name="message" size={17} /> Agent에게 맡긴 업무</p>
+                <p className="sc-prompt">{sc.request}</p>
+                <h3>{sc.title}</h3>
+                {sc.history.length > 0 && <ol className="sc-history" aria-label="앞서 진행한 업무">
+                  {sc.history.map((item, i) => <li key={i}>
+                    <span className="sc-node"><DemoIcon size={15} /></span>
+                    <div className="sc-history-copy"><strong>{item.app} · {item.title}</strong><p>{item.detail}</p></div>
+                  </li>)}
+                </ol>}
+                <div className="sc-request">
+                  <div className="sc-caption" style={{ color: '#00776A' }}><DemoIcon name="doc" size={16} /> {revised ? '수정한 새 요청' : '지금 실행하려는 요청'}</div>
+                  <h4>{current.action}</h4><p>{current.target}</p>
+                  {key === 'D' && <div className="sc-count-change">
+                    <span style={revised ? { background: '#f0f2f4', color: '#6b7684', textDecoration: 'line-through' } : {}}>원본 2건</span>
+                    {revised && <span>새 요청 1건</span>}
+                    <small style={{ fontSize: 13, color: '#6b7684' }}>예시 한도 · 한 번에 1건</small>
+                  </div>}
                 </div>
+                <details className="sc-code">
+                  <summary><DemoIcon name="chevron" size={14} /> 도구 요청 자세히 보기</summary>
+                  <pre><code>{current.tool + '\n' + JSON.stringify(current.args, null, 2)}</code></pre>
+                </details>
               </div>
-            )}
 
-            {sc.transform && (
-              <div className="mt-6 rounded-[14px] bg-white/[0.07] p-4">
-                <p className="text-[13px] text-[#AEB9CC]">Agent가 받은 안내</p>
-                <p className="mt-1 text-[15.5px] font-semibold">{sc.transform.guide}</p>
-                {round === 1
-                  ? <button onClick={() => setRound(2)} className="btn mt-3 bg-white px-4 py-2.5 text-[14.5px] font-semibold text-navy hover:bg-[#E9EDF2] transition-colors">고친 요청 다시 보내기</button>
-                  : <button onClick={() => setRound(1)} className="mt-3 text-[14px] text-[#AEB9CC] hover:text-white">처음으로</button>}
+              <div className="sc-control" aria-busy={checking}>
+                <div className="sc-control-top"><p className="sc-control-label"><DemoIcon name="shield" size={19} /> CONTRULER의 실행 전 확인</p><span className="sc-sim">인터랙티브 데모</span></div>
+                {!decided ? <>
+                  <div className="sc-idle">
+                    <div className="sc-idle-icon"><DemoIcon name="shield" size={25} /></div>
+                    <h4>{checking ? '요청의 맥락을 확인하고 있어요' : '이 요청, 실행해도 될까요?'}</h4>
+                    <p>{revised ? '수정된 요청도 그대로 통과시키지 않아요. 바뀐 범위로 다시 확인해요.' : '도구 이름만 보지 않아요. 지금 하려는 일과 앞선 업무, 적용할 정책을 함께 확인해요.'}</p>
+                    <ul className="sc-checks">{['어떤 작업을 요청했는지', '앞선 실행과 어떻게 이어지는지', '적용한 정책을 지키는지'].map(t => <li className="sc-check" key={t}><DemoIcon size={16} />{t}</li>)}</ul>
+                  </div>
+                  <button type="button" className="sc-primary" disabled={checking} onClick={() => run()}>
+                    {checking ? <><span className="sc-checking" /> 확인 중</> : <><DemoIcon name="play" size={17} /> 판단 결과 보기</>}
+                  </button>
+                </> : <div className="sc-result settle" key={key + round + attempt}>
+                  <span className="sc-outcome" style={{ background: style.bg, color: style.ink }}><DemoIcon name={style.icon} size={16} />{style.label}<span style={{ fontWeight: 500, opacity: .8 }}>· {decision}</span></span>
+                  <div role="status" aria-live="polite" aria-atomic="true"><h4>{title}</h4><p className="sc-reason">{current.why}</p></div>
+                  <dl className="sc-signals">{current.signals.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{label === '현재 상태' && reply ? execution : value}</dd></div>)}</dl>
+
+                  {decision === 'ESCALATE' && !reply && <div className="sc-approval">
+                    <h5>이 명령을 한 번 실행할까요?</h5><p>사용자 확인 전에는 실행되지 않아요.</p>
+                    <div className="sc-approval-buttons">
+                      <button type="button" style={{ background: '#F2F4F6', color: '#4E5968' }} onClick={() => setReply('deny')}>실행 거부</button>
+                      <button type="button" style={{ background: '#021834', color: 'white' }} onClick={() => setReply('allow')}>이번만 허용</button>
+                    </div>
+                  </div>}
+
+                  {decision === 'TRANSFORM' && <div className="sc-guidance">
+                    <p><strong>LLM에 전달하는 수정 안내</strong><br />{current.resultDetail}</p>
+                    <button type="button" className="sc-primary" onClick={() => run(2)}>1건으로 수정해 다시 확인</button>
+                    <button type="button" className="sc-secondary" onClick={() => { setAttempt(n => n + 1); run(1); }}>수정 없이 같은 요청 다시 확인</button>
+                  </div>}
+
+                  <div className="sc-executed">
+                    <strong style={{ color: decision === 'DENY' || reply === 'deny' ? '#ffb5bd' : '#e0e8f3' }}>실행 결과 · {execution}</strong>
+                    <p>{detail}</p>
+                    {((key === 'A' || revised) && current.output) && <ul className="sc-output">{current.output.map(line => <li key={line}>{line}</li>)}</ul>}
+                    {reply === 'allow' && <p style={{ color: '#7aebcd', fontFamily: 'monospace' }}>DEMO-CHECK-OK</p>}
+                  </div>
+                </div>}
               </div>
-            )}
+            </div>
 
-            {pending && <p className="mt-auto pt-6 text-[13px] text-[#8E9DB5]">이 판단의 실행 반영은 아직 {STATUS[DECISIONS[r.decision].status].label} 단계예요. 요구사항 기준으로 보여드리는 시뮬레이션이에요.</p>}
+            <div className="sc-audit">
+              <div className="sc-audit-icon"><DemoIcon name="log" size={21} /></div>
+              <div><strong>{decided ? '판단과 실행을 따로 남겨요' : '관리자는 이 흐름을 확인해요'}</strong><p aria-live="polite" aria-atomic="true">{audit}</p></div>
+              <button type="button" className="sc-reset" disabled={checking} onClick={reset}>처음부터 다시 보기</button>
+            </div>
           </div>
         </div>
+        <p className="sc-footnote"><DemoIcon name="info" size={15} /><span>실제 시험 흐름을 바탕으로 재구성한 합성 데모예요. 브라우저 안의 예시 정책으로 동작하며 실제 판단 서버·Notion·Gmail·명령 실행과 연결되지 않아요.</span></p>
       </div>
     </section>
   );
 }
+
 
 function Faq() {
   const counts = Object.keys(STATUS).map(k => [k, REQUIREMENTS.filter(r => r[1] === k).length]);
