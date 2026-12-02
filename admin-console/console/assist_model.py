@@ -104,7 +104,7 @@ Input JSON:
 Task: propose setting changes that fit the work. Each proposal changes exactly ONE setting.
 Write the whole item in the same envelope as core: {"status": "AVAILABLE", "source": "enterprise", "value": {...}} and the value must follow schema.
 Settings you may change and what to look at:
-- tool_policy: allow only tools used for work (allow + allow_enforced true). Rare and high-impact tools (delete, run code or scripts, share, change access) go to "review", not to allow.
+- tool_policy: allow only tools used for work (allow + allow_enforced true). Leave rare and high-impact tools (delete, run code or scripts, share, change access) out of allow.
 - operation_policy: per server, allow only the actions used for work.
 - limits: per-request limits from the largest counts actually used. Raise a limit only if calls hit it and were always approved.
 - privilege_policy: keep unused access changes behind approval. Never loosen it (records do not say which kind was held).
@@ -123,6 +123,8 @@ Settings you may change and what to look at:
   Switch one off only when its A line meets approval_rule. A company may add its own requirements to value (tightening).
 Rules:
 - Cite in "evidence" the line ids you based each proposal on. Use only ids in facts. For turning a setting on, cite its S line.
+- A proposal must change what the policy does. Skip a value already in force: same as active_enterprise, or as core when the company has none.
+- "Watch this tool" is not a proposal. Name rare or high-impact tools only in the top-level "review" list.
 - Loosen something only from lines that meet approval_rule (approved >= min_approved, users >= min_users, rejected = 0).
 - Never loosen privilege_policy or resource_policy: the records cannot show which calls it would release. Put such a need in "unexpressible".
 - Never remove a deny the company already has.

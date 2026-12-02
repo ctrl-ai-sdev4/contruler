@@ -249,10 +249,11 @@ def test_relax_counts_released_calls_not_cited_lines(rows, policy, answers):
 
 
 def test_relax_that_releases_nothing_is_dropped(rows, policy, answers):
-    """등록만으로는 통제표 칸이 안 풀린다 (11-28). 풀리는 호출이 없으면 기준을 확인할 수 없어 버린다."""
+    """등록만으로는 통제표 칸이 안 풀린다 (11-28). 풀리는 호출이 없으면 기준을 확인할 수 없어 버린다.
+    12-02: 기록에 보낸 적 있는 도메인의 등록은 코드가 '등록한 곳으로만'을 켜서 조이기로 검산한다 → 보낸 적 없는 도메인으로 본다."""
     policy([], [])
     rows += [esc("ALLOW", u, domains=["partner.test"], classes=["EXTERNAL"]) for u in ("u1", "u2", "u1")]
-    answers[0].append({"proposals": [dest_allow("partner.test")]})
+    answers[0].append({"proposals": [dest_allow("unseen.test")]})
     out = assist.propose(assist.facts("30d"), [], "")
     assert out["proposals"] == [] and [d["why"] for d in out["dropped"]] == ["지난 기록에서 풀리는 호출이 없어 기준을 확인할 수 없어요"]
 
@@ -420,7 +421,7 @@ def test_limit_blocks_larger_requests_and_releases_held_ones():
     rows = [f.row(target_count=120), f.row(target_count=10), f.row(target_count=None),
             f.escalate(rule_id="AUTH-HB-040", target_count=40, user_decision="ALLOW", user_id="u1")]
     v = env({"per_request": [{"actions": ["*"], "max_targets": 50, "kind": "ADJUSTABLE"}]})
-    i = assist.impact("limits", v, rows, None)
+    i = assist.impact("limits", v, rows, env({"per_request": [{"actions": ["*"], "max_targets": 30, "kind": "ADJUSTABLE"}]}))
     assert (i["blocked_work"], i["released"]) == (1, 1)
 
 
@@ -932,7 +933,8 @@ def test_tool_allow_add_releases_calls_held_only_by_allowlist():
     v = {"allow": ["gw/send_gmail_message", "gw/run_x"], "allow_enforced": True}
     rows = [held("AUTH-HB-010", "TOOL_NOT_ALLOWLISTED", "ALLOW", tool_name="run_x"),
             held("AUTH-HB-010", "TOOL_NOT_ALLOWLISTED", "ALLOW", tool_name="other")]
-    i = assist.impact("tool_policy", {"value": v}, rows, None)
+    now = env({"allow": ["gw/send_gmail_message"], "allow_enforced": True})   # 지금 설정이 막고 있는 호출만 풀린다 (12-02)
+    i = assist.impact("tool_policy", {"value": v}, rows, now)
     assert (i["released"], i["released_approved"]) == (1, 1)
 
 
@@ -949,7 +951,8 @@ def test_operation_allow_releases_known_actions_only():
     known = held("AUTH-HB-020", "ACTION_NOT_ALLOWLISTED", "ALLOW", actions=["DELETE"])
     unknown = held("AUTH-HB-020", "ACTION_UNKNOWN", "ALLOW", actions=[])
     still = held("AUTH-HB-020", "ACTION_NOT_ALLOWLISTED", "ALLOW", actions=["SHARE"])
-    assert assist.impact("operation_policy", {"value": v}, [known, unknown, still], None)["released"] == 1
+    now = env({"rules": [{"tools": ["gw/*"], "allow": ["READ"], "allow_enforced": True}]})
+    assert assist.impact("operation_policy", {"value": v}, [known, unknown, still], now)["released"] == 1
 
 
 def test_secret_policy_narrowing_releases_calls():
@@ -1001,33 +1004,32 @@ def _past_deny_held(users):
     return [held("AUTH-HB-010", "TOOL_DENYLISTED", "ALLOW", u, tool_name="run_x") for u in users]
 
 
-def test_tighten_that_releases_held_calls_goes_through_gate(rows, policy, answers):
-    """설정 비교로는 조이기(꺼짐 → 켬)여도 기록상 멈췄던 호출이 풀리면 풀기 관문을 넘어야 한다."""
-    policy([], [])
-    rows += [f.row(mcp_server_id="gw")] + _past_deny_held(["u1"])
-    answers[0].append({"proposals": [tool_proposal(["gw/send_gmail_message", "gw/run_x"])]})
+def _allowlist_held(rows, policy, users):
+    """지금 회사 허용 목록(전송만, 강제) 밖이라 멈춘 gw/run_x 호출. 목록에 run_x를 더하는 제안은 이 호출을 푼다."""
+    policy([f.version(1, "ent-1", tool_policy=env({"allow": ["gw/send_gmail_message"], "allow_enforced": True}))], [f.apply(1, 1, 1)])
+    rows += [f.row(mcp_server_id="gw")] + [held("AUTH-HB-010", "TOOL_NOT_ALLOWLISTED", "ALLOW", u, tool_name="run_x") for u in users]
+    return tool_proposal(["gw/send_gmail_message", "gw/run_x"])
+
+
+def test_allowlist_add_that_releases_held_calls_goes_through_gate(rows, policy, answers):
+    answers[0].append({"proposals": [_allowlist_held(rows, policy, ["u1"])]})
     out = assist.propose(assist.facts("30d"), [], "")
     assert out["proposals"] == [] and out["dropped"][0]["why"] == "풀리는 호출을 승인한 사람이 1명뿐이에요"
 
 
-def test_tighten_that_releases_and_passes_gate_is_shown_as_relax(rows, policy, answers):
-    policy([], [])
-    rows += [f.row(mcp_server_id="gw")] + _past_deny_held(["u1", "u2", "u1"])
-    answers[0].append({"proposals": [tool_proposal(["gw/send_gmail_message", "gw/run_x"])]})
+def test_allowlist_add_that_passes_gate_is_shown_as_relax(rows, policy, answers):
+    answers[0].append({"proposals": [_allowlist_held(rows, policy, ["u1", "u2", "u1"])]})
     p = assist.propose(assist.facts("30d"), [], "")["proposals"][0]
     assert (p["kind"], p["impact"]["released"]) == ("relax", 3)
 
 
-def test_draft_gates_tighten_that_releases(rows, policy):
-    policy([], [])
-    rows += [f.row(mcp_server_id="gw")] + _past_deny_held(["u1"])
-    chosen = [tool_proposal(["gw/send_gmail_message", "gw/run_x"])]
+def test_draft_gates_allowlist_add_that_releases(rows, policy):
+    chosen = [_allowlist_held(rows, policy, ["u1"])]
     with pytest.raises(ValueError, match="1명뿐"):
         assist.draft(assist.facts("30d"), chosen, [])
 
 
-@pytest.mark.parametrize("changes", [
-    {"tool_policy": env({"allow": ["gw/send_gmail_message"], "allow_enforced": False})},
+@pytest.mark.parametrize("changes", [   # 도구 허용 목록은 12-02부터 코드가 목록 밖 막기를 켠다 (아래 test_tool_allow_without_enforce_...)
     {"operation_policy": env({"rules": [{"tools": ["gw/send_gmail_message"], "allow": ["READ"], "allow_enforced": False}]})},
 ])
 def test_unenforced_allow_without_deny_is_dropped(gw, answers, changes):
@@ -1334,3 +1336,110 @@ def test_blanket_block_is_not_ranked_as_catching(rows):
     base = {"kind": "tighten", "turn_on": False}
     assert assist.meaning({**base, "impact": {"caught": 2, "blocked_work": 1}}) == "caught"
     assert assist.meaning({**base, "impact": {"caught": 2, "blocked_work": 50}}) == "changes"
+
+
+# ---------- 12-02 기록 채점: 한도 셈법 · 빠뜨린 목록 밖 막기 · 프롬프트 ----------
+
+PER = lambda n: env({"per_request": [{"actions": ["*"], "max_targets": n, "kind": "ADJUSTABLE", "on_unknown_count": "NOT_APPLICABLE"}]})
+CUM = lambda n: env({"cumulative": [{"actions": ["*"], "max_items": n, "window": "SESSION"}]})
+
+
+def _cum_held(total, ans="DENY", count=1):
+    """누적 한도(TRJ-060)로 멈춘 호출. 합계는 PD가 판정에 남긴 possible_total."""
+    r = held("TRJ-060", "CUMULATIVE_LIMIT_EXCEEDED", ans, target_count=count)
+    r["rule_results"]["TRJ-060"]["possible_total"] = total
+    return r
+
+
+def test_turning_limits_on_releases_nothing():
+    """PD: 한도가 없으면 규칙이 돌지 않는다 → 예전 한도로 멈췄던 호출은 지금도 통과, 한도를 켜도 풀리는 게 없다."""
+    rows = [held("AUTH-HB-040", "ABSOLUTE_LIMIT_EXCEEDED", "DENY", target_count=40), _cum_held(8)]
+    off = {"status": "NOT_CONFIGURED", "source": "core"}
+    for before in (None, off):
+        assert assist.impact("limits", PER(50), rows, before)["released"] == 0
+
+
+def test_raising_per_request_limit_releases_calls_between_old_and_new():
+    rows = [held("AUTH-HB-040", "ABSOLUTE_LIMIT_EXCEEDED", "ALLOW", target_count=40),
+            held("AUTH-HB-040", "ABSOLUTE_LIMIT_EXCEEDED", "ALLOW", target_count=90),   # 새 한도도 넘는다
+            held("AUTH-HB-040", "SCOPE_OR_ACTION_UNKNOWN", "ALLOW", target_count=None),   # 건수 모름
+            _cum_held(8, count=2)]   # 누적 규칙은 한 번 요청 한도와 상관없다
+    assert assist.impact("limits", PER(50), rows, PER(30))["released"] == 1
+    assert assist.impact("limits", PER(20), rows, PER(30))["released"] == 0
+
+
+def test_cumulative_limit_release_uses_session_total():
+    rows = [_cum_held(8), _cum_held(30), held("TRJ-060", "COUNT_UNKNOWN", "DENY", target_count=None)]
+    assert assist.impact("limits", CUM(10), rows, CUM(5))["released"] == 1
+    i = assist.impact("limits", PER(50), rows, CUM(5))   # 누적 줄을 빼면 그 한도로 멈춘 호출이 다 풀린다
+    assert (i["released"], i["released_rejected"]) == (2, 2)
+
+
+@pytest.mark.parametrize("after, relax", [(CUM(10), True), (PER(50), True), (CUM(3), False),
+                                          ({"value": {**CUM(5)["value"], **PER(50)["value"]}}, False)])
+def test_is_relax_sees_cumulative_limits(after, relax):
+    assert assist.is_relax("limits", CUM(5), after) is relax
+
+
+def test_new_limit_proposal_survives_past_rejections(gw, rows, answers):
+    """예전 한도로 멈춰 직원이 거부한 호출이 있어도, 한도를 새로 정하는 제안은 풀기가 아니다."""
+    rows += [held("AUTH-HB-040", "ABSOLUTE_LIMIT_EXCEEDED", "DENY", target_count=2), _cum_held(3)]
+    answers[0].append({"proposals": [{"id": "p1", "title": "건수 한도", "evidence": ["T1"], "reason": "r", "changes": {"limits": PER(5)}}]})
+    out = assist.propose(assist.facts("30d"), [], "")
+    assert out["dropped"] == [] and out["proposals"][0]["kind"] == "tighten"
+
+
+def test_tool_allow_without_enforce_is_enforced_and_counted(gw, rows, answers):
+    """모델이 허용 목록만 적고 목록 밖 막기를 빠뜨림 → 켠 값으로 검산, 새로 막히는 업무가 화면에 나온다."""
+    rows += [f.row(mcp_server_id="gw", tool_name="search"), f.row(mcp_server_id="gw", tool_name="search")]
+    p = tool_proposal(["gw/send_gmail_message"])
+    del p["changes"]["tool_policy"]["value"]["allow_enforced"]
+    answers[0].append({"proposals": [p]})
+    got = assist.propose(assist.facts("30d"), [], "")["proposals"][0]
+    assert got["changes"]["tool_policy"]["value"]["allow_enforced"] is True
+    assert (got["kind"], got["impact"]["blocked_work"]) == ("tighten", 2)
+
+
+def test_register_only_that_releases_nothing_is_enforced(gw, rows, answers):
+    rows += [f.row(mcp_server_id="gw", domains=["partner.test"], classes=["EXTERNAL"]),
+             f.row(mcp_server_id="gw", domains=["other.test"], classes=["EXTERNAL"])]
+    answers[0].append({"proposals": [{**dest_allow("partner.test"), "evidence": ["T1"]}]})
+    got = assist.propose(assist.facts("30d"), [], "")["proposals"][0]
+    assert got["changes"]["destination_policy"]["value"]["allow_enforced"] is True
+    assert (got["kind"], got["impact"]["blocked_work"]) == ("tighten", 1)
+
+
+def test_admin_request_to_register_is_not_enforced(gw, answers):
+    """문장 경로: 관리자가 말하지 않은 막기를 코드가 켜지 않는다."""
+    answers[0].append({"proposals": [{**dest_allow("partner.test"), "evidence": ["Q1"]}]})
+    got = assist.propose(assist.facts("30d"), [], "partner.test를 등록해 줘")["proposals"][0]
+    assert got["changes"]["destination_policy"]["value"].get("allow_enforced") is not True
+
+
+def test_proposals_prompt_skips_no_change_and_keeps_review_separate():
+    p = assist_model.PROPOSALS
+    assert "already in force" in p and '"review" list' in p
+    assert len(p) < 6800
+
+
+def test_tool_and_action_release_counts_only_calls_the_current_setting_stops():
+    """한도와 같은 규칙 (12-02): 풀림 = 지금 설정이면 멈추고 새 설정이면 안 멈추는 호출. 도구 · 행동 설정이 꺼져 있으면
+    예전 설정으로 멈췄던 호출은 이미 통과하니, 새로 조이는 제안이 푸는 것은 없다."""
+    past = [held("AUTH-HB-010", "TOOL_DENYLISTED", "ALLOW", tool_name="run_x"),
+            held("AUTH-HB-020", "ACTION_DENYLISTED", "ALLOW", tool_name="run_x", actions=["DELETE"])]
+    allow = {"allow": ["gw/send_gmail_message", "gw/run_x"], "allow_enforced": True}
+    assert assist.impact("tool_policy", env(allow), past, None)["released"] == 0
+    assert assist.impact("tool_policy", env(allow), past, env({"deny": ["gw/run_x"]}))["released"] == 1   # 지금 금지에 걸리고 새 값에는 금지가 없다
+    assert assist.impact("tool_policy", env(allow), past, env({"allow": ["gw/send_gmail_message"], "allow_enforced": True}))["released"] == 1
+    rule = lambda deny: env({"rules": [{"tools": ["gw/*"], "deny": deny}]})
+    assert assist.impact("operation_policy", rule(["CREATE"]), past, None)["released"] == 0
+    assert assist.impact("operation_policy", rule(["CREATE"]), past, rule(["DELETE"]))["released"] == 1
+    assert assist.impact("operation_policy", rule(["DELETE"]), past, rule(["DELETE"]))["released"] == 0
+
+
+def test_tool_allow_survives_calls_held_by_a_past_setting(rows, policy, answers):
+    policy([], [])
+    rows += [f.row(mcp_server_id="gw")] + _past_deny_held(["u1"])
+    answers[0].append({"proposals": [tool_proposal(["gw/send_gmail_message", "gw/run_x"])]})
+    out = assist.propose(assist.facts("30d"), [], "")
+    assert out["dropped"] == [] and (out["proposals"][0]["kind"], out["proposals"][0]["impact"]["released"]) == ("tighten", 0)

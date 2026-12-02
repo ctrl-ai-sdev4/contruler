@@ -309,12 +309,13 @@ def is_relax(setting: str, before: dict[str, Any] | None, after: dict[str, Any])
                 return True
         return False
     if setting == "limits":
-        after_lines = {json.dumps(x.get("actions")): x for x in a.get("per_request") or []}
-        for x in b.get("per_request") or []:
-            y = after_lines.get(json.dumps(x.get("actions")))
-            if y is None or any(isinstance(x.get(k), int) and (y.get(k) is None or y[k] > x[k])
-                                for k in ("max_targets", "max_items")):
-                return True
+        for field in ("per_request", "cumulative"):   # 한 번 요청 한도 · 세션 누적 한도
+            after_lines = {json.dumps(x.get("actions")): x for x in a.get(field) or []}
+            for x in b.get(field) or []:
+                y = after_lines.get(json.dumps(x.get("actions")))
+                if y is None or any(isinstance(x.get(k), int) and (y.get(k) is None or y[k] > x[k])
+                                    for k in ("max_targets", "max_items")):
+                    return True
         return False
     if setting == "privilege_policy":
         return _grows(b.get("allowed_access_changes"), a.get("allowed_access_changes"))
@@ -622,6 +623,8 @@ def _check(p: Any, f: dict[str, Any], text: str, active: dict[str, Any], gaps: l
             kept = frozenset(v.get("allow") or []) | {t for r in v.get("rules") or [] if isinstance(r, dict) for t in r.get("tools") or []}
             if not _filter_tools(setting, item["value"], tools, servers, spoken, kept):
                 return drop("기록에 없는 도구만 들어 있었어요")
+    if not requested:   # 문장 경로는 관리자가 말하지 않은 막기를 켜지 않는다
+        _enforce_allow(changes, active, f["rows"])
     merged = merge(active, changes, unblock)
     if "data_movement_controls" in changes and _partner_lowered(_value(company.get("data_movement_controls")),
                                                               _value(_policy(merged).get("data_movement_controls"))):
@@ -704,6 +707,26 @@ def _core_copy_to_disable(item: Any, reason: Any) -> Any:
     return out
 
 
+def _enforce_allow(changes: dict[str, Any], active: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+    """12-02 기록 채점: 모델이 도구 허용 목록 · 목적지 등록만 적고 목록 밖 막기(allow_enforced)를 빠뜨린다 (PD에서는
+    바뀌는 게 없는 모양). 그 목록이 제안의 전부면 켠다 — 영향은 켠 값으로 검산돼 화면에 나온다. 회사가 이미 켰거나
+    금지를 같이 더하는 제안, 등록만으로 멈춤이 풀리는 제안(풀기 관문으로 간다)은 그대로 둔다."""
+    for setting in ("tool_policy", "destination_policy"):
+        v, old = _value(changes.get(setting)), _value(_policy(active).get(setting))
+        if (not _grows(old.get("allow"), v.get("allow")) or v.get("allow_enforced") is True or old.get("allow_enforced") is True
+                or _grows(old.get("deny"), v.get("deny"))):
+            continue
+        if setting == "destination_policy":
+            new = [d for d in v["allow"] if d not in (old.get("allow") or [])]
+            if not all(any(_dom(x, [d]) for r in rows for x in r["destination_domains"]) for d in new):
+                continue   # 기록에 보낸 적 없는 도메인만으로 '등록한 곳으로만'을 켜지 않는다
+            after = policy_check.effective(merge(active, changes))
+            before = policy_check.effective(active).get(setting)
+            if impact(setting, after.get(setting), rows, before, policy=after, _inner=True)["released"]:
+                continue
+        v["allow_enforced"] = True
+
+
 def _spoken_pattern(pattern: Any, text: str) -> str | None:
     """자원 패턴이 관리자 문장에서 왔는지 (12-02 채점 E23 · 사용자). "exact" = 문장에 그대로 있는 경로(/ 포함)나 ID,
     "name" = 문장의 이름에서 추측 ('HR 폴더' → hr/*, '인사팀' → .*인사.*), None = 문장에 없는 글자로 지어냄."""
@@ -756,15 +779,20 @@ def impact(setting: str, value: dict[str, Any] | None, rows: list[dict[str, Any]
     released: list[dict[str, Any]] = []
     match = lambda patterns, r: any(store._tool_match(p, tool_key(r)) for p in patterns)
 
+    # 풀림(도구 · 행동 · 한도) = 지금 설정(before)이면 멈추고 새 설정이면 안 멈추는 호출. 12-02 기록 채점: 설정이 꺼져 있으면
+    # PD 규칙이 돌지 않아 예전 설정으로 멈춘 호출은 이미 통과한다 → 새로 조이는 제안이 '풀기'로 세져 관문에서 빠졌다
     if setting == "tool_policy":
         allow, deny, enforced = v.get("allow") or [], v.get("deny") or [], v.get("allow_enforced") is True
         out["blocked_work"] = sum(1 for row in rows if is_work(row) and (
             match(deny, row) or (enforced and not any(store._tool_match(p, tool_key(row)) for p in allow))))   # 사용자가 쓴 조건
-        released = [r for r in rows if _only(r, "AUTH-HB-010") and not match(deny, r) and (not enforced or match(allow, r))]
+        barred = lambda val, r: match(val.get("deny") or [], r) or (val.get("allow_enforced") is True and not match(val.get("allow") or [], r))
+        released = [r for r in rows if _only(r, "AUTH-HB-010") and barred(b, r) and not barred(v, r)]
     elif setting == "operation_policy":
-        stops = lambda acts, r: any(acts & set(x.get("deny") or []) or (x.get("allow_enforced") and acts - set(x.get("allow") or []))
-                                    for x in v.get("rules") or [] if match(x.get("tools") or [], r))
-        released = [r for r in rows if _only(r, "AUTH-HB-020") and r.get("actions") and not stops(set(r["actions"]), r)]   # 행동을 모르면 안 셈
+        halts = lambda val, acts, r: any(acts & set(x.get("deny") or []) or (x.get("allow_enforced") and acts - set(x.get("allow") or []))
+                                         for x in val.get("rules") or [] if match(x.get("tools") or [], r))
+        stops = lambda acts, r: halts(v, acts, r)
+        released = [r for r in rows if _only(r, "AUTH-HB-020") and r.get("actions")   # 행동을 모르면 안 셈
+                    and halts(b, set(r["actions"]), r) and not stops(set(r["actions"]), r)]
         for r in filter(is_work, rows):
             rules = [x for x in v.get("rules") or [] if match(x.get("tools") or [], r)]
             acts = set(r.get("actions") or [])
@@ -773,12 +801,17 @@ def impact(setting: str, value: dict[str, Any] | None, rows: list[dict[str, Any]
             elif not acts and any(x.get("allow_enforced") or set(x.get("deny") or []) - {"DELETE"} for x in rules):
                 out["more_asks"] += 1   # 행동을 모르면 PD가 판단 보류 → 확인 요청이 늘 수 있음
     elif setting == "limits":
-        caps = [x["max_targets"] for x in v.get("per_request") or [] if isinstance(x.get("max_targets"), int)]
-        if caps:
-            cap = min(caps)   # shortcut: 행동별 줄을 가리지 않고 가장 작은 한도로 셈, 행동별 한도가 생기면 actions로 맞춘다
-            out["blocked_work"] = sum(1 for r in rows if is_work(r) and r.get("target_count") is not None and r["target_count"] > cap)
-            released = [r for r in rows if _halted(r) and r.get("rule_id") in ("AUTH-HB-040", "TRJ-060")
-                        and r.get("target_count") is not None and r["target_count"] <= cap]
+        # shortcut: 행동별 줄을 가리지 않고 가장 작은 한도로 셈, 행동별 한도가 생기면 actions로 맞춘다
+        cap = lambda val, field, key: min((x[key] for x in val.get(field) or [] if isinstance(x.get(key), int)), default=None)
+        over = lambda n, c: n is not None and c is not None and n > c
+        per, old_per = cap(v, "per_request", "max_targets"), cap(b, "per_request", "max_targets")
+        cum, old_cum = cap(v, "cumulative", "max_items"), cap(b, "cumulative", "max_items")
+        # 누적 규칙(TRJ-060)은 세션 합계로 멈춘다: PD가 판정에 남긴 합계를 쓴다. 건수를 몰라 멈춘 호출은 안 센다
+        total = lambda r: ((r.get("rule_results") or {}).get("TRJ-060") or {}).get("possible_total") if r.get("target_count") is not None else None
+        out["blocked_work"] = sum(1 for r in rows if is_work(r) and over(r.get("target_count"), per))
+        released = [r for r in rows if _halted(r) and (
+            (r.get("rule_id") == "AUTH-HB-040" and over(r.get("target_count"), old_per) and not over(r.get("target_count"), per))
+            or (r.get("rule_id") == "TRJ-060" and over(total(r), old_cum) and not over(total(r), cum)))]
     elif setting == "destination_policy":
         new_deny = [d for d in v.get("deny") or [] if d not in (b.get("deny") or [])]
         org = (v.get("org_boundary") or {}).get("domains") or []

@@ -121,7 +121,7 @@ def setup_two(rows, policy, answers):
     policy([], [])
     rows += [f.row(mcp_server_id="gw")] + [esc("ALLOW", u, domains=["partner.test"], classes=["EXTERNAL"], rule_id="TRJ-080")
                                            for u in ("u1", "u2", "u1")]
-    answers[0].append({"proposals": [tool_proposal(["gw/send_gmail_message"]), dest_allow("partner.test")],
+    answers[0].append({"proposals": [tool_proposal(["gw/send_gmail_message"]), dest_allow("unseen.test")],
                        "review": [{"tool": "gw/run_script_function", "evidence": ["T1"], "why": "코드 실행"}],
                        "unexpressible": ["밤 10시 이후 차단"]})
 
@@ -159,7 +159,7 @@ def test_add_tool_hidden_without_tool_proposal(logged_in, rows, policy, answers)
     """12-01 v6.2: 도구 허용 제안이 없으면 더할 도구 칸은 쓸 수 없으니 숨긴다."""
     policy([], [])
     rows += [f.row(mcp_server_id="gw")]
-    answers[0].append({"proposals": [dest_allow("partner.test")],
+    answers[0].append({"proposals": [dest_allow("unseen.test")],
                        "review": [{"tool": "gw/run_script_function", "evidence": ["T1"], "why": "코드 실행"}]})
     html = analyze(logged_in, answers).text
     assert 'name="add_tool"' not in html
@@ -187,7 +187,7 @@ def test_analyze_page_shows_steps_and_dropped_reasons(logged_in, rows, policy, a
     """11-28 화면: 빠진 제안은 제목 · 이유로, 근거 표는 접힘. (11-29: 순서 띠는 결과 전에만 → test_steps_strip_only_before_results)"""
     policy([], [])
     rows += [f.row(mcp_server_id="gw")] + [esc("ALLOW", "u1", domains=["partner.test"], classes=["EXTERNAL"]) for _ in range(3)]
-    answers[0].extend([SUMMARY, {"proposals": [tool_proposal(["gw/send_gmail_message"]), dest_allow("partner.test")]}])
+    answers[0].extend([SUMMARY, {"proposals": [tool_proposal(["gw/send_gmail_message"]), dest_allow("unseen.test")]}])
     html = post(logged_in, "/policy/assist/analyze", range="30d").text
     assert "코드가 막은 제안" in html and "등록된 외부" in html and "풀리는 호출이 없어" in html
     assert re.search(r"<details[^>]*pa-facts", html) and "근거 표" in html
